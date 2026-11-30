@@ -28,7 +28,7 @@ export function createStyles(theme: AppTheme) {
     dialogContent: { gap: theme.spacing.md, flexShrink: 1 },
     dialogScroll: { flexGrow: 0, flexShrink: 1 },
     dialogScrollContent: { gap: theme.spacing.md },
-    dragTarget: { alignItems: 'center', justifyContent: 'center', height: 28 },
+    dragTarget: { alignItems: 'center', justifyContent: 'center', height: 40 },
     dragHandle: {
       width: 40,
       height: 4,

@@ -13,6 +13,7 @@ export type BottomSheetProps = React.PropsWithChildren<
     onClose: () => void;
     closeLabel?: string;
     avoidAndroidKeyboard?: boolean;
+    swipeHeader?: React.ReactNode;
   }>
 >;
 
@@ -21,6 +22,7 @@ export function BottomSheet({
   onClose,
   closeLabel = 'Close',
   avoidAndroidKeyboard = false,
+  swipeHeader,
   children,
 }: BottomSheetProps): React.JSX.Element {
   const styles = useThemedStyles(createStyles);
@@ -35,6 +37,7 @@ export function BottomSheet({
       onRequestClose={onClose}
       presentation="sheet"
       sheetBackground="background"
+      swipeHeader={swipeHeader}
       swipeToDismiss
       visible={visible}
     >

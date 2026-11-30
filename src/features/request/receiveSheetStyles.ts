@@ -11,6 +11,7 @@ export function createReceiveSheetStyles(theme: AppTheme) {
       justifyContent: 'space-between',
       alignItems: 'center',
       gap: theme.spacing.sm,
+      paddingHorizontal: theme.spacing.lg,
     },
     title: { ...theme.typography.sectionTitle, color: theme.colors.textPrimary },
     network: { ...theme.typography.caption, color: theme.colors.textSecondary },
