@@ -2,9 +2,20 @@ import { Asset, Networks, Transaction, xdr } from '@stellar/stellar-sdk';
 
 import type {
   DappOperationIntent,
+  DappPathAsset,
   DappTransactionIntent,
 } from '../../capabilities/dapp-interaction/dappTransactionIntent';
 import { readReviewableSorobanOperation } from './readReviewableSorobanOperation';
+
+function describeAsset(asset: Asset): DappPathAsset {
+  return asset.isNative()
+    ? Object.freeze({ code: 'XLM' })
+    : Object.freeze({ code: asset.getCode(), issuer: asset.getIssuer() });
+}
+
+function positiveAmount(amount: string): boolean {
+  return /^(?!0(?:\.0+)?$)\d+(?:\.\d{1,7})?$/.test(amount);
+}
 
 export function readReviewableDappTransaction(
   transactionXdrBase64: string,
@@ -94,6 +105,30 @@ export function readReviewableDappTransaction(
             assetCode: operation.line.getCode(),
             assetIssuer,
             limit: operation.limit,
+          }),
+        );
+        continue;
+      }
+      if (operation.type === 'pathPaymentStrictSend' || operation.type === 'pathPaymentStrictReceive') {
+        const strictSend = operation.type === 'pathPaymentStrictSend';
+        const sendAmount = strictSend ? operation.sendAmount : operation.sendMax;
+        const destinationAmount = strictSend ? operation.destMin : operation.destAmount;
+        if (
+          transaction.operations.length !== 1 ||
+          operation.path.length > 5 ||
+          !positiveAmount(sendAmount) ||
+          !positiveAmount(destinationAmount)
+        )
+          return undefined;
+        operations.push(
+          Object.freeze({
+            type: strictSend ? 'path-payment-strict-send' : 'path-payment-strict-receive',
+            destination: operation.destination,
+            sendAsset: describeAsset(operation.sendAsset),
+            destinationAsset: describeAsset(operation.destAsset),
+            sendAmount,
+            destinationAmount,
+            path: Object.freeze(operation.path.map(describeAsset)),
           }),
         );
         continue;

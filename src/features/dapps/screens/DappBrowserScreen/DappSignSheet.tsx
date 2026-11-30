@@ -4,10 +4,17 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { BottomSheet } from '@ui/components';
 import { useThemedStyles } from '@ui/theme';
 
-import type { DappTransactionIntent } from '../../../../capabilities/dapp-interaction/dappTransactionIntent';
+import type {
+  DappPathAsset,
+  DappTransactionIntent,
+} from '../../../../capabilities/dapp-interaction/dappTransactionIntent';
 import { SwapPassphraseInput, type SwapPassphraseInputHandle } from '../../../swap/SwapPassphraseInput';
 import { useLocalization } from '../../../../locale';
 import { createConnectSheetStyles } from './connectStyles';
+
+function assetName(asset: DappPathAsset): string {
+  return asset.issuer ? `${asset.code} · ${asset.issuer}` : asset.code;
+}
 
 type Props = Readonly<{
   visible: boolean;
@@ -111,54 +118,81 @@ export function DappSignSheet(props: Props) {
                 {intent.hash}
               </Text>
             </View>
-            {intent.operations.map((operation, index) => (
-              <View key={index} style={styles.sheet}>
-                <Text style={styles.title}>
-                  {t(
-                    operation.type === 'change-trust'
-                      ? 'dapps.sign.addTrustline'
-                      : operation.type === 'create-account'
-                        ? 'dapps.sign.createAccount'
-                        : operation.type === 'soroban-supply-collateral'
-                          ? 'dapps.sign.supplyCollateral'
-                          : operation.type === 'soroban-transfer'
-                            ? 'dapps.sign.contractTransfer'
-                            : 'dapps.sign.payment',
-                  )}{' '}
-                  {index + 1}
-                </Text>
-                {'contract' in operation ? (
-                  <Text selectable style={styles.cardValue}>
-                    {t('dapps.sign.contract')}: {operation.contract}
-                  </Text>
-                ) : null}
-                {operation.type === 'change-trust' ? (
-                  <>
-                    <Text style={styles.hint}>{t('dapps.sign.trustlineReserve')}</Text>
-                    <Text selectable style={styles.cardValue}>
-                      {t('dapps.sign.trustlineLimit')}: {operation.limit}
+            {intent.operations.map((operation, index) => {
+              if ('sendAsset' in operation) {
+                const strictSend = operation.type === 'path-payment-strict-send';
+                return (
+                  <View key={index} style={styles.sheet}>
+                    <Text style={styles.title}>
+                      {t('dapps.sign.pathPayment')} {index + 1}
                     </Text>
-                  </>
-                ) : (
-                  <>
                     <Text selectable style={styles.cardValue}>
                       {t('dapps.sign.destination')}: {operation.destination}
                     </Text>
                     <Text selectable style={styles.cardValue}>
-                      {t('dapps.sign.amount')}: {operation.amount}
+                      {t(strictSend ? 'dapps.sign.exactSend' : 'dapps.sign.maximumSend')}: {operation.sendAmount}{' '}
+                      {assetName(operation.sendAsset)}
                     </Text>
-                  </>
-                )}
-                <Text selectable style={styles.cardValue}>
-                  {t('dapps.sign.asset')}: {operation.assetCode}
-                </Text>
-                {operation.assetIssuer ? (
-                  <Text selectable style={styles.cardValue}>
-                    {t('dapps.sign.issuer')}: {operation.assetIssuer}
+                    <Text selectable style={styles.cardValue}>
+                      {t(strictSend ? 'dapps.sign.minimumReceive' : 'dapps.sign.exactReceive')}:{' '}
+                      {operation.destinationAmount} {assetName(operation.destinationAsset)}
+                    </Text>
+                    <Text selectable style={styles.cardValue}>
+                      {t('dapps.sign.intermediateAssets')}:{' '}
+                      {operation.path.length === 0 ? t('dapps.sign.none') : operation.path.map(assetName).join(' → ')}
+                    </Text>
+                  </View>
+                );
+              }
+              return (
+                <View key={index} style={styles.sheet}>
+                  <Text style={styles.title}>
+                    {t(
+                      operation.type === 'change-trust'
+                        ? 'dapps.sign.addTrustline'
+                        : operation.type === 'create-account'
+                          ? 'dapps.sign.createAccount'
+                          : operation.type === 'soroban-supply-collateral'
+                            ? 'dapps.sign.supplyCollateral'
+                            : operation.type === 'soroban-transfer'
+                              ? 'dapps.sign.contractTransfer'
+                              : 'dapps.sign.payment',
+                    )}{' '}
+                    {index + 1}
                   </Text>
-                ) : null}
-              </View>
-            ))}
+                  {'contract' in operation ? (
+                    <Text selectable style={styles.cardValue}>
+                      {t('dapps.sign.contract')}: {operation.contract}
+                    </Text>
+                  ) : null}
+                  {operation.type === 'change-trust' ? (
+                    <>
+                      <Text style={styles.hint}>{t('dapps.sign.trustlineReserve')}</Text>
+                      <Text selectable style={styles.cardValue}>
+                        {t('dapps.sign.trustlineLimit')}: {operation.limit}
+                      </Text>
+                    </>
+                  ) : (
+                    <>
+                      <Text selectable style={styles.cardValue}>
+                        {t('dapps.sign.destination')}: {operation.destination}
+                      </Text>
+                      <Text selectable style={styles.cardValue}>
+                        {t('dapps.sign.amount')}: {operation.amount}
+                      </Text>
+                    </>
+                  )}
+                  <Text selectable style={styles.cardValue}>
+                    {t('dapps.sign.asset')}: {operation.assetCode}
+                  </Text>
+                  {operation.assetIssuer ? (
+                    <Text selectable style={styles.cardValue}>
+                      {t('dapps.sign.issuer')}: {operation.assetIssuer}
+                    </Text>
+                  ) : null}
+                </View>
+              );
+            })}
           </>
         ) : (
           <>
