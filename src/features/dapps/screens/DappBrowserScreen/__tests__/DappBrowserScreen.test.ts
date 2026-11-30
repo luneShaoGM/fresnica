@@ -1741,6 +1741,51 @@ describe('native SEP-53 reply deadline', () => {
 
 describe('Classic dApp transaction review', () => {
   it.each([
+    ['path-payment-strict-send', 'exactSend', 'minimumReceive'],
+    ['path-payment-strict-receive', 'maximumSend', 'exactReceive'],
+  ] as const)('shows the exact bounds and full route identity for %s', (type, sendLabel, receiveLabel) => {
+    const tree = DappSignSheet({
+      intent: {
+        hash: 'hash',
+        source: 'GSOURCE',
+        sequence: '7',
+        fee: '100',
+        memo: null,
+        operations: [
+          {
+            type,
+            destination: 'GDEST',
+            sendAsset: { code: 'XLM' },
+            destinationAsset: { code: 'USD', issuer: 'GDESTISSUER' },
+            sendAmount: '3.0000000',
+            destinationAmount: '2.0000000',
+            path: [
+              { code: 'USD', issuer: 'GROUTEISSUER' },
+              { code: 'EUR', issuer: 'GOTHERISSUER' },
+            ],
+          },
+        ],
+      },
+      origin: 'https://demo.example.org',
+      network: 'Testnet',
+      visible: true,
+      passphraseRequired: true,
+      failed: false,
+      onConfirm: jest.fn(),
+      onReject: jest.fn(),
+    });
+    const displayed = (parts: string[]) =>
+      find(tree, node => {
+        const text = React.Children.toArray(node.props.children).join('');
+        return node.props.selectable === true && parts.every(part => text.includes(part));
+      });
+    expect(displayed(['dapps.sign.destination', 'GDEST'])).toBeDefined();
+    expect(displayed(['dapps.sign.' + sendLabel, '3.0000000 XLM'])).toBeDefined();
+    expect(displayed(['dapps.sign.' + receiveLabel, '2.0000000 USD · GDESTISSUER'])).toBeDefined();
+    expect(displayed(['dapps.sign.intermediateAssets', 'USD · GROUTEISSUER → EUR · GOTHERISSUER'])).toBeDefined();
+  });
+
+  it.each([
     ['Mainnet', false],
     ['Testnet', true],
   ])('shows %s on the transaction confirmation sheet (submitsAsset=%s)', (network, submitsAsset) => {

@@ -16,8 +16,21 @@ export type DappSorobanIntent = Readonly<{
   assetIssuer?: string;
 }>;
 
+export type DappPathAsset = Readonly<{ code: string; issuer?: string }>;
+
+export type DappPathPaymentIntent = Readonly<{
+  type: 'path-payment-strict-send' | 'path-payment-strict-receive';
+  destination: string;
+  sendAsset: DappPathAsset;
+  destinationAsset: DappPathAsset;
+  sendAmount: string;
+  destinationAmount: string;
+  path: readonly DappPathAsset[];
+}>;
+
 export type DappOperationIntent =
   | DappPaymentIntent
+  | DappPathPaymentIntent
   | DappSorobanIntent
   | Readonly<{ type: 'create-account'; destination: string; amount: string; assetCode: 'XLM'; assetIssuer?: never }>
   | Readonly<{ type: 'change-trust'; assetCode: string; assetIssuer: string; limit: string }>;

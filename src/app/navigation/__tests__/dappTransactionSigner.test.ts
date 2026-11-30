@@ -42,6 +42,91 @@ function envelope(): string {
 }
 
 describe('createDappTransactionSigner', () => {
+  it.each([true, false])(
+    'reviews Classic path payment bounds and signs unchanged XDR (strict send: %s)',
+    async strictSend => {
+      const issuer = StrKey.encodeEd25519PublicKey(new Uint8Array(32).fill(6));
+      const otherIssuer = StrKey.encodeEd25519PublicKey(new Uint8Array(32).fill(7));
+      const sendAsset = Asset.native();
+      const destAsset = new Asset('USD', issuer);
+      const path = [new Asset('USD', otherIssuer), new Asset('EUR', issuer)];
+      const payment = strictSend
+        ? Operation.pathPaymentStrictSend({ sendAsset, sendAmount: '3', destination, destAsset, destMin: '2', path })
+        : Operation.pathPaymentStrictReceive({
+            sendAsset,
+            sendMax: '3',
+            destination,
+            destAsset,
+            destAmount: '2',
+            path,
+          });
+      const build = (operations: (typeof payment)[]) => {
+        const tx = new TransactionBuilder(new Account(address, '7'), { fee: '100', networkPassphrase });
+        for (const operation of operations) tx.addOperation(operation);
+        return tx.setTimeout(30).build().toXDR();
+      };
+      const transactionXdrBase64 = build([payment]);
+      const signWithPassphrase = jest.fn().mockResolvedValue('signed-envelope');
+      const sign = createDappTransactionSigner({
+        sdk: { signWithPassphrase } as unknown as FresnicaSdkPort,
+        repository: {
+          getAccount: () => account,
+          listSignersForAccount: () => [signer],
+        } as unknown as AccountSignerRepository,
+      });
+      const input = {
+        accountId: account.id,
+        accountAddress: address,
+        networkId: account.networkId,
+        networkPassphrase,
+        transactionXdrBase64,
+      };
+      await expect(
+        sign({ ...input, phase: 'inspect', transactionXdrBase64: build([payment, payment]) }),
+      ).resolves.toEqual({ status: 'invalid' });
+      const result = await sign({ ...input, phase: 'inspect' });
+      expect(result).toMatchObject({
+        status: 'ready',
+        intent: {
+          operations: [
+            {
+              type: strictSend ? 'path-payment-strict-send' : 'path-payment-strict-receive',
+              destination,
+              sendAsset: { code: 'XLM' },
+              destinationAsset: { code: 'USD', issuer },
+              sendAmount: '3.0000000',
+              destinationAmount: '2.0000000',
+              path: [
+                { code: 'USD', issuer: otherIssuer },
+                { code: 'EUR', issuer },
+              ],
+            },
+          ],
+        },
+      });
+      if (result.status !== 'ready') throw new Error('no-path-payment-intent');
+      expect(signWithPassphrase).not.toHaveBeenCalled();
+      const approval = {
+        ...input,
+        phase: 'sign' as const,
+        reviewedHash: result.intent.hash,
+        appPassphrase: 'test app passphrase',
+        isCurrent: () => true,
+      };
+      await expect(sign({ ...approval, networkPassphrase: Networks.PUBLIC })).resolves.toEqual({ status: 'invalid' });
+      expect(signWithPassphrase).not.toHaveBeenCalled();
+      await expect(sign(approval)).resolves.toMatchObject({ status: 'signed', signerAddress: address });
+      expect(signWithPassphrase).toHaveBeenCalledTimes(1);
+      expect(signWithPassphrase).toHaveBeenCalledWith({
+        appPassphrase: approval.appPassphrase,
+        envelopeJson: signer.envelopeJson,
+        expectedSignerPublicKey: address,
+        transactionXdrBase64,
+        networkPassphrase,
+      });
+    },
+  );
+
   it('inspects the target-network context of an existing Classic wallet but rejects another network before auth', async () => {
     const records = new InMemoryAccountSignerRepository();
     records.createAccountWithSigner({
