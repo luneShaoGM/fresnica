@@ -26,6 +26,8 @@ type Props = Readonly<{
   network: string;
   expiresAt?: number;
   onExpired?: () => void;
+  memoAcknowledged?: boolean;
+  onAcknowledgeMemo?: () => void;
   onConfirm: (appPassphrase: string) => void;
   onReject: () => void;
 }> &
@@ -43,6 +45,8 @@ export function DappSignSheet(props: Props) {
   const [hasPassphrase, setHasPassphrase] = useState(false);
   const memoCheck = intent?.memoCheck;
   const memoRequired = Boolean(memoCheck?.required.length);
+  const needsMemoAcknowledgement =
+    !memoRequired && Boolean(memoCheck?.unchecked.length) && props.memoAcknowledged !== true;
   const expired = expiresAt !== undefined && Date.now() >= expiresAt;
   const confirm = () => {
     // A delayed press must not consume a passphrase for an expired native callback.
@@ -51,7 +55,7 @@ export function DappSignSheet(props: Props) {
       onExpired?.();
       return;
     }
-    if (memoRequired || busy || (passphraseRequired && !hasPassphrase)) return;
+    if (memoRequired || needsMemoAcknowledgement || busy || (passphraseRequired && !hasPassphrase)) return;
     onConfirm(secureInput.current?.consume() ?? '');
   };
   const reject = () => {
@@ -106,30 +110,6 @@ export function DappSignSheet(props: Props) {
                 {intent.memo ?? t('dapps.sign.none')}
               </Text>
             </View>
-            {memoCheck ? (
-              <View accessibilityRole="alert" style={styles.memoWarning}>
-                {memoRequired ? (
-                  <>
-                    <Text style={styles.memoWarningText}>{t('dapps.sign.memoRequired')}</Text>
-                    {memoCheck.required.map(address => (
-                      <Text key={address} selectable style={styles.cardValue}>
-                        {address}
-                      </Text>
-                    ))}
-                  </>
-                ) : null}
-                {memoCheck.unchecked.length ? (
-                  <>
-                    <Text style={styles.memoWarningText}>{t('dapps.sign.memoUnchecked')}</Text>
-                    {memoCheck.unchecked.map(address => (
-                      <Text key={address} selectable style={styles.cardValue}>
-                        {address}
-                      </Text>
-                    ))}
-                  </>
-                ) : null}
-              </View>
-            ) : null}
             {intent.timeBounds ? (
               <View style={styles.card}>
                 <Text style={styles.cardLabel}>{t('dapps.sign.timeBounds')}</Text>
@@ -237,11 +217,50 @@ export function DappSignSheet(props: Props) {
             </View>
           </>
         )}
+        {memoCheck ? (
+          <View style={styles.memoWarning}>
+            {memoRequired ? (
+              <>
+                <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.memoWarningText}>
+                  {t('dapps.sign.memoRequired')}
+                </Text>
+                {memoCheck.required.map(address => (
+                  <Text key={address} selectable style={styles.cardValue}>
+                    {address}
+                  </Text>
+                ))}
+              </>
+            ) : null}
+            {memoCheck.unchecked.length ? (
+              <>
+                <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.memoWarningText}>
+                  {t('dapps.sign.memoUnchecked')}
+                </Text>
+                {memoCheck.unchecked.map(address => (
+                  <Text key={address} selectable style={styles.cardValue}>
+                    {address}
+                  </Text>
+                ))}
+              </>
+            ) : null}
+            {needsMemoAcknowledgement ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ disabled: busy === true || expired }}
+                disabled={busy === true || expired}
+                onPress={props.onAcknowledgeMemo}
+                style={[styles.action, styles.secondary]}
+              >
+                <Text style={[styles.actionText, styles.secondaryText]}>{t('dapps.sign.acknowledgeMemo')}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
         {!memoRequired ? (
           <>
             <SwapPassphraseInput
               ref={secureInput}
-              disabled={!passphraseRequired || busy === true || expired}
+              disabled={!passphraseRequired || busy === true || expired || needsMemoAcknowledgement}
               hint={t('dapps.sign.passphraseRequired')}
               label={t('dapps.sign.passphrase')}
               onPresenceChange={setHasPassphrase}
@@ -258,7 +277,7 @@ export function DappSignSheet(props: Props) {
           {!memoRequired ? (
             <Pressable
               accessibilityRole="button"
-              disabled={busy === true || expired || (passphraseRequired && !hasPassphrase)}
+              disabled={busy === true || expired || needsMemoAcknowledgement || (passphraseRequired && !hasPassphrase)}
               onPress={confirm}
               style={styles.action}
             >

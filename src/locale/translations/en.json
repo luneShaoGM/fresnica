@@ -750,6 +750,7 @@
   "dapps.sign.memo": "Memo",
   "dapps.sign.memoRequired": "This recipient requires a Memo. Cancel and ask the dApp to create a new transaction with the correct Memo.",
   "dapps.sign.memoUnchecked": "Could not verify whether these recipients need a Memo. Check with the recipient before signing.",
+  "dapps.sign.acknowledgeMemo": "I understand the Memo could not be verified",
   "dapps.sign.none": "None",
   "dapps.sign.timeBounds": "Time bounds (Unix seconds)",
   "dapps.sign.hash": "Transaction hash",

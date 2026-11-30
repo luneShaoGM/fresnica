@@ -750,6 +750,7 @@
   "dapps.sign.memo": "备注",
   "dapps.sign.memoRequired": "以下收款地址要求填写 Memo。请取消，并让 dApp 使用正确的 Memo 重新发起交易。",
   "dapps.sign.memoUnchecked": "暂时无法确认以下收款地址是否需要 Memo。签名前请向收款方确认。",
+  "dapps.sign.acknowledgeMemo": "我知道暂时无法确认是否需要 Memo",
   "dapps.sign.none": "无",
   "dapps.sign.timeBounds": "时间范围（Unix 秒）",
   "dapps.sign.hash": "交易哈希",
