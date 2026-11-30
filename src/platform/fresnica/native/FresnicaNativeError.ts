@@ -5,6 +5,7 @@ export type FresnicaNativeErrorCode =
   | 'invalid-protected-data'
   | 'identity-mismatch'
   | 'invalid-transaction'
+  | 'invalid-authorization'
   | 'invalid-message-signature'
   | 'core-error'
   | 'auth-in-progress'
@@ -22,6 +23,7 @@ const KNOWN_CODES = new Set<FresnicaNativeErrorCode>([
   'invalid-protected-data',
   'identity-mismatch',
   'invalid-transaction',
+  'invalid-authorization',
   'invalid-message-signature',
   'core-error',
   'auth-in-progress',

@@ -214,6 +214,24 @@ export class ReactNativeFresnicaSdk implements FresnicaSdkPort {
     );
   }
 
+  signSorobanAuthorizationWithPassphrase(input: {
+    envelopeJson: string;
+    appPassphrase: string;
+    expectedSignerPublicKey: string;
+    authorizationEntryXdrBase64: string;
+    networkPassphrase: string;
+  }) {
+    return this.invoke(() =>
+      this.native.signSorobanAuthorizationXdrWithPasscode(
+        input.envelopeJson,
+        input.appPassphrase,
+        input.expectedSignerPublicKey,
+        input.authorizationEntryXdrBase64,
+        input.networkPassphrase,
+      ),
+    );
+  }
+
   private readAppPassphrase(input: { appPassphrase: string } | { appPasscode: string }): string {
     return 'appPassphrase' in input ? input.appPassphrase : input.appPasscode;
   }

@@ -19,6 +19,7 @@ const validModule = {
   removeSignerSystemAuth: jest.fn(),
   removeSystemAuthDomain: jest.fn(),
   signWithSystemAuth: jest.fn(),
+  signSorobanAuthorizationXdrWithPasscode: jest.fn(),
   signWithPasscode: jest.fn(),
 };
 
@@ -30,11 +31,13 @@ describe('loadNativeFresnicaModule', () => {
     );
   });
 
-  it('fails explicitly when a required bridge method is missing', () => {
-    const incompleteModule = { ...validModule, verifyProtectedSignerPassphrase: undefined };
-
-    expect(() => loadNativeFresnicaModule({ FresnicaCore: incompleteModule })).toThrow(
-      'FresnicaCore native module is incompatible: missing verifyProtectedSignerPassphrase',
-    );
-  });
+  it.each(['verifyProtectedSignerPassphrase', 'signSorobanAuthorizationXdrWithPasscode'] as const)(
+    'fails explicitly when %s is missing',
+    method => {
+      const incompleteModule = { ...validModule, [method]: undefined };
+      expect(() => loadNativeFresnicaModule({ FresnicaCore: incompleteModule })).toThrow(
+        `FresnicaCore native module is incompatible: missing ${method}`,
+      );
+    },
+  );
 });

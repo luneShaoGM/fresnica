@@ -76,6 +76,13 @@ export interface NativeFresnicaModule {
     expectedSignerPublicKey: string,
     message: string,
   ): Promise<string>;
+  signSorobanAuthorizationXdrWithPasscode(
+    envelopeJson: string,
+    appPasscode: string,
+    expectedSignerPublicKey: string,
+    authorizationEntryXdrBase64: string,
+    networkPassphrase: string,
+  ): Promise<string>;
   signWithSystemAuth(
     envelopeJson: string,
     expectedSignerPublicKey: string,
