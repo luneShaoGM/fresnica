@@ -780,6 +780,8 @@
   "dapps.sign.asset": "Asset",
   "dapps.sign.issuer": "Issuer",
   "dapps.sign.confirm": "Sign",
+  "dapps.sign.backToReview": "Back to review",
+  "dapps.sign.signing": "Signing…",
   "dapps.sign.reject": "Reject",
   "dapps.sign.retryError": "Signing failed. Check authorization and try again, or reject this request.",
   "node.read.checking": "Checking the configured network connection…",
