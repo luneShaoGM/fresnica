@@ -75,6 +75,10 @@ it('bounds head catch-up at120 pages and refuses cycles', async () => {
   });
   const result = await loadHistoryHead(deps, account, [entry(1)], () => true);
   expect(load).toHaveBeenCalledTimes(120);
+  expect(result).toMatchObject({
+    page: { status: 'active', nextCursor: '881' },
+    missingCacheOverlap: true,
+  });
   expect(result.page.status === 'active' && result.page.entries.some(item => item.id === '1')).toBe(false);
   load.mockReset().mockResolvedValue(page([5], 'a'));
   await expect(loadHistoryHead(deps, account, [entry(1)], () => true)).rejects.toThrow('repeated-cursor');

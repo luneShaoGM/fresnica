@@ -1,4 +1,5 @@
 import type { AccountRecord } from '@capabilities/account/types';
+import { mapHistoryEntry } from '@capabilities/history/loadHistoryPage';
 import type { StellarAccountBalanceResult } from '@capabilities/stellar/types';
 import type { TransactionReconciliationResult } from '@capabilities/transaction/submission';
 import { NodeReadError } from '@capabilities/network/NodeReadError';
@@ -186,6 +187,37 @@ describe('bounded post-submit public read convergence', () => {
     expect(s.submitTransaction).not.toHaveBeenCalled();
     await s.close();
   });
+  it.each([false, true])('retains cached history with Activity unmounted (page contains anchor: %s)', async overlap => {
+    const s = await setup();
+    const olderOperation = { ...operation, id: 'older', pagingToken: 'older', transactionHash: 'older-hash' };
+    const older = mapHistoryEntry(olderOperation, account.address);
+    const cached = {
+      schemaVersion: 1 as const,
+      entries: [older],
+      details: [{ operationId: older.id, entry: older }],
+      lastSuccessfulHorizonUpdateAt: new Date(0),
+    };
+    s.historyCache.replaceSnapshot(partition, cached);
+    s.history.mockResolvedValueOnce({
+      status: 'active',
+      address: account.address,
+      records: overlap ? [operation, olderOperation] : [operation],
+    });
+
+    s.emit();
+    await tick(1000);
+
+    const next = s.historyCache.getSnapshot(partition);
+    if (overlap) {
+      expect(next?.entries.map(entry => entry.id)).toEqual([operation.id, older.id]);
+      expect(next?.details).toEqual(cached.details);
+    } else {
+      expect(next).toEqual(cached);
+    }
+    expect(s.complete).toHaveBeenCalledWith('converged');
+    await s.close();
+  });
+
   it('does not declare convergence merely because the transaction is confirmed or the History record arrived first', async () => {
     const s = await setup();
     s.pending.markConfirmed('testnet', 'hash', new Date(), 50);

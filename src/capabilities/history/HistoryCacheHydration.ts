@@ -78,12 +78,17 @@ export function cacheHistoryOnlineEntriesBestEffort(
   account: AccountRecord,
   onlineEntries: readonly HistoryEntry[],
   updatedAt: Date = dependencies.now(),
+  { requireCacheAnchor = false }: { requireCacheAnchor?: boolean } = {},
 ): boolean {
   const partition = historyCachePartition(dependencies, account);
   if (!partition) {
     return false;
   }
   const cachedSnapshot = readHistoryCacheSnapshotBestEffort(dependencies, account);
+  const anchor = cachedSnapshot?.entries[0];
+  if (requireCacheAnchor && anchor && !onlineEntries.some(entry => entry.id === anchor.id)) {
+    return false;
+  }
   const snapshot = buildHistoryCacheSnapshotFromOnlineEntries(cachedSnapshot, onlineEntries, updatedAt);
   return replaceHistoryCacheSnapshotBestEffort(dependencies.cache, partition, snapshot);
 }

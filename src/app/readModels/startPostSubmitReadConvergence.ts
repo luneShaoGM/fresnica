@@ -121,7 +121,11 @@ export function startPostSubmitReadConvergence(
       );
       if (!current() || revision !== deps.invalidation.getRevision(deps.networkId, account.id)) return;
       cacheBalanceSnapshotBestEffort(deps.balance, account, snapshot, deps.balance.now());
-      if (history.status === 'active') cacheHistoryOnlineEntriesBestEffort(deps.history, account, history.entries);
+      if (history.status === 'active') {
+        cacheHistoryOnlineEntriesBestEffort(deps.history, account, history.entries, undefined, {
+          requireCacheAnchor: true,
+        });
+      }
       deps.invalidation.refresh({ networkId: deps.networkId, accountId: account.id, reason: 'post-submit' });
       const record = deps.pending.get(deps.networkId, job.input.transactionHash);
       const observed =

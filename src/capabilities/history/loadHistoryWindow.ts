@@ -55,7 +55,7 @@ export async function loadHistoryHead(
     headEntries,
     headCursor,
     freshCount: fresh.length,
-    ...(anchor && !overlap && fresh.length > 0 && page.nextCursor === undefined ? { missingCacheOverlap: true } : {}),
+    ...(anchor && !overlap && fresh.length > 0 ? { missingCacheOverlap: true } : {}),
   };
 }
 

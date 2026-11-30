@@ -260,6 +260,33 @@ it('keeps earlier history when a new head has no overlap and only resumes online
   expect(replaceSnapshot).toHaveBeenCalledTimes(2);
 });
 
+it('keeps the previous history and cache when head catch-up reaches its page limit', async () => {
+  const older = entry('1');
+  jest.mocked(dependencies.cache.getSnapshot).mockReturnValueOnce({
+    schemaVersion: 1,
+    entries: [older],
+    details: [],
+    lastSuccessfulHorizonUpdateAt: new Date(0),
+  });
+  let id = 500;
+  pageLoad.mockImplementation(async () => {
+    const next = String(id--);
+    return { status: 'active', entries: [entry(next)], nextCursor: next };
+  });
+  activity();
+  effects();
+  for (let page = 0; page < 120; page++) await settle();
+  const state = mockSlots[0].value;
+  expect(pageLoad).toHaveBeenCalledTimes(120);
+  expect(state).toMatchObject({
+    entries: [entry('500'), ...Array.from({ length: 119 }, (_, offset) => entry(String(499 - offset))), older],
+    stale: true,
+    refreshFailed: true,
+  });
+  expect(state).not.toHaveProperty('nextCursor');
+  expect(dependencies.cache.replaceSnapshot).not.toHaveBeenCalled();
+});
+
 it('keeps restored history and its timestamp on the first incomplete online read', async () => {
   const cached = {
     schemaVersion: 1 as const,
