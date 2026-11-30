@@ -15,6 +15,7 @@ import type {
   RevealedSigningMaterial,
   RevealInput,
   SignMessageWithPassphraseInput,
+  SignSorobanAuthorizationWithPassphraseInput,
   SignMessageWithSystemAuthInput,
   SignWithPassphraseInput,
   SignWithSystemAuthInput,
@@ -40,6 +41,7 @@ export interface FresnicaSdkPort {
   removeSystemAuthDomain(): Promise<boolean>;
   signMessageWithSystemAuth(input: SignMessageWithSystemAuthInput): Promise<string>;
   signMessageWithPassphrase(input: SignMessageWithPassphraseInput): Promise<string>;
+  signSorobanAuthorizationWithPassphrase?(input: SignSorobanAuthorizationWithPassphraseInput): Promise<string>;
   signWithSystemAuth(input: SignWithSystemAuthInput): Promise<string>;
   signWithPassphrase(input: SignWithPassphraseInput): Promise<string>;
 }

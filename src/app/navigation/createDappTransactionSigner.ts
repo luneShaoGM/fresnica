@@ -5,6 +5,7 @@ import {
 import type { AccountSignerRepository } from '../../capabilities/account/AccountSignerRepository';
 import type { DappTransactionSigner } from '../../capabilities/dapp-interaction/dappTransactionSigner';
 import { signPreparedDappTransaction } from '../../capabilities/dapp-interaction/signPreparedDappTransaction';
+import { NETWORKS } from '../../capabilities/network/networkPreferences';
 import type { FresnicaSdkPort } from '../../capabilities/ports/FresnicaSdkPort';
 import { readReviewableDappTransaction } from '../../platform/stellar/readReviewableDappTransaction';
 
@@ -18,6 +19,11 @@ export function createDappTransactionSigner(dependencies: {
     if (!account || account.address !== input.accountAddress || account.networkId !== input.networkId) {
       return { status: 'unsupported-signer' };
     }
+    if (
+      (input.networkId !== 'stellar-mainnet' && input.networkId !== 'stellar-testnet') ||
+      input.networkPassphrase !== NETWORKS[input.networkId].networkPassphrase
+    )
+      return { status: 'invalid' };
     const signer = dependencies.repository
       .listSignersForAccount(account.id)
       .find(item => item.kind === 'protected-software' && item.publicKey === account.address && item.envelopeJson);

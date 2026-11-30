@@ -131,3 +131,11 @@ export type SignWithPassphraseInput = {
   transactionXdrBase64: string;
   networkPassphrase: string;
 };
+
+export type SignSorobanAuthorizationWithPassphraseInput = {
+  envelopeJson: string;
+  appPassphrase: string;
+  expectedSignerPublicKey: string;
+  authorizationEntryXdrBase64: string;
+  networkPassphrase: string;
+};

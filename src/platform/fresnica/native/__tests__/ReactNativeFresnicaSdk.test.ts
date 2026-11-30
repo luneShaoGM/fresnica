@@ -23,11 +23,41 @@ function createNativeModule(): jest.Mocked<NativeFresnicaModule> {
     signMessageWithSystemAuth: jest.fn(),
     signMessageWithPasscode: jest.fn(),
     signWithSystemAuth: jest.fn(),
+    signSorobanAuthorizationXdrWithPasscode: jest.fn(),
     signWithPasscode: jest.fn(),
   };
 }
 
 describe('ReactNativeFresnicaSdk', () => {
+  it('passes the exact reviewed authorization entry to the canonical passcode-only bridge', async () => {
+    const native = createNativeModule();
+    const sdk = new ReactNativeFresnicaSdk(native);
+    const input = {
+      envelopeJson: '{"v":1}',
+      appPassphrase: '123456',
+      expectedSignerPublicKey: 'GSIGNER',
+      authorizationEntryXdrBase64: 'ZW50cnk=',
+      networkPassphrase: 'Test SDF Network ; September 2015',
+    };
+    native.signSorobanAuthorizationXdrWithPasscode.mockResolvedValueOnce('c2lnbmVk');
+    await expect(sdk.signSorobanAuthorizationWithPassphrase(input)).resolves.toBe('c2lnbmVk');
+    expect(native.signSorobanAuthorizationXdrWithPasscode).toHaveBeenCalledWith(
+      input.envelopeJson,
+      input.appPassphrase,
+      input.expectedSignerPublicKey,
+      input.authorizationEntryXdrBase64,
+      input.networkPassphrase,
+    );
+    native.signSorobanAuthorizationXdrWithPasscode.mockRejectedValueOnce({
+      code: 'invalid-authorization',
+    });
+    await expect(sdk.signSorobanAuthorizationWithPassphrase(input)).rejects.toMatchObject({
+      code: 'invalid-authorization',
+    });
+    expect(native.signWithPasscode).not.toHaveBeenCalled();
+    expect(native.signWithSystemAuth).not.toHaveBeenCalled();
+  });
+
   it('maps mnemonic protection to the canonical positional bridge call', async () => {
     const native = createNativeModule();
     native.protectMnemonic.mockResolvedValue({

@@ -20,6 +20,7 @@ const REQUIRED_METHODS = [
   'removeSystemAuthDomain',
   'signWithSystemAuth',
   'signWithPasscode',
+  'signSorobanAuthorizationXdrWithPasscode',
 ] as const satisfies ReadonlyArray<keyof NativeFresnicaModule>;
 
 type NativeModulesLike = Record<string, unknown>;

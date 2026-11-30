@@ -1,3 +1,4 @@
+import type { DappAuthorizationSigner } from '@capabilities/dapp-interaction/dappAuthorizationSigner';
 import type { DappContractTracking } from '@capabilities/dapp-interaction/dappContractTracking';
 import type { DappCatalogEntry } from '@capabilities/dapp-catalog/catalog';
 import type { AccountRecord } from '@capabilities/account/types';
@@ -143,6 +144,7 @@ function render(
   showNotification?: (origin: string, title: string, body: string, expiresAt: number) => boolean,
   signMessage?: DappMessageSigner,
   addAsset?: DappAssetRequest,
+  signAuthorization?: DappAuthorizationSigner,
 ) {
   si = 0;
   ri = 0;
@@ -167,6 +169,7 @@ function render(
     createNonce: () => token,
     signTransaction,
     signMessage,
+    signAuthorization,
     addAsset,
     permissions,
     trustedCatalogOrigin,
@@ -2242,4 +2245,182 @@ it('puts catalog details behind the browser menu and removes identity on an orig
   web?.props.onNavigation?.({ url: 'https://other.example.org', title: 'Other', canGoBack: true, canGoForward: false });
   expect(find(render(), node => node.type === DappDetailSheet)).toBeUndefined();
   expect(find(render(), node => node.props.children === 'Catalog identity')).toBeUndefined();
+});
+
+
+describe('AddressV2 authorization in the embedded browser', () => {
+  const replyId = '74f3db5b-10b8-4abd-8198-cfc869980742';
+  const origin = 'https://demo.example.org';
+  const payload = (id: number) => JSON.stringify({
+    source: 'FREIGHTER_EXTERNAL_MSG_REQUEST', messageId: id,
+    type: 'SUBMIT_AUTH_ENTRY', apiVersion: '6.0.1', entryXdr: 'AAAA',
+    accountToSign: selection.address, networkPassphrase: selection.networkPassphrase,
+  });
+  const signature = 'A'.repeat(86) + '==';
+  const intent = {
+    contract: 'CAUTH',
+    functionName: 'transfer' as const,
+    assetCode: 'XLM' as const,
+    signerAddress: selection.address,
+    destination: 'GDEST',
+    amount: '1.0000000',
+    nonce: '123',
+    expiresAtLedger: 120,
+    preimageHash: 'reviewed-preimage',
+  };
+  const settle = async () => { for (let n = 0; n < 6; n += 1) await Promise.resolve(); };
+
+  function setup() {
+    const inspect = jest.fn<ReturnType<DappAuthorizationSigner['inspect']>, Parameters<DappAuthorizationSigner['inspect']>>().mockResolvedValue(intent);
+    const sign = jest.fn<ReturnType<DappAuthorizationSigner['sign']>, Parameters<DappAuthorizationSigner['sign']>>()
+      .mockResolvedValue({ status: 'signed', signature, signerAddress: selection.address });
+    const mount = () => render(true, undefined, undefined, undefined, undefined, undefined, { inspect, sign });
+    mount();
+    refs[1].current = { reply: replies, goBack, goForward, reload };
+    const browser = find(mount(), node => node.type === BrowserSurface);
+    const send = (id: number, target?: string) => browser?.props.onMessage?.(payload(id), origin, target);
+    const sheet = () => find(mount(), node => node.type === DappSignSheet);
+    const connect = () => {
+      browser?.props.onMessage?.(request('REQUEST_ACCESS', 2), origin);
+      find(mount(), node => node.type === DappConnectSheet)?.props.onAllowOnce?.();
+      replies.mockClear();
+    };
+    const navigate = (action: 'back' | 'forward' | 'reload') =>
+      find(mount(), node => node.props.label === `dapps.browser.${action}`)?.props.onPress?.();
+    return { browser, send, sheet, connect, inspect, sign, navigate };
+  }
+
+  it('requires existing connection and a native document-bound request, then returns only the detached signature', async () => {
+    const t = setup();
+    t.send(3, replyId);
+    expect(replies).toHaveBeenLastCalledWith(expect.objectContaining({ error: 'not-authorized' }), { replyId });
+    t.connect();
+    t.send(4);
+    expect(t.inspect).not.toHaveBeenCalled();
+    t.send(5, replyId);
+    await settle();
+    const sheet = t.sheet();
+    expect(sheet?.props).toMatchObject({ authorizationIntent: intent, passphraseRequired: true, network: 'Testnet' });
+    expect(t.sign).not.toHaveBeenCalled();
+    sheet?.props.onConfirm?.('');
+    expect(t.sign).not.toHaveBeenCalled();
+    sheet?.props.onConfirm?.('test-only');
+    await settle();
+    expect(t.sign).toHaveBeenLastCalledWith(expect.objectContaining({ reviewedHash: intent.preimageHash, preimage: 'AAAA', appPassphrase: 'test-only' }));
+    expect(replies).toHaveBeenCalledWith({
+      source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE', messagedId: 5, signedAuthEntry: signature, signature, signerAddress: selection.address,
+    }, { replyId });
+    expect(t.sheet()).toBeUndefined();
+  });
+
+  it.each(['back', 'forward', 'reload'] as const)(
+    'blocks old-document authorization from toolbar %s until native navigation confirms a document',
+    async action => {
+      const t = setup();
+      const navigation = { url: origin + '/history', canGoBack: true, canGoForward: true };
+      t.browser?.props.onNavigation?.(navigation);
+      t.connect();
+
+      t.navigate(action);
+      expect({ back: goBack, forward: goForward, reload }[action]).toHaveBeenCalledTimes(1);
+      t.send(10, replyId);
+      t.browser?.props.onNavigation?.(navigation);
+      t.send(11, replyId);
+      await settle();
+
+      expect(t.inspect).not.toHaveBeenCalled();
+      expect(t.sheet()).toBeUndefined();
+      expect(t.sign).not.toHaveBeenCalled();
+      expect(replies).toHaveBeenLastCalledWith(
+        expect.objectContaining({ messagedId: 11, error: 'invalid-authorization' }),
+        { replyId },
+      );
+
+      if (action === 'reload') t.browser?.props.onDocumentStart?.(navigation.url);
+      else t.browser?.props.onNavigation?.({ ...navigation, sameDocumentHistory: true });
+      t.send(12, replyId);
+      await settle();
+      expect(t.inspect).toHaveBeenCalledTimes(1);
+      expect(t.sheet()?.props).toMatchObject({ authorizationIntent: intent });
+    },
+  );
+
+  it('invalidates an in-flight ledger review as soon as toolbar navigation starts', async () => {
+    const t = setup();
+    t.connect();
+    let stillCurrent: (() => boolean) | undefined;
+    let finish: (() => void) | undefined;
+    t.inspect.mockImplementationOnce(({ isCurrent }) => {
+      stillCurrent = isCurrent;
+      return new Promise(resolve => { finish = () => resolve(intent); });
+    });
+
+    t.send(13, replyId);
+    expect(stillCurrent?.()).toBe(true);
+    t.navigate('reload');
+    expect(stillCurrent?.()).toBe(false);
+    finish?.();
+    await settle();
+    expect(t.sheet()).toBeUndefined();
+    expect(t.sign).not.toHaveBeenCalled();
+  });
+
+  it('ignores an old confirmation after toolbar navigation and a new authorization review', async () => {
+    const t = setup();
+    const navigation = { url: origin + '/history', canGoBack: true, canGoForward: true };
+    t.browser?.props.onNavigation?.(navigation);
+    t.connect();
+    t.send(14, replyId);
+    await settle();
+    const oldConfirm = t.sheet()?.props.onConfirm;
+    expect(oldConfirm).toBeDefined();
+
+    t.navigate('back');
+    oldConfirm?.('test-only');
+    expect(t.sign).not.toHaveBeenCalled();
+    t.browser?.props.onNavigation?.({ ...navigation, sameDocumentHistory: true });
+    t.send(15, '74f3db5b-10b8-4abd-8198-cfc869980743');
+    await settle();
+    expect(t.sheet()?.props).toMatchObject({ authorizationIntent: intent });
+    oldConfirm?.('test-only');
+    expect(t.sign).not.toHaveBeenCalled();
+    t.sheet()?.props.onConfirm?.('test-only');
+    await settle();
+    expect(t.sign).toHaveBeenCalledTimes(1);
+  });
+
+  it('retires asynchronous signing when a different document starts', async () => {
+    const t = setup();
+    t.connect();
+    let complete: (() => void) | undefined;
+    let stillCurrent: (() => boolean) | undefined;
+    t.sign.mockImplementationOnce(({ isCurrent }) => {
+      stillCurrent = isCurrent;
+      return new Promise(resolve => { complete = () => resolve({ status: 'signed', signature, signerAddress: selection.address }); });
+    });
+    t.send(5, replyId);
+    await settle();
+    t.sheet()?.props.onConfirm?.('test-only');
+    expect(stillCurrent?.()).toBe(true);
+    t.browser?.props.onDocumentStart?.('https://demo.example.org/different-path');
+    expect(stillCurrent?.()).toBe(false);
+    complete?.();
+    await settle();
+    expect(replies.mock.calls.some(([value]) => 'signedAuthEntry' in value || 'signature' in value)).toBe(false);
+    expect(t.sheet()).toBeUndefined();
+  });
+
+  it('handles native expiry before the ledger review resolves and never signs', async () => {
+    const t = setup();
+    t.connect();
+    let finish: (() => void) | undefined;
+    t.inspect.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(intent); }));
+    t.send(5, replyId);
+    t.browser?.props.onReplyExpired?.(replyId, origin);
+    finish?.();
+    await settle();
+    expect(t.sheet()).toBeUndefined();
+    expect(t.sign).not.toHaveBeenCalled();
+    expect(replies).toHaveBeenCalledWith(expect.objectContaining({ error: 'request-expired', messagedId: 5 }), { replyId });
+  });
 });
