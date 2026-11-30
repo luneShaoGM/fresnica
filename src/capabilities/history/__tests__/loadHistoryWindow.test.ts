@@ -54,8 +54,9 @@ it('reads pages15 until the cache anchor, preserving exact token order and fresh
 it('does not append an unconnected cache tail when remote exhausts', async () => {
   const { deps, loadAccountOperations: load } = setup();
   load.mockResolvedValueOnce(page([4, 3]));
-  expect((await loadHistoryHead(deps, account, [entry(2)], () => true)).page).toMatchObject({
-    entries: [entry(4), entry(3)],
+  expect(await loadHistoryHead(deps, account, [entry(2)], () => true)).toMatchObject({
+    page: { entries: [entry(4), entry(3)] },
+    missingCacheOverlap: true,
   });
 });
 it('preserves errors as retryable and fences a changed account before publishing', async () => {
@@ -74,6 +75,10 @@ it('bounds head catch-up at120 pages and refuses cycles', async () => {
   });
   const result = await loadHistoryHead(deps, account, [entry(1)], () => true);
   expect(load).toHaveBeenCalledTimes(120);
+  expect(result).toMatchObject({
+    page: { status: 'active', nextCursor: '881' },
+    missingCacheOverlap: true,
+  });
   expect(result.page.status === 'active' && result.page.entries.some(item => item.id === '1')).toBe(false);
   load.mockReset().mockResolvedValue(page([5], 'a'));
   await expect(loadHistoryHead(deps, account, [entry(1)], () => true)).rejects.toThrow('repeated-cursor');

@@ -95,6 +95,7 @@ export function ActivityScreen({
   const currentState = useRef<ActivityState>(state);
   const backfill = useRef<{ version: number; stop: boolean } | undefined>(undefined);
   const continuation = useRef<HistoryWindow | undefined>(undefined);
+  const unverifiedTail = useRef<readonly HistoryEntry[] | undefined>(undefined);
   const queuedRevalidation = useRef(false);
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -108,6 +109,7 @@ export function ActivityScreen({
     didScroll.current = false;
     endReachedCursor.current = undefined;
     continuation.current = undefined;
+    unverifiedTail.current = undefined;
     setFilter('all');
     setSearchText('');
     setShowHidden(false);
@@ -148,12 +150,11 @@ export function ActivityScreen({
       setHeadReadPending(mode !== 'revalidate');
 
       const snapshot = mode === 'hydrate' ? readHistoryCacheSnapshotBestEffort(dependencies, account) : undefined;
+      const previousState = currentState.current;
       const cached =
         mode === 'hydrate'
           ? (snapshot?.entries ?? [])
-          : currentState.current.kind === 'ready'
-            ? currentState.current.entries
-            : [];
+          : (unverifiedTail.current ?? (previousState.kind === 'ready' ? previousState.entries : []));
       if (mode === 'hydrate') {
         setState(snapshot ? { kind: 'ready', ...createCachedActivityReadyState(snapshot) } : { kind: 'loading' });
       } else if (mode === 'revalidate') {
@@ -182,17 +183,43 @@ export function ActivityScreen({
 
           switch (page.status) {
             case 'inactive':
+              unverifiedTail.current = undefined;
               clearHistoryCacheBestEffort(dependencies, account);
               setState(current => (current.kind === 'inactive' ? current : { kind: 'inactive' }));
               return;
             case 'unsupported-account':
+              unverifiedTail.current = undefined;
               setState(current => (current.kind === 'unsupported-account' ? current : { kind: 'unsupported-account' }));
               return;
             case 'active': {
+              const previous = currentState.current;
+              const hadUnverifiedTail = unverifiedTail.current !== undefined;
+              if (window.missingCacheOverlap || (hadUnverifiedTail && page.entries.length === 0)) {
+                // Keep the last verified anchor for retries, even when the new rows now lead the displayed list.
+                unverifiedTail.current = cached;
+                continuation.current = undefined;
+                const entries = mergeHistoryEntries(
+                  page.entries,
+                  !hadUnverifiedTail || previous.kind !== 'ready' ? cached : previous.entries,
+                );
+                setState({
+                  kind: 'ready',
+                  ...createActivityReadyState(
+                    { entries },
+                    snapshot?.lastSuccessfulHorizonUpdateAt ??
+                      (previous.kind === 'ready' ? previous.lastSuccessfulHorizonUpdateAt : undefined),
+                  ),
+                  source: mode === 'hydrate' ? 'cache' : previous.kind === 'ready' ? previous.source : 'online',
+                  stale: true,
+                  refreshFailed: true,
+                });
+                return;
+              }
+              unverifiedTail.current = undefined;
               const updatedAt = dependencies.now();
               cacheHistoryOnlineEntriesBestEffort(dependencies, account, page.entries, updatedAt);
-              const previous = currentState.current;
               const connectedOnlineTail =
+                !hadUnverifiedTail &&
                 mode !== 'hydrate' &&
                 previous.kind === 'ready' &&
                 previous.source === 'online' &&
