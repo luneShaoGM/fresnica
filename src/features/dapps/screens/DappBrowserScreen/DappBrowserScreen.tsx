@@ -876,6 +876,7 @@ export function DappBrowserScreen({
         return;
       }
       if (signed.status === 'passphrase-required') {
+        setSignError(true);
         setPendingSign({ ...request, passphraseRequired: true });
         return;
       }
@@ -1424,6 +1425,7 @@ export function DappBrowserScreen({
         ) : null}
         {pendingMessage ? (
           <DappSignSheet
+            reviewRevision={pendingMessage.generation}
             key={pendingMessage.generation}
             message={pendingMessage.message}
             expiresAt={pendingMessage.target.expiresAt}
@@ -1487,6 +1489,7 @@ export function DappBrowserScreen({
         ) : null}
         {pendingSign ? (
           <DappSignSheet
+            reviewRevision={pendingSign.generation}
             {...(pendingSign.authorization
               ? { authorizationIntent: pendingSign.authorization.intent }
               : { intent: pendingSign.intent })}

@@ -780,6 +780,8 @@
   "dapps.sign.asset": "資產",
   "dapps.sign.issuer": "發行方",
   "dapps.sign.confirm": "簽名",
+  "dapps.sign.backToReview": "回到審核",
+  "dapps.sign.signing": "正在簽署…",
   "dapps.sign.reject": "拒絕",
   "dapps.sign.retryError": "簽名失敗。請檢查授權後重試，或拒絕本次請求。",
   "node.read.checking": "正在檢查節點網路…",
