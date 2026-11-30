@@ -25,6 +25,7 @@ import type { DappNetworkNavigation } from './dappNetworkResume';
 import { DAppsStackNavigator } from './DAppsStackNavigator';
 import { createDappMessageSigner } from '../../capabilities/dapp-interaction/dappMessageSigner';
 import { createDappAssetRequest } from './createDappAssetRequest';
+import { createDappAuthorizationSigner } from './createDappAuthorizationSigner';
 import { createDappTransactionSigner } from './createDappTransactionSigner';
 import type { DappPublicSelection } from '../../capabilities/dapp-interaction/freighterSession';
 import { HomeStackNavigator } from './HomeStackNavigator';
@@ -308,6 +309,10 @@ function MainTabsWithSelection({
       }),
     [services.send, services.onboarding.repository],
   );
+  const dappAuthorizationSigner = useMemo(
+    () => createDappAuthorizationSigner(services.send.sdk, services.onboarding.repository),
+    [services.send.sdk, services.onboarding.repository],
+  );
   const dappMessageSigner = useMemo(
     () => createDappMessageSigner(services.send.sdk, services.onboarding.repository),
     [services.send.sdk, services.onboarding.repository],
@@ -347,6 +352,7 @@ function MainTabsWithSelection({
         subscribeSelection={swapSelectionStore.subscribe}
         signTransaction={dappSigner}
         signMessage={dappMessageSigner}
+        signAuthorization={dappAuthorizationSigner}
         addAsset={addDappAsset}
         trackContract={trackDappContract}
         permissions={services.dappPermissions}
@@ -366,6 +372,7 @@ function MainTabsWithSelection({
       swapSelectionStore,
       dappSigner,
       dappMessageSigner,
+      dappAuthorizationSigner,
       addDappAsset,
       trackDappContract,
       services.dappPermissions,

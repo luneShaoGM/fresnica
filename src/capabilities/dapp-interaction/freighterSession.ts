@@ -23,6 +23,7 @@ type BridgeRequest = Readonly<{
   networkPassphrase?: string;
   network?: string;
   transactionXdr?: string;
+  entryXdr?: string;
   contractId?: string;
   issuer?: string;
   assetCode?: string;
@@ -52,6 +53,8 @@ export type BridgeResponse = Readonly<{
   signedTransaction?: string;
   contractId?: string;
   signedBlob?: string;
+  signedAuthEntry?: string;
+  signature?: string;
   signerAddress?: string;
   error?: string;
   apiError?: Readonly<{ code: number; apiCode: number; message: string }>;
@@ -75,6 +78,7 @@ export type BridgeDecision =
       networkPassphrase: string;
       accountAddress: string;
     }>
+  | Readonly<{ kind: 'sign-authorization'; origin: string; preimage: string }>
   | Readonly<{ kind: 'track-contract'; origin: string; contractId: string }>
   | Readonly<{ kind: 'add-asset'; origin: string; contractId?: string; code: string; issuer: string }>
   | Readonly<{ kind: 'sign-message'; origin: string; message: string; encoding: 'base64' | 'hex' }>
@@ -87,12 +91,14 @@ export type DappSignCompletion =
       error:
         | 'invalid-transaction'
         | 'invalid-message'
+        | 'invalid-authorization'
         | 'unsupported-signer'
         | 'request-expired'
         | 'asset-failed'
         | 'submission-uncertain';
     }>
   | Readonly<{ status: 'asset-added'; contractId: string }>
+  | Readonly<{ status: 'authorization-signed'; signature: string; signerAddress: string }>
   | Readonly<{ status: 'message-signed'; signedBlob: string; signerAddress: string }>
   | Readonly<{ status: 'signed'; signedTransaction: string; signerAddress: string }>;
 
@@ -152,7 +158,7 @@ function isRequest(value: unknown): value is BridgeRequest {
       field.length === 0
     )
       return false;
-    if (key === 'transactionXdr' && !isPaddedBase64(field)) return false;
+    if ((key === 'transactionXdr' || key === 'entryXdr') && !isPaddedBase64(field)) return false;
   }
   if (record.type === 'SUBMIT_TRANSACTION' && typeof record.transactionXdr !== 'string') return false;
   if (
@@ -204,7 +210,7 @@ function fieldLimit(type: string, key: string): number | undefined {
     if (key === 'apiVersion') return 32;
   }
   if (type === 'SUBMIT_AUTH_ENTRY') {
-    if (key === 'entryXdr') return MAX_TRANSACTION_XDR_LENGTH;
+    if (key === 'entryXdr') return 16_384;
     if (key === 'apiVersion') return 32;
   }
   return undefined;
@@ -282,6 +288,7 @@ export function createFreighterSession(
   let pendingSign:
     | Readonly<{ messageId: string | number; transactionXdrBase64: string; accountAddress: string }>
     | Readonly<{ messageId: string | number; asset: true }>
+    | Readonly<{ messageId: string | number; authorization: true; accountAddress: string }>
     | Readonly<{ messageId: string | number; encoding: 'base64' | 'hex'; accountAddress: string }>
     | undefined;
   let closed = false;
@@ -471,6 +478,25 @@ export function createFreighterSession(
         return reviewTransaction(json);
       case 'SUBMIT_BLOB':
         return reviewMessage(json);
+      case 'SUBMIT_AUTH_ENTRY': {
+        if (!/^[1-9]\d{0,5}\.\d{1,6}\.\d{1,6}$/.test(json.apiVersion ?? '')) {
+          return response(json, { error: 'unsupported' });
+        }
+        if (initial.networkId !== 'stellar-testnet' && initial.networkId !== 'stellar-mainnet') {
+          return response(json, { error: 'unsupported-network' });
+        }
+        if (!connected()) return response(json, { error: 'not-authorized' });
+        if (pendingSign) return response(json, { error: 'sign-pending' });
+        if (json.networkPassphrase !== undefined && json.networkPassphrase !== initial.networkPassphrase) {
+          return response(json, { error: 'wrong-network' });
+        }
+        if ([json.address, json.accountToSign].some(address => address !== undefined && address !== initial.address)) {
+          return response(json, { error: 'wrong-account' });
+        }
+        if (!json.entryXdr) return DROP;
+        pendingSign = { authorization: true, messageId: json.messageId, accountAddress: initial.address };
+        return { kind: 'sign-authorization', origin: documentOrigin, preimage: json.entryXdr };
+      }
       default:
         return response(json, { error: 'unsupported' });
     }
@@ -598,6 +624,20 @@ export function createFreighterSession(
             ...freighterError('invalid-message'),
           };
     }
+    if ('authorization' in request) {
+      const valid =
+        connected() &&
+        result.status === 'authorization-signed' &&
+        result.signerAddress === request.accountAddress &&
+        /^[A-Za-z0-9+/]{85}[AQgw]==$/.test(result.signature);
+      return {
+        source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE',
+        messagedId: request.messageId,
+        ...(valid
+          ? { signedAuthEntry: result.signature, signature: result.signature, signerAddress: result.signerAddress }
+          : freighterError('invalid-authorization')),
+      };
+    }
     if ('asset' in request) {
       return connected() && result.status === 'asset-added'
         ? { source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE', messagedId: request.messageId, contractId: result.contractId }
@@ -666,6 +706,8 @@ export function createFreighterSession(
     revoke,
     isLive: () => !closed && live(),
     hasPendingMessage: () => pendingSign !== undefined && 'encoding' in pendingSign,
+    canSignAuthorization: () =>
+      !closed && live() && connected() && pendingSign !== undefined && 'authorization' in pendingSign,
     canSignMessage: () => !closed && live() && connected() && pendingSign !== undefined && 'encoding' in pendingSign,
   });
 }

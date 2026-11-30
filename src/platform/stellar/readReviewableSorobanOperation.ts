@@ -1,4 +1,4 @@
-import { Address, Asset, StrKey, xdr } from '@stellar/stellar-sdk';
+import { Address, Asset, Networks, StrKey, xdr } from '@stellar/stellar-sdk';
 
 import type { DappSorobanIntent } from '../../capabilities/dapp-interaction/dappTransactionIntent';
 
@@ -98,7 +98,12 @@ export function readReviewableSorobanOperation(
     });
   }
 
-  if (contract !== BLEND_TESTNET_V21_POOL || method !== 'submit' || root.subInvocations.length !== 1) {
+  if (
+    networkPassphrase !== Networks.TESTNET ||
+    contract !== BLEND_TESTNET_V21_POOL ||
+    method !== 'submit' ||
+    root.subInvocations.length !== 1
+  ) {
     return undefined;
   }
   const [from, spender, to, requests] = call.args;

@@ -590,6 +590,7 @@ function SmokeApp() {
         'applyEd25519Signature',
         'signMessageWithSystemAuth',
         'signMessageWithPasscode',
+        'signSorobanAuthorizationXdrWithPasscode',
       ];
       const missingMethods = requiredMethods.filter(method => typeof core[method] !== 'function');
       if (missingMethods.length > 0) {

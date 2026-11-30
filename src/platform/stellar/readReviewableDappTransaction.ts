@@ -54,7 +54,7 @@ export function readReviewableDappTransaction(
       if (soroban) {
         const expires = Number(transaction.timeBounds?.maxTime);
         if (
-          networkPassphrase !== Networks.TESTNET ||
+          (networkPassphrase !== Networks.TESTNET && networkPassphrase !== Networks.PUBLIC) ||
           transaction.operations.length !== 1 ||
           operation.source !== undefined ||
           memo.type !== 'none' ||

@@ -9,20 +9,22 @@ describe('Fresnica adapter compatibility', () => {
     schemaVersion: 1,
     framework: 'react-native',
     frameworkVersion: '0.87.0',
-    adapterSourceVersion: '0.3.0',
-    fresnicaNativeSdkVersion: '0.3.1',
-    nativeBindingApiVersion: 3,
+    adapterSourceVersion: '0.4.0',
+    fresnicaNativeSdkVersion: '0.4.0',
+    nativeBindingApiVersion: 4,
     jsModuleName: 'FresnicaCore',
+    protectedSoftwareTransactionSigningContract: 'fresnica-protected-software-transaction-signing-v1',
+    protectedSorobanAuthorizationSigningContract: 'fresnica-protected-soroban-authorization-signing-v1',
   } as const;
 
   it('records every separately versioned Mobile consumer contract', () => {
     expect(FRESNICA_SDK_COMPATIBILITY).toEqual({
-      nativeSdkVersion: '0.3.1',
-      nativeBindingApiVersion: 3,
+      nativeSdkVersion: '0.4.0',
+      nativeBindingApiVersion: 4,
       universalSdkApiVersion: 5,
       coreClientApiVersion: 5,
-      adapterSourceVersion: '0.3.0',
-      adapterSourceRevision: 'c5eae08e84b197d534a05f02ae1a230a1e245f28',
+      adapterSourceVersion: '0.4.0',
+      adapterSourceRevision: '5a48aa56c0119cf75175f07bc533380e014aa749',
       reactNativeVersion: '0.87.0',
     });
     expect(Object.isFrozen(FRESNICA_SDK_COMPATIBILITY)).toBe(true);
@@ -43,6 +45,8 @@ describe('Fresnica adapter compatibility', () => {
     ['fresnicaNativeSdkVersion', '0.2.0'],
     ['nativeBindingApiVersion', 2],
     ['jsModuleName', 'OtherModule'],
+    ['protectedSoftwareTransactionSigningContract', 'unknown'],
+    ['protectedSorobanAuthorizationSigningContract', 'unknown'],
   ] as const)('rejects a %s mismatch', (field, value) => {
     const result = validateAdapterManifest({
       ...validManifest,

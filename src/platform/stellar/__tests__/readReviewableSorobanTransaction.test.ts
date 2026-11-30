@@ -78,6 +78,27 @@ describe('reviewed Soroban DApp transaction envelopes', () => {
     ]);
   });
 
+  it.each([Asset.native(), new Asset('USD', issuer)])(
+    'reviews a canonical Mainnet SAC and refuses it on Testnet',
+    asset => {
+      const contract = asset.contractId(Networks.PUBLIC);
+      const { envelope, footprint } = transferFixture(contract, recipient);
+      if (!asset.isNative()) footprint.readWrite.push(trustline(asset, source));
+      const raw = envelope.toXdr('base64');
+      expect(readReviewableDappTransaction(raw, Networks.PUBLIC, source)?.operations).toEqual([
+        {
+          type: 'soroban-transfer',
+          contract,
+          destination: recipient,
+          amount: '0.2500000',
+          assetCode: asset.getCode(),
+          ...(!asset.isNative() ? { assetIssuer: issuer } : {}),
+        },
+      ]);
+      expect(readReviewableDappTransaction(raw, Networks.TESTNET, source)).toBeUndefined();
+    },
+  );
+
   it.each([
     ['USD', source],
     ['LONGTOKEN12', recipient],
@@ -140,7 +161,7 @@ describe('reviewed Soroban DApp transaction envelopes', () => {
     expect(readReviewableDappTransaction(envelope.toXdr('base64'), Networks.TESTNET, source)).toBeUndefined();
   });
 
-  it('rejects unsupported networks and expired envelopes before presenting a review', () => {
+  it('keeps Blend Testnet-only and rejects expired envelopes before presenting a review', () => {
     expect(readReviewableDappTransaction(captured, Networks.PUBLIC, source)).toBeUndefined();
     jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-29T00:00:00Z'));
     expect(readReviewableDappTransaction(captured, Networks.TESTNET, source)).toBeUndefined();
