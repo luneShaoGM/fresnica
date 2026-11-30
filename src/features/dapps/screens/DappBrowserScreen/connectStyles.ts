@@ -44,6 +44,14 @@ export function createConnectSheetStyles(theme: AppTheme) {
     },
     cardLabel: { ...theme.typography.caption, color: theme.colors.textSecondary, maxWidth: '40%', flexShrink: 1 },
     cardValue: { ...theme.typography.label, color: theme.colors.textPrimary, flexShrink: 1 },
+    memoWarning: {
+      gap: theme.spacing.xs,
+      borderColor: theme.colors.negativeStrong,
+      borderWidth: 1,
+      borderRadius: theme.radii.md,
+      padding: theme.spacing.sm,
+    },
+    memoWarningText: { ...theme.typography.label, color: theme.colors.negativeStrong },
     passphraseInput: {
       minHeight: 48,
       borderColor: theme.colors.border,

@@ -10,6 +10,8 @@ export type DappRecentHistory = Readonly<{
   getSnapshot: () => DappRecentSnapshot;
   subscribe: (listener: () => void) => () => void;
   record: (url: string) => void;
+  remove: (origin: string) => void;
+  clear: () => void;
   retry: () => void;
   close: () => void;
 }>;
@@ -47,6 +49,15 @@ export function createDappRecentHistory(repository: DappRecentRepository, networ
       publish(state.origins, true);
     }
   };
+  const save = (origins: readonly string[]) => {
+    try {
+      repository.replace(networkId, origins);
+      publish(origins, false);
+    } catch {
+      // A failed write cannot change the saved history shown to the user.
+      publish(state.origins, true);
+    }
+  };
   retry();
   return {
     getSnapshot: () => state,
@@ -62,13 +73,15 @@ export function createDappRecentHistory(repository: DappRecentRepository, networ
       if (state.unavailable) retry();
       if (state.unavailable) return;
       const origins = [origin, ...state.origins.filter(item => item !== origin)].slice(0, DAPP_RECENT_LIMIT);
-      try {
-        repository.replace(networkId, origins);
-        publish(origins, false);
-      } catch {
-        // A successful browser handoff stays successful when history cannot save.
-        publish(state.origins, true);
-      }
+      save(origins);
+    },
+    remove: origin => {
+      if (closed || state.unavailable || !state.origins.includes(origin)) return;
+      save(state.origins.filter(item => item !== origin));
+    },
+    clear: () => {
+      if (closed || state.unavailable || state.origins.length === 0) return;
+      save([]);
     },
     retry,
     close: () => {

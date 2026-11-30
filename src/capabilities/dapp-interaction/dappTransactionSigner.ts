@@ -1,9 +1,10 @@
-import type { DappTransactionIntent } from './dappTransactionIntent';
+import type { DappMemoCheck, DappTransactionIntent } from './dappTransactionIntent';
 
 export type DappTransactionSignResult =
   | Readonly<{ status: 'ready'; intent: DappTransactionIntent }>
   | Readonly<{ status: 'signed'; signedTransaction: string; signerAddress: string }>
   | Readonly<{ status: 'passphrase-required' }>
+  | Readonly<{ status: 'memo-review-required'; memoCheck: DappMemoCheck }>
   | Readonly<{ status: 'invalid' }>
   | Readonly<{ status: 'unsupported-signer' }>;
 
@@ -22,6 +23,7 @@ export type DappTransactionSigner = (
       | Readonly<{
           phase: 'sign';
           reviewedHash: string;
+          reviewedMemoCheck?: DappMemoCheck;
           isCurrent: () => boolean;
           appPassphrase?: string;
         }>

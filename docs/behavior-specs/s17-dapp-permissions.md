@@ -30,3 +30,7 @@ Status: **unmerged stacked candidate** on PR #130, which is based on PR #128. Tr
 - Focused JS/unit: grant scopes, rejected origins, duplicate grant, write/read failure, closed store, event-driven revocation and stale browser callbacks, Settings network scoping.
 - Realm integration: actual wallet v7→v8 migration, persistence across reopen, precise revoke, unaffected account and other network rows.
 - Deferred native acceptance: Settings list/scroll/a11y, consent prompt, network/account switching, app relaunch and real in-WebView authorization on iOS. Android native browser activation requires a separate POST/redirect-safe ingress solution and real network capture. No claim of completed S17 L4 acceptance.
+
+## Recent management (S15)
+
+The dApps Recent tab can delete one saved origin immediately or clear the current network's history after confirmation, including while offline. Persist the result atomically in the existing history row; on failure retain the prior history and offer the existing retry. Dismiss a pending clear when the user leaves the tab, screen, or active network. Recent management does not change wallet permissions, the public catalog, or another network.

@@ -183,6 +183,8 @@ type NodeProps = Readonly<{
   onAllowOnce?: () => void;
   onAllowAlways?: () => void;
   onConfirm?: (passphrase: string) => void;
+  onAcknowledgeMemo?: () => void;
+  memoAcknowledged?: boolean;
   onReject?: () => void;
   source?: string;
   fee?: string;
@@ -768,6 +770,87 @@ describe('S15 browser product bridge is real but explicitly consent-gated', () =
       expect.objectContaining({ signedTransaction: 'BBBB', signerAddress: 'GSOURCE', messagedId: 4 }),
       { replyId: '74f3db5b-10b8-4abd-8198-cfc869980742' },
     );
+  });
+
+  it('requires exact acknowledgement after each late Memo warning before any further signing', async () => {
+    const origin = 'https://demo.example.org/start';
+    const replyId = '74f3db5b-10b8-4abd-8198-cfc869980742';
+    const firstCheck = { required: [], unchecked: ['GDEST'] };
+    const secondCheck = { required: [], unchecked: ['GOTHER'] };
+    const intent = { hash: 'hash', source: 'GSOURCE', sequence: '7', fee: '100', memo: null, operations: [] };
+    let attempts = 0;
+    const signTransaction = jest.fn<ReturnType<DappTransactionSigner>, Parameters<DappTransactionSigner>>(
+      async input => {
+        if (input.phase === 'inspect') return { status: 'ready', intent };
+        attempts += 1;
+        if (attempts === 1) return { status: 'memo-review-required', memoCheck: firstCheck };
+        if (attempts === 2) return { status: 'memo-review-required', memoCheck: secondCheck };
+        return { status: 'signed', signedTransaction: 'BBBB', signerAddress: input.accountAddress };
+      },
+    );
+    const sheet = () => find(render(true, signTransaction), node => node.type === DappSignSheet);
+    const flush = async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+    const browser = find(render(true, signTransaction), node => node.type === BrowserSurface);
+    refs[1].current = { reply: replies };
+    browser?.props.onMessage?.(request('REQUEST_ACCESS', 2), origin);
+    find(render(true, signTransaction), node => node.type === DappConnectSheet)?.props.onAllowOnce?.();
+    replies.mockClear();
+    browser?.props.onMessage?.(
+      JSON.stringify({
+        source: 'FREIGHTER_EXTERNAL_MSG_REQUEST',
+        token,
+        messageId: 4,
+        type: 'SUBMIT_TRANSACTION',
+        transactionXdr: 'AAAA',
+      }),
+      origin,
+      replyId,
+    );
+    await flush();
+
+    const firstConfirm = sheet()?.props.onConfirm;
+    firstConfirm?.('initial passphrase');
+    await flush();
+    const firstWarning = sheet();
+    expect(firstWarning?.props).toMatchObject({ memoAcknowledged: false, intent: { memoCheck: firstCheck } });
+    firstConfirm?.('stale clean passphrase');
+    firstWarning?.props.onConfirm?.('unacknowledged passphrase');
+    await flush();
+    expect(attempts).toBe(1);
+    expect(replies).not.toHaveBeenCalled();
+
+    firstWarning?.props.onAcknowledgeMemo?.();
+    expect(sheet()?.props.memoAcknowledged).toBe(true);
+    sheet()?.props.onConfirm?.('new passphrase');
+    await flush();
+    expect(signTransaction).toHaveBeenLastCalledWith(expect.objectContaining({ reviewedMemoCheck: firstCheck }));
+
+    const secondWarning = sheet();
+    expect(secondWarning?.props).toMatchObject({ memoAcknowledged: false, intent: { memoCheck: secondCheck } });
+    firstWarning?.props.onAcknowledgeMemo?.();
+    expect(sheet()?.props.memoAcknowledged).toBe(false);
+    secondWarning?.props.onConfirm?.('still unacknowledged');
+    await flush();
+    expect(attempts).toBe(2);
+    expect(replies).not.toHaveBeenCalled();
+
+    secondWarning?.props.onAcknowledgeMemo?.();
+    sheet()?.props.onConfirm?.('final passphrase');
+    await flush();
+    expect(signTransaction).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        reviewedMemoCheck: secondCheck,
+        transactionXdrBase64: 'AAAA',
+        reviewedHash: 'hash',
+      }),
+    );
+    expect(replies).toHaveBeenCalledTimes(1);
+    expect(replies).toHaveBeenCalledWith(expect.objectContaining({ messagedId: 4, signedTransaction: 'BBBB' }), {
+      replyId,
+    });
   });
 
   it.each([1000, 5000])('closes Soroban review at the earlier deadline (native lifetime %i ms)', async lifetime => {
@@ -1740,6 +1823,86 @@ describe('native SEP-53 reply deadline', () => {
 });
 
 describe('Classic dApp transaction review', () => {
+  it('places the explicit Memo acknowledgement ahead of passphrase and confirmation', () => {
+    const onAcknowledgeMemo = jest.fn();
+    const onConfirm = jest.fn();
+    const props = {
+      intent: {
+        hash: 'hash',
+        source: 'GSOURCE',
+        sequence: '7',
+        fee: '100',
+        memo: null,
+        operations: [],
+        memoCheck: { required: [], unchecked: ['GDEST'] },
+      },
+      origin: 'https://demo.example.org',
+      network: 'Testnet',
+      visible: true,
+      passphraseRequired: true,
+      failed: false,
+      onAcknowledgeMemo,
+      onConfirm,
+      onReject: jest.fn(),
+    };
+    const tree = DappSignSheet(props);
+    const leaves = (label: string) => {
+      return (node: React.ReactElement<NodeProps>) =>
+        React.Children.toArray(node.props.children).some(
+          child => React.isValidElement<NodeProps>(child) && child.props.children === label,
+        ) && node.props.onPress !== undefined;
+    };
+    const order: string[] = [];
+    find(tree, node => {
+      if (node.props.children === 'dapps.sign.memoUnchecked') order.push('warning');
+      if (leaves('dapps.sign.acknowledgeMemo')(node)) order.push('acknowledge');
+      if (node.props.label === 'dapps.sign.passphrase') order.push('passphrase');
+      if (leaves('dapps.sign.confirm')(node)) order.push('confirm');
+      return false;
+    });
+    expect(order).toEqual(['warning', 'acknowledge', 'passphrase', 'confirm']);
+    expect(find(tree, node => node.props.label === 'dapps.sign.passphrase')?.props.disabled).toBe(true);
+    const acknowledge = find(tree, leaves('dapps.sign.acknowledgeMemo'));
+    expect(acknowledge?.props.disabled).toBe(false);
+    const sign = find(tree, leaves('dapps.sign.confirm'));
+    expect(sign?.props.disabled).toBe(true);
+    sign?.props.onPress?.();
+    expect(onConfirm).not.toHaveBeenCalled();
+    acknowledge?.props.onPress?.();
+    expect(onAcknowledgeMemo).toHaveBeenCalledTimes(1);
+    const acknowledged = DappSignSheet({ ...props, memoAcknowledged: true });
+    expect(find(acknowledged, leaves('dapps.sign.acknowledgeMemo'))).toBeUndefined();
+    expect(find(acknowledged, node => node.props.label === 'dapps.sign.passphrase')?.props.disabled).toBe(false);
+    expect(find(acknowledged, leaves('dapps.sign.confirm'))?.props.disabled).toBe(true);
+  });
+
+  it.each([true, false])('warns before signing and blocks only known missing Memo (%s)', known => {
+    const tree = DappSignSheet({
+      intent: {
+        hash: 'hash',
+        source: 'GSOURCE',
+        sequence: '7',
+        fee: '100',
+        memo: null,
+        operations: [],
+        memoCheck: known ? { required: ['GDEST'], unchecked: [] } : { required: [], unchecked: ['GDEST'] },
+      },
+      origin: 'https://demo.example.org',
+      network: 'Testnet',
+      visible: true,
+      passphraseRequired: true,
+      failed: false,
+      onConfirm: jest.fn(),
+      onReject: jest.fn(),
+    });
+    expect(
+      find(tree, node => node.props.children === (known ? 'dapps.sign.memoRequired' : 'dapps.sign.memoUnchecked')),
+    ).toBeDefined();
+    expect(find(tree, node => node.props.selectable === true && node.props.children === 'GDEST')).toBeDefined();
+    expect(Boolean(find(tree, node => node.props.children === 'dapps.sign.confirm'))).toBe(!known);
+    expect(find(tree, node => node.props.children === 'dapps.sign.reject')).toBeDefined();
+  });
+
   it.each([
     ['path-payment-strict-send', 'exactSend', 'minimumReceive'],
     ['path-payment-strict-receive', 'maximumSend', 'exactReceive'],

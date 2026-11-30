@@ -1,10 +1,20 @@
 import { createNetworkAccountRepository } from '../../../capabilities/account/createNetworkAccountRepository';
 import { InMemoryAccountSignerRepository } from '../../../platform/persistence/memory/InMemoryAccountSignerRepository';
-import { Account, Asset, Networks, Operation, StrKey, TransactionBuilder } from '@stellar/stellar-sdk';
+import {
+  Account,
+  Asset,
+  Memo,
+  MuxedAccount,
+  Networks,
+  Operation,
+  StrKey,
+  TransactionBuilder,
+} from '@stellar/stellar-sdk';
 
 import type { AccountRecord } from '../../../capabilities/account/types';
 import type { AccountSignerRepository } from '../../../capabilities/account/AccountSignerRepository';
 import type { FresnicaSdkPort } from '../../../capabilities/ports/FresnicaSdkPort';
+import type { LoadDappMemoAccount } from '../../../capabilities/dapp-interaction/checkDappPaymentMemo';
 import type { SignerRecord } from '../../../capabilities/signer/types';
 import { createDappTransactionSigner } from '../createDappTransactionSigner';
 
@@ -33,6 +43,8 @@ const signer: SignerRecord = {
   updatedAt: account.updatedAt,
 };
 
+const loadNoMemoAccount: LoadDappMemoAccount = async address => ({ status: 'inactive', address });
+
 function envelope(): string {
   return new TransactionBuilder(new Account(address, '7'), { fee: '100', networkPassphrase })
     .addOperation(Operation.payment({ destination, asset: Asset.native(), amount: '2' }))
@@ -42,6 +54,139 @@ function envelope(): string {
 }
 
 describe('createDappTransactionSigner', () => {
+  it('checks exact Classic destinations once, skips muxed recipients, and refuses a known missing Memo', async () => {
+    const other = StrKey.encodeEd25519PublicKey(new Uint8Array(32).fill(7));
+    const loadMemoAccount = jest.fn<ReturnType<LoadDappMemoAccount>, Parameters<LoadDappMemoAccount>>(async address => {
+      if (address === other) throw new Error('Horizon offline');
+      return {
+        status: 'active',
+        account: {
+          address,
+          subentryCount: 0,
+          numSponsoring: 0,
+          numSponsored: 0,
+          memoRequired: true,
+          flags: { authRequired: false, authClawbackEnabled: false },
+          balances: [],
+        },
+      };
+    });
+    const signWithPassphrase = jest.fn().mockResolvedValue('signed-envelope');
+    const sign = createDappTransactionSigner({
+      sdk: { signWithPassphrase } as unknown as FresnicaSdkPort,
+      repository: {
+        getAccount: () => account,
+        listSignersForAccount: () => [signer],
+      } as unknown as AccountSignerRepository,
+      loadMemoAccount,
+    });
+    const makeEnvelope = (memo?: string) => {
+      const tx = new TransactionBuilder(new Account(address, '7'), { fee: '100', networkPassphrase });
+      for (const recipient of [
+        destination,
+        destination,
+        other,
+        new MuxedAccount(new Account(destination, '0'), '17').accountId(),
+      ]) {
+        tx.addOperation(Operation.payment({ destination: recipient, asset: Asset.native(), amount: '2' }));
+      }
+      if (memo !== undefined) tx.addMemo(Memo.text(memo));
+      return tx.setTimeout(30).build().toXDR();
+    };
+    const input = {
+      accountId: account.id,
+      accountAddress: address,
+      networkId: account.networkId,
+      networkPassphrase,
+      transactionXdrBase64: makeEnvelope(),
+    };
+    const review = await sign({ ...input, phase: 'inspect' });
+    expect(review).toMatchObject({
+      status: 'ready',
+      intent: { memo: null, memoCheck: { required: [destination], unchecked: [other] } },
+    });
+    expect(loadMemoAccount.mock.calls).toEqual([[destination], [other]]);
+    if (review.status !== 'ready') throw new Error('review missing');
+    await expect(
+      sign({
+        ...input,
+        phase: 'sign',
+        reviewedHash: review.intent.hash,
+        isCurrent: () => true,
+        appPassphrase: 'passphrase',
+      }),
+    ).resolves.toEqual({ status: 'memo-review-required', memoCheck: { required: [destination], unchecked: [other] } });
+    expect(signWithPassphrase).not.toHaveBeenCalled();
+    loadMemoAccount.mockClear();
+    const transactionXdrBase64 = makeEnvelope('  入金 café #42 ');
+    const withMemo = await sign({ ...input, transactionXdrBase64, phase: 'inspect' });
+    expect(withMemo).toMatchObject({ status: 'ready', intent: { memo: '  入金 café #42 ' } });
+    if (withMemo.status !== 'ready') throw new Error('review missing');
+    await expect(
+      sign({
+        ...input,
+        transactionXdrBase64,
+        phase: 'sign',
+        reviewedHash: withMemo.intent.hash,
+        isCurrent: () => true,
+        appPassphrase: 'passphrase',
+      }),
+    ).resolves.toMatchObject({ status: 'signed' });
+    expect(signWithPassphrase).toHaveBeenCalledWith(expect.objectContaining({ transactionXdrBase64 }));
+    expect(loadMemoAccount).not.toHaveBeenCalled();
+  });
+
+  it('shows an unchecked destination after a bounded lookup and requires a new review if the lookup fails at signing', async () => {
+    jest.useFakeTimers();
+    try {
+      const loadMemoAccount = jest.fn(loadNoMemoAccount);
+      const signWithPassphrase = jest.fn().mockResolvedValue('signed-envelope');
+      const sign = createDappTransactionSigner({
+        sdk: { signWithPassphrase } as unknown as FresnicaSdkPort,
+        repository: {
+          getAccount: () => account,
+          listSignersForAccount: () => [signer],
+        } as unknown as AccountSignerRepository,
+        loadMemoAccount,
+      });
+      const input = {
+        accountId: account.id,
+        accountAddress: address,
+        networkId: account.networkId,
+        networkPassphrase,
+        transactionXdrBase64: envelope(),
+      };
+      const review = await sign({ ...input, phase: 'inspect' });
+      if (review.status !== 'ready') throw new Error('review missing');
+      expect(review.intent.memoCheck).toBeUndefined();
+      const approval = {
+        ...input,
+        phase: 'sign' as const,
+        reviewedHash: review.intent.hash,
+        isCurrent: () => true,
+        appPassphrase: 'app passphrase',
+      };
+      loadMemoAccount.mockImplementationOnce(() => new Promise(() => {}));
+      const result = sign(approval);
+      await jest.advanceTimersByTimeAsync(4_000);
+      const memoCheck = { required: [], unchecked: [destination] };
+      await expect(result).resolves.toEqual({ status: 'memo-review-required', memoCheck });
+      expect(signWithPassphrase).not.toHaveBeenCalled();
+      loadMemoAccount.mockRejectedValueOnce(new Error('offline'));
+      await expect(sign({ ...approval, reviewedMemoCheck: memoCheck })).resolves.toMatchObject({ status: 'signed' });
+
+      loadMemoAccount.mockImplementationOnce(() => new Promise(() => {}));
+      let current = true;
+      const stale = sign({ ...approval, isCurrent: () => current, reviewedMemoCheck: memoCheck });
+      current = false;
+      await jest.advanceTimersByTimeAsync(4_000);
+      await expect(stale).resolves.toEqual({ status: 'invalid' });
+      expect(signWithPassphrase).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it.each([true, false])(
     'reviews Classic path payment bounds and signs unchanged XDR (strict send: %s)',
     async strictSend => {
@@ -68,6 +213,7 @@ describe('createDappTransactionSigner', () => {
       const transactionXdrBase64 = build([payment]);
       const signWithPassphrase = jest.fn().mockResolvedValue('signed-envelope');
       const sign = createDappTransactionSigner({
+        loadMemoAccount: loadNoMemoAccount,
         sdk: { signWithPassphrase } as unknown as FresnicaSdkPort,
         repository: {
           getAccount: () => account,
@@ -136,6 +282,7 @@ describe('createDappTransactionSigner', () => {
     });
     const sdk = { hasSignerSystemAuth: jest.fn() } as unknown as FresnicaSdkPort;
     const sign = createDappTransactionSigner({
+      loadMemoAccount: loadNoMemoAccount,
       sdk,
       repository: createNetworkAccountRepository(records, 'stellar-testnet'),
     });
@@ -164,7 +311,7 @@ describe('createDappTransactionSigner', () => {
       getAccount: () => account,
       listSignersForAccount: () => [signer],
     } as unknown as AccountSignerRepository;
-    const sign = createDappTransactionSigner({ sdk, repository });
+    const sign = createDappTransactionSigner({ sdk, repository, loadMemoAccount: loadNoMemoAccount });
     const input = {
       accountId: account.id,
       accountAddress: address,
@@ -205,7 +352,7 @@ describe('createDappTransactionSigner', () => {
       getAccount: () => account,
       listSignersForAccount: () => [signer],
     } as unknown as AccountSignerRepository;
-    const sign = createDappTransactionSigner({ sdk, repository });
+    const sign = createDappTransactionSigner({ sdk, repository, loadMemoAccount: loadNoMemoAccount });
     const first = envelope();
     const inspected = await sign({
       phase: 'inspect',
@@ -251,7 +398,7 @@ describe('createDappTransactionSigner', () => {
       getAccount: () => account,
       listSignersForAccount: () => [signer],
     } as unknown as AccountSignerRepository;
-    const sign = createDappTransactionSigner({ sdk, repository });
+    const sign = createDappTransactionSigner({ sdk, repository, loadMemoAccount: loadNoMemoAccount });
 
     await expect(
       sign({
@@ -272,7 +419,7 @@ describe('createDappTransactionSigner', () => {
       getAccount: () => account,
       listSignersForAccount: () => [signer],
     } as unknown as AccountSignerRepository;
-    const sign = createDappTransactionSigner({ sdk, repository });
+    const sign = createDappTransactionSigner({ sdk, repository, loadMemoAccount: loadNoMemoAccount });
     const builder = () => new TransactionBuilder(new Account(address, '7'), { fee: '100', networkPassphrase });
     const inspection = (transactionXdrBase64: string) =>
       sign({

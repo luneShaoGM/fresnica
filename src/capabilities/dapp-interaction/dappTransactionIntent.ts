@@ -35,12 +35,18 @@ export type DappOperationIntent =
   | Readonly<{ type: 'create-account'; destination: string; amount: string; assetCode: 'XLM'; assetIssuer?: never }>
   | Readonly<{ type: 'change-trust'; assetCode: string; assetIssuer: string; limit: string }>;
 
+export type DappMemoCheck = Readonly<{
+  required: readonly string[];
+  unchecked: readonly string[];
+}>;
+
 export type DappTransactionIntent = Readonly<{
   hash: string;
   source: string;
   sequence: string;
   fee: string;
   memo: string | null;
+  memoCheck?: DappMemoCheck;
   timeBounds?: Readonly<{ minTime: string; maxTime: string }>;
   operations: readonly DappOperationIntent[];
 }>;

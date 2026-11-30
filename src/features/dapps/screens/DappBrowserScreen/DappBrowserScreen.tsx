@@ -74,6 +74,7 @@ type PendingSignature = Readonly<{
   transactionXdrBase64: string;
   origin: string;
   intent: DappTransactionIntent;
+  acknowledgedMemoCheck?: DappTransactionIntent['memoCheck'];
   target?: DappMessageReplyTarget;
   reviewExpiresAt?: number;
   asset?: ReviewedDappAsset;
@@ -658,10 +659,35 @@ export function DappBrowserScreen({
     if (result) reply(result, request.target);
   };
 
+  const acknowledgeMemo = (request: PendingSignature) => {
+    const memoCheck = request.intent.memoCheck;
+    if (
+      !memoCheck?.unchecked.length ||
+      memoCheck.required.length ||
+      signing.current ||
+      originChanging.current ||
+      !currentSession() ||
+      request.generation !== signGeneration.current ||
+      request.documentEpoch !== documentEpoch.current ||
+      !request.target ||
+      transactionTarget.current !== request.target ||
+      transactionExpired(request.target, request.reviewExpiresAt)
+    )
+      return;
+    setPendingSign(latest => (latest === request ? { ...latest, acknowledgedMemoCheck: memoCheck } : latest));
+  };
+
   const confirmSignature = async (appPassphrase: string) => {
     if (!current || !pendingSign || signing.current || !currentSession()) return;
     const request = pendingSign;
-    if (request.documentEpoch !== documentEpoch.current) return;
+    const memoCheck = request.intent.memoCheck;
+    if (
+      request.documentEpoch !== documentEpoch.current ||
+      request.generation !== signGeneration.current ||
+      memoCheck?.required.length ||
+      (memoCheck?.unchecked.length && request.acknowledgedMemoCheck !== memoCheck)
+    )
+      return;
     if (request.target && transactionExpired(request.target, request.reviewExpiresAt)) {
       expireTransaction(request.target);
       return;
@@ -711,10 +737,21 @@ export function DappBrowserScreen({
         networkPassphrase: current.selection.networkPassphrase,
         transactionXdrBase64: request.transactionXdrBase64,
         reviewedHash: request.intent.hash,
+        reviewedMemoCheck: request.acknowledgedMemoCheck,
         isCurrent,
         appPassphrase,
       });
       if (!isCurrent()) return;
+      if (signed.status === 'memo-review-required') {
+        signGeneration.current += 1;
+        setPendingSign({
+          ...request,
+          generation: signGeneration.current,
+          acknowledgedMemoCheck: undefined,
+          intent: { ...request.intent, memoCheck: signed.memoCheck },
+        });
+        return;
+      }
       if (signed.status === 'passphrase-required') {
         setPendingSign({ ...request, passphraseRequired: true });
         return;
@@ -1310,6 +1347,11 @@ export function DappBrowserScreen({
         {pendingSign ? (
           <DappSignSheet
             intent={pendingSign.intent}
+            memoAcknowledged={
+              pendingSign.acknowledgedMemoCheck !== undefined &&
+              pendingSign.acknowledgedMemoCheck === pendingSign.intent.memoCheck
+            }
+            onAcknowledgeMemo={() => acknowledgeMemo(pendingSign)}
             submitsAsset={pendingSign.asset !== undefined}
             network={networkLabel(current.selection.networkId)}
             expiresAt={pendingSign.reviewExpiresAt ?? pendingSign.target?.expiresAt}

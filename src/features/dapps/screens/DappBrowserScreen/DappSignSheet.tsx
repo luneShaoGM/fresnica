@@ -26,6 +26,8 @@ type Props = Readonly<{
   network: string;
   expiresAt?: number;
   onExpired?: () => void;
+  memoAcknowledged?: boolean;
+  onAcknowledgeMemo?: () => void;
   onConfirm: (appPassphrase: string) => void;
   onReject: () => void;
 }> &
@@ -41,6 +43,10 @@ export function DappSignSheet(props: Props) {
   const styles = useThemedStyles(createConnectSheetStyles);
   const secureInput = useRef<SwapPassphraseInputHandle>(null);
   const [hasPassphrase, setHasPassphrase] = useState(false);
+  const memoCheck = intent?.memoCheck;
+  const memoRequired = Boolean(memoCheck?.required.length);
+  const needsMemoAcknowledgement =
+    !memoRequired && Boolean(memoCheck?.unchecked.length) && props.memoAcknowledged !== true;
   const expired = expiresAt !== undefined && Date.now() >= expiresAt;
   const confirm = () => {
     // A delayed press must not consume a passphrase for an expired native callback.
@@ -49,7 +55,7 @@ export function DappSignSheet(props: Props) {
       onExpired?.();
       return;
     }
-    if (busy || (passphraseRequired && !hasPassphrase)) return;
+    if (memoRequired || needsMemoAcknowledgement || busy || (passphraseRequired && !hasPassphrase)) return;
     onConfirm(secureInput.current?.consume() ?? '');
   };
   const reject = () => {
@@ -211,28 +217,73 @@ export function DappSignSheet(props: Props) {
             </View>
           </>
         )}
-        <SwapPassphraseInput
-          ref={secureInput}
-          disabled={!passphraseRequired || busy === true || expired}
-          hint={t('dapps.sign.passphraseRequired')}
-          label={t('dapps.sign.passphrase')}
-          onPresenceChange={setHasPassphrase}
-          style={styles.passphraseInput}
-        />
-        {passphraseRequired ? <Text style={styles.hint}>{t('dapps.sign.passphraseRequired')}</Text> : null}
+        {memoCheck ? (
+          <View style={styles.memoWarning}>
+            {memoRequired ? (
+              <>
+                <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.memoWarningText}>
+                  {t('dapps.sign.memoRequired')}
+                </Text>
+                {memoCheck.required.map(address => (
+                  <Text key={address} selectable style={styles.cardValue}>
+                    {address}
+                  </Text>
+                ))}
+              </>
+            ) : null}
+            {memoCheck.unchecked.length ? (
+              <>
+                <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.memoWarningText}>
+                  {t('dapps.sign.memoUnchecked')}
+                </Text>
+                {memoCheck.unchecked.map(address => (
+                  <Text key={address} selectable style={styles.cardValue}>
+                    {address}
+                  </Text>
+                ))}
+              </>
+            ) : null}
+            {needsMemoAcknowledgement ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ disabled: busy === true || expired }}
+                disabled={busy === true || expired}
+                onPress={props.onAcknowledgeMemo}
+                style={[styles.action, styles.secondary]}
+              >
+                <Text style={[styles.actionText, styles.secondaryText]}>{t('dapps.sign.acknowledgeMemo')}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+        {!memoRequired ? (
+          <>
+            <SwapPassphraseInput
+              ref={secureInput}
+              disabled={!passphraseRequired || busy === true || expired || needsMemoAcknowledgement}
+              hint={t('dapps.sign.passphraseRequired')}
+              label={t('dapps.sign.passphrase')}
+              onPresenceChange={setHasPassphrase}
+              style={styles.passphraseInput}
+            />
+            {passphraseRequired ? <Text style={styles.hint}>{t('dapps.sign.passphraseRequired')}</Text> : null}
+          </>
+        ) : null}
         {failed ? <Text style={styles.hint}>{t('dapps.sign.retryError')}</Text> : null}
         <View style={styles.actions}>
           <Pressable accessibilityRole="button" onPress={reject} style={[styles.action, styles.secondary]}>
             <Text style={[styles.actionText, styles.secondaryText]}>{t('dapps.sign.reject')}</Text>
           </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy === true || expired || (passphraseRequired && !hasPassphrase)}
-            onPress={confirm}
-            style={styles.action}
-          >
-            <Text style={styles.actionText}>{t('dapps.sign.confirm')}</Text>
-          </Pressable>
+          {!memoRequired ? (
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy === true || expired || needsMemoAcknowledgement || (passphraseRequired && !hasPassphrase)}
+              onPress={confirm}
+              style={styles.action}
+            >
+              <Text style={styles.actionText}>{t('dapps.sign.confirm')}</Text>
+            </Pressable>
+          ) : null}
         </View>
       </ScrollView>
     </BottomSheet>

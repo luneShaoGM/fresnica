@@ -1,3 +1,7 @@
+import {
+  checkDappPaymentMemo,
+  type LoadDappMemoAccount,
+} from '../../capabilities/dapp-interaction/checkDappPaymentMemo';
 import type { AccountSignerRepository } from '../../capabilities/account/AccountSignerRepository';
 import type { DappTransactionSigner } from '../../capabilities/dapp-interaction/dappTransactionSigner';
 import { signPreparedDappTransaction } from '../../capabilities/dapp-interaction/signPreparedDappTransaction';
@@ -6,6 +10,7 @@ import { readReviewableDappTransaction } from '../../platform/stellar/readReview
 
 export function createDappTransactionSigner(dependencies: {
   sdk: FresnicaSdkPort;
+  loadMemoAccount: LoadDappMemoAccount;
   repository: AccountSignerRepository;
 }): DappTransactionSigner {
   return async input => {
@@ -20,12 +25,27 @@ export function createDappTransactionSigner(dependencies: {
 
     const intent = readReviewableDappTransaction(input.transactionXdrBase64, input.networkPassphrase, account.address);
     if (!intent) return { status: 'invalid' };
-    if (input.phase === 'inspect') return { status: 'ready', intent };
+    if (input.phase === 'inspect') {
+      const memoCheck = await checkDappPaymentMemo(intent, dependencies.loadMemoAccount);
+      return { status: 'ready', intent: memoCheck ? { ...intent, memoCheck } : intent };
+    }
     const expiresAt = intent.operations.some(operation => 'contract' in operation)
       ? Number(intent.timeBounds?.maxTime) * 1000
       : undefined;
     const isCurrent = () => current(input.isCurrent) && (expiresAt === undefined || Date.now() < expiresAt);
     if (input.reviewedHash !== intent.hash || !isCurrent()) return { status: 'invalid' };
+    if (input.reviewedMemoCheck?.required.length) {
+      return { status: 'memo-review-required', memoCheck: input.reviewedMemoCheck };
+    }
+    const memoCheck = await checkDappPaymentMemo(intent, dependencies.loadMemoAccount);
+    if (!isCurrent()) return { status: 'invalid' };
+    if (
+      memoCheck &&
+      (memoCheck.required.length ||
+        memoCheck.unchecked.some(address => !input.reviewedMemoCheck?.unchecked.includes(address)))
+    ) {
+      return { status: 'memo-review-required', memoCheck };
+    }
 
     const signed = await signPreparedDappTransaction({
       sdk: dependencies.sdk,
