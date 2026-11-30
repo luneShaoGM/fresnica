@@ -53,6 +53,7 @@ export type BridgeResponse = Readonly<{
   signedTransaction?: string;
   contractId?: string;
   signedBlob?: string;
+  signedAuthEntry?: string;
   signature?: string;
   signerAddress?: string;
   error?: string;
@@ -631,7 +632,7 @@ export function createFreighterSession(
         source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE',
         messagedId: request.messageId,
         ...(valid
-          ? { signature: result.signature, signerAddress: result.signerAddress }
+          ? { signedAuthEntry: result.signature, signature: result.signature, signerAddress: result.signerAddress }
           : freighterError('invalid-authorization')),
       };
     }

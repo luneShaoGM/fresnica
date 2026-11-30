@@ -104,7 +104,7 @@ it.each([
     const data = {
       REQUEST_PUBLIC_KEY: { publicKey: 'dummy-public-address' },
       SUBMIT_BLOB: { signedBlob: 'signature' },
-      SUBMIT_AUTH_ENTRY: { signature: 'A'.repeat(86) + '==', signerAddress: 'GTEST' },
+      SUBMIT_AUTH_ENTRY: { signedAuthEntry: 'A'.repeat(86) + '==', signerAddress: 'GTEST' },
       SUBMIT_TRANSACTION: { signedTransaction: 'AAAA' },
       SUBMIT_TOKEN: { contractId: 'USD:issuer' },
     }[type];

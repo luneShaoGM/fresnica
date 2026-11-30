@@ -2306,7 +2306,7 @@ describe('AddressV2 authorization in the embedded browser', () => {
     await settle();
     expect(t.sign).toHaveBeenLastCalledWith(expect.objectContaining({ reviewedHash: intent.preimageHash, preimage: 'AAAA', appPassphrase: 'test-only' }));
     expect(replies).toHaveBeenCalledWith({
-      source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE', messagedId: 5, signature, signerAddress: selection.address,
+      source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE', messagedId: 5, signedAuthEntry: signature, signature, signerAddress: selection.address,
     }, { replyId });
     expect(t.sheet()).toBeUndefined();
   });
@@ -2328,7 +2328,7 @@ describe('AddressV2 authorization in the embedded browser', () => {
     expect(stillCurrent?.()).toBe(false);
     complete?.();
     await settle();
-    expect(replies.mock.calls.some(([value]) => 'signature' in value)).toBe(false);
+    expect(replies.mock.calls.some(([value]) => 'signedAuthEntry' in value || 'signature' in value)).toBe(false);
     expect(t.sheet()).toBeUndefined();
   });
 
