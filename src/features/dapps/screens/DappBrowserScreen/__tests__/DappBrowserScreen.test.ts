@@ -1740,6 +1740,33 @@ describe('native SEP-53 reply deadline', () => {
 });
 
 describe('Classic dApp transaction review', () => {
+  it.each([true, false])('warns before signing and blocks only known missing Memo (%s)', known => {
+    const tree = DappSignSheet({
+      intent: {
+        hash: 'hash',
+        source: 'GSOURCE',
+        sequence: '7',
+        fee: '100',
+        memo: null,
+        operations: [],
+        memoCheck: known ? { required: ['GDEST'], unchecked: [] } : { required: [], unchecked: ['GDEST'] },
+      },
+      origin: 'https://demo.example.org',
+      network: 'Testnet',
+      visible: true,
+      passphraseRequired: true,
+      failed: false,
+      onConfirm: jest.fn(),
+      onReject: jest.fn(),
+    });
+    expect(
+      find(tree, node => node.props.children === (known ? 'dapps.sign.memoRequired' : 'dapps.sign.memoUnchecked')),
+    ).toBeDefined();
+    expect(find(tree, node => node.props.selectable === true && node.props.children === 'GDEST')).toBeDefined();
+    expect(Boolean(find(tree, node => node.props.children === 'dapps.sign.confirm'))).toBe(!known);
+    expect(find(tree, node => node.props.children === 'dapps.sign.reject')).toBeDefined();
+  });
+
   it.each([
     ['path-payment-strict-send', 'exactSend', 'minimumReceive'],
     ['path-payment-strict-receive', 'maximumSend', 'exactReceive'],

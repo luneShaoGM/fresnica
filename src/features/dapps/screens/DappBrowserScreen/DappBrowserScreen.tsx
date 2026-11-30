@@ -661,7 +661,7 @@ export function DappBrowserScreen({
   const confirmSignature = async (appPassphrase: string) => {
     if (!current || !pendingSign || signing.current || !currentSession()) return;
     const request = pendingSign;
-    if (request.documentEpoch !== documentEpoch.current) return;
+    if (request.documentEpoch !== documentEpoch.current || request.intent.memoCheck?.required.length) return;
     if (request.target && transactionExpired(request.target, request.reviewExpiresAt)) {
       expireTransaction(request.target);
       return;
@@ -711,10 +711,20 @@ export function DappBrowserScreen({
         networkPassphrase: current.selection.networkPassphrase,
         transactionXdrBase64: request.transactionXdrBase64,
         reviewedHash: request.intent.hash,
+        reviewedMemoCheck: request.intent.memoCheck,
         isCurrent,
         appPassphrase,
       });
       if (!isCurrent()) return;
+      if (signed.status === 'memo-review-required') {
+        signGeneration.current += 1;
+        setPendingSign({
+          ...request,
+          generation: signGeneration.current,
+          intent: { ...request.intent, memoCheck: signed.memoCheck },
+        });
+        return;
+      }
       if (signed.status === 'passphrase-required') {
         setPendingSign({ ...request, passphraseRequired: true });
         return;

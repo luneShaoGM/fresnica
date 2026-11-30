@@ -86,6 +86,10 @@ export function DAppsScreen({
   const [preparedWebsite, setPreparedWebsite] = useState<UntrustedDappUrl>();
   const recent = useDappRecent(recentHistory);
   const recentOrigins = recent.origins;
+  const [clearRequest, setClearRequest] = useState<Readonly<{ history: DappRecentHistory }>>();
+  const currentClearRequest = useRef<typeof clearRequest>(undefined);
+  const recentScope = useRef({ history: recentHistory, section });
+  recentScope.current = { history: recentHistory, section };
   const [websiteError, setWebsiteError] = useState<'invalid' | 'openFailed'>();
   const [opening, setOpening] = useState(false);
   const launchedCatalogRow = useRef<DappCatalogEntry | undefined>(undefined);
@@ -209,6 +213,24 @@ export function DAppsScreen({
     [focused],
   );
 
+  useEffect(() => {
+    currentClearRequest.current = undefined;
+    setClearRequest(undefined);
+  }, [active, focused, recentHistory, section]);
+
+  const canEditRecent = (history: DappRecentHistory) =>
+    mountedRef.current &&
+    activeRef.current &&
+    focusedRef.current &&
+    recentScope.current.section === 'recent' &&
+    recentScope.current.history === history &&
+    !openingRef.current;
+
+  const dismissRecentClear = () => {
+    currentClearRequest.current = undefined;
+    setClearRequest(undefined);
+  };
+
   const urlSheetSession = urlSheetSessionRef.current;
 
   const prepareWebsite = useCallback((value: string) => {
@@ -299,6 +321,7 @@ export function DAppsScreen({
     setUrlSheetOpen(false);
     setWebsiteInput('');
     setWebsiteError(undefined);
+    dismissRecentClear();
     setSection(next);
   };
 
@@ -504,15 +527,46 @@ export function DAppsScreen({
               {recentOrigins.length === 0 ? (
                 <EmptyCatalog message={t('dapps.website.recentEmpty')} styles={styles} />
               ) : (
-                recentOrigins.map(origin => (
-                  <NativeButton
-                    key={origin}
-                    label={recentTitles.has(origin) ? `${recentTitles.get(origin)} · ${origin}` : origin}
-                    disabled={opening}
-                    onPress={() => prepareWebsite(origin)}
-                    variant="quiet"
-                  />
-                ))
+                <>
+                  {recentHistory && !recent.unavailable ? (
+                    <NativeButton
+                      label={t('dapps.website.recentClear')}
+                      disabled={opening}
+                      onPress={() => {
+                        if (!canEditRecent(recentHistory) || recentHistory.getSnapshot().unavailable) return;
+                        const request = { history: recentHistory };
+                        currentClearRequest.current = request;
+                        setClearRequest(request);
+                      }}
+                      variant="secondary"
+                    />
+                  ) : null}
+                  {recentOrigins.map(origin => (
+                    <View key={origin} style={styles.recentRow}>
+                      <View style={styles.recentLink}>
+                        <NativeButton
+                          label={recentTitles.has(origin) ? `${recentTitles.get(origin)} · ${origin}` : origin}
+                          disabled={opening}
+                          onPress={() => prepareWebsite(origin)}
+                          variant="quiet"
+                        />
+                      </View>
+                      {recentHistory && !recent.unavailable ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={t('dapps.website.recentRemoveLabel', { origin })}
+                          disabled={opening}
+                          onPress={() => {
+                            if (canEditRecent(recentHistory)) recentHistory.remove(origin);
+                          }}
+                          style={styles.recentRemove}
+                        >
+                          <Text style={styles.recentRemoveText}>{t('dapps.website.recentRemove')}</Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  ))}
+                </>
               )}
             </View>
           ) : (
@@ -688,6 +742,28 @@ export function DAppsScreen({
               />
             </ScrollView>
           </BottomSheet>
+          {clearRequest && clearRequest.history === recentHistory && section === 'recent' && active && focused ? (
+            <BottomSheet visible closeLabel={t('dapps.website.recentClearCancel')} onClose={dismissRecentClear}>
+              <ScrollView contentContainerStyle={styles.urlSheet}>
+                <Text style={styles.websiteOrigin}>{t('dapps.website.recentClearTitle')}</Text>
+                <Text style={styles.websiteDetail}>{t('dapps.website.recentClearNotice')}</Text>
+                <NativeButton
+                  label={t('dapps.website.recentClearCancel')}
+                  onPress={dismissRecentClear}
+                  variant="secondary"
+                />
+                <NativeButton
+                  label={t('dapps.website.recentClearConfirm')}
+                  onPress={() => {
+                    if (currentClearRequest.current !== clearRequest || !canEditRecent(clearRequest.history)) return;
+                    dismissRecentClear();
+                    clearRequest.history.clear();
+                  }}
+                  variant="primary"
+                />
+              </ScrollView>
+            </BottomSheet>
+          ) : null}
           {preparedWebsite ? (
             <View style={styles.websiteConfirmation}>
               <Text style={styles.websiteWarning}>{t('dapps.website.unreviewed')}</Text>

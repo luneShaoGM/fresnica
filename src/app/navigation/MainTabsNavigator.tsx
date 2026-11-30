@@ -148,6 +148,7 @@ function EmptyNetworkTabs({ accounts, services, onAccountsChanged, dappNetworkNa
             subscribeSelection={() => () => undefined}
             signTransaction={createDappTransactionSigner({
               sdk: services.send.sdk,
+              loadMemoAccount: address => services.send.gateway.loadAccountState(address),
               repository: services.onboarding.repository,
             })}
             permissions={services.dappPermissions}
@@ -299,8 +300,13 @@ function MainTabsWithSelection({
   );
 
   const dappSigner = useMemo(
-    () => createDappTransactionSigner({ sdk: services.send.sdk, repository: services.onboarding.repository }),
-    [services.send.sdk, services.onboarding.repository],
+    () =>
+      createDappTransactionSigner({
+        sdk: services.send.sdk,
+        loadMemoAccount: address => services.send.gateway.loadAccountState(address),
+        repository: services.onboarding.repository,
+      }),
+    [services.send, services.onboarding.repository],
   );
   const dappMessageSigner = useMemo(
     () => createDappMessageSigner(services.send.sdk, services.onboarding.repository),

@@ -80,6 +80,31 @@ describe('shared Recent public history', () => {
     expect(history.getSnapshot().origins).toEqual(['https://new.example.org', 'https://saved.example.org']);
   });
 
+  it('deletes one or clears all only on the current network, and preserves records when deletion cannot save', () => {
+    const repo = repository();
+    const test = createDappRecentHistory(repo, 'testnet');
+    const main = createDappRecentHistory(repo, 'mainnet');
+    test.record('https://first.example.org');
+    test.record('https://second.example.org');
+    main.record('https://first.example.org');
+    test.remove('https://first.example.org');
+    expect(createDappRecentHistory(repo, 'testnet').getSnapshot().origins).toEqual(['https://second.example.org']);
+    repo.replace.mockImplementationOnce(() => {
+      throw new Error('disk-full');
+    });
+    test.clear();
+    expect(test.getSnapshot()).toEqual({ origins: ['https://second.example.org'], unavailable: true });
+    test.retry();
+    test.clear();
+    expect(createDappRecentHistory(repo, 'testnet').getSnapshot().origins).toEqual([]);
+    expect(createDappRecentHistory(repo, 'mainnet').getSnapshot().origins).toEqual(['https://first.example.org']);
+    test.close();
+    repo.replace.mockClear();
+    test.remove('https://second.example.org');
+    test.clear();
+    expect(repo.replace).not.toHaveBeenCalled();
+  });
+
   it('rejects persisted full URLs, duplicates, oversized lists and non-HTTPS origins', () => {
     for (const value of [
       null,

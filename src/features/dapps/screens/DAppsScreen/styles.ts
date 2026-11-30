@@ -66,6 +66,19 @@ export function createStyles(theme: AppTheme) {
       gap: 9,
       paddingVertical: 12,
     },
+    recentRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.spacing.xs,
+    },
+    recentLink: { flex: 1, minWidth: 0 },
+    recentRemove: {
+      minHeight: 44,
+      justifyContent: 'center',
+      paddingHorizontal: theme.spacing.sm,
+      maxWidth: '38%',
+    },
+    recentRemoveText: { ...theme.typography.label, color: theme.colors.negativeStrong },
     websiteConfirmation: {
       gap: 12,
       borderColor: theme.colors.border,

@@ -897,6 +897,33 @@ describe('S15 untrusted URL risk confirmation and shared Recent', () => {
     expect(history.getSnapshot().origins).toEqual(['https://visited.example.org']);
   });
 
+  it('deletes one offline without opening it, and clears the rest only after confirmation', async () => {
+    history.record('https://first.example.org');
+    history.record('https://second.example.org');
+    const initial = elements(await renderCatalog(catalog, false, true, false));
+    initial.filter(node => node.props.accessibilityState?.selected !== undefined)[1]?.props.onPress?.();
+    websiteNodes()
+      .find(node => node.props.accessibilityLabel === 'dapps.website.recentRemoveLabel')
+      ?.props.onPress?.();
+    expect(history.getSnapshot().origins).toEqual(['https://first.example.org']);
+    const tap = (label: string) => {
+      const button = websiteNodes().find(node => node.props.label === label);
+      expect(button).toBeDefined();
+      button?.props.onPress?.();
+    };
+    tap('dapps.website.recentClear');
+    expect(history.getSnapshot().origins).toEqual(['https://first.example.org']);
+    const stale = websiteNodes().find(node => node.props.label === 'dapps.website.recentClearConfirm');
+    tap('dapps.website.recentClearCancel');
+    stale?.props.onPress?.();
+    expect(history.getSnapshot().origins).toEqual(['https://first.example.org']);
+    tap('dapps.website.recentClear');
+    tap('dapps.website.recentClearConfirm');
+    expect(history.getSnapshot().origins).toEqual([]);
+    expect(websiteNodes().some(node => node.props.title === 'dapps.website.recentEmpty')).toBe(true);
+    expect(openExternalUrl).not.toHaveBeenCalled();
+  });
+
   it('hands only canonical origin to Recent after a pathless query opens on React Native', async () => {
     const originalURL = global.URL;
     global.URL = jest.requireActual<{ URL: typeof URL }>('react-native/Libraries/Blob/URL').URL;

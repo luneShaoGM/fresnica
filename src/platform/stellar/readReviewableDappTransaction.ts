@@ -1,3 +1,4 @@
+import { TextDecoder } from '@exodus/bytes/encoding-lite.js';
 import { Asset, Networks, Transaction, xdr } from '@stellar/stellar-sdk';
 
 import type {
@@ -46,6 +47,7 @@ export function readReviewableDappTransaction(
     // Other memo types are unsupported until their exact semantics are
     // displayed; never silently omit transaction-level intent.
     const memo = transaction.memo;
+    const memoValue = memo.value;
     if (memo.type !== 'none' && memo.type !== 'text') return undefined;
     const operations: DappOperationIntent[] = [];
     for (const operation of transaction.operations) {
@@ -155,7 +157,12 @@ export function readReviewableDappTransaction(
       source: transaction.source,
       sequence: transaction.sequence,
       fee: transaction.fee,
-      memo: memo.type === 'text' ? String(memo.value) : null,
+      memo:
+        memo.type !== 'text'
+          ? null
+          : typeof memoValue === 'string'
+            ? memoValue
+            : new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(memoValue as Uint8Array),
       ...(transaction.timeBounds === undefined
         ? {}
         : {

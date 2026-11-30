@@ -63,6 +63,37 @@ describe('Recent origins on disk', () => {
     }
   });
 
+  it('persists deletion and clear against real disk without changing the other network', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'fresnica-recent-delete-'));
+    const path = join(directory, 'wallet.realm');
+    let realm: Realm | undefined;
+    try {
+      realm = await openWalletRealm({ path });
+      let repository = new RealmDappRecentRepository(realm);
+      const history = createDappRecentHistory(repository, 'stellar-testnet');
+      history.record('https://first.example.org');
+      history.record('https://second.example.org');
+      repository.replace('stellar-mainnet', ['https://first.example.org']);
+      history.remove('https://first.example.org');
+      history.close();
+      realm.close();
+      realm = await openWalletRealm({ path });
+      repository = new RealmDappRecentRepository(realm);
+      const reopened = createDappRecentHistory(repository, 'stellar-testnet');
+      expect(reopened.getSnapshot().origins).toEqual(['https://second.example.org']);
+      reopened.clear();
+      reopened.close();
+      realm.close();
+      realm = await openWalletRealm({ path });
+      repository = new RealmDappRecentRepository(realm);
+      expect(repository.read('stellar-testnet')).toEqual([]);
+      expect(repository.read('stellar-mainnet')).toEqual(['https://first.example.org']);
+    } finally {
+      if (realm && !realm.isClosed) realm.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it('migrates v13, preserves accounts, reopens isolated histories and rolls back failed writes', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'fresnica-recent-'));
     const path = join(directory, 'wallet.realm');
