@@ -79,14 +79,6 @@ export function createStyles(theme: AppTheme) {
       maxWidth: '38%',
     },
     recentRemoveText: { ...theme.typography.label, color: theme.colors.negativeStrong },
-    websiteConfirmation: {
-      gap: 12,
-      borderColor: theme.colors.border,
-      borderWidth: 1,
-      borderRadius: 12,
-      padding: 16,
-      backgroundColor: theme.colors.surface,
-    },
     websiteWarning: {
       fontSize: 16,
       lineHeight: 22,

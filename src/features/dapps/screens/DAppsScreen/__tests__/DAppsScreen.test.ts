@@ -690,11 +690,9 @@ describe('S15 untrusted URL risk confirmation and shared Recent', () => {
     expect(openExternalUrl).not.toHaveBeenCalled();
   });
 
-  it('submits a URL from the sheet into explicit risk review without opening the browser', async () => {
+  it('swaps the editor for explicit risk review inside the same visible bottom sheet', async () => {
     await renderCatalog(catalog);
-    websiteNodes()
-      .find(node => node.props.accessibilityLabel === 'dapps.website.customTitle')
-      ?.props.onPress?.();
+    openUrlSheetFrom(websiteNodes());
     websiteNodes()
       .find(node => node.props.accessibilityLabel === 'dapps.website.input')
       ?.props.onChangeText?.('https://example.org/path');
@@ -702,9 +700,47 @@ describe('S15 untrusted URL risk confirmation and shared Recent', () => {
       .find(node => node.props.label === 'dapps.website.preview')
       ?.props.onPress?.();
     const nodes = websiteNodes();
-    expect(nodes.find(node => node.props.closeLabel === 'dapps.website.cancel')?.props.visible).toBe(false);
-    expect(nodes.some(node => node.props.children === 'dapps.website.unreviewed')).toBe(true);
+    const sheet = nodes.find(node => node.props.closeLabel === 'dapps.website.cancel');
+    expect(sheet?.props.visible).toBe(true);
+    const content = elements(sheet?.props.children);
+    expect(content.some(node => node.props.children === 'dapps.website.unreviewed')).toBe(true);
+    expect(content.some(node => node.props.children === 'https://example.org/path')).toBe(true);
+    expect(content.some(node => node.props.accessibilityLabel === 'dapps.website.input')).toBe(false);
     expect(openExternalUrl).not.toHaveBeenCalled();
+  });
+
+  it('dismisses risk review through the shared sheet and retires its queued actions', async () => {
+    await renderCatalog(catalog);
+    const openInApp = jest.fn(() => true);
+    const nodes = () => {
+      beginRender();
+      return elements(DAppsScreen({ catalog, openExternalUrl, openInApp, showInterfaceSample: false }));
+    };
+    const preview = (url: string) => {
+      openUrlSheetFrom(nodes());
+      nodes()
+        .find(node => node.props.accessibilityLabel === 'dapps.website.input')
+        ?.props.onChangeText?.(url);
+      nodes()
+        .find(node => node.props.label === 'dapps.website.preview')
+        ?.props.onPress?.();
+      return nodes().find(node => node.props.closeLabel === 'dapps.website.cancel');
+    };
+    const first = preview('https://first.example.org/path');
+    const oldContent = elements(first?.props.children);
+    first?.props.onClose?.();
+    expect(nodes().find(node => node.props.closeLabel === 'dapps.website.cancel')?.props.visible).toBe(false);
+    const next = preview('https://second.example.org/path');
+    first?.props.onClose?.();
+    oldContent.find(node => node.props.label === 'dapps.website.confirm')?.props.onPress?.();
+    oldContent.find(node => node.props.label === 'dapps.website.openInApp')?.props.onPress?.();
+    expect(openExternalUrl).not.toHaveBeenCalled();
+    expect(openInApp).not.toHaveBeenCalled();
+    expect(nodes().find(node => node.props.closeLabel === 'dapps.website.cancel')?.props.visible).toBe(true);
+    elements(next?.props.children)
+      .find(node => node.props.label === 'dapps.website.openInApp')
+      ?.props.onPress?.();
+    expect(openInApp).toHaveBeenCalledWith('https://second.example.org/path');
   });
 
   it('ignores a queued keyboard Go callback after the URL sheet is cancelled', async () => {

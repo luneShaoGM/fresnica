@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 
 import type { DappRecentHistory } from '@capabilities/dapp-interaction/dappRecentHistory';
 import { useDappRecent } from '../../useDappRecent';
@@ -196,7 +196,8 @@ export function DAppsScreen({
   }, []);
 
   useEffect(() => {
-    if (!active) {
+    if (!active || !focused) {
+      proposalRef.current = undefined;
       urlSheetSessionRef.current += 1;
       urlSheetActiveRef.current = false;
       setPreparedWebsite(undefined);
@@ -206,7 +207,7 @@ export function DAppsScreen({
     return () => {
       websiteEpoch.current += 1;
     };
-  }, [active]);
+  }, [active, focused]);
 
   useEffect(
     () => () => {
@@ -237,10 +238,18 @@ export function DAppsScreen({
   const urlSheetSession = urlSheetSessionRef.current;
 
   const prepareWebsite = useCallback((value: string) => {
-    if (!mountedRef.current || !activeRef.current || openingRef.current) return;
+    if (!mountedRef.current || !activeRef.current || !focusedRef.current || openingRef.current) return;
     try {
       const verified = normalizeUntrustedDappUrl(value);
+      if (urlSheetActiveRef.current) {
+        urlSheetSessionRef.current += 1;
+        urlSheetActiveRef.current = false;
+        setUrlSheetOpen(false);
+        Keyboard.dismiss();
+      }
       proposalRef.current = { value: verified, epoch: websiteEpoch.current };
+      currentClearRequest.current = undefined;
+      setClearRequest(undefined);
       setPreparedWebsite(verified);
       setWebsiteError(undefined);
     } catch {
@@ -307,9 +316,6 @@ export function DAppsScreen({
       setWebsiteError('invalid');
       return;
     }
-    urlSheetSessionRef.current += 1;
-    urlSheetActiveRef.current = false;
-    setUrlSheetOpen(false);
     prepareWebsite(websiteInput);
   };
 
@@ -328,16 +334,27 @@ export function DAppsScreen({
     setSection(next);
   };
 
+  const isCurrentWebsiteReview = () =>
+    mountedRef.current &&
+    activeRef.current &&
+    focusedRef.current &&
+    preparedWebsite !== undefined &&
+    !openingRef.current &&
+    proposalRef.current?.value === preparedWebsite &&
+    proposalRef.current.epoch === websiteEpoch.current;
+
+  const dismissWebsiteReview = () => {
+    if (!isCurrentWebsiteReview()) return;
+    proposalRef.current = undefined;
+    websiteEpoch.current += 1;
+    handoffEpoch.current += 1;
+    setPreparedWebsite(undefined);
+    setWebsiteInput('');
+    setWebsiteError(undefined);
+  };
+
   const confirmWebsite = async () => {
-    if (
-      !mountedRef.current ||
-      !activeRef.current ||
-      !preparedWebsite ||
-      openingRef.current ||
-      proposalRef.current?.value !== preparedWebsite ||
-      proposalRef.current.epoch !== websiteEpoch.current
-    )
-      return;
+    if (!preparedWebsite || !isCurrentWebsiteReview()) return;
     // This confirmation opens the site in the system browser only.
     // Fresnica never shares wallet identity, permission or signing.
     const proposal = preparedWebsite;
@@ -724,8 +741,8 @@ export function DAppsScreen({
           <BottomSheet
             avoidAndroidKeyboard
             closeLabel={t('dapps.website.cancel')}
-            onClose={closeUrlSheet}
-            visible={urlSheetOpen}
+            onClose={preparedWebsite ? dismissWebsiteReview : closeUrlSheet}
+            visible={active && focused && (urlSheetOpen || preparedWebsite !== undefined)}
           >
             <ScrollView
               style={styles.sheetScroll}
@@ -733,42 +750,95 @@ export function DAppsScreen({
               keyboardShouldPersistTaps="handled"
               automaticallyAdjustKeyboardInsets
             >
-              <View style={styles.urlSheetHeader}>
-                <Text style={[styles.sectionTitle, styles.sheetHeaderTitle]}>{t('nav.dapps')}</Text>
-                <NativeButton label={t('dapps.website.cancel')} onPress={closeUrlSheet} variant="quiet" />
-              </View>
-              <NativeField
-                label={t('dapps.website.input')}
-                accessibilityLabel={t('dapps.website.input')}
-                autoFocus
-                keyboardType="url"
-                autoCapitalize="none"
-                autoCorrect={false}
-                value={websiteInput}
-                onChangeText={value => {
-                  if (!urlSheetOpen || !urlSheetActiveRef.current || urlSheetSessionRef.current !== urlSheetSession)
-                    return;
-                  websiteEpoch.current += 1;
-                  handoffEpoch.current += 1;
-                  setWebsiteInput(value);
-                  setPreparedWebsite(undefined);
-                  setWebsiteError(undefined);
-                }}
-                onSubmitEditing={submitUrlSheet}
-                placeholder={t('dapps.website.placeholder')}
-                returnKeyType="go"
-              />
-              {websiteError === 'invalid' ? (
-                <Text accessibilityLiveRegion="assertive" style={styles.websiteError}>
-                  {t('dapps.website.invalid')}
-                </Text>
-              ) : null}
-              <NativeButton
-                label={t('dapps.website.preview')}
-                disabled={opening || !websiteInput.trim()}
-                onPress={submitUrlSheet}
-                variant="primary"
-              />
+              {preparedWebsite ? (
+                <>
+                  <Text accessibilityRole="header" style={styles.websiteWarning}>
+                    {t('dapps.website.unreviewed')}
+                  </Text>
+                  <Text style={styles.websiteDetail}>{t('dapps.website.trustBoundary')}</Text>
+                  <Text selectable style={styles.websiteOrigin}>
+                    {preparedWebsite.origin}
+                  </Text>
+                  <Text selectable style={styles.websiteDetail}>
+                    {preparedWebsite.url}
+                  </Text>
+                  {websiteError === 'openFailed' ? (
+                    <Text accessibilityLiveRegion="assertive" style={styles.websiteError}>
+                      {t('dapps.website.failed')}
+                    </Text>
+                  ) : null}
+                  <NativeButton
+                    label={opening ? t('dapps.website.opening') : t('dapps.website.confirm')}
+                    disabled={opening}
+                    onPress={() => {
+                      confirmWebsite();
+                    }}
+                    variant="primary"
+                  />
+                  {inAppUnavailable ? (
+                    <Text style={styles.websiteDetail}>{t('dapps.browser.androidUnavailable')}</Text>
+                  ) : null}
+                  {openInApp ? (
+                    <NativeButton
+                      label={t('dapps.website.openInApp')}
+                      disabled={opening}
+                      onPress={() => {
+                        if (!isCurrentWebsiteReview()) return;
+                        if (openInApp(preparedWebsite.url) === false) return;
+                        websiteEpoch.current += 1;
+                        handoffEpoch.current += 1;
+                        setPreparedWebsite(undefined);
+                      }}
+                      variant="secondary"
+                    />
+                  ) : null}
+                  <NativeButton
+                    label={t('dapps.website.cancel')}
+                    disabled={opening}
+                    onPress={dismissWebsiteReview}
+                    variant="quiet"
+                  />
+                </>
+              ) : (
+                <>
+                  <View style={styles.urlSheetHeader}>
+                    <Text style={[styles.sectionTitle, styles.sheetHeaderTitle]}>{t('nav.dapps')}</Text>
+                    <NativeButton label={t('dapps.website.cancel')} onPress={closeUrlSheet} variant="quiet" />
+                  </View>
+                  <NativeField
+                    label={t('dapps.website.input')}
+                    accessibilityLabel={t('dapps.website.input')}
+                    autoFocus
+                    keyboardType="url"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    value={websiteInput}
+                    onChangeText={value => {
+                      if (!urlSheetOpen || !urlSheetActiveRef.current || urlSheetSessionRef.current !== urlSheetSession)
+                        return;
+                      websiteEpoch.current += 1;
+                      handoffEpoch.current += 1;
+                      setWebsiteInput(value);
+                      setPreparedWebsite(undefined);
+                      setWebsiteError(undefined);
+                    }}
+                    onSubmitEditing={submitUrlSheet}
+                    placeholder={t('dapps.website.placeholder')}
+                    returnKeyType="go"
+                  />
+                  {websiteError === 'invalid' ? (
+                    <Text accessibilityLiveRegion="assertive" style={styles.websiteError}>
+                      {t('dapps.website.invalid')}
+                    </Text>
+                  ) : null}
+                  <NativeButton
+                    label={t('dapps.website.preview')}
+                    disabled={opening || !websiteInput.trim()}
+                    onPress={submitUrlSheet}
+                    variant="primary"
+                  />
+                </>
+              )}
             </ScrollView>
           </BottomSheet>
           {clearRequest && clearRequest.history === recentHistory && section === 'recent' && active && focused ? (
@@ -792,66 +862,6 @@ export function DAppsScreen({
                 />
               </ScrollView>
             </BottomSheet>
-          ) : null}
-          {preparedWebsite ? (
-            <View style={styles.websiteConfirmation}>
-              <Text style={styles.websiteWarning}>{t('dapps.website.unreviewed')}</Text>
-              <Text style={styles.websiteDetail}>{t('dapps.website.trustBoundary')}</Text>
-              <Text selectable style={styles.websiteOrigin}>
-                {preparedWebsite.origin}
-              </Text>
-              <Text selectable style={styles.websiteDetail}>
-                {preparedWebsite.url}
-              </Text>
-              <NativeButton
-                label={opening ? t('dapps.website.opening') : t('dapps.website.confirm')}
-                disabled={opening}
-                onPress={() => {
-                  confirmWebsite();
-                }}
-                variant="primary"
-              />
-              {inAppUnavailable ? (
-                <Text style={styles.websiteDetail}>{t('dapps.browser.androidUnavailable')}</Text>
-              ) : null}
-              {openInApp ? (
-                <NativeButton
-                  label={t('dapps.website.openInApp')}
-                  disabled={opening}
-                  onPress={() => {
-                    if (
-                      !mountedRef.current ||
-                      !activeRef.current ||
-                      !focusedRef.current ||
-                      proposalRef.current?.value !== preparedWebsite ||
-                      proposalRef.current.epoch !== websiteEpoch.current
-                    )
-                      return;
-                    if (openInApp(preparedWebsite.url) === false) return;
-                    websiteEpoch.current += 1;
-                    handoffEpoch.current += 1;
-                    setPreparedWebsite(undefined);
-                  }}
-                  variant="secondary"
-                />
-              ) : null}
-              <NativeButton
-                label={t('dapps.website.cancel')}
-                disabled={opening}
-                onPress={() => {
-                  websiteEpoch.current += 1;
-                  handoffEpoch.current += 1;
-                  setPreparedWebsite(undefined);
-                  setWebsiteError(undefined);
-                }}
-                variant="quiet"
-              />
-            </View>
-          ) : null}
-          {websiteError === 'openFailed' ? (
-            <Text accessibilityLiveRegion="assertive" style={styles.websiteError}>
-              {t('dapps.website.failed')}
-            </Text>
           ) : null}
         </View>
       </ScrollView>
