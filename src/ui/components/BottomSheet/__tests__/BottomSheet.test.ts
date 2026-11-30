@@ -23,6 +23,7 @@ type NodeProps = {
   visible?: boolean;
   avoidAndroidKeyboard?: boolean;
   dragDismissLabel?: string;
+  swipeHeader?: React.ReactNode;
   onRequestClose?: () => void;
 };
 
@@ -40,7 +41,8 @@ describe('shared BottomSheet dismissal', () => {
   it('uses the swipe-enabled shared sheet and keeps all close paths on the caller callback', () => {
     const onClose = jest.fn();
     const child = React.createElement(View, { testID: 'existing-content' });
-    const root = BottomSheet({ visible: true, onClose, closeLabel: 'Cancel', children: child });
+    const swipeHeader = React.createElement(View, { testID: 'sheet-title' });
+    const root = BottomSheet({ visible: true, onClose, closeLabel: 'Cancel', swipeHeader, children: child });
 
     const modal = find(root, AppModal);
     expect(modal).toBeDefined();
@@ -50,6 +52,7 @@ describe('shared BottomSheet dismissal', () => {
       avoidAndroidKeyboard: false,
       animationType: 'slide',
       swipeToDismiss: true,
+      swipeHeader,
       onRequestClose: onClose,
       closeLabel: 'Cancel',
       sheetBackground: 'background',

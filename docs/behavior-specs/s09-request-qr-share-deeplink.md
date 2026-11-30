@@ -46,7 +46,7 @@ Request must not synthesize or expose a muxed `M...` receiving identity. Muxed i
 
 ## Home Receive
 
-Home opens Receive in the shared bottom sheet for the active visible Classic account, including watch-only and inactive accounts. The sheet identifies the network, displays the full public address and copies that exact address on demand. Its QR encodes the same raw address. **Create request link** closes the sheet and opens the existing Request form for that account. Dismissal and account or network changes retire the sheet's actions.
+Home opens Receive in the shared bottom sheet for the active visible Classic account, including watch-only and inactive accounts. The sheet identifies the network, displays the full public address and copies that exact address on demand. Pull down from the handle or the Receive title and network header to close it. Its QR encodes the same raw address. **Create request link** closes the sheet and opens the existing Request form for that account. Dismissal and account or network changes retire the sheet's actions.
 
 This adapts the address, QR and request-link roles of Stellar's ShareAccount overlay using Fresnica components, the existing account-selection guard and the public clipboard port.
 

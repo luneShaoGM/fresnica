@@ -43,7 +43,10 @@ it('shows and copies the full address and encodes that exact address in the QR',
   const qr = nodes.find(node => node.type === QRCode);
 
   expect(root.type).toBe(BottomSheet);
-  expect(nodes.some(node => node.props.children === 'Stellar Testnet')).toBe(true);
+  const header = descendants(root.props.swipeHeader);
+  expect(header.some(node => node.props.children === 'Receive')).toBe(true);
+  expect(header.some(node => node.props.children === 'Stellar Testnet')).toBe(true);
+  expect(header.some(node => node.type === QRCode)).toBe(false);
   expect(copy.props).toMatchObject({ address, numberOfLines: 0 });
   expect(qr?.props).toMatchObject({ value: address });
   await copy.props.copyPublicText(copy.props.address);

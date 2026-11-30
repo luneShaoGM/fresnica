@@ -35,14 +35,20 @@ export function ReceiveSheet({ address, networkId, copyPublicText, onClose, onCr
       : networkId;
 
   return (
-    <BottomSheet closeLabel={t('common.close')} onClose={close} visible>
-      <View style={styles.layout}>
+    <BottomSheet
+      closeLabel={t('common.close')}
+      onClose={close}
+      swipeHeader={
         <View style={styles.header}>
           <Text accessibilityRole="header" style={styles.title}>
             {t('receive.title')}
           </Text>
           <Text style={styles.network}>{networkLabel}</Text>
         </View>
+      }
+      visible
+    >
+      <View style={styles.layout}>
         <ScrollView contentContainerStyle={styles.content}>
           <View style={styles.addressCard}>
             <Text style={styles.addressLabel}>{t('request.address')}</Text>
