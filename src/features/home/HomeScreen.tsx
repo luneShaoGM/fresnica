@@ -29,7 +29,7 @@ import {
   type FriendbotDependencies,
 } from '../../capabilities/network/fundTestnetAccountWithFriendbot';
 import { useLocalization } from '../../locale';
-import { AccountPickerSheet } from './components/AccountPickerSheet';
+import { AccountPickerSheet } from '@features/accounts/AccountPickerSheet';
 import { AccountSummary } from './components/AccountSummary';
 import { AssetList, PinnedNativeAssetRow } from './components/AssetList';
 import { matchingNativeBalance, useNativeBalanceBreakdown } from './useNativeBalanceBreakdown';

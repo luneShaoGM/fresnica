@@ -1,9 +1,9 @@
-import { AccountAvatar } from '../../contacts/AccountAvatar';
+import { AccountAvatar } from '../contacts/AccountAvatar';
 import React, { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Pressable, ScrollView, Text, View } from 'react-native';
 
 import type { AccountRecord } from '@capabilities/account/types';
-import { useLocalization } from '../../../locale';
+import { useLocalization } from '../../locale';
 import { BottomSheet } from '@ui/components/BottomSheet';
 import { NativeButton } from '@ui/components/NativeButton';
 import { useThemedStyles } from '@ui/theme';
@@ -16,7 +16,7 @@ type Props = Readonly<{
   visible: boolean;
   active?: boolean;
   isWatchOnlyAccount: (accountId: string) => boolean;
-  onAddAccount: () => void;
+  onAddAccount?: () => void;
   onRequestClose: () => void;
   onSelectAccount: (accountId: string) => void | Promise<void>;
 }>;
@@ -76,15 +76,17 @@ export function AccountPickerSheet({
             </Text>
             <Text style={styles.description}>{tPlural('settings.accountCount', accounts.length)}</Text>
           </View>
-          <NativeButton
-            disabled={selecting}
-            label={t('accounts.add.title')}
-            onPress={() => {
-              if (close()) onAddAccount();
-            }}
-            size="sm"
-            variant="secondary"
-          />
+          {onAddAccount ? (
+            <NativeButton
+              disabled={selecting}
+              label={t('accounts.add.title')}
+              onPress={() => {
+                if (close()) onAddAccount();
+              }}
+              size="sm"
+              variant="secondary"
+            />
+          ) : null}
         </View>
         <Text style={styles.description}>{t('accounts.select.description')}</Text>
         {status === 'error' ? <Text style={styles.error}>{t('accounts.select.error')}</Text> : null}

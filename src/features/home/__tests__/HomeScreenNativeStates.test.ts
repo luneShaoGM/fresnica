@@ -17,7 +17,7 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { AppBrandMark } from '@ui/components/AppBrandMark';
 import { InactiveAccountPanel } from '../components/InactiveAccountPanel';
 import { AccountSummary } from '../components/AccountSummary';
-import { AccountPickerSheet } from '../components/AccountPickerSheet';
+import { AccountPickerSheet } from '@features/accounts/AccountPickerSheet';
 let mockFontScale = 1;
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
   __esModule: true,

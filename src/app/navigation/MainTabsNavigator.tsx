@@ -357,6 +357,7 @@ function MainTabsWithSelection({
         trackContract={trackDappContract}
         permissions={services.dappPermissions}
         browserAccounts={selectableAccounts}
+        isWatchOnlyAccount={services.onboarding.repository.isWatchOnly}
         chooseBrowserAccount={selectAccount}
         browserNetworks={services.networkSettings}
       />
@@ -375,6 +376,7 @@ function MainTabsWithSelection({
       addDappAsset,
       trackDappContract,
       services.dappPermissions,
+      services.onboarding.repository,
       selectableAccounts,
       selectAccount,
       services.networkSettings,

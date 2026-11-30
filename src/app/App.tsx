@@ -45,6 +45,7 @@ export function App() {
   const networkAccess = useRef<NetworkAccessContinuation | undefined>(undefined);
   const servicesRef = useRef<AppServices | undefined>(undefined);
   const pendingDappResume = useRef<DappNetworkResume | undefined>(undefined);
+  const pendingShareReturn = useRef<{ origin: string; expiresAt: number } | undefined>(undefined);
   const [dappResume, setDappResume] = useState<DappNetworkResume>();
   const selectNodeForDapp = useCallback(async (request: DappNetworkResume, action: () => Promise<void>) => {
     pendingDappResume.current = request;
@@ -53,6 +54,14 @@ export function App() {
     } finally {
       if (pendingDappResume.current === request) pendingDappResume.current = undefined;
     }
+  }, []);
+  const stageShareReturn = useCallback((origin: string) => {
+    // Android's Share promise resolves when it starts the chooser, before AppState changes.
+    const request = { origin, expiresAt: performance.now() + 2000 };
+    pendingShareReturn.current = request;
+    return () => {
+      if (pendingShareReturn.current === request) pendingShareReturn.current = undefined;
+    };
   }, []);
   const consumeDappResume = useCallback((request: DappNetworkResume) => {
     setDappResume(current => (current === request ? undefined : current));
@@ -86,7 +95,14 @@ export function App() {
         networkAccess.current?.cancel();
         networkAccess.current = undefined;
         pendingDappResume.current = undefined;
-        setDappResume(undefined);
+        const share = pendingShareReturn.current;
+        pendingShareReturn.current = undefined;
+        const preferences = share && servicesRef.current?.networkSettings?.getSnapshot().preferences;
+        setDappResume(
+          share && performance.now() < share.expiresAt && preferences
+            ? { origin: share.origin, networkId: preferences.networkId }
+            : undefined,
+        );
       }
     });
     return () => {
@@ -97,6 +113,7 @@ export function App() {
 
   useEffect(() => {
     if (!accessSnapshot?.locked) return;
+    pendingShareReturn.current = undefined;
     pendingDappResume.current = undefined;
     setDappResume(undefined);
     linkGeneration.current += 1;
@@ -150,6 +167,7 @@ export function App() {
     void createAppServices({
       networkAccessContinuation: continuation,
       onNetworkChanged: nextAccess => {
+        pendingShareReturn.current = undefined;
         networkAccess.current?.cancel();
         networkAccess.current = nextAccess;
         if (AppState.currentState === 'background') {
@@ -345,7 +363,7 @@ export function App() {
                 <AppNavigator
                   runtime={runtime}
                   onRefreshBootstrap={refreshBootstrap}
-                  dappNetworkNavigation={{ resume: dappResume, consume: consumeDappResume, select: selectNodeForDapp }}
+                  dappNetworkNavigation={{ resume: dappResume, consume: consumeDappResume, select: selectNodeForDapp, stageShareReturn }}
                   deepLink={resolvedDeepLink}
                   onDismissDeepLink={() => {
                     linkGeneration.current += 1;

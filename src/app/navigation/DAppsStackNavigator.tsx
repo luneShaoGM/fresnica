@@ -1,7 +1,7 @@
 import type { DappContractTracking } from '@capabilities/dapp-interaction/dappContractTracking';
 import { readDappNotificationTime, showDappNotification } from '../../platform/dapp-browser/dappNotification';
-import React, { useCallback, useRef, useState, useSyncExternalStore } from 'react';
-import { Share } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Platform, Share } from 'react-native';
 import type { AccountRecord } from '@capabilities/account/types';
 import type { NetworkSettings } from '@capabilities/network/createNetworkSettings';
 import type { NetworkId } from '@capabilities/network/networkPreferences';
@@ -26,7 +26,7 @@ import type { DappCatalogEntry, DappCatalogPort } from '@capabilities/dapp-catal
 import { createCuratedSessionLaunch } from '../../capabilities/dapp-interaction/curatedSessionLaunch';
 import { DAppsScreen } from '@features/dapps/screens/DAppsScreen';
 
-import type { DappNetworkNavigation } from './dappNetworkResume';
+import type { DappBrowserReturnTarget, DappNetworkNavigation } from './dappNetworkResume';
 import type { DAppsStackParamList } from './navigationTypes';
 
 type CatalogDisplayLaunch = { revision: number; entry: DappCatalogEntry };
@@ -49,6 +49,7 @@ export function DAppsStackNavigator({
   trackContract,
   permissions,
   browserAccounts,
+  isWatchOnlyAccount,
   chooseBrowserAccount,
   browserNetworks,
   dappNetworkNavigation,
@@ -66,6 +67,7 @@ export function DAppsStackNavigator({
   trackContract?: DappContractTracking;
   permissions: DappPermissionStore;
   browserAccounts?: readonly AccountRecord[];
+  isWatchOnlyAccount?: (id: string) => boolean;
   chooseBrowserAccount?: (id: string) => Promise<void>;
   browserNetworks?: NetworkSettings;
   dappNetworkNavigation?: DappNetworkNavigation;
@@ -98,10 +100,11 @@ export function DAppsStackNavigator({
         )}
       </Stack.Screen>
       {canMountDappWebView() ? (
-        <Stack.Screen name="dapp-browser">
+        <Stack.Screen name="dapp-browser" options={({ route }) => (route.params?.resumed ? { animation: 'none' } : {})}>
           {({ route, navigation }) => (
             <DappBrowserRoute
               url={route.params.url}
+              resumed={route.params.resumed}
               onVisit={recentHistory?.record}
               currentSelection={currentSelection}
               subscribeSelection={subscribeSelection}
@@ -112,6 +115,7 @@ export function DAppsStackNavigator({
               trackContract={trackContract}
               permissions={permissions}
               browserAccounts={browserAccounts}
+              isWatchOnlyAccount={isWatchOnlyAccount}
               chooseBrowserAccount={chooseBrowserAccount}
               browserNetworks={browserNetworks}
               dappNetworkNavigation={dappNetworkNavigation}
@@ -182,7 +186,8 @@ function DAppsRoute({
   const canOpenInApp = useSyncExternalStore(subscribeSelection, hasClassicSelection) && canMountDappWebView();
   return (
     <DAppsScreen
-      resumeCatalogId={resume?.catalogId}
+      resumeCatalogId={resume && 'catalogId' in resume ? resume.catalogId : undefined}
+      resumeOrigin={resume && 'origin' in resume ? resume.origin : undefined}
       onResumeHandled={finishResume}
       scannedUrl={scannedUrl}
       clearScannedUrl={clearScannedUrl}
@@ -193,23 +198,27 @@ function DAppsRoute({
       openExternalUrl={openExternalUrl}
       openInApp={
         canOpenInApp
-          ? (url, fromShortcut) => {
+          ? (url, fromShortcut, resumed) => {
               if (!hasClassicSelection()) return false;
               // Even a manual URL identical to a curated entry has no proof.
               trustedLaunch.clear();
               catalogDisplay.current = undefined;
-              navigation.navigate('dapp-browser', { url, ...(fromShortcut ? { fromFexShortcut: true } : {}) });
+              navigation.navigate('dapp-browser', {
+                url,
+                ...(fromShortcut ? { fromFexShortcut: true } : {}),
+                ...(resumed ? { resumed: true } : {}),
+              });
             }
           : undefined
       }
       openCatalogInApp={
         canMountDappWebView()
-          ? (entry: DappCatalogEntry, fresh: boolean) => {
+          ? (entry: DappCatalogEntry, fresh: boolean, resumed?: true) => {
               let selected: DappPublicSelection | undefined;
               let verified = false;
               try {
                 selected = currentSelection();
-                verified = fresh && online && catalog.isTrustedLiveEntry?.(entry) === true;
+                verified = !resumed && fresh && online && catalog.isTrustedLiveEntry?.(entry) === true;
               } catch {
                 // A closed/throwing selection/catalog adapter never mints trust.
               }
@@ -220,7 +229,7 @@ function DAppsRoute({
               }
               trustedLaunch.prepare(entry.websiteUrl, selected, verified);
               catalogDisplay.current = { entry, revision: trustedLaunch.revision() };
-              navigation.navigate('dapp-browser', { url: entry.websiteUrl });
+              navigation.navigate('dapp-browser', { url: entry.websiteUrl, ...(resumed ? { resumed: true } : {}) });
             }
           : undefined
       }
@@ -234,6 +243,7 @@ function DAppsRoute({
 
 function DappBrowserRoute({
   url,
+  resumed,
   onVisit,
   currentSelection,
   subscribeSelection,
@@ -244,6 +254,7 @@ function DappBrowserRoute({
   trackContract,
   permissions,
   browserAccounts,
+  isWatchOnlyAccount,
   chooseBrowserAccount,
   browserNetworks,
   dappNetworkNavigation,
@@ -256,6 +267,7 @@ function DappBrowserRoute({
   online,
 }: Readonly<{
   url: string;
+  resumed?: true;
   onVisit?: (url: string) => void;
   currentSelection: () => DappPublicSelection | undefined;
   subscribeSelection: (listener: () => void) => () => void;
@@ -266,6 +278,7 @@ function DappBrowserRoute({
   trackContract?: DappContractTracking;
   permissions: DappPermissionStore;
   browserAccounts?: readonly AccountRecord[];
+  isWatchOnlyAccount?: (id: string) => boolean;
   chooseBrowserAccount?: (id: string) => Promise<void>;
   browserNetworks?: NetworkSettings;
   dappNetworkNavigation?: DappNetworkNavigation;
@@ -279,7 +292,24 @@ function DappBrowserRoute({
 }>) {
   const focused = useIsFocused();
   const [reopened, setReopened] = useState<{ origin: string; revision: number }>();
-  const [networkPicker, setNetworkPicker] = useState<{ catalogId?: string }>();
+  const [networkPicker, setNetworkPicker] = useState<DappBrowserReturnTarget>();
+  const iosShare = useRef<{ origin: string; interrupted: boolean } | undefined>(undefined);
+  const cancelShareReturn = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => {
+    const share = iosShare.current;
+    if (!focused) {
+      cancelShareReturn.current?.();
+      iosShare.current = undefined;
+      return;
+    }
+    if (!share) return;
+    if (!foreground) {
+      share.interrupted = true;
+    } else if (share.interrupted) {
+      iosShare.current = undefined;
+      setReopened(previous => ({ origin: share.origin, revision: (previous?.revision ?? 0) + 1 }));
+    }
+  }, [focused, foreground]);
   const closeNetworkPicker = useCallback(() => {
     setNetworkPicker(undefined);
   }, []);
@@ -302,8 +332,8 @@ function DappBrowserRoute({
   }
   const choices = browserAccounts?.filter(account => account.identityKind === 'classic' && !account.hidden);
   const resumeAfterNodeChange = (networkId: NetworkId, change: () => Promise<void>) =>
-    networkPicker?.catalogId && dappNetworkNavigation
-      ? dappNetworkNavigation.select({ catalogId: networkPicker.catalogId, networkId }, change)
+    networkPicker && dappNetworkNavigation
+      ? dappNetworkNavigation.select({ ...networkPicker, networkId }, change)
       : change();
   return (
     <>
@@ -314,6 +344,7 @@ function DappBrowserRoute({
         catalogMedia={catalogMedia}
         online={online}
         accountChoices={choices}
+        isWatchOnlyAccount={isWatchOnlyAccount}
         onSwitchAccount={
           chooseBrowserAccount
             ? async (id, origin) => {
@@ -322,12 +353,29 @@ function DappBrowserRoute({
               }
             : undefined
         }
-        onSwitchNetwork={browserNetworks ? catalogId => setNetworkPicker({ catalogId }) : undefined}
+        onSwitchNetwork={browserNetworks ? setNetworkPicker : undefined}
         active={focused && foreground}
-        onClose={onClose}
+        onClose={() => {
+          cancelShareReturn.current?.();
+          onClose();
+        }}
         onTransportUnavailable={reopened ? undefined : onTransportUnavailable}
         onVisit={onVisit}
-        shareWebsite={origin => Share.share({ message: origin })}
+        shareWebsite={async origin => {
+          const share = { origin, interrupted: false };
+          if (Platform.OS === 'ios') iosShare.current = share;
+          const cancel = dappNetworkNavigation?.stageShareReturn?.(origin);
+          cancelShareReturn.current = cancel;
+          try {
+            await Share.share({ message: origin });
+          } catch (error) {
+            cancel?.();
+            throw error;
+          } finally {
+            if (Platform.OS === 'ios') cancel?.();
+            if (iosShare.current === share && !share.interrupted) iosShare.current = undefined;
+          }
+        }}
         currentSelection={currentSelection}
         subscribeSelection={subscribeSelection}
         signTransaction={signTransaction}
@@ -336,8 +384,8 @@ function DappBrowserRoute({
         addAsset={addAsset}
         trackContract={trackContract}
         permissions={permissions}
-        requireFreshConnection={reopened !== undefined}
-        trustedCatalogOrigin={reopened ? undefined : proofRef.current.origin}
+        requireFreshConnection={reopened !== undefined || resumed === true}
+        trustedCatalogOrigin={reopened || resumed ? undefined : proofRef.current.origin}
         createNonce={createDappBridgeNonce}
         showNotification={showDappNotification}
         notificationNow={readDappNotificationTime}

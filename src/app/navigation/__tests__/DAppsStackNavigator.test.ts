@@ -30,6 +30,7 @@ const react = jest.requireActual<typeof import('react')>('react');
 jest
   .spyOn(react, 'useSyncExternalStore')
   .mockImplementation(((_subscribe: unknown, get: () => unknown) => get()) as typeof react.useSyncExternalStore);
+jest.spyOn(react, 'useEffect').mockImplementation(() => undefined);
 jest.spyOn(react, 'useCallback').mockImplementation(((callback: unknown) => callback) as typeof react.useCallback);
 let routeState: unknown[] = [];
 let stateIndex = 0;
@@ -122,7 +123,7 @@ function catalogRoute(
   const listingRoute = readListing();
   const listingSurface = (
     listingRoute.type as (props: Record<string, unknown>) => React.ReactElement<{
-      openCatalogInApp?: (entry: DappCatalogEntry, fresh: boolean) => void;
+      openCatalogInApp?: (entry: DappCatalogEntry, fresh: boolean, resumed?: true) => void;
       openInApp?: (url: string, fromShortcut?: true) => void;
       recentHistory?: DappRecentHistory;
     }>
@@ -139,7 +140,7 @@ function catalogRoute(
     requireFreshConnection?: boolean;
     onVisit?: (url: string) => void;
     onTransportUnavailable?: () => void;
-    onSwitchNetwork?: (catalogId?: string) => void;
+    onSwitchNetwork?: (target: { catalogId: string } | { origin: string }) => void;
     onSwitchAccount?: (id: string, origin: string) => Promise<void>;
     url: string;
   };
@@ -365,13 +366,13 @@ it('keeps the current browser when the network picker is dismissed and stages on
   };
   route.listingSurface.props.openCatalogInApp?.(liveEntry, true);
   const original = route.browserSurface();
-  original.props.onSwitchNetwork?.(liveEntry.id);
+  original.props.onSwitchNetwork?.({ catalogId: liveEntry.id });
   picker().onClose();
   expect(route.browserChildren()).toHaveLength(1);
   expect(route.browserSurface().key).toBe(original.key);
   expect(route.closeBrowser).not.toHaveBeenCalled();
   expect(selectNode).not.toHaveBeenCalled();
-  original.props.onSwitchNetwork?.(liveEntry.id);
+  original.props.onSwitchNetwork?.({ catalogId: liveEntry.id });
   await picker().onSelectNode('stellar-mainnet', 'https://horizon.stellar.org');
   expect(select).toHaveBeenCalledWith({ catalogId: liveEntry.id, networkId: 'stellar-mainnet' }, expect.any(Function));
   expect(selectNode).toHaveBeenCalledWith('stellar-mainnet', 'https://horizon.stellar.org');
@@ -381,9 +382,9 @@ it.each([
   { sameNetwork: true, selectedEndpoint: true, inCatalog: true, expectsResume: true },
   { sameNetwork: true, selectedEndpoint: false, inCatalog: true, expectsResume: false },
   { sameNetwork: false, selectedEndpoint: true, inCatalog: true, expectsResume: false },
-  { sameNetwork: true, selectedEndpoint: true, inCatalog: false, expectsResume: false },
+  { sameNetwork: true, selectedEndpoint: true, inCatalog: false, expectsResume: true },
 ])(
-  'stages a catalog resume only if removing the node retires the current session (%o)',
+  'stages a browser return only if removing the node retires the current session (%o)',
   async ({ sameNetwork, selectedEndpoint, inCatalog, expectsResume }) => {
     Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
     const id = 'stellar-testnet';
@@ -406,7 +407,8 @@ it.each([
       navigation: { select, consume: jest.fn() },
     });
     if (inCatalog) route.listingSurface.props.openCatalogInApp?.(liveEntry, true);
-    route.browserSurface().props.onSwitchNetwork?.(inCatalog ? liveEntry.id : undefined);
+    const target = inCatalog ? { catalogId: liveEntry.id } : { origin: 'https://demo.example.org' };
+    route.browserSurface().props.onSwitchNetwork?.(target);
     const child = route.browserChildren()[1];
     if (!React.isValidElement<{ onRemoveNode: NetworkSettings['removeNode'] }>(child))
       throw new Error('missing-picker');
@@ -415,7 +417,22 @@ it.each([
     expect(removeNode).toHaveBeenCalledWith(id, endpoint);
     expect(select).toHaveBeenCalledTimes(expectsResume ? 1 : 0);
     if (expectsResume) {
-      expect(select).toHaveBeenCalledWith({ catalogId: liveEntry.id, networkId: id }, expect.any(Function));
+      expect(select).toHaveBeenCalledWith({ ...target, networkId: id }, expect.any(Function));
     }
   },
 );
+
+it('opens a resumed catalog browser without consuming curated access or reusing saved consent', () => {
+  Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
+  const route = catalogRoute(true, undefined, undefined, undefined, undefined, {
+    url: liveEntry.websiteUrl,
+    resumed: true,
+  });
+  route.listingSurface.props.openCatalogInApp?.(liveEntry, true, true);
+  expect(mockNavigate).toHaveBeenCalledWith('dapp-browser', { url: liveEntry.websiteUrl, resumed: true });
+  expect(route.browserSurface().props).toMatchObject({
+    catalogEntry: liveEntry,
+    requireFreshConnection: true,
+    trustedCatalogOrigin: undefined,
+  });
+});

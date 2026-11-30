@@ -34,6 +34,7 @@ type Section = 'home' | 'recent';
 
 export function DAppsScreen({
   resumeCatalogId,
+  resumeOrigin,
   onResumeHandled,
   scannedUrl,
   clearScannedUrl,
@@ -51,6 +52,7 @@ export function DAppsScreen({
   focused = active,
 }: Readonly<{
   resumeCatalogId?: string;
+  resumeOrigin?: string;
   onResumeHandled?: () => void;
   scannedUrl?: string;
   clearScannedUrl?: () => void;
@@ -63,8 +65,8 @@ export function DAppsScreen({
   focused?: boolean;
   showInterfaceSample?: boolean;
   openExternalUrl: (url: string) => Promise<void>;
-  openInApp?: (url: string, fromShortcut?: true) => boolean | void;
-  openCatalogInApp?: (entry: DappCatalogEntry, fresh: boolean) => boolean | void;
+  openInApp?: (url: string, fromShortcut?: true, resumed?: true) => boolean | void;
+  openCatalogInApp?: (entry: DappCatalogEntry, fresh: boolean, resumed?: true) => boolean | void;
   inAppUnavailable?: boolean;
 }>) {
   const { t } = useLocalization();
@@ -80,6 +82,7 @@ export function DAppsScreen({
   const [state, setState] = useState<CatalogState>({ kind: online ? 'loading' : 'offline' });
   const [resumeNotice, setResumeNotice] = useState<'notListed' | 'unavailable'>();
   const handledResume = useRef<string | undefined>(undefined);
+  const [openingResume, setOpeningResume] = useState(false);
   const handledShortcut = useRef<string | undefined>(undefined);
   const [websiteInput, setWebsiteInput] = useState('');
   const [urlSheetOpen, setUrlSheetOpen] = useState(false);
@@ -362,7 +365,7 @@ export function DAppsScreen({
   };
 
   const openCatalogEntry = useCallback(
-    (entry: DappCatalogEntry) => {
+    (entry: DappCatalogEntry, resumed?: true) => {
       const current = liveCatalogRows.current;
       if (
         !mountedRef.current ||
@@ -377,9 +380,11 @@ export function DAppsScreen({
         return;
       if (openCatalogInApp) {
         if (launchedCatalogRow.current === entry) return;
-        if (openCatalogInApp(entry, !current.state.stale && current.online) !== false) {
+        const fresh = !current.state.stale && current.online;
+        const opened = resumed ? openCatalogInApp(entry, fresh, true) : openCatalogInApp(entry, fresh);
+        if (opened !== false) {
           launchedCatalogRow.current = entry;
-          return;
+          return true;
         }
       }
       // Without a usable embedded wallet session, keep the deliberate public URL handoff.
@@ -389,23 +394,41 @@ export function DAppsScreen({
   );
 
   useEffect(() => {
-    if (!resumeCatalogId) {
+    if (!focused) setOpeningResume(false);
+    const resumeKey = resumeCatalogId ?? resumeOrigin;
+    if (!resumeKey) {
       handledResume.current = undefined;
       return;
     }
-    if (!active || !focused || state.kind === 'loading' || handledResume.current === resumeCatalogId) return;
-    handledResume.current = resumeCatalogId;
+    if (!active || !focused || (resumeCatalogId && state.kind === 'loading') || handledResume.current === resumeKey)
+      return;
+    handledResume.current = resumeKey;
     onResumeHandled?.();
-    // A destination cache can still be browsed normally, but is not proof
-    // that this app is currently listed on the new network.
+    if (resumeOrigin) {
+      if (openInApp && openInApp(resumeOrigin, undefined, true) !== false) setOpeningResume(true);
+      else prepareWebsite(resumeOrigin);
+      return;
+    }
+    // A public cache is browseable, but cannot resolve a network switch.
     if (!online || state.kind !== 'ready' || state.stale) {
       setResumeNotice('unavailable');
       return;
     }
     const entry = state.entries.find(item => item.id === resumeCatalogId);
-    if (entry) openCatalogEntry(entry);
+    if (entry) setOpeningResume(openCatalogEntry(entry, true) === true);
     else setResumeNotice('notListed');
-  }, [active, focused, online, openCatalogEntry, resumeCatalogId, onResumeHandled, state]);
+  }, [
+    active,
+    focused,
+    online,
+    openCatalogEntry,
+    openInApp,
+    prepareWebsite,
+    resumeCatalogId,
+    resumeOrigin,
+    onResumeHandled,
+    state,
+  ]);
 
   const categories = useMemo(() => (state.kind === 'ready' ? catalogCategories(state.entries) : []), [state]);
   const selectedCategory = category !== undefined && categories.includes(category) ? category : undefined;
@@ -444,6 +467,13 @@ export function DAppsScreen({
     }
     return result;
   }, [state]);
+  if ((focused && (resumeCatalogId ?? resumeOrigin) && !handledResume.current) || (openingResume && focused)) {
+    return (
+      <Screen>
+        <ActivityIndicator accessibilityLabel={t('dapps.catalog.loading')} />
+      </Screen>
+    );
+  }
   return (
     <Screen scrollable={false} contentInset="none" safeAreaEdges={['top', 'right', 'left']}>
       <ScrollView

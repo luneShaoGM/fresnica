@@ -1,10 +1,11 @@
+import { AccountPickerSheet } from '@features/accounts/AccountPickerSheet';
 import type { DappCatalogEntry, DappCatalogPort } from '@capabilities/dapp-catalog/catalog';
 import { DappCatalogIcon } from '../../DappCatalogIcon';
 import { DappDetailSheet } from '../../DappDetailSheet';
 import { createStyles as createDetailStyles } from '../DAppsScreen/styles';
 import type { DappContractTracking } from '@capabilities/dapp-interaction/dappContractTracking';
 import React, { useCallback, useEffect, useRef, useState, type ComponentType, type RefAttributes } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { BackHandler, Pressable, ScrollView, Text, View } from 'react-native';
 
 import type {
   DappBrowserNavigation,
@@ -52,8 +53,9 @@ type Props = Readonly<{
   onTransportUnavailable?: () => void;
   onVisit?: (url: string) => void;
   accountChoices?: readonly AccountRecord[];
+  isWatchOnlyAccount?: (id: string) => boolean;
   onSwitchAccount?: (id: string, origin: string) => Promise<void>;
-  onSwitchNetwork?: (catalogId?: string) => void;
+  onSwitchNetwork?: (target: { catalogId: string } | { origin: string }) => void;
   catalogEntry?: DappCatalogEntry;
   catalogMedia?: DappCatalogPort['publicMedia'];
   online?: boolean;
@@ -119,6 +121,7 @@ export function DappBrowserScreen({
   catalogMedia,
   online = true,
   accountChoices,
+  isWatchOnlyAccount = () => false,
   onSwitchAccount,
   onSwitchNetwork,
   showNotification,
@@ -159,6 +162,7 @@ export function DappBrowserScreen({
   const permissionHistoryPending = useRef(false);
   const [showAbout, setShowAbout] = useState(false);
   const [showConnection, setShowConnection] = useState(false);
+  const [headerHeight, setHeaderHeight] = useState(0);
   const [showAccounts, setShowAccounts] = useState(false);
   const [switchFailed, setSwitchFailed] = useState(false);
   const [shareFailed, setShareFailed] = useState(false);
@@ -251,6 +255,14 @@ export function DappBrowserScreen({
       // Bad route/entropy/account fails closed without initializing WebView.
     }
   }
+  useEffect(() => {
+    if (!showConnection) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      setShowConnection(false);
+      return true;
+    });
+    return () => back.remove();
+  }, [showConnection]);
   const current = initial.current;
   const settlePermission = useCallback(
     (approve = false) => {
@@ -944,6 +956,7 @@ export function DappBrowserScreen({
 
   const navigateBrowser = (action: 'goBack' | 'goForward' | 'reload') => {
     setShowConnection(false);
+    setShowAccounts(false);
     setShowAbout(false);
     setShareFailed(false);
     curatedDocument.current = 'retired';
@@ -1025,6 +1038,7 @@ export function DappBrowserScreen({
     if (nextUrl === 'about:blank') {
       originChanging.current = true;
       setShowConnection(false);
+      setShowAccounts(false);
       setShowAbout(false);
       setShareFailed(false);
       retirePermissionDocument();
@@ -1038,6 +1052,7 @@ export function DappBrowserScreen({
       return;
     }
     setShowConnection(false);
+    setShowAccounts(false);
     setShowAbout(false);
     setShareFailed(false);
     // A curated launch proves only its first exact main document. A reload,
@@ -1083,6 +1098,7 @@ export function DappBrowserScreen({
     if (target.origin !== documentOrigin.current) {
       originChanging.current = true;
       setShowConnection(false);
+      setShowAccounts(false);
       setShowAbout(false);
       setShareFailed(false);
       retirePermissionDocument();
@@ -1143,6 +1159,8 @@ export function DappBrowserScreen({
     !originChanging.current &&
     documentEpoch.current === panelEpoch &&
     documentOrigin.current === shownOrigin;
+  const networkAccounts = accountChoices?.filter(account => account.networkId === current.selection.networkId);
+  const connectionOpen = showConnection && ownsPanel();
   const connected = ownsPanel() && current.session.isReadConnected();
   const disconnect = () => {
     if (!ownsPanel() || !current.session.isReadConnected()) return;
@@ -1162,7 +1180,7 @@ export function DappBrowserScreen({
     onClose();
   };
   const shareOrigin = async () => {
-    if (!shareWebsite || !ownsPanel()) return;
+    if (!shareWebsite || !ownsPanel() || signing.current || contractAbort.current) return;
     setShareFailed(false);
     try {
       await shareWebsite(shownOrigin);
@@ -1174,7 +1192,7 @@ export function DappBrowserScreen({
   return (
     <Screen contentInset="none" scrollable={false}>
       <View style={styles.root}>
-        <View style={styles.header}>
+        <View style={styles.header} onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)}>
           <View style={styles.identity}>
             {launchedCatalog ? (
               <DappCatalogIcon entry={launchedCatalog} media={catalogMedia} styles={detailStyles} />
@@ -1224,92 +1242,81 @@ export function DappBrowserScreen({
           />
           <ToolButton glyph="×" label={t('dapps.browser.close')} onPress={close} styles={styles} />
         </View>
-        {showConnection && ownsPanel() ? (
-          <ScrollView style={styles.recovery} contentContainerStyle={styles.permission}>
-            <Text style={styles.heading}>
-              {t(connected ? 'dapps.browser.connectedRead' : 'dapps.browser.disconnected')}
-            </Text>
-            <Text selectable style={styles.recoveryValue}>
-              {shownOrigin}
-            </Text>
-            <Text style={styles.recoveryValue}>
-              {t('dapps.permission.network')}: {networkLabel(current.selection.networkId)}
-            </Text>
-            {connected ? (
-              <>
-                <Text selectable style={styles.recoveryValue}>
-                  {current.selection.address}
-                </Text>
-                <NativeButton label={t('dapps.browser.disconnect')} onPress={disconnect} variant="quiet" />
-              </>
-            ) : null}
-            {onSwitchAccount &&
-            accountChoices?.some(
-              account =>
-                account.id !== current.selection.accountId && account.networkId === current.selection.networkId,
-            ) ? (
-              <NativeButton
-                label={t('dapps.browser.switchAccount')}
-                onPress={() => setShowAccounts(value => !value)}
-                variant="quiet"
-              />
-            ) : null}
-            {showAccounts && onSwitchAccount
-              ? accountChoices
-                  ?.filter(
-                    account =>
-                      account.id !== current.selection.accountId && account.networkId === current.selection.networkId,
-                  )
-                  .map(account => (
-                    <NativeButton
-                      key={account.id}
-                      label={account.address}
-                      onPress={() => {
-                        if (!ownsPanel() || signing.current || contractAbort.current) return;
-                        retireInvalidNavigation();
-                        onSwitchAccount(account.id, shownOrigin).catch(() => setSwitchFailed(true));
-                      }}
-                      variant="quiet"
-                    />
-                  ))
-              : null}
-            {onSwitchNetwork ? (
-              <NativeButton
-                label={t('dapps.browser.switchNetwork')}
-                onPress={() => {
-                  if (!ownsPanel() || signing.current || contractAbort.current) return;
-                  setShowConnection(false);
-                  onSwitchNetwork(launchedCatalog?.id);
-                }}
-                variant="quiet"
-              />
-            ) : null}
-            {launchedCatalog ? (
-              <NativeButton
-                label={t('dapps.browser.about')}
-                onPress={() => {
-                  if (!ownsPanel()) return;
-                  setShowConnection(false);
-                  setShowAbout(true);
-                }}
-                variant="quiet"
-              />
-            ) : null}
-            {shareWebsite ? (
-              <NativeButton
-                label={t('dapps.browser.shareOrigin')}
-                onPress={() => {
-                  void shareOrigin();
-                }}
-                variant="quiet"
-              />
-            ) : null}
-            {shareFailed ? (
-              <Text accessibilityRole="alert" style={styles.error}>
-                {t('dapps.browser.shareFailed')}
+        {connectionOpen ? (
+          <View style={[styles.menuOverlay, { top: headerHeight }]} accessibilityViewIsModal>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('common.close')}
+              onPress={() => setShowConnection(false)}
+              style={styles.menuBackdrop}
+            />
+            <ScrollView style={styles.menu} contentContainerStyle={styles.menuContent}>
+              <Text style={styles.heading}>
+                {t(connected ? 'dapps.browser.connectedRead' : 'dapps.browser.disconnected')}
               </Text>
-            ) : null}
-          </ScrollView>
+              <Text selectable style={styles.recoveryValue}>
+                {shownOrigin}
+              </Text>
+              <Text style={styles.recoveryValue}>
+                {t('dapps.permission.network')}: {networkLabel(current.selection.networkId)}
+              </Text>
+              {connected ? (
+                <>
+                  <Text selectable style={styles.recoveryValue}>
+                    {current.selection.address}
+                  </Text>
+                  <NativeButton label={t('dapps.browser.disconnect')} onPress={disconnect} variant="quiet" />
+                </>
+              ) : null}
+              {onSwitchAccount && networkAccounts?.some(account => account.id !== current.selection.accountId) ? (
+                <NativeButton
+                  label={t('dapps.browser.switchAccount')}
+                  onPress={() => {
+                    if (!ownsPanel() || signing.current || contractAbort.current) return;
+                    setShowConnection(false);
+                    setShowAccounts(true);
+                  }}
+                  variant="quiet"
+                />
+              ) : null}
+              {onSwitchNetwork ? (
+                <NativeButton
+                  label={t('dapps.browser.switchNetwork')}
+                  onPress={() => {
+                    if (!ownsPanel() || signing.current || contractAbort.current) return;
+                    setShowConnection(false);
+                    onSwitchNetwork(launchedCatalog ? { catalogId: launchedCatalog.id } : { origin: shownOrigin });
+                  }}
+                  variant="quiet"
+                />
+              ) : null}
+              {launchedCatalog ? (
+                <NativeButton
+                  label={t('dapps.browser.about')}
+                  onPress={() => {
+                    if (!ownsPanel()) return;
+                    setShowConnection(false);
+                    setShowAbout(true);
+                  }}
+                  variant="quiet"
+                />
+              ) : null}
+              {shareWebsite ? (
+                <NativeButton
+                  label={t('dapps.browser.shareOrigin')}
+                  onPress={() => {
+                    void shareOrigin();
+                  }}
+                  variant="quiet"
+                />
+              ) : null}
+              {shareFailed ? (
+                <Text accessibilityRole="alert" style={styles.error}>
+                  {t('dapps.browser.shareFailed')}
+                </Text>
+              ) : null}
+            </ScrollView>
+          </View>
         ) : null}
         {showAbout && launchedCatalog && ownsPanel() ? (
           <DappDetailSheet
@@ -1364,7 +1371,11 @@ export function DappBrowserScreen({
             />
           </View>
         ) : null}
-        <View style={styles.browser}>
+        <View
+          style={styles.browser}
+          accessibilityElementsHidden={connectionOpen}
+          importantForAccessibility={connectionOpen ? 'no-hide-descendants' : 'auto'}
+        >
           <BrowserSurface
             ref={surface}
             url={current.url}
@@ -1381,6 +1392,25 @@ export function DappBrowserScreen({
             shouldLoad={shouldLoad}
           />
         </View>
+        {showAccounts && ownsPanel() && onSwitchAccount && networkAccounts ? (
+          <AccountPickerSheet
+            accounts={networkAccounts}
+            selectedAccountId={current.selection.accountId}
+            isWatchOnlyAccount={isWatchOnlyAccount}
+            onRequestClose={() => setShowAccounts(false)}
+            onSelectAccount={async id => {
+              if (id === current.selection.accountId) return;
+              if (!ownsPanel() || signing.current || contractAbort.current) throw new Error('dapp-session-unavailable');
+              retireInvalidNavigation();
+              try {
+                await onSwitchAccount(id, shownOrigin);
+              } catch {
+                setSwitchFailed(true);
+              }
+            }}
+            visible
+          />
+        ) : null}
         {pendingPermission ? (
           <DappConnectSheet
             address={current.selection.address}
