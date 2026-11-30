@@ -17,7 +17,10 @@ import {
   readPublicDappNavigation,
 } from '../../../../capabilities/dapp-interaction/externalDappUrl';
 import type { DappAssetRequest, ReviewedDappAsset } from '../../../../capabilities/dapp-interaction/dappAssetRequest';
-import type { DappAuthorizationIntent, DappAuthorizationSigner } from '../../../../capabilities/dapp-interaction/dappAuthorizationSigner';
+import type {
+  DappAuthorizationIntent,
+  DappAuthorizationSigner,
+} from '../../../../capabilities/dapp-interaction/dappAuthorizationSigner';
 import type { DappTransactionIntent } from '../../../../capabilities/dapp-interaction/dappTransactionIntent';
 import type { DappMessageSigner } from '../../../../capabilities/dapp-interaction/dappMessageSigner';
 import type { DappTransactionSigner } from '../../../../capabilities/dapp-interaction/dappTransactionSigner';
@@ -81,10 +84,11 @@ type PendingSignature = Readonly<{
   documentEpoch: number;
   generation: number;
   passphraseRequired: boolean;
-}> & (
-  | Readonly<{ transactionXdrBase64: string; intent: DappTransactionIntent; authorization?: never }>
-  | Readonly<{ authorization: { preimage: string; intent: DappAuthorizationIntent }; intent?: never }>
-);
+}> &
+  (
+    | Readonly<{ transactionXdrBase64: string; intent: DappTransactionIntent; authorization?: never }>
+    | Readonly<{ authorization: { preimage: string; intent: DappAuthorizationIntent }; intent?: never }>
+  );
 
 type PendingContract = Extract<BridgeDecision, { kind: 'track-contract' }> & {
   generation: number;
@@ -539,39 +543,48 @@ export function DappBrowserScreen({
         if (transactionExpired(target)) expireTransaction(target);
         return;
       }
-      const timer = setTimeout(() => expireTransaction(target), Math.max(0, Math.min(
-        transactionDeadline.current - performance.now(),
-        target.expiresAt === undefined ? Infinity : target.expiresAt - Date.now(),
-      )));
-      signAuthorization.inspect({
-        accountId: current.selection.accountId,
-        accountAddress: current.selection.address,
-        networkId: current.selection.networkId,
-        networkPassphrase: current.selection.networkPassphrase,
-        preimage: decision.preimage,
-        isCurrent,
-      }).catch(() => undefined).then(intent => {
-        clearTimeout(timer);
-        if (!isCurrent()) {
-          if (transactionExpired(target)) expireTransaction(target);
-          return;
-        }
-        if (!intent) {
-          transactionTarget.current = undefined;
-          const failed = current.session.finishSign({ status: 'failed', error: 'invalid-authorization' });
-          if (failed) reply(failed, target);
-          return;
-        }
-        setSignError(false);
-        setPendingSign({
-          authorization: { preimage: decision.preimage, intent },
-          origin: decision.origin,
-          target,
-          documentEpoch: epoch,
-          generation,
-          passphraseRequired: true,
+      const timer = setTimeout(
+        () => expireTransaction(target),
+        Math.max(
+          0,
+          Math.min(
+            transactionDeadline.current - performance.now(),
+            target.expiresAt === undefined ? Infinity : target.expiresAt - Date.now(),
+          ),
+        ),
+      );
+      signAuthorization
+        .inspect({
+          accountId: current.selection.accountId,
+          accountAddress: current.selection.address,
+          networkId: current.selection.networkId,
+          networkPassphrase: current.selection.networkPassphrase,
+          preimage: decision.preimage,
+          isCurrent,
+        })
+        .catch(() => undefined)
+        .then(intent => {
+          clearTimeout(timer);
+          if (!isCurrent()) {
+            if (transactionExpired(target)) expireTransaction(target);
+            return;
+          }
+          if (!intent) {
+            transactionTarget.current = undefined;
+            const failed = current.session.finishSign({ status: 'failed', error: 'invalid-authorization' });
+            if (failed) reply(failed, target);
+            return;
+          }
+          setSignError(false);
+          setPendingSign({
+            authorization: { preimage: decision.preimage, intent },
+            origin: decision.origin,
+            target,
+            documentEpoch: epoch,
+            generation,
+            passphraseRequired: true,
+          });
         });
-      });
       return;
     }
     if (decision.kind === 'sign-transaction') {
