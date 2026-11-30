@@ -3,9 +3,7 @@ import { Image, Text, View, type ImageStyle, type ViewStyle, type TextStyle } fr
 
 import type { DappCatalogEntry } from '@capabilities/dapp-catalog/catalog';
 import type { DappPublicMediaPort, PublicDappIconState } from '@capabilities/dapp-catalog/dappPublicMedia';
-import { NativeButton } from '@ui/components/NativeButton';
 
-import { useLocalization } from '../../locale';
 type IconStyles = Readonly<{ appIcon: ImageStyle & ViewStyle; appInitials: TextStyle }>;
 const DISABLED: PublicDappIconState = Object.freeze({ enabled: false, revision: 0 });
 const idleSubscribe = () => () => {};
@@ -13,19 +11,6 @@ const idleSnapshot = () => DISABLED;
 
 export function useDappIconState(media: DappPublicMediaPort | undefined): PublicDappIconState {
   return useSyncExternalStore(media?.subscribeIcons ?? idleSubscribe, media?.getIconState ?? idleSnapshot);
-}
-
-export function DappPublicIconToggle({ media }: Readonly<{ media?: DappPublicMediaPort }>) {
-  const { t } = useLocalization();
-  const state = useDappIconState(media);
-  if (!media?.available) return null;
-  return (
-    <NativeButton
-      label={t(state.enabled ? 'dapps.icons.disable' : 'dapps.icons.enable')}
-      variant="secondary"
-      onPress={() => media.setIconsEnabled(!state.enabled)}
-    />
-  );
 }
 
 export function DappCatalogIcon({

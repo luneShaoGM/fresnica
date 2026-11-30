@@ -150,7 +150,7 @@ describe('LC5 S14 dApp detail and icon candidate consumer', () => {
     service.close();
   });
 
-  it('disables icon requests until explicit consent, caches only local data and records winner/failure evidence', async () => {
+  it('honors saved opt-out, caches only local data and records winner/failure evidence', async () => {
     let now = 10_000;
     const { cache } = memoryCache();
     const readIcon = jest.fn(async (url: string) => {
@@ -161,6 +161,7 @@ describe('LC5 S14 dApp detail and icon candidate consumer', () => {
       networkId: 'stellar-mainnet',
       cache,
       now: () => now,
+      initialEnabled: false,
       transport: { available: true, readText: jest.fn(async () => JSON.stringify(remote)), readIcon, close: jest.fn() },
     });
     expect(service.getIconState().enabled).toBe(false);
@@ -204,7 +205,7 @@ describe('LC5 S14 dApp detail and icon candidate consumer', () => {
     const listEntry = { ...sample, iconUrl: undefined };
     expect(await service.loadIcon(listEntry, new AbortController().signal)).toBeUndefined();
     await service.loadDetail('demo.app', new AbortController().signal);
-    service.setIconsEnabled(true);
+    expect(service.getIconState().enabled).toBe(true);
     expect(await service.loadIcon(listEntry, new AbortController().signal)).toBe('data:image/png;base64,iVBORw0KGgo=');
     expect(readIcon).toHaveBeenCalledWith(alternate, expect.any(AbortSignal));
     expect(service.readIcon(listEntry)).toBe('data:image/png;base64,iVBORw0KGgo=');

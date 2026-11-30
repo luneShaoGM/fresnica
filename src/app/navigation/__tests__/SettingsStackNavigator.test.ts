@@ -34,6 +34,7 @@ type ScreenProps = {
   onOpenNetwork?: () => void;
   onBack?: () => void;
   settings?: unknown;
+  dappLogosAvailable?: boolean;
   monitor?: unknown;
   network?: unknown;
   book?: unknown;
@@ -43,6 +44,7 @@ it('wires Settings→General→Language and Settings→Advanced→Network with t
   const navigation = { navigate: jest.fn(), goBack: jest.fn() };
   const services = {
     diagnostics: { sessionId: 'test-session' },
+    dappCatalog: { publicMedia: { available: true } },
     networkSettings: {},
     nodeReadSession: {},
     contacts: { network: { id: 'stellar-mainnet' } },
@@ -81,6 +83,7 @@ it('wires Settings→General→Language and Settings→Advanced→Network with t
   const privacy = screen('privacy-settings');
   expect(privacy.type).toBe(PrivacySettingsScreen);
   expect(privacy.props.settings).toBe(services.networkSettings);
+  expect(privacy.props.dappLogosAvailable).toBe(true);
   home.props.onOpenGeneral?.();
   expect(navigation.navigate).toHaveBeenLastCalledWith('general-settings');
   const general = screen('general-settings');

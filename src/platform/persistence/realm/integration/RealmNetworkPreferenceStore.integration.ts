@@ -50,6 +50,18 @@ describe('durable network preferences alongside unchanged wallet partitions', ()
     expect(new RealmNetworkPreferenceStore(preferences).load()?.externalAccountAvatarsEnabled).toBe(false);
     expect(new RealmNetworkPreferenceStore(preferences).load()?.accountAvatarCacheEpoch).toBe(4);
   });
+  it('defaults legacy public dApp logos to on and persists opt-out across reopen', async () => {
+    const legacy = { ...DEFAULT_NETWORK_PREFERENCES, externalDappLogosEnabled: undefined };
+    preferences.write(() => {
+      preferences.create('NetworkSettingsEntity', { id: 'primary', preferencesJson: JSON.stringify(legacy) });
+    });
+    const store = new RealmNetworkPreferenceStore(preferences);
+    expect(store.load()?.externalDappLogosEnabled).toBe(true);
+    store.save({ ...legacy, externalDappLogosEnabled: false });
+    preferences.close();
+    preferences = await openNetworkPreferences(wallet.path);
+    expect(new RealmNetworkPreferenceStore(preferences).load()?.externalDappLogosEnabled).toBe(false);
+  });
   it('reopens mode/node selection and retains original accounts and uncertain hashes across Mainnet/Testnet preferences', async () => {
     const accounts = new RealmAccountSignerRepository(wallet);
     const now = new Date();

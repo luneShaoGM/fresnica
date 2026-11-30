@@ -80,6 +80,7 @@ export function createFchainDappPublicMedia(
     networkId: string;
     cache: DappDetailCacheRepository;
     transport: SafePublicTransport;
+    initialEnabled?: boolean;
     now?: () => number;
   }>,
 ): DappPublicMediaPort {
@@ -91,7 +92,7 @@ export function createFchainDappPublicMedia(
   const detailControllers = new Set<AbortController>();
   const iconControllers = new Set<AbortController>();
   const images = new Map<string, { uri: string; expiresAt: number }>();
-  let state: PublicDappIconState = Object.freeze({ enabled: false, revision: 0 });
+  let state: PublicDappIconState = Object.freeze({ enabled: available && input.initialEnabled !== false, revision: 0 });
   let revision = 0;
   let closed = false;
 
