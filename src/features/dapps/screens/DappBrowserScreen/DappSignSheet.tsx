@@ -12,6 +12,8 @@ import { SwapPassphraseInput, type SwapPassphraseInputHandle } from '../../../sw
 import { useLocalization } from '../../../../locale';
 import { createConnectSheetStyles } from './connectStyles';
 
+import type { DappAuthorizationIntent } from '../../../../capabilities/dapp-interaction/dappAuthorizationSigner';
+
 function assetName(asset: DappPathAsset): string {
   return asset.issuer ? `${asset.code} · ${asset.issuer}` : asset.code;
 }
@@ -32,12 +34,13 @@ type Props = Readonly<{
   onReject: () => void;
 }> &
   (
-    | Readonly<{ intent: DappTransactionIntent; message?: never }>
-    | Readonly<{ intent?: never; message: string; address: string }>
+    | Readonly<{ intent: DappTransactionIntent; message?: never; authorizationIntent?: never }>
+    | Readonly<{ intent?: never; message: string; address: string; authorizationIntent?: never }>
+    | Readonly<{ intent?: never; message?: never; authorizationIntent: DappAuthorizationIntent }>
   );
 
 export function DappSignSheet(props: Props) {
-  const { visible, origin, intent, passphraseRequired, failed, busy, expiresAt, onExpired, onConfirm, onReject } =
+  const { visible, origin, intent, authorizationIntent, passphraseRequired, failed, busy, expiresAt, onExpired, onConfirm, onReject } =
     props;
   const { t } = useLocalization();
   const styles = useThemedStyles(createConnectSheetStyles);
@@ -75,11 +78,31 @@ export function DappSignSheet(props: Props) {
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
-        <Text style={styles.title}>{t(intent ? 'dapps.sign.title' : 'dapps.signMessage.title')}</Text>
+        <Text style={styles.title}>{t(authorizationIntent ? 'dapps.signAuth.title' : intent ? 'dapps.sign.title' : 'dapps.signMessage.title')}</Text>
         <Text selectable style={styles.origin}>
           {origin}
         </Text>
-        {intent ? (
+        {authorizationIntent ? (
+          <>
+            <Text style={styles.message}>{t('dapps.signAuth.notice')}</Text>
+            {([
+              ['dapps.permission.network', props.network],
+              ['dapps.sign.source', authorizationIntent.signerAddress],
+              ['dapps.sign.contract', authorizationIntent.contract],
+              ['dapps.signAuth.function', authorizationIntent.functionName],
+              ['dapps.sign.destination', authorizationIntent.destination],
+              ['dapps.sign.amount', authorizationIntent.amount + ' ' + authorizationIntent.assetCode],
+              ['dapps.signAuth.nonce', authorizationIntent.nonce],
+              ['dapps.signAuth.expires', String(authorizationIntent.expiresAtLedger)],
+              ['dapps.sign.hash', authorizationIntent.preimageHash],
+            ] as const).map(([label, value]) => (
+              <View key={label} style={styles.card}>
+                <Text style={styles.cardLabel}>{t(label)}</Text>
+                <Text selectable style={styles.cardValue}>{value}</Text>
+              </View>
+            ))}
+          </>
+        ) : intent ? (
           <>
             <Text style={styles.message}>
               {t(props.submitsAsset ? 'dapps.sign.addAssetNotice' : 'dapps.sign.message')}
@@ -204,7 +227,7 @@ export function DappSignSheet(props: Props) {
           <>
             <Text style={styles.message}>{t('dapps.signMessage.notice')}</Text>
             <Text selectable style={styles.cardValue}>
-              {props.address}
+              {'address' in props ? props.address : undefined}
             </Text>
             <Text selectable style={styles.cardValue}>
               {props.network}

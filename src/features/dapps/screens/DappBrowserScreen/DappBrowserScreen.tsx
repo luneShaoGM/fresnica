@@ -17,6 +17,7 @@ import {
   readPublicDappNavigation,
 } from '../../../../capabilities/dapp-interaction/externalDappUrl';
 import type { DappAssetRequest, ReviewedDappAsset } from '../../../../capabilities/dapp-interaction/dappAssetRequest';
+import type { DappAuthorizationIntent, DappAuthorizationSigner } from '../../../../capabilities/dapp-interaction/dappAuthorizationSigner';
 import type { DappTransactionIntent } from '../../../../capabilities/dapp-interaction/dappTransactionIntent';
 import type { DappMessageSigner } from '../../../../capabilities/dapp-interaction/dappMessageSigner';
 import type { DappTransactionSigner } from '../../../../capabilities/dapp-interaction/dappTransactionSigner';
@@ -61,6 +62,7 @@ type Props = Readonly<{
   createNonce: () => string;
   signTransaction: DappTransactionSigner;
   signMessage?: DappMessageSigner;
+  signAuthorization?: DappAuthorizationSigner;
   addAsset?: DappAssetRequest;
   trackContract?: DappContractTracking;
   permissions: DappPermissionStore;
@@ -71,9 +73,7 @@ type Props = Readonly<{
 }>;
 
 type PendingSignature = Readonly<{
-  transactionXdrBase64: string;
   origin: string;
-  intent: DappTransactionIntent;
   acknowledgedMemoCheck?: DappTransactionIntent['memoCheck'];
   target?: DappMessageReplyTarget;
   reviewExpiresAt?: number;
@@ -81,7 +81,10 @@ type PendingSignature = Readonly<{
   documentEpoch: number;
   generation: number;
   passphraseRequired: boolean;
-}>;
+}> & (
+  | Readonly<{ transactionXdrBase64: string; intent: DappTransactionIntent; authorization?: never }>
+  | Readonly<{ authorization: { preimage: string; intent: DappAuthorizationIntent }; intent?: never }>
+);
 
 type PendingContract = Extract<BridgeDecision, { kind: 'track-contract' }> & {
   generation: number;
@@ -121,6 +124,7 @@ export function DappBrowserScreen({
   createNonce,
   signTransaction,
   signMessage,
+  signAuthorization,
   addAsset,
   trackContract,
   permissions,
@@ -513,6 +517,63 @@ export function DappBrowserScreen({
         });
       })();
     }
+    if (decision.kind === 'sign-authorization') {
+      if (!target || !signAuthorization) {
+        const failed = current.session.finishSign({ status: 'failed', error: 'invalid-authorization' });
+        if (target && failed) reply(failed, target);
+        return;
+      }
+      transactionTarget.current = target;
+      transactionDeadline.current = performance.now() + 120_000;
+      const generation = ++signGeneration.current;
+      const epoch = documentEpoch.current;
+      const isCurrent = () =>
+        currentSession() &&
+        current.session.canSignAuthorization() &&
+        !originChanging.current &&
+        generation === signGeneration.current &&
+        epoch === documentEpoch.current &&
+        transactionTarget.current === target &&
+        !transactionExpired(target);
+      if (!isCurrent()) {
+        if (transactionExpired(target)) expireTransaction(target);
+        return;
+      }
+      const timer = setTimeout(() => expireTransaction(target), Math.max(0, Math.min(
+        transactionDeadline.current - performance.now(),
+        target.expiresAt === undefined ? Infinity : target.expiresAt - Date.now(),
+      )));
+      signAuthorization.inspect({
+        accountId: current.selection.accountId,
+        accountAddress: current.selection.address,
+        networkId: current.selection.networkId,
+        networkPassphrase: current.selection.networkPassphrase,
+        preimage: decision.preimage,
+        isCurrent,
+      }).catch(() => undefined).then(intent => {
+        clearTimeout(timer);
+        if (!isCurrent()) {
+          if (transactionExpired(target)) expireTransaction(target);
+          return;
+        }
+        if (!intent) {
+          transactionTarget.current = undefined;
+          const failed = current.session.finishSign({ status: 'failed', error: 'invalid-authorization' });
+          if (failed) reply(failed, target);
+          return;
+        }
+        setSignError(false);
+        setPendingSign({
+          authorization: { preimage: decision.preimage, intent },
+          origin: decision.origin,
+          target,
+          documentEpoch: epoch,
+          generation,
+          passphraseRequired: true,
+        });
+      });
+      return;
+    }
     if (decision.kind === 'sign-transaction') {
       transactionTarget.current = target;
       transactionDeadline.current = performance.now() + 120_000;
@@ -660,7 +721,7 @@ export function DappBrowserScreen({
   };
 
   const acknowledgeMemo = (request: PendingSignature) => {
-    const memoCheck = request.intent.memoCheck;
+    const memoCheck = request.intent?.memoCheck;
     if (
       !memoCheck?.unchecked.length ||
       memoCheck.required.length ||
@@ -680,7 +741,7 @@ export function DappBrowserScreen({
   const confirmSignature = async (appPassphrase: string) => {
     if (!current || !pendingSign || signing.current || !currentSession()) return;
     const request = pendingSign;
-    const memoCheck = request.intent.memoCheck;
+    const memoCheck = request.intent?.memoCheck;
     if (
       request.documentEpoch !== documentEpoch.current ||
       request.generation !== signGeneration.current ||
@@ -726,6 +787,35 @@ export function DappBrowserScreen({
             : { status: 'failed', error: result.status },
         );
         setPendingSign(undefined);
+        if (completed) reply(completed, request.target);
+        return;
+      }
+      if (request.authorization) {
+        if (!appPassphrase || !signAuthorization) return;
+        const isAuthorizationCurrent = () => isCurrent() && current.session.canSignAuthorization();
+        if (!isAuthorizationCurrent()) return;
+        const result = await signAuthorization.sign({
+          accountId: current.selection.accountId,
+          accountAddress: current.selection.address,
+          networkId: current.selection.networkId,
+          networkPassphrase: current.selection.networkPassphrase,
+          preimage: request.authorization.preimage,
+          reviewedHash: request.authorization.intent.preimageHash,
+          appPassphrase,
+          isCurrent: isAuthorizationCurrent,
+        });
+        if (!isAuthorizationCurrent()) return;
+        if (result.status === 'passphrase-required') {
+          setSignError(true);
+          return;
+        }
+        transactionTarget.current = undefined;
+        setPendingSign(undefined);
+        const completed = current.session.finishSign(
+          result.status === 'signed'
+            ? { status: 'authorization-signed', signature: result.signature, signerAddress: result.signerAddress }
+            : { status: 'failed', error: 'invalid-authorization' },
+        );
         if (completed) reply(completed, request.target);
         return;
       }
@@ -1346,10 +1436,12 @@ export function DappBrowserScreen({
         ) : null}
         {pendingSign ? (
           <DappSignSheet
-            intent={pendingSign.intent}
+            {...(pendingSign.authorization
+              ? { authorizationIntent: pendingSign.authorization.intent }
+              : { intent: pendingSign.intent })}
             memoAcknowledged={
               pendingSign.acknowledgedMemoCheck !== undefined &&
-              pendingSign.acknowledgedMemoCheck === pendingSign.intent.memoCheck
+              pendingSign.acknowledgedMemoCheck === pendingSign.intent?.memoCheck
             }
             onAcknowledgeMemo={() => acknowledgeMemo(pendingSign)}
             submitsAsset={pendingSign.asset !== undefined}

@@ -3,17 +3,9 @@ import { Buffer } from 'buffer';
 
 import { wrapDappAuthorizationPreimage } from './dappAuthorizationXdr';
 
-export type DappAuthorizationReview = Readonly<{
-  contract: string;
-  functionName: 'transfer';
-  assetCode: 'XLM';
-  signerAddress: string;
-  destination: string;
-  amount: string;
-  expiresAtLedger: number;
-  preimageHash: string;
-  unsignedEntry: string;
-}>;
+import type { DappAuthorizationIntent } from '../../capabilities/dapp-interaction/dappAuthorizationSigner';
+
+export type DappAuthorizationReview = Readonly<{ intent: DappAuthorizationIntent; unsignedEntry: string }>;
 
 // Product review policy, not a general-purpose XDR signing API.
 export function readReviewableDappAuthorization(
@@ -56,14 +48,17 @@ export function readReviewableDappAuthorization(
 
     const digits = units.toString().padStart(8, '0');
     return Object.freeze({
-      contract,
-      functionName: 'transfer',
-      assetCode: 'XLM',
-      signerAddress,
-      destination,
-      amount: digits.slice(0, -7) + '.' + digits.slice(-7),
-      expiresAtLedger: entry.credentials.addressV2.signatureExpirationLedger,
-      preimageHash: Buffer.from(hash(Buffer.from(preimage, 'base64'))).toString('hex'),
+      intent: Object.freeze({
+        contract,
+        functionName: 'transfer',
+        assetCode: 'XLM',
+        signerAddress,
+        destination,
+        amount: digits.slice(0, -7) + '.' + digits.slice(-7),
+        nonce: entry.credentials.addressV2.nonce.toString(),
+        expiresAtLedger: entry.credentials.addressV2.signatureExpirationLedger,
+        preimageHash: Buffer.from(hash(Buffer.from(preimage, 'base64'))).toString('hex'),
+      }),
       unsignedEntry,
     });
   } catch {

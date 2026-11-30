@@ -12,6 +12,7 @@ import type {
   RevealedSigningMaterial,
   RevealInput,
   SignMessageWithPassphraseInput,
+  SignSorobanAuthorizationWithPassphraseInput,
   SignMessageWithSystemAuthInput,
   SignWithPassphraseInput,
   SignWithSystemAuthInput,
@@ -214,13 +215,7 @@ export class ReactNativeFresnicaSdk implements FresnicaSdkPort {
     );
   }
 
-  signSorobanAuthorizationWithPassphrase(input: {
-    envelopeJson: string;
-    appPassphrase: string;
-    expectedSignerPublicKey: string;
-    authorizationEntryXdrBase64: string;
-    networkPassphrase: string;
-  }) {
+  signSorobanAuthorizationWithPassphrase(input: SignSorobanAuthorizationWithPassphraseInput) {
     return this.invoke(() =>
       this.native.signSorobanAuthorizationXdrWithPasscode(
         input.envelopeJson,

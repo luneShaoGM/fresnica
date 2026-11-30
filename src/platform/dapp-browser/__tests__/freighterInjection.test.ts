@@ -85,10 +85,12 @@ it.each([
   ['android', 'REQUEST_PUBLIC_KEY'],
   ['android', 'SUBMIT_BLOB'],
   ['android', 'SUBMIT_TRANSACTION'],
+  ['android', 'SUBMIT_AUTH_ENTRY'],
   ['android', 'SUBMIT_TOKEN'],
   ['ios', 'REQUEST_PUBLIC_KEY'],
   ['ios', 'SUBMIT_BLOB'],
   ['ios', 'SUBMIT_TRANSACTION'],
+  ['ios', 'SUBMIT_AUTH_ENTRY'],
   ['ios', 'SUBMIT_TOKEN'],
 ] as const)(
   'returns %s %s replies only through the original native request channel',
@@ -102,6 +104,7 @@ it.each([
     const data = {
       REQUEST_PUBLIC_KEY: { publicKey: 'dummy-public-address' },
       SUBMIT_BLOB: { signedBlob: 'signature' },
+      SUBMIT_AUTH_ENTRY: { signature: 'A'.repeat(86) + '==', signerAddress: 'GTEST' },
       SUBMIT_TRANSACTION: { signedTransaction: 'AAAA' },
       SUBMIT_TOKEN: { contractId: 'USD:issuer' },
     }[type];

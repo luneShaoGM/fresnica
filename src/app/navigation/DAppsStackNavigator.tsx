@@ -19,6 +19,7 @@ import type { DappPublicSelection } from '../../capabilities/dapp-interaction/fr
 import type { DappPermissionStore } from '../../capabilities/dapp-interaction/dappPermissionStore';
 import type { DappMessageSigner } from '../../capabilities/dapp-interaction/dappMessageSigner';
 import type { DappAssetRequest } from '../../capabilities/dapp-interaction/dappAssetRequest';
+import type { DappAuthorizationSigner } from '../../capabilities/dapp-interaction/dappAuthorizationSigner';
 import type { DappTransactionSigner } from '../../capabilities/dapp-interaction/dappTransactionSigner';
 import type { DappRecentHistory } from '../../capabilities/dapp-interaction/dappRecentHistory';
 import type { DappCatalogEntry, DappCatalogPort } from '@capabilities/dapp-catalog/catalog';
@@ -43,6 +44,7 @@ export function DAppsStackNavigator({
   subscribeSelection,
   signTransaction,
   signMessage,
+  signAuthorization,
   addAsset,
   trackContract,
   permissions,
@@ -59,6 +61,7 @@ export function DAppsStackNavigator({
   subscribeSelection: (listener: () => void) => () => void;
   signTransaction: DappTransactionSigner;
   signMessage?: DappMessageSigner;
+  signAuthorization?: DappAuthorizationSigner;
   addAsset?: DappAssetRequest;
   trackContract?: DappContractTracking;
   permissions: DappPermissionStore;
@@ -104,6 +107,7 @@ export function DAppsStackNavigator({
               subscribeSelection={subscribeSelection}
               signTransaction={signTransaction}
               signMessage={signMessage}
+              signAuthorization={signAuthorization}
               addAsset={addAsset}
               trackContract={trackContract}
               permissions={permissions}
@@ -235,6 +239,7 @@ function DappBrowserRoute({
   subscribeSelection,
   signTransaction,
   signMessage,
+  signAuthorization,
   addAsset,
   trackContract,
   permissions,
@@ -256,6 +261,7 @@ function DappBrowserRoute({
   subscribeSelection: (listener: () => void) => () => void;
   signTransaction: DappTransactionSigner;
   signMessage?: DappMessageSigner;
+  signAuthorization?: DappAuthorizationSigner;
   addAsset?: DappAssetRequest;
   trackContract?: DappContractTracking;
   permissions: DappPermissionStore;
@@ -326,6 +332,7 @@ function DappBrowserRoute({
         subscribeSelection={subscribeSelection}
         signTransaction={signTransaction}
         signMessage={signMessage}
+        signAuthorization={signAuthorization}
         addAsset={addAsset}
         trackContract={trackContract}
         permissions={permissions}

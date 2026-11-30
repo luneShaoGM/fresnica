@@ -53,14 +53,17 @@ function fixture(
 it('prepares an address-bound Testnet authorization and describes the exact transfer without signing', () => {
   const { entry, original } = fixture();
   expect(readReviewableDappAuthorization(original, signer, network, expiry - 1)).toEqual({
-    signerAddress: signer,
-    destination: recipient,
-    contract,
-    functionName: 'transfer',
-    assetCode: 'XLM',
-    amount: '1.2345678',
-    expiresAtLedger: expiry,
-    preimageHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+    intent: {
+      signerAddress: signer,
+      destination: recipient,
+      contract,
+      functionName: 'transfer',
+      assetCode: 'XLM',
+      amount: '1.2345678',
+      nonce: '731',
+      expiresAtLedger: expiry,
+      preimageHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+    },
     unsignedEntry: entry.toXDR('base64'),
   });
 });

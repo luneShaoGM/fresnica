@@ -66,7 +66,9 @@ export function extractDappAuthorizationSignature(
     'base64',
   ).toXdrObject();
   if (signedEntry.length > MAX_BASE64_LENGTH + 1024) throw new Error('invalid-authorization-signature');
-  const entry = xdr.SorobanAuthorizationEntry.fromXDR(signedEntry, 'base64').toXdrObject();
+  const parsed = xdr.SorobanAuthorizationEntry.fromXDR(signedEntry, 'base64');
+  if (parsed.toXDR('base64') !== signedEntry) throw new Error('invalid-authorization-signature');
+  const entry = parsed.toXdrObject();
   const credentials =
     entry.credentials.type === 1
       ? entry.credentials.address

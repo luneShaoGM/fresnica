@@ -24,6 +24,7 @@ export function buildFreighterReply(
   if (target) return { nativeCommand: SEP53_PREFIX + target.replyId + ':' + payload };
   if (
     'signedBlob' in response ||
+    'signature' in response ||
     'signedTransaction' in response ||
     'contractId' in response ||
     'publicKey' in response ||
