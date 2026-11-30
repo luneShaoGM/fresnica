@@ -627,6 +627,35 @@ describe('production network composition and retirement', () => {
   });
 });
 
+it('applies the saved public dApp logo opt-out when switching networks', async () => {
+  const modules = NativeModules as Record<string, unknown>;
+  const original = modules.SecureAssetFetch;
+  modules.SecureAssetFetch = { fetch: jest.fn(), cancel: jest.fn() };
+  try {
+    mockPreferences = { ...DEFAULT_NETWORK_PREFERENCES, externalDappLogosEnabled: undefined };
+    const first = await createAppServices();
+    expect(first.dappCatalog.publicMedia?.getIconState().enabled).toBe(true);
+    await first.networkSettings?.setExternalDappLogosEnabled(false);
+    expect(first.dappCatalog.publicMedia?.getIconState().enabled).toBe(false);
+    expect(first.tokenIcons.getSnapshot().enabled).toBe(true);
+    await first.networkSettings?.enableDeveloperMode();
+    mockProbe.mockResolvedValueOnce(NETWORKS['stellar-testnet'].networkPassphrase);
+    await first.networkSettings?.selectNode('stellar-testnet', NETWORKS['stellar-testnet'].horizonUrl);
+    expect(mockPreferences).toMatchObject({ networkId: 'stellar-testnet', externalDappLogosEnabled: false });
+    first.close();
+
+    const restarted = await createAppServices();
+    expect(restarted.networkProfile.id).toBe('stellar-testnet');
+    expect(restarted.dappCatalog.publicMedia?.getIconState().enabled).toBe(false);
+    await restarted.networkSettings?.setExternalDappLogosEnabled(true);
+    expect(restarted.dappCatalog.publicMedia?.getIconState().enabled).toBe(true);
+    restarted.close();
+  } finally {
+    if (original === undefined) delete modules.SecureAssetFetch;
+    else modules.SecureAssetFetch = original;
+  }
+});
+
 it('wires independent default-OFF account avatars to durable permission and app retirement', async () => {
   const modules = NativeModules as Record<string, unknown>;
   const original = modules.SecureAssetFetch;

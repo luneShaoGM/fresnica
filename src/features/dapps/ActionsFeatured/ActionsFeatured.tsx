@@ -5,7 +5,7 @@ import { normalizeUntrustedDappUrl } from '@capabilities/dapp-interaction/extern
 import { NativeButton } from '@ui/components/NativeButton';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../../locale';
-import { DappCatalogIcon, DappPublicIconToggle, useDappIconState } from '../DappCatalogIcon';
+import { DappCatalogIcon, useDappIconState } from '../DappCatalogIcon';
 import { createStyles } from './styles';
 
 type Result = DappCatalogLoadResult | Readonly<{ kind: 'loading' }>;
@@ -174,7 +174,6 @@ export function ActionsFeatured({
           variant="secondary"
         />
       ) : null}
-      {entries.length > 0 ? <DappPublicIconToggle media={catalog.publicMedia} /> : null}
     </View>
   );
 }

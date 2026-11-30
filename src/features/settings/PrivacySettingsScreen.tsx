@@ -18,9 +18,11 @@ const noopSubscribe = () => () => {};
 
 export function PrivacySettingsScreen({
   settings,
+  dappLogosAvailable,
   onBack,
 }: Readonly<{
   settings?: NetworkSettings;
+  dappLogosAvailable?: boolean;
   onBack: () => void;
 }>) {
   const { t } = useLocalization();
@@ -33,6 +35,16 @@ export function PrivacySettingsScreen({
   const [saveFailed, setSaveFailed] = useState(false);
   const [avatarPrompt, setAvatarPrompt] = useState(false);
   const avatarFlight = useRef(false);
+
+  const setExternalDappLogos = (value: boolean) => {
+    if (!settings || !dappLogosAvailable || saving || snapshot.busy) return;
+    setSaving(true);
+    setSaveFailed(false);
+    settings
+      .setExternalDappLogosEnabled(value)
+      .catch(() => setSaveFailed(true))
+      .finally(() => setSaving(false));
+  };
 
   const setExternalTokenImages = (value: boolean) => {
     if (!settings || saving || snapshot.busy) return;
@@ -89,6 +101,20 @@ export function PrivacySettingsScreen({
           />
         </View>
         <Text style={styles.label}>{t('settings.privacy.accountAvatarsInfo')}</Text>
+        {dappLogosAvailable ? (
+          <>
+            <View style={styles.toggleRow}>
+              <Text style={styles.toggleTitle}>{t('settings.privacy.dappLogos')}</Text>
+              <Switch
+                accessibilityLabel={t('settings.privacy.dappLogos')}
+                disabled={!settings || saving || snapshot.busy}
+                onValueChange={setExternalDappLogos}
+                value={snapshot.preferences.externalDappLogosEnabled !== false}
+              />
+            </View>
+            <Text style={styles.label}>{t('settings.privacy.dappLogosInfo')}</Text>
+          </>
+        ) : null}
         {!settings ? <Text style={styles.label}>{t('settings.controlsUnavailable')}</Text> : null}
         {saveFailed ? <Text style={styles.label}>{t('settings.privacy.saveFailed')}</Text> : null}
       </View>

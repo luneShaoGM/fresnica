@@ -30,8 +30,9 @@ The opening S14 first-slice contract above is historical: FChain live listing,
 Realm catalog cache and explicit S15/S16 browser/permission pipelines are now
 implemented independently. This Phase 3 adds **details-only** row interaction
 (no site opening, consent or signing): a read-only, cancelable detail sheet.
-The optional logo preview is default OFF and uses previously reviewed Phase-2
-native bounded public image transport with local initials fallback.
+The public logo preview is ON by default and can be turned off in Settings → Privacy
+for both networks. It uses Phase-2 native bounded public image transport with
+local initials fallback.
 The owning [LC5 Phase 3 contract](lc5-dapp-details-icons-cache.md) describes
 the 24-hour per-network/per-app durable details, 30-second refresh cooldown,
 7-day icon winner and 24-hour failed-candidate evidence, and full integrity

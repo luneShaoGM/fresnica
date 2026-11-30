@@ -196,7 +196,11 @@ export function SettingsStackNavigator({
       </Stack.Screen>
       <Stack.Screen name="privacy-settings">
         {({ navigation }) => (
-          <PrivacySettingsScreen settings={services.networkSettings} onBack={() => navigation.goBack()} />
+          <PrivacySettingsScreen
+            settings={services.networkSettings}
+            dappLogosAvailable={services.dappCatalog.publicMedia?.available}
+            onBack={() => navigation.goBack()}
+          />
         )}
       </Stack.Screen>
       <Stack.Screen name="connected-dapps">

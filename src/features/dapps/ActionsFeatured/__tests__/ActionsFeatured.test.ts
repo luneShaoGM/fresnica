@@ -425,7 +425,7 @@ describe('Actions featured lifecycle', () => {
     expect(rowElement(render(true, true, next)).props.visible).toBe(true);
   });
 
-  it('loads visible row icons only after opt-in and aborts when hidden', async () => {
+  it('loads visible row icons when enabled and aborts when hidden or disabled', async () => {
     let enabled = false;
     const loadIcon = jest.fn(async () => undefined);
     const media = {

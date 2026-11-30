@@ -42,6 +42,7 @@ function renderPrivacy(props: Parameters<typeof PrivacySettingsScreen>[0]) {
 
 type NodeProps = Readonly<{
   children?: React.ReactNode;
+  accessibilityLabel?: string;
   value?: boolean;
   disabled?: boolean;
   visible?: boolean;
@@ -151,5 +152,20 @@ it('cancels the first disclosure without saving or enabling avatars', () => {
   expect(elements(render(), AppModal)[0].props.visible).toBe(false);
   expect(write).not.toHaveBeenCalled();
   expect(settings.getSnapshot().preferences.externalAccountAvatarsEnabled).toBe(false);
+  settings.close();
+});
+
+it('shows the shared default-on public dApp logo switch and saves opt-out', async () => {
+  const { settings, write } = createSettings();
+  const render = () => renderPrivacy({ settings, dappLogosAvailable: true, onBack: jest.fn() });
+  const logoSwitch = () =>
+    elements(render(), Switch).find(node => node.props.accessibilityLabel === 'Show public dApp logos');
+  expect(logoSwitch()?.props.value).toBe(true);
+  logoSwitch()?.props.onValueChange?.(false);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(logoSwitch()?.props.value).toBe(false);
+  expect(write).toHaveBeenCalledWith(
+    expect.objectContaining({ externalDappLogosEnabled: false, externalTokenImagesEnabled: true }),
+  );
   settings.close();
 });
