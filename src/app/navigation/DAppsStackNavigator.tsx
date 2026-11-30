@@ -32,6 +32,7 @@ type CatalogDisplayLaunch = { revision: number; entry: DappCatalogEntry };
 type CatalogDisplayRef = React.RefObject<CatalogDisplayLaunch | undefined>;
 
 const Stack = createNativeStackNavigator<DAppsStackParamList>();
+const FEX_WEBSITE = 'https://fex.fresnica.com';
 
 export function DAppsStackNavigator({
   catalog,
@@ -76,8 +77,10 @@ export function DAppsStackNavigator({
       <Stack.Screen name="dapps">
         {({ route, navigation }) => (
           <DAppsRoute
-            scannedUrl={route?.params?.scannedUrl}
-            clearScannedUrl={() => navigation?.setParams?.({ scannedUrl: undefined })}
+            scannedUrl={route?.params?.scannedUrl ?? (route?.params?.confirmFex ? FEX_WEBSITE : undefined)}
+            shortcutUrl={route?.params?.openFex === true ? FEX_WEBSITE : undefined}
+            clearShortcut={() => navigation?.setParams?.({ openFex: undefined })}
+            clearScannedUrl={() => navigation?.setParams?.({ scannedUrl: undefined, confirmFex: undefined })}
             dappNetworkNavigation={dappNetworkNavigation}
             catalog={catalog}
             recentHistory={recentHistory}
@@ -110,6 +113,11 @@ export function DAppsStackNavigator({
               dappNetworkNavigation={dappNetworkNavigation}
               foreground={reads.foreground}
               onClose={() => navigation.goBack()}
+              onTransportUnavailable={
+                route.params.fromFexShortcut
+                  ? () => navigation.popTo('dapps', { confirmFex: true }, { merge: true })
+                  : undefined
+              }
               trustedLaunch={trustedLaunch}
               catalogDisplay={catalogDisplay}
               catalogMedia={catalog.publicMedia}
@@ -126,6 +134,8 @@ function DAppsRoute({
   dappNetworkNavigation,
   scannedUrl,
   clearScannedUrl,
+  shortcutUrl,
+  clearShortcut,
   catalog,
   recentHistory,
   openExternalUrl,
@@ -139,6 +149,8 @@ function DAppsRoute({
   dappNetworkNavigation?: DappNetworkNavigation;
   scannedUrl?: string;
   clearScannedUrl: () => void;
+  shortcutUrl?: string;
+  clearShortcut: () => void;
   catalog: DappCatalogPort;
   recentHistory?: DappRecentHistory;
   openExternalUrl: (url: string) => Promise<void>;
@@ -170,17 +182,19 @@ function DAppsRoute({
       onResumeHandled={finishResume}
       scannedUrl={scannedUrl}
       clearScannedUrl={clearScannedUrl}
+      shortcutUrl={shortcutUrl}
+      clearShortcut={clearShortcut}
       catalog={catalog}
       recentHistory={recentHistory}
       openExternalUrl={openExternalUrl}
       openInApp={
         canOpenInApp
-          ? url => {
+          ? (url, fromShortcut) => {
               if (!hasClassicSelection()) return false;
               // Even a manual URL identical to a curated entry has no proof.
               trustedLaunch.clear();
               catalogDisplay.current = undefined;
-              navigation.navigate('dapp-browser', { url });
+              navigation.navigate('dapp-browser', { url, ...(fromShortcut ? { fromFexShortcut: true } : {}) });
             }
           : undefined
       }
@@ -230,6 +244,7 @@ function DappBrowserRoute({
   dappNetworkNavigation,
   foreground,
   onClose,
+  onTransportUnavailable,
   trustedLaunch,
   catalogDisplay,
   catalogMedia,
@@ -250,6 +265,7 @@ function DappBrowserRoute({
   dappNetworkNavigation?: DappNetworkNavigation;
   foreground: boolean;
   onClose: () => void;
+  onTransportUnavailable?: () => void;
   trustedLaunch: ReturnType<typeof createCuratedSessionLaunch>;
   catalogDisplay: CatalogDisplayRef;
   catalogMedia?: DappCatalogPort['publicMedia'];
@@ -303,6 +319,7 @@ function DappBrowserRoute({
         onSwitchNetwork={browserNetworks ? catalogId => setNetworkPicker({ catalogId }) : undefined}
         active={focused && foreground}
         onClose={onClose}
+        onTransportUnavailable={reopened ? undefined : onTransportUnavailable}
         onVisit={onVisit}
         shareWebsite={origin => Share.share({ message: origin })}
         currentSelection={currentSelection}
