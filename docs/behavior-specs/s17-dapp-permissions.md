@@ -34,3 +34,5 @@ Status: **unmerged stacked candidate** on PR #130, which is based on PR #128. Tr
 ## Recent management (S15)
 
 The dApps Recent tab can delete one saved origin immediately or clear the current network's history after confirmation, including while offline. Persist the result atomically in the existing history row; on failure retain the prior history and offer the existing retry. Dismiss a pending clear when the user leaves the tab, screen, or active network. Recent management does not change wallet permissions, the public catalog, or another network.
+
+Manual website entry advances from the URL field to a risk review inside the shared BottomSheet. Cancel, swipe dismissal, or route blur retire that proposal. Device browser and embedded browser choices remain explicit; opening a website is separate from granting wallet access. Fresh trusted catalogue launches are unchanged.
