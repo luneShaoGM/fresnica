@@ -7,6 +7,7 @@ import { NativeModules, Platform } from 'react-native';
 
 import type { NetworkSettings } from '@capabilities/network/createNetworkSettings';
 import type { DappNetworkNavigation } from '../dappNetworkResume';
+import type { DAppsStackParamList } from '../navigationTypes';
 import type { DappCatalogEntry, DappCatalogPort } from '../../../capabilities/dapp-catalog/catalog';
 import type { DappPublicSelection } from '../../../capabilities/dapp-interaction/freighterSession';
 import type { LedgerReadRuntime } from '../../readModels/LedgerReadRuntime';
@@ -74,6 +75,7 @@ function catalogRoute(
   recentHistory?: DappRecentHistory,
   chooseBrowserAccount?: (id: string) => Promise<void>,
   network?: { settings: NetworkSettings; navigation: DappNetworkNavigation },
+  browserParams: DAppsStackParamList['dapp-browser'] = { url: liveEntry.websiteUrl },
 ) {
   routeState = [];
   const catalog: DappCatalogPort = {
@@ -111,24 +113,32 @@ function catalogRoute(
   const listing = pages.find(screen => screen.props.name === 'dapps');
   const browser = pages.find(screen => screen.props.name === 'dapp-browser');
   if (!listing || !browser) throw new Error('browser-route-unavailable');
-  const listingRoute = listing.props.children({});
+  const clearConfirmation = jest.fn();
+  const readListing = (params?: DAppsStackParamList['dapps']) =>
+    listing.props.children({
+      route: { params },
+      navigation: { setParams: clearConfirmation },
+    }) as React.ReactElement<{ scannedUrl?: string; shortcutUrl?: string; clearScannedUrl: () => void }>;
+  const listingRoute = readListing();
   const listingSurface = (
     listingRoute.type as (props: Record<string, unknown>) => React.ReactElement<{
       openCatalogInApp?: (entry: DappCatalogEntry, fresh: boolean) => void;
-      openInApp?: (url: string) => void;
+      openInApp?: (url: string, fromShortcut?: true) => void;
       recentHistory?: DappRecentHistory;
     }>
   )(listingRoute.props as Record<string, unknown>);
   const closeBrowser = jest.fn();
+  const popTo = jest.fn();
   const browserRoute = browser.props.children({
-    route: { params: { url: liveEntry.websiteUrl } },
-    navigation: { goBack: closeBrowser },
+    route: { params: browserParams },
+    navigation: { goBack: closeBrowser, popTo },
   });
   type BrowserProps = {
     trustedCatalogOrigin?: string;
     catalogEntry?: DappCatalogEntry;
     requireFreshConnection?: boolean;
     onVisit?: (url: string) => void;
+    onTransportUnavailable?: () => void;
     onSwitchNetwork?: (catalogId?: string) => void;
     onSwitchAccount?: (id: string, origin: string) => Promise<void>;
     url: string;
@@ -150,7 +160,7 @@ function catalogRoute(
     if (!child) throw new Error('browser-surface-unavailable');
     return child;
   };
-  return { listingSurface, browserSurface, browserChildren, closeBrowser };
+  return { listingSurface, browserSurface, browserChildren, closeBrowser, popTo, readListing, clearConfirmation };
 }
 
 const originalOS = Platform.OS;
@@ -222,6 +232,36 @@ describe('dApps navigation availability by platform', () => {
     NativeModules.DappNetworkGuard = { available: true, sameDocumentNavigation: true };
     expect(screens().map(screen => screen.props.name)).toEqual(['dapps', 'dapp-browser']);
     NativeModules.DappNetworkGuard = original;
+  });
+
+  it('returns a failed FEX shortcut to one-time website confirmation', () => {
+    Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
+    const url = 'https://fex.fresnica.com/';
+    const params = { url, fromFexShortcut: true } as const;
+    const { listingSurface, browserSurface, popTo, readListing, clearConfirmation } = catalogRoute(
+      true,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      params,
+    );
+    listingSurface.props.openInApp?.(url, true);
+    expect(mockNavigate).toHaveBeenLastCalledWith('dapp-browser', params);
+    const browser = browserSurface();
+    expect(browser.props.trustedCatalogOrigin).toBeUndefined();
+    browser.props.onTransportUnavailable?.();
+    expect(popTo).toHaveBeenCalledWith('dapps', { confirmFex: true }, { merge: true });
+    const confirmation = readListing({ confirmFex: true });
+    expect(confirmation.props.scannedUrl).toBe('https://fex.fresnica.com');
+    expect(confirmation.props.shortcutUrl).toBeUndefined();
+    confirmation.props.clearScannedUrl();
+    expect(clearConfirmation).toHaveBeenCalledWith({ scannedUrl: undefined, confirmFex: undefined });
+
+    const manual = catalogRoute(true, undefined, undefined, undefined, undefined, { url });
+    manual.listingSurface.props.openInApp?.(url);
+    expect(mockNavigate).toHaveBeenLastCalledWith('dapp-browser', { url });
+    expect(manual.browserSurface().props.onTransportUnavailable).toBeUndefined();
   });
 
   it('converts only an explicitly tapped fresh API directory row into a one-use browser proof', () => {

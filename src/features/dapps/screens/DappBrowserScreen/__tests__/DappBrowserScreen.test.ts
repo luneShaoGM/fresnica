@@ -127,6 +127,7 @@ const goBack = jest.fn();
 const goForward = jest.fn();
 const reload = jest.fn();
 const navigateClose = jest.fn();
+const onTransportUnavailable = jest.fn();
 const onVisit = jest.fn();
 let testCatalogEntry: DappCatalogEntry | undefined;
 let testTracking: DappContractTracking | undefined;
@@ -149,6 +150,7 @@ function render(
     url: 'https://demo.example.org/start',
     active,
     onClose: navigateClose,
+    onTransportUnavailable,
     onVisit,
     shareWebsite,
     trackContract: testTracking,
@@ -223,6 +225,7 @@ beforeEach(() => {
   goForward.mockClear();
   reload.mockClear();
   navigateClose.mockClear();
+  onTransportUnavailable.mockClear();
   onVisit.mockClear();
   shareWebsite.mockClear();
   subscriber = undefined;
@@ -233,6 +236,23 @@ beforeEach(() => {
 });
 
 describe('S15 browser product bridge is real but explicitly consent-gated', () => {
+  it('retires the browser and reports active transport failure once', () => {
+    const browser = find(render(), node => node.type === BrowserSurface);
+    browser?.props.onUnavailable?.();
+    browser?.props.onUnavailable?.();
+    expect(onTransportUnavailable).toHaveBeenCalledTimes(1);
+    expect(find(render(), node => node.type === BrowserSurface)).toBeUndefined();
+  });
+
+  it('does not ask for fallback if transport failure arrives after closing', () => {
+    const tree = render();
+    const browser = find(tree, node => node.type === BrowserSurface);
+    find(tree, node => node.props.label === 'dapps.browser.close')?.props.onPress?.();
+    expect(navigateClose).toHaveBeenCalled();
+    browser?.props.onUnavailable?.();
+    expect(onTransportUnavailable).not.toHaveBeenCalled();
+  });
+
   it('records public document starts, strips private URL parts and ignores callbacks after close', () => {
     const tree = render();
     const browser = find(tree, node => node.type === BrowserSurface);

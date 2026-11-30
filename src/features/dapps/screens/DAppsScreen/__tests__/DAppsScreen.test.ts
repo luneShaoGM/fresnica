@@ -394,7 +394,7 @@ describe('DAppsScreen native field and retry', () => {
     DAppsScreen(props);
     await settle();
     expect(openInApp).toHaveBeenCalledTimes(1);
-    expect(openInApp).toHaveBeenCalledWith('https://fex.fresnica.com/');
+    expect(openInApp).toHaveBeenCalledWith('https://fex.fresnica.com/', true);
     expect(clearShortcut).toHaveBeenCalledTimes(1);
     expect(openCatalogInApp).not.toHaveBeenCalled();
     expect(props.openExternalUrl).not.toHaveBeenCalled();

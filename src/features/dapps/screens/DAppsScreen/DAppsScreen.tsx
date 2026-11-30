@@ -63,7 +63,7 @@ export function DAppsScreen({
   focused?: boolean;
   showInterfaceSample?: boolean;
   openExternalUrl: (url: string) => Promise<void>;
-  openInApp?: (url: string) => boolean | void;
+  openInApp?: (url: string, fromShortcut?: true) => boolean | void;
   openCatalogInApp?: (entry: DappCatalogEntry, fresh: boolean) => boolean | void;
   inAppUnavailable?: boolean;
 }>) {
@@ -248,7 +248,7 @@ export function DAppsScreen({
         // Use the existing invalid URL handling below.
       }
       // The fixed shortcut uses the manual browser, never directory permission.
-      if (normalized && openInApp(normalized.url) !== false) return;
+      if (normalized && openInApp(normalized.url, true) !== false) return;
     }
     prepareWebsite(shortcutUrl);
   }, [scannedUrl, shortcutUrl, active, focused, opening, clearScannedUrl, clearShortcut, openInApp, prepareWebsite]);

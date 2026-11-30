@@ -45,6 +45,7 @@ type Props = Readonly<{
   url: string;
   active: boolean;
   onClose: () => void;
+  onTransportUnavailable?: () => void;
   onVisit?: (url: string) => void;
   accountChoices?: readonly AccountRecord[];
   onSwitchAccount?: (id: string, origin: string) => Promise<void>;
@@ -103,6 +104,7 @@ export function DappBrowserScreen({
   url,
   active,
   onClose,
+  onTransportUnavailable,
   onVisit,
   shareWebsite,
   catalogEntry,
@@ -1223,7 +1225,11 @@ export function DappBrowserScreen({
             onReplyExpired={handleReplyExpired}
             onNavigation={onNavigation}
             onDocumentStart={onDocumentStart}
-            onUnavailable={retireInvalidNavigation}
+            onUnavailable={() => {
+              const offerFallback = currentSession();
+              retireInvalidNavigation();
+              if (offerFallback) onTransportUnavailable?.();
+            }}
             shouldLoad={shouldLoad}
           />
         </View>
