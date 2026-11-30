@@ -564,6 +564,7 @@
   "dapps.catalog.loading": "正在加载 dApp 目录…",
   "dapps.catalog.unavailable": "尚未配置 dApp 目录。当前没有可展示或背书的条目。",
   "dapps.catalog.error": "加载 dApp 目录失败，可以重试。",
+  "dapps.catalog.loadFailed": "加载 dApp 目录失败。",
   "dapps.catalog.cached": "正在显示上次目录，等待更新。",
   "dapps.catalog.stale": "正在显示上次目录。刷新失败，内容可能已过期。",
   "dapps.catalog.retry": "重试",

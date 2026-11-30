@@ -26,7 +26,6 @@ type CatalogState =
       kind: 'ready';
       entries: readonly DappCatalogEntry[];
       featured?: readonly DappCatalogEntry[];
-      refreshFailed?: boolean;
       stale?: boolean;
     }>;
 
@@ -161,16 +160,12 @@ export function DAppsScreen({
       .then(() => (current ? catalog.load() : undefined))
       .then(result => {
         if (!current || result === undefined) return;
-        setState(
-          result.kind === 'unavailable'
-            ? { kind: 'unavailable' }
-            : { ...result, ...(result.stale ? { refreshFailed: true } : {}) },
-        );
+        setState(result.kind === 'unavailable' ? { kind: 'unavailable' } : result);
       })
       .catch(() => {
         if (current)
           setState(previous =>
-            previous.kind === 'ready' ? { ...previous, refreshFailed: true, stale: true } : { kind: 'error' },
+            previous.kind === 'ready' ? { ...previous, stale: true } : { kind: 'error' },
           );
       })
       .finally(() => {
@@ -496,6 +491,7 @@ export function DAppsScreen({
       <ScrollView
         style={styles.safeArea}
         contentContainerStyle={styles.scrollContent}
+        alwaysBounceVertical
         keyboardShouldPersistTaps="handled"
         refreshControl={
           section === 'home' && active && focused && online ? (
@@ -620,19 +616,6 @@ export function DAppsScreen({
             <>
               {state.kind === 'ready' ? (
                 <>
-                  {state.stale ? (
-                    <>
-                      <Text accessibilityLiveRegion="polite" style={styles.previewNotice}>
-                        {t(state.refreshFailed ? 'dapps.catalog.stale' : 'dapps.catalog.cached')}
-                      </Text>
-                      <NativeButton
-                        label={t('dapps.catalog.retry')}
-                        onPress={() => setRetryCount(value => value + 1)}
-                        disabled={!active || !online}
-                        variant="secondary"
-                      />
-                    </>
-                  ) : null}
                   <NativeField
                     accessibilityLabel={t('dapps.catalog.search')}
                     autoCapitalize="none"
@@ -727,14 +710,7 @@ export function DAppsScreen({
                   ) : null}
                 </>
               ) : (
-                <>
-                  <EmptyCatalog message={t('dapps.catalog.error')} styles={styles} />
-                  <NativeButton
-                    label={t('dapps.catalog.retry')}
-                    onPress={() => setRetryCount(value => value + 1)}
-                    variant="primary"
-                  />
-                </>
+                <EmptyCatalog message={t('dapps.catalog.loadFailed')} styles={styles} />
               )}
             </>
           )}
