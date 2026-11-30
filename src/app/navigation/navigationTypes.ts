@@ -29,7 +29,7 @@ export type ActivityStackParamList = {
 
 export type DAppsStackParamList = {
   dapps: { scannedUrl?: string; openFex?: true; confirmFex?: true } | undefined;
-  'dapp-browser': { url: string; fromFexShortcut?: true };
+  'dapp-browser': { url: string; fromFexShortcut?: true; resumed?: true };
 };
 
 export type SettingsStackParamList = {

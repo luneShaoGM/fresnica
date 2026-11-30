@@ -349,3 +349,32 @@ it.each(['committed', 'rejected', 'wrong-network'] as const)(
     }
   },
 );
+
+it.each(['share', 'launch-failed', 'expired', 'ordinary-background'] as const)(
+  'reopens one public browser origin only for an active system share handoff (%s)',
+  async mode => {
+    services = {
+      ...services,
+      networkSettings: { getSnapshot: () => ({ preferences: { networkId: 'stellar-testnet' } }) },
+    } as unknown as AppServices;
+    jest.mocked(createAppServices).mockResolvedValue(services);
+    const clock = jest.spyOn(performance, 'now').mockReturnValue(100);
+    try {
+      const origin = 'https://demo.example.org';
+      const before = (await flush()).dappNetworkNavigation as DappNetworkNavigation;
+      const background = jest.mocked(AppState.addEventListener).mock.calls[0]?.[1];
+      if (mode !== 'ordinary-background') {
+        const cancel = before.stageShareReturn?.(origin);
+        if (mode === 'launch-failed') cancel?.();
+      }
+      if (mode === 'expired') clock.mockReturnValue(2200);
+      background?.('background');
+      const after = (await flush()).dappNetworkNavigation as DappNetworkNavigation;
+      expect(after.resume).toEqual(mode === 'share' ? { origin, networkId: 'stellar-testnet' } : undefined);
+      if (after.resume) after.consume(after.resume);
+      expect(((await flush()).dappNetworkNavigation as DappNetworkNavigation).resume).toBeUndefined();
+    } finally {
+      clock.mockRestore();
+    }
+  },
+);

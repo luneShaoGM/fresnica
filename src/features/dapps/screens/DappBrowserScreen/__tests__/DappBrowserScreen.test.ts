@@ -1,3 +1,4 @@
+import { AccountPickerSheet } from '@features/accounts/AccountPickerSheet';
 import type { DappContractTracking } from '@capabilities/dapp-interaction/dappContractTracking';
 import type { DappCatalogEntry } from '@capabilities/dapp-catalog/catalog';
 import type { AccountRecord } from '@capabilities/account/types';
@@ -180,6 +181,9 @@ type NodeProps = Readonly<{
   label?: string;
   selectable?: boolean;
   onPress?: () => void;
+  selectedAccountId?: string;
+  accounts?: readonly AccountRecord[];
+  onSelectAccount?: (id: string) => Promise<void>;
   onAllowOnce?: () => void;
   onAllowAlways?: () => void;
   onConfirm?: (passphrase: string) => void;
@@ -2203,7 +2207,10 @@ it('retires the original bridge before handing an account switch to wallet navig
   refs[1].current = { reply: replies };
   find(tree, node => node.props.label === 'dapps.browser.connection')?.props.onPress?.();
   find(render(), node => node.props.label === 'dapps.browser.switchAccount')?.props.onPress?.();
-  find(render(), node => node.props.label === 'GSECOND')?.props.onPress?.();
+  const picker = find(render(), node => node.type === AccountPickerSheet);
+  expect(picker?.props.selectedAccountId).toBe(selection.accountId);
+  expect(picker?.props.accounts).toEqual([next]);
+  void picker?.props.onSelectAccount?.(next.id);
   expect(testSwitch).toHaveBeenCalledWith('wallet2', 'https://demo.example.org');
   web?.props.onMessage?.(request('REQUEST_ACCESS', 500), 'https://demo.example.org');
   expect(replies).not.toHaveBeenCalled();

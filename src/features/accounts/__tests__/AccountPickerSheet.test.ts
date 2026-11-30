@@ -25,8 +25,8 @@ jest.mock('@ui/theme', () => {
   };
 });
 
-jest.mock('../../../../locale', () => ({
-  useLocalization: () => jest.requireActual('../../../../locale/localization').createLocalization('en'),
+jest.mock('../../../locale', () => ({
+  useLocalization: () => jest.requireActual('../../../locale/localization').createLocalization('en'),
 }));
 
 const mockedUseEffect = useEffect as unknown as jest.Mock;

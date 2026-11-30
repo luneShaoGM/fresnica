@@ -1172,7 +1172,7 @@ it.each(['destination', 'missing', 'stale'] as const)(
     const tree = DAppsScreen(props);
     await settle();
     expect(handled).toHaveBeenCalledTimes(1);
-    if (mode === 'destination') expect(openCatalogInApp.mock.calls).toEqual([[destination, true]]);
+    if (mode === 'destination') expect(openCatalogInApp.mock.calls).toEqual([[destination, true, true]]);
     else {
       expect(openCatalogInApp).not.toHaveBeenCalled();
       const notice = mode === 'missing' ? 'dapps.browser.resumeNotListed' : 'dapps.browser.resumeUnavailable';
