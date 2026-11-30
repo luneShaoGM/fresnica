@@ -15,7 +15,7 @@ import { useThemedStyles } from '@ui/theme';
 
 import { useLocalization } from '../../../../locale';
 import { createStyles } from './styles';
-import { DappCatalogIcon, DappPublicIconToggle } from '../../DappCatalogIcon';
+import { DappCatalogIcon } from '../../DappCatalogIcon';
 
 type CatalogState =
   | Readonly<{ kind: 'loading' }>
@@ -614,7 +614,6 @@ export function DAppsScreen({
                       ))}
                     </ScrollView>
                   ) : null}
-                  <DappPublicIconToggle media={catalog.publicMedia} />
                   {featuredEntries.length > 0 ? (
                     <>
                       <Text accessibilityRole="header" style={styles.appTitle}>

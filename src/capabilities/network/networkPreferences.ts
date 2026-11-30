@@ -23,6 +23,7 @@ export type NetworkPreferences = Readonly<{
   developerMode: boolean;
   selectionConfirmed: boolean;
   retainedTestnet?: boolean;
+  externalDappLogosEnabled?: boolean;
   externalTokenImagesEnabled?: boolean;
   tokenIconCacheEpoch?: number;
   externalAccountAvatarsEnabled?: boolean;
@@ -39,6 +40,7 @@ export type NetworkPreferenceStore = Readonly<{
 export const DEFAULT_NETWORK_PREFERENCES: NetworkPreferences = Object.freeze({
   developerMode: false,
   selectionConfirmed: true,
+  externalDappLogosEnabled: true,
   externalTokenImagesEnabled: true,
   externalAccountAvatarsEnabled: false,
   networkId: 'stellar-mainnet',
@@ -71,6 +73,7 @@ export function validateNetworkPreferences(value: unknown): NetworkPreferences {
     (avatarCacheEpoch !== undefined &&
       (typeof avatarCacheEpoch !== 'number' || !Number.isSafeInteger(avatarCacheEpoch) || avatarCacheEpoch < 0)) ||
     (v.externalAccountAvatarsEnabled !== undefined && typeof v.externalAccountAvatarsEnabled !== 'boolean') ||
+    (v.externalDappLogosEnabled !== undefined && typeof v.externalDappLogosEnabled !== 'boolean') ||
     (v.externalTokenImagesEnabled !== undefined && typeof v.externalTokenImagesEnabled !== 'boolean') ||
     (tokenIconCacheEpoch !== undefined &&
       (typeof tokenIconCacheEpoch !== 'number' ||
@@ -115,6 +118,7 @@ export function validateNetworkPreferences(value: unknown): NetworkPreferences {
     ...(v.retainedTestnet === true ? { retainedTestnet: true } : {}),
     developerMode: v.developerMode,
     selectionConfirmed: v.selectionConfirmed,
+    externalDappLogosEnabled: v.externalDappLogosEnabled !== false,
     externalTokenImagesEnabled: v.externalTokenImagesEnabled !== false,
     ...(typeof tokenIconCacheEpoch === 'number' ? { tokenIconCacheEpoch } : {}),
     externalAccountAvatarsEnabled:

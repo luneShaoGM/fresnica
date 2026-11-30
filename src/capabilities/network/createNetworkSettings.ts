@@ -150,6 +150,11 @@ export function createNetworkSettings(
         );
       });
     },
+    setExternalDappLogosEnabled(value: boolean) {
+      return run(async signal => {
+        save({ ...snapshot.preferences, externalDappLogosEnabled: value }, signal, false);
+      });
+    },
     setExternalTokenImagesEnabled(value: boolean) {
       if (typeof value !== 'boolean') return Promise.reject(new Error('invalid-token-image-preference'));
       return run(async signal => {

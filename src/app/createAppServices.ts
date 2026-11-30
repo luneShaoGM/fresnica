@@ -551,6 +551,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
     });
     const publicMedia = createFchainDappPublicMedia({
       cache: new RealmDappDetailCacheRepository(realm),
+      initialEnabled: initialPreferences.externalDappLogosEnabled !== false,
       networkId: networkProfile.id,
       transport: createNativeSafePublicTransport(),
     });
@@ -634,9 +635,10 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
     if (networkSettings) {
       const settings = networkSettings;
       stopIconPrivacySync = settings.subscribe(() => {
-        const avatarPreferences = settings.getSnapshot().preferences;
-        accountAvatars.setEnabled(avatarPreferences.externalAccountAvatarsEnabled === true);
-        tokenIcons.setEnabled(settings.getSnapshot().preferences.externalTokenImagesEnabled !== false);
+        const iconPreferences = settings.getSnapshot().preferences;
+        accountAvatars.setEnabled(iconPreferences.externalAccountAvatarsEnabled === true);
+        tokenIcons.setEnabled(iconPreferences.externalTokenImagesEnabled !== false);
+        publicMedia.setIconsEnabled(iconPreferences.externalDappLogosEnabled !== false);
       });
     }
     diagnostics.info('app-services-ready', { details: { networkId: network.id } });
