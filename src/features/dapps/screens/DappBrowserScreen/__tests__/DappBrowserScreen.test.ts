@@ -2276,7 +2276,7 @@ describe('AddressV2 authorization in the embedded browser', () => {
       .mockResolvedValue({ status: 'signed', signature, signerAddress: selection.address });
     const mount = () => render(true, undefined, undefined, undefined, undefined, undefined, { inspect, sign });
     mount();
-    refs[1].current = { reply: replies };
+    refs[1].current = { reply: replies, goBack, goForward, reload };
     const browser = find(mount(), node => node.type === BrowserSurface);
     const send = (id: number, target?: string) => browser?.props.onMessage?.(payload(id), origin, target);
     const sheet = () => find(mount(), node => node.type === DappSignSheet);
@@ -2285,7 +2285,9 @@ describe('AddressV2 authorization in the embedded browser', () => {
       find(mount(), node => node.type === DappConnectSheet)?.props.onAllowOnce?.();
       replies.mockClear();
     };
-    return { browser, send, sheet, connect, inspect, sign };
+    const navigate = (action: 'back' | 'forward' | 'reload') =>
+      find(mount(), node => node.props.label === `dapps.browser.${action}`)?.props.onPress?.();
+    return { browser, send, sheet, connect, inspect, sign, navigate };
   }
 
   it('requires existing connection and a native document-bound request, then returns only the detached signature', async () => {
@@ -2309,6 +2311,82 @@ describe('AddressV2 authorization in the embedded browser', () => {
       source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE', messagedId: 5, signedAuthEntry: signature, signature, signerAddress: selection.address,
     }, { replyId });
     expect(t.sheet()).toBeUndefined();
+  });
+
+  it.each(['back', 'forward', 'reload'] as const)(
+    'blocks old-document authorization from toolbar %s until native navigation confirms a document',
+    async action => {
+      const t = setup();
+      const navigation = { url: origin + '/history', canGoBack: true, canGoForward: true };
+      t.browser?.props.onNavigation?.(navigation);
+      t.connect();
+
+      t.navigate(action);
+      expect({ back: goBack, forward: goForward, reload }[action]).toHaveBeenCalledTimes(1);
+      t.send(10, replyId);
+      t.browser?.props.onNavigation?.(navigation);
+      t.send(11, replyId);
+      await settle();
+
+      expect(t.inspect).not.toHaveBeenCalled();
+      expect(t.sheet()).toBeUndefined();
+      expect(t.sign).not.toHaveBeenCalled();
+      expect(replies).toHaveBeenLastCalledWith(
+        expect.objectContaining({ messagedId: 11, error: 'invalid-authorization' }),
+        { replyId },
+      );
+
+      if (action === 'reload') t.browser?.props.onDocumentStart?.(navigation.url);
+      else t.browser?.props.onNavigation?.({ ...navigation, sameDocumentHistory: true });
+      t.send(12, replyId);
+      await settle();
+      expect(t.inspect).toHaveBeenCalledTimes(1);
+      expect(t.sheet()?.props).toMatchObject({ authorizationIntent: intent });
+    },
+  );
+
+  it('invalidates an in-flight ledger review as soon as toolbar navigation starts', async () => {
+    const t = setup();
+    t.connect();
+    let stillCurrent: (() => boolean) | undefined;
+    let finish: (() => void) | undefined;
+    t.inspect.mockImplementationOnce(({ isCurrent }) => {
+      stillCurrent = isCurrent;
+      return new Promise(resolve => { finish = () => resolve(intent); });
+    });
+
+    t.send(13, replyId);
+    expect(stillCurrent?.()).toBe(true);
+    t.navigate('reload');
+    expect(stillCurrent?.()).toBe(false);
+    finish?.();
+    await settle();
+    expect(t.sheet()).toBeUndefined();
+    expect(t.sign).not.toHaveBeenCalled();
+  });
+
+  it('ignores an old confirmation after toolbar navigation and a new authorization review', async () => {
+    const t = setup();
+    const navigation = { url: origin + '/history', canGoBack: true, canGoForward: true };
+    t.browser?.props.onNavigation?.(navigation);
+    t.connect();
+    t.send(14, replyId);
+    await settle();
+    const oldConfirm = t.sheet()?.props.onConfirm;
+    expect(oldConfirm).toBeDefined();
+
+    t.navigate('back');
+    oldConfirm?.('test-only');
+    expect(t.sign).not.toHaveBeenCalled();
+    t.browser?.props.onNavigation?.({ ...navigation, sameDocumentHistory: true });
+    t.send(15, '74f3db5b-10b8-4abd-8198-cfc869980743');
+    await settle();
+    expect(t.sheet()?.props).toMatchObject({ authorizationIntent: intent });
+    oldConfirm?.('test-only');
+    expect(t.sign).not.toHaveBeenCalled();
+    t.sheet()?.props.onConfirm?.('test-only');
+    await settle();
+    expect(t.sign).toHaveBeenCalledTimes(1);
   });
 
   it('retires asynchronous signing when a different document starts', async () => {

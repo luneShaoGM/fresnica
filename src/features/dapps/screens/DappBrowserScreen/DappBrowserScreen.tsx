@@ -347,6 +347,12 @@ export function DappBrowserScreen({
     performance.now() >= transactionDeadline.current ||
     (reviewExpiresAt !== undefined && Date.now() >= reviewExpiresAt);
 
+  const isAuthorizationDocumentCurrent = (origin: string, epoch: number) =>
+    permissionDocumentActive.current &&
+    !originChanging.current &&
+    documentOrigin.current === origin &&
+    documentEpoch.current === epoch;
+
   const expireTransaction = (target: DappMessageReplyTarget) => {
     if (!currentSession() || transactionTarget.current?.replyId !== target.replyId) return;
     transactionTarget.current = undefined;
@@ -522,7 +528,8 @@ export function DappBrowserScreen({
       })();
     }
     if (decision.kind === 'sign-authorization') {
-      if (!target || !signAuthorization) {
+      const epoch = documentEpoch.current;
+      if (!target || !signAuthorization || !isAuthorizationDocumentCurrent(decision.origin, epoch)) {
         const failed = current.session.finishSign({ status: 'failed', error: 'invalid-authorization' });
         if (target && failed) reply(failed, target);
         return;
@@ -530,13 +537,11 @@ export function DappBrowserScreen({
       transactionTarget.current = target;
       transactionDeadline.current = performance.now() + 120_000;
       const generation = ++signGeneration.current;
-      const epoch = documentEpoch.current;
       const isCurrent = () =>
         currentSession() &&
         current.session.canSignAuthorization() &&
-        !originChanging.current &&
+        isAuthorizationDocumentCurrent(decision.origin, epoch) &&
         generation === signGeneration.current &&
-        epoch === documentEpoch.current &&
         transactionTarget.current === target &&
         !transactionExpired(target);
       if (!isCurrent()) {
@@ -805,7 +810,10 @@ export function DappBrowserScreen({
       }
       if (request.authorization) {
         if (!appPassphrase || !signAuthorization) return;
-        const isAuthorizationCurrent = () => isCurrent() && current.session.canSignAuthorization();
+        const isAuthorizationCurrent = () =>
+          isCurrent() &&
+          isAuthorizationDocumentCurrent(request.origin, request.documentEpoch) &&
+          current.session.canSignAuthorization();
         if (!isAuthorizationCurrent()) return;
         const result = await signAuthorization.sign({
           accountId: current.selection.accountId,
