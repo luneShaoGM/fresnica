@@ -1,17 +1,19 @@
-import { Address, Networks, rpc, xdr } from '@stellar/stellar-sdk';
+import { Address, rpc, xdr } from '@stellar/stellar-sdk';
 
+import { NETWORKS, type NetworkId } from '../../capabilities/network/networkPreferences';
 import { SOROBAN_RPC_URLS } from '../../capabilities/network/sorobanRpc';
 
 type Server = Pick<rpc.Server, 'getNetwork' | '_getLatestLedger' | 'getLedgerEntries'>;
 
 export function createDappAuthorizationLedgerReader(
-  server: Server = new rpc.Server(SOROBAN_RPC_URLS['stellar-testnet'], { timeout: 5_000 }),
+  networkId: NetworkId,
+  server: Server = new rpc.Server(SOROBAN_RPC_URLS[networkId], { timeout: 5_000 }),
   now = Date.now,
 ) {
   return async (address: string, isCurrent: () => boolean): Promise<number | undefined> => {
     if (!isCurrent()) return undefined;
     const network = await server.getNetwork();
-    if (!isCurrent() || network.passphrase !== Networks.TESTNET) return undefined;
+    if (!isCurrent() || network.passphrase !== NETWORKS[networkId].networkPassphrase) return undefined;
     const scAddress = Address.fromString(address).toScAddress();
     if (scAddress.type !== 'scAddressTypeAccount') return undefined;
     const key = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: scAddress.accountId }));

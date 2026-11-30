@@ -482,7 +482,9 @@ export function createFreighterSession(
         if (!/^[1-9]\d{0,5}\.\d{1,6}\.\d{1,6}$/.test(json.apiVersion ?? '')) {
           return response(json, { error: 'unsupported' });
         }
-        if (initial.networkId !== 'stellar-testnet') return response(json, { error: 'unsupported-network' });
+        if (initial.networkId !== 'stellar-testnet' && initial.networkId !== 'stellar-mainnet') {
+          return response(json, { error: 'unsupported-network' });
+        }
         if (!connected()) return response(json, { error: 'not-authorized' });
         if (pendingSign) return response(json, { error: 'sign-pending' });
         if (json.networkPassphrase !== undefined && json.networkPassphrase !== initial.networkPassphrase) {

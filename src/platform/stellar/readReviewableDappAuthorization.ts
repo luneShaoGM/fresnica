@@ -14,7 +14,7 @@ export function readReviewableDappAuthorization(
   networkPassphrase: string,
   currentLedger: number,
 ): DappAuthorizationReview | undefined {
-  if (networkPassphrase !== Networks.TESTNET) return undefined;
+  if (networkPassphrase !== Networks.TESTNET && networkPassphrase !== Networks.PUBLIC) return undefined;
   try {
     const unsignedEntry = wrapDappAuthorizationPreimage(preimage, signerAddress, networkPassphrase, currentLedger);
     const entry = xdr.SorobanAuthorizationEntry.fromXDR(unsignedEntry, 'base64');

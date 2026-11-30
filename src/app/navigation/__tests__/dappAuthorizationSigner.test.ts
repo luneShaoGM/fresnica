@@ -12,6 +12,7 @@ import {
 import { Buffer } from 'buffer';
 
 import type { AccountSignerRepository } from '../../../capabilities/account/AccountSignerRepository';
+import type { NetworkId } from '../../../capabilities/network/networkPreferences';
 import type { FresnicaSdkPort } from '../../../capabilities/ports/FresnicaSdkPort';
 import { createDappAuthorizationSigner } from '../createDappAuthorizationSigner';
 
@@ -19,41 +20,53 @@ const key = Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(32));
 const accountAddress = key.publicKey();
 const recipient = Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(33)).publicKey();
 const networkPassphrase = Networks.TESTNET;
-const contract = Asset.native().contractId(networkPassphrase);
 const expiry = 101;
-const unsigned = new xdr.SorobanAuthorizationEntry({
-  credentials: xdr.SorobanCredentials.sorobanCredentialsAddressV2(
-    new xdr.SorobanAddressCredentials({
-      address: Address.fromString(accountAddress).toScAddress(),
-      nonce: 123n,
-      signatureExpirationLedger: expiry,
-      signature: xdr.ScVal.scvVec([]),
-    }),
-  ),
-  rootInvocation: new xdr.SorobanAuthorizedInvocation({
-    function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
-      new xdr.InvokeContractArgs({
-        contractAddress: Address.fromString(contract).toScAddress(),
-        functionName: 'transfer',
-        args: [
-          Address.fromString(accountAddress).toScVal(),
-          Address.fromString(recipient).toScVal(),
-          nativeToScVal(10_000_000n, { type: 'i128' }),
-        ],
+function unsignedFor(passphrase: Networks) {
+  return new xdr.SorobanAuthorizationEntry({
+    credentials: xdr.SorobanCredentials.sorobanCredentialsAddressV2(
+      new xdr.SorobanAddressCredentials({
+        address: Address.fromString(accountAddress).toScAddress(),
+        nonce: 123n,
+        signatureExpirationLedger: expiry,
+        signature: xdr.ScVal.scvVec([]),
       }),
     ),
-    subInvocations: [],
-  }),
-});
-const preimage = buildAuthorizationEntryPreimage(unsigned, expiry, networkPassphrase).toXDR('base64');
-const networkId = 'stellar-testnet';
+    rootInvocation: new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+        new xdr.InvokeContractArgs({
+          contractAddress: Address.fromString(Asset.native().contractId(passphrase)).toScAddress(),
+          functionName: 'transfer',
+          args: [
+            Address.fromString(accountAddress).toScVal(),
+            Address.fromString(recipient).toScVal(),
+            nativeToScVal(10_000_000n, { type: 'i128' }),
+          ],
+        }),
+      ),
+      subInvocations: [],
+    }),
+  });
+}
+const unsigned = unsignedFor(networkPassphrase);
 const envelopeJson = '{"protected":true}';
 
-function setup() {
+function setup(networkId: NetworkId = 'stellar-testnet') {
+  const passphrase = networkId === 'stellar-mainnet' ? Networks.PUBLIC : Networks.TESTNET;
+  const entry = unsignedFor(passphrase);
+  const preimage = buildAuthorizationEntryPreimage(entry, expiry, passphrase).toXDR('base64');
   let live = true;
-  const input = { accountId: 'a', accountAddress, networkId, networkPassphrase, preimage, isCurrent: () => live };
-  const readLedger = jest.fn<Promise<number | undefined>, [string, () => boolean]>().mockResolvedValue(expiry - 1);
-  const native = jest.fn(async () => (await authorizeEntry(unsigned, key, expiry, networkPassphrase)).toXDR('base64'));
+  const input = {
+    accountId: 'a',
+    accountAddress,
+    networkId,
+    networkPassphrase: passphrase,
+    preimage,
+    isCurrent: () => live,
+  };
+  const readLedger = jest
+    .fn<Promise<number | undefined>, [string, () => boolean, NetworkId]>()
+    .mockResolvedValue(expiry - 1);
+  const native = jest.fn(async () => (await authorizeEntry(entry, key, expiry, passphrase)).toXDR('base64'));
   const listSignersForAccount = jest.fn(() => [
     { kind: 'protected-software', publicKey: accountAddress, envelopeJson },
   ]);
@@ -64,6 +77,7 @@ function setup() {
   const sdk = { signSorobanAuthorizationWithPassphrase: native } as unknown as FresnicaSdkPort;
   return {
     input,
+    entry,
     readLedger,
     native,
     signer: createDappAuthorizationSigner(sdk, repository, readLedger),
@@ -87,21 +101,27 @@ async function approve(context: ReturnType<typeof setup>) {
   return { ...context.input, reviewedHash: review?.preimageHash ?? '', appPassphrase: 'test-passphrase' };
 }
 
-it('signs only the exact reviewed entry and returns a verifiable SEP-43 signature, not a transaction', async () => {
-  const context = setup();
-  const result = await context.signer.sign(await approve(context));
-  expect(result).toMatchObject({ status: 'signed', signerAddress: accountAddress });
-  if (result.status !== 'signed') throw new Error('missing signature');
-  expect(key.verify(hash(Buffer.from(preimage, 'base64')), Buffer.from(result.signature, 'base64'))).toBe(true);
-  expect(context.native).toHaveBeenCalledWith({
-    envelopeJson,
-    appPassphrase: 'test-passphrase',
-    expectedSignerPublicKey: accountAddress,
-    authorizationEntryXdrBase64: unsigned.toXDR('base64'),
-    networkPassphrase,
-  });
-  expect(context.readLedger).toHaveBeenCalledTimes(3);
-});
+it.each(['stellar-testnet', 'stellar-mainnet'] as const)(
+  'returns a verifiable SEP-43 signature for the exact reviewed entry on %s',
+  async networkId => {
+    const context = setup(networkId);
+    const result = await context.signer.sign(await approve(context));
+    expect(result).toMatchObject({ status: 'signed', signerAddress: accountAddress });
+    if (result.status !== 'signed') throw new Error('missing signature');
+    expect(
+      key.verify(hash(Buffer.from(context.input.preimage, 'base64')), Buffer.from(result.signature, 'base64')),
+    ).toBe(true);
+    expect(context.native).toHaveBeenCalledWith({
+      envelopeJson,
+      appPassphrase: 'test-passphrase',
+      expectedSignerPublicKey: accountAddress,
+      authorizationEntryXdrBase64: context.entry.toXDR('base64'),
+      networkPassphrase: context.input.networkPassphrase,
+    });
+    expect(context.readLedger).toHaveBeenCalledTimes(3);
+    expect(context.readLedger.mock.calls.map(call => call[2])).toEqual([networkId, networkId, networkId]);
+  },
+);
 
 it.each([
   'wrong-hash',

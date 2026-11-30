@@ -38,6 +38,49 @@ function harness() {
 }
 
 describe('S15/S18 Freighter in-WebView read-only wallet bridge', () => {
+  it('routes Mainnet authorization only from a granted live Mainnet session and rejects Testnet metadata', () => {
+    const main = {
+      ...selection,
+      networkId: 'stellar-mainnet',
+      networkPassphrase: 'Public Global Stellar Network ; September 2015',
+      networkUrl: 'https://horizon.stellar.org',
+    };
+    const session = createFreighterSession({
+      origin,
+      token,
+      initial: main,
+      current: () => main,
+      persistedAllowed: () => true,
+    });
+    const auth = { apiVersion: '6.0.1', entryXdr: 'AAAA', accountToSign: main.address };
+    expect(
+      session.receive(
+        request('SUBMIT_AUTH_ENTRY', 1, {
+          ...auth,
+          networkPassphrase: selection.networkPassphrase,
+        }),
+        origin,
+      ),
+    ).toMatchObject({ kind: 'respond', response: { error: 'wrong-network' } });
+    expect(
+      session.receive(
+        request('SUBMIT_AUTH_ENTRY', 2, {
+          ...auth,
+          networkPassphrase: main.networkPassphrase,
+        }),
+        origin,
+      ),
+    ).toEqual({ kind: 'sign-authorization', origin, preimage: 'AAAA' });
+    const signature = 'A'.repeat(86) + '==';
+    expect(
+      session.finishSign({ status: 'authorization-signed', signature, signerAddress: main.address }),
+    ).toMatchObject({
+      messagedId: 2,
+      signedAuthEntry: signature,
+      signerAddress: main.address,
+    });
+  });
+
   it('does not reveal a public address, network details or user info before permission', () => {
     const { session } = harness();
     for (const method of ['REQUEST_PUBLIC_KEY', 'REQUEST_USER_INFO', 'REQUEST_NETWORK_DETAILS']) {
