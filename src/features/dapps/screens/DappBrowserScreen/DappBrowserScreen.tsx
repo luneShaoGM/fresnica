@@ -51,7 +51,7 @@ type Props = Readonly<{
   accountChoices?: readonly AccountRecord[];
   isWatchOnlyAccount?: (id: string) => boolean;
   onSwitchAccount?: (id: string, origin: string) => Promise<void>;
-  onSwitchNetwork?: (target: { catalogId: string } | { origin: string } | undefined) => void;
+  onSwitchNetwork?: (target: { catalogId: string } | { origin: string }) => void;
   catalogEntry?: DappCatalogEntry;
   catalogMedia?: DappCatalogPort['publicMedia'];
   online?: boolean;
@@ -1174,13 +1174,7 @@ export function DappBrowserScreen({
                   onPress={() => {
                     if (!ownsPanel() || signing.current || contractAbort.current) return;
                     setShowConnection(false);
-                    onSwitchNetwork(
-                      launchedCatalog
-                        ? { catalogId: launchedCatalog.id }
-                        : catalogEntry
-                          ? undefined
-                          : { origin: shownOrigin },
-                    );
+                    onSwitchNetwork(launchedCatalog ? { catalogId: launchedCatalog.id } : { origin: shownOrigin });
                   }}
                   variant="quiet"
                 />

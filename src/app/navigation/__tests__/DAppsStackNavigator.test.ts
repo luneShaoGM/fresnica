@@ -140,7 +140,7 @@ function catalogRoute(
     requireFreshConnection?: boolean;
     onVisit?: (url: string) => void;
     onTransportUnavailable?: () => void;
-    onSwitchNetwork?: (target: { catalogId: string } | { origin: string } | undefined) => void;
+    onSwitchNetwork?: (target: { catalogId: string } | { origin: string }) => void;
     onSwitchAccount?: (id: string, origin: string) => Promise<void>;
     url: string;
   };
@@ -382,9 +382,9 @@ it.each([
   { sameNetwork: true, selectedEndpoint: true, inCatalog: true, expectsResume: true },
   { sameNetwork: true, selectedEndpoint: false, inCatalog: true, expectsResume: false },
   { sameNetwork: false, selectedEndpoint: true, inCatalog: true, expectsResume: false },
-  { sameNetwork: true, selectedEndpoint: true, inCatalog: false, expectsResume: false },
+  { sameNetwork: true, selectedEndpoint: true, inCatalog: false, expectsResume: true },
 ])(
-  'stages a catalog resume only if removing the node retires the current session (%o)',
+  'stages a browser return only if removing the node retires the current session (%o)',
   async ({ sameNetwork, selectedEndpoint, inCatalog, expectsResume }) => {
     Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
     const id = 'stellar-testnet';
@@ -407,7 +407,8 @@ it.each([
       navigation: { select, consume: jest.fn() },
     });
     if (inCatalog) route.listingSurface.props.openCatalogInApp?.(liveEntry, true);
-    route.browserSurface().props.onSwitchNetwork?.(inCatalog ? { catalogId: liveEntry.id } : undefined);
+    const target = inCatalog ? { catalogId: liveEntry.id } : { origin: 'https://demo.example.org' };
+    route.browserSurface().props.onSwitchNetwork?.(target);
     const child = route.browserChildren()[1];
     if (!React.isValidElement<{ onRemoveNode: NetworkSettings['removeNode'] }>(child))
       throw new Error('missing-picker');
@@ -416,7 +417,7 @@ it.each([
     expect(removeNode).toHaveBeenCalledWith(id, endpoint);
     expect(select).toHaveBeenCalledTimes(expectsResume ? 1 : 0);
     if (expectsResume) {
-      expect(select).toHaveBeenCalledWith({ catalogId: liveEntry.id, networkId: id }, expect.any(Function));
+      expect(select).toHaveBeenCalledWith({ ...target, networkId: id }, expect.any(Function));
     }
   },
 );

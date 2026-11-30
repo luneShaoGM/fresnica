@@ -286,7 +286,7 @@ function DappBrowserRoute({
 }>) {
   const focused = useIsFocused();
   const [reopened, setReopened] = useState<{ origin: string; revision: number }>();
-  const [networkPicker, setNetworkPicker] = useState<{ target?: DappBrowserReturnTarget }>();
+  const [networkPicker, setNetworkPicker] = useState<DappBrowserReturnTarget>();
   const iosShare = useRef<{ origin: string; interrupted: boolean } | undefined>(undefined);
   const cancelShareReturn = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
@@ -326,8 +326,8 @@ function DappBrowserRoute({
   }
   const choices = browserAccounts?.filter(account => account.identityKind === 'classic' && !account.hidden);
   const resumeAfterNodeChange = (networkId: NetworkId, change: () => Promise<void>) =>
-    networkPicker?.target && dappNetworkNavigation
-      ? dappNetworkNavigation.select({ ...networkPicker.target, networkId }, change)
+    networkPicker && dappNetworkNavigation
+      ? dappNetworkNavigation.select({ ...networkPicker, networkId }, change)
       : change();
   return (
     <>
@@ -347,7 +347,7 @@ function DappBrowserRoute({
               }
             : undefined
         }
-        onSwitchNetwork={browserNetworks ? target => setNetworkPicker({ target }) : undefined}
+        onSwitchNetwork={browserNetworks ? setNetworkPicker : undefined}
         active={focused && foreground}
         onClose={() => {
           cancelShareReturn.current?.();

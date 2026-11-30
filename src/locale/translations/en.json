@@ -705,7 +705,7 @@
   "dapps.contract.title": "Review contract token",
   "dapps.contract.confirm": "Track this token",
   "dapps.browser.switchAccount": "Switch account",
-  "dapps.browser.switchNetwork": "Switch network and close site",
+  "dapps.browser.switchNetwork": "Switch network",
   "dapps.browser.switchFailed": "Could not switch accounts. The previous website session is closed.",
   "dapps.browser.connectedRead": "Connected for public account access",
   "dapps.browser.disconnected": "Wallet not connected",

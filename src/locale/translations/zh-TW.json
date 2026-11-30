@@ -705,7 +705,7 @@
   "dapps.contract.title": "核對合約代幣",
   "dapps.contract.confirm": "追蹤此代幣",
   "dapps.browser.switchAccount": "切換帳號",
-  "dapps.browser.switchNetwork": "切換網路並關閉網站",
+  "dapps.browser.switchNetwork": "切換網路",
   "dapps.browser.switchFailed": "無法切換帳號，原網站工作階段已關閉。",
   "dapps.browser.connectedRead": "已連線，可讀取公開帳號資訊",
   "dapps.browser.disconnected": "錢包未連線",

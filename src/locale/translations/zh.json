@@ -705,7 +705,7 @@
   "dapps.contract.title": "核对合约代币",
   "dapps.contract.confirm": "跟踪此代币",
   "dapps.browser.switchAccount": "切换账号",
-  "dapps.browser.switchNetwork": "切换网络并关闭网站",
+  "dapps.browser.switchNetwork": "切换网络",
   "dapps.browser.switchFailed": "无法切换账号，原网站会话已关闭。",
   "dapps.browser.connectedRead": "已连接，可读取公开账号信息",
   "dapps.browser.disconnected": "钱包未连接",
