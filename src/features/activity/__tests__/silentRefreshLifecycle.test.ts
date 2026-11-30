@@ -219,6 +219,69 @@ it('silently revalidates a paged activity list, blocks concurrent pagination, th
     refreshFailed: true,
   });
 });
+it('keeps earlier history when a new head has no overlap and only resumes online pagination after recovery', async () => {
+  const older = [entry('2'), entry('1')];
+  const newEntry = { ...entry('3'), occurredAt: '2026-10-31T00:00:00Z' };
+  const replaceSnapshot = jest.mocked(dependencies.cache.replaceSnapshot);
+  pageLoad.mockResolvedValueOnce({ status: 'active', entries: older });
+  activity();
+  effects();
+  await settle();
+  expect(replaceSnapshot).toHaveBeenCalledTimes(1);
+
+  const partial = { status: 'active', entries: [newEntry] } as const;
+  pageLoad
+    .mockResolvedValueOnce(partial)
+    .mockResolvedValueOnce(partial)
+    .mockResolvedValueOnce({ status: 'active', entries: [] });
+  for (const revision of [1, 2, 3]) {
+    activity(revision);
+    effects();
+    await settle();
+    expect(mockSlots[0].value).toMatchObject({
+      entries: [newEntry, ...older],
+      stale: true,
+      refreshFailed: true,
+    });
+    expect(mockSlots[0].value).not.toHaveProperty('nextCursor');
+    expect(replaceSnapshot).toHaveBeenCalledTimes(1);
+  }
+
+  pageLoad.mockResolvedValueOnce({ status: 'active', entries: [newEntry, older[0]], nextCursor: 'current' });
+  activity(4);
+  effects();
+  await settle();
+  expect(mockSlots[0].value).toMatchObject({
+    entries: [newEntry, ...older],
+    nextCursor: 'current',
+    stale: false,
+    refreshFailed: false,
+  });
+  expect(replaceSnapshot).toHaveBeenCalledTimes(2);
+});
+
+it('keeps restored history and its timestamp on the first incomplete online read', async () => {
+  const cached = {
+    schemaVersion: 1 as const,
+    entries: [entry('2'), entry('1')],
+    details: [],
+    lastSuccessfulHorizonUpdateAt: new Date('2026-10-30T00:00:00Z'),
+  };
+  jest.mocked(dependencies.cache.getSnapshot).mockReturnValueOnce(cached);
+  pageLoad.mockResolvedValueOnce({ status: 'active', entries: [entry('3')] });
+  activity();
+  effects();
+  await settle();
+  expect(mockSlots[0].value).toMatchObject({
+    entries: [entry('3'), ...cached.entries],
+    lastSuccessfulHorizonUpdateAt: cached.lastSuccessfulHorizonUpdateAt,
+    source: 'cache',
+    stale: true,
+    refreshFailed: true,
+  });
+  expect(dependencies.cache.replaceSnapshot).not.toHaveBeenCalled();
+});
+
 it('resets an inactive account result before loading a different account partition', async () => {
   pageLoad.mockResolvedValueOnce({ status: 'inactive' });
   activity();

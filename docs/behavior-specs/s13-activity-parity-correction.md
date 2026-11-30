@@ -52,6 +52,10 @@ asset change or success. Legacy failed cache lacks subject and falls back honest
 Hydrate network/account-scoped cache, revalidate newest pages until overlapping the
 cache head or exhaustion, bounded120 pages. Merge fresh records ahead of cache,
 deduplicate by operation ID; numeric paging-token ordering without Number loss.
+If a nonempty read ends before it reaches the existing history, show its new
+operations next to the last accepted same-account history with the existing
+stale/retry status. Keep the last accepted cache and its overlap anchor for
+retry. Resume online pagination and cache updates once continuity is established.
 Never retain persisted cursors as online authority. Fill current-session history
 in background toward500 entries, with online cursors only; at most120 pages per
 fill, stop on repeated cursor/partition leave/manual refresh. Guard each async

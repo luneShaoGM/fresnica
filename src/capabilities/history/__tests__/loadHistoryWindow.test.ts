@@ -54,8 +54,9 @@ it('reads pages15 until the cache anchor, preserving exact token order and fresh
 it('does not append an unconnected cache tail when remote exhausts', async () => {
   const { deps, loadAccountOperations: load } = setup();
   load.mockResolvedValueOnce(page([4, 3]));
-  expect((await loadHistoryHead(deps, account, [entry(2)], () => true)).page).toMatchObject({
-    entries: [entry(4), entry(3)],
+  expect(await loadHistoryHead(deps, account, [entry(2)], () => true)).toMatchObject({
+    page: { entries: [entry(4), entry(3)] },
+    missingCacheOverlap: true,
   });
 });
 it('preserves errors as retryable and fences a changed account before publishing', async () => {

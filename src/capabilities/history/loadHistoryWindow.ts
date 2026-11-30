@@ -20,6 +20,7 @@ export type HistoryWindow = Readonly<{
   headEntries: readonly HistoryEntry[];
   headCursor?: string;
   freshCount: number;
+  missingCacheOverlap?: true;
 }>;
 
 // Cache entries are display-only until a current head read overlaps their anchor.
@@ -54,6 +55,7 @@ export async function loadHistoryHead(
     headEntries,
     headCursor,
     freshCount: fresh.length,
+    ...(anchor && !overlap && fresh.length > 0 && page.nextCursor === undefined ? { missingCacheOverlap: true } : {}),
   };
 }
 
