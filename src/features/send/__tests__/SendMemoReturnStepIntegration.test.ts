@@ -320,3 +320,50 @@ it.each([true, false])('checks exact credit availability and XLM fee capacity (%
   screen(draw(undefined), SendFormScreen).props.onContinue();
   expect(screen(draw(undefined), SendFormScreen).props.step).toBe(canPayFee ? 'recipient' : 'details');
 });
+
+it.each([false, true])('rechecks a blocked request draft in place after funding (initial fee capacity=%s)', async canPayFee => {
+  const load = jest.mocked(loadPaymentSourceBalance);
+  load
+    .mockResolvedValueOnce({
+      status: 'active',
+      address: account.address,
+      balances: [{ asset: native, balance: '1.5' }],
+      hiddenLiquidityPoolShareCount: 0,
+      nativeAvailable: canPayFee ? '0.4999900' : '0.0000000',
+      canPayFee,
+    })
+    .mockRejectedValueOnce(new Error('offline'));
+  const intent = await mount();
+  let form = screen(draw(intent), SendFormScreen);
+  form.props.onContinue();
+  expect(screen(draw(intent), SendFormScreen).props.step).toBe('details');
+
+  const failed = form.props.onRefreshBalance?.();
+  form.props.onRefreshBalance?.();
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(screen(draw(intent), SendFormScreen).props.balanceRefresh).toBe('checking');
+  await failed;
+  form = screen(draw(intent), SendFormScreen);
+  expect(form.props.balanceRefresh).toBe('failed');
+
+  await form.props.onRefreshBalance?.();
+  expect(load).toHaveBeenCalledTimes(3);
+  form = screen(draw(intent), SendFormScreen);
+  expect(form.props).toMatchObject({
+    step: 'details',
+    balanceRefresh: 'idle',
+    canPayFee: true,
+    nativeAvailable: '8.9999900',
+    amount: '1',
+    destination,
+    memoType: 'return',
+    memoValue: hex,
+  });
+  form.props.onContinue();
+  form = screen(draw(intent), SendFormScreen);
+  expect(form.props.step).toBe('recipient');
+  form.props.onContinue();
+  expect(buildSendReview).toHaveBeenCalledWith(dependencies, account, {
+    destination, amount: '1', asset: native, memo: { type: 'return', value: hex },
+  });
+});

@@ -266,6 +266,19 @@ describe('Send amount and recipient actions', () => {
     button?.props.onPress?.();
     expect(onContinue).toHaveBeenCalledTimes(disabled ? 0 : 1);
   });
+  it('offers a balance recheck when fees block Continue and disables duplicate presses while checking', () => {
+    const onRefreshBalance = jest.fn();
+    for (const balanceRefresh of ['idle', 'checking'] as const) {
+      const { root } = renderForm(jest.fn(), false, 'details', { canPayFee: false, balanceRefresh, onRefreshBalance });
+      const label = balanceRefresh === 'idle' ? 'send.step.recheckBalance' : 'send.step.checkingBalance';
+      let recheck: React.ReactElement<NodeProps> | undefined;
+      visit(root, node => { if (node.type === NativeButton && node.props.label === label) recheck = node; });
+      expect(recheck?.props.disabled).toBe(balanceRefresh === 'checking');
+      if (!recheck?.props.disabled) recheck?.props.onPress?.();
+    }
+    expect(onRefreshBalance).toHaveBeenCalledTimes(1);
+  });
+
   it('exposes account/address book selection and scanning only on Recipient', () => {
     const onChooseRecipient = jest.fn();
     const onScanRecipient = jest.fn();

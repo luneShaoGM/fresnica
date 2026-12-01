@@ -29,6 +29,8 @@ type Props = Readonly<{
   memoType: 'none' | StellarPaymentMemo['type'];
   memoValue: string;
   building: boolean;
+  balanceRefresh?: 'idle' | 'checking' | 'failed';
+  onRefreshBalance?: () => void;
   error?: string;
   onSelectAsset: (asset: BalanceAsset) => void;
   onChangeDestination: (value: string) => void;
@@ -75,6 +77,8 @@ export function SendFormScreen({
   memoType,
   memoValue,
   building,
+  balanceRefresh = 'idle',
+  onRefreshBalance,
   error,
   onSelectAsset,
   onChangeDestination,
@@ -101,7 +105,10 @@ export function SendFormScreen({
   const amountMessage = !blockedReason && amountError && (amount.trim() !== '' || amountError !== 'send.step.amountInvalid')
     ? t(amountError)
     : undefined;
-  const continueDisabled = building || !active || blockedReason !== undefined || amountError !== undefined;
+  const canRecheckBalance =
+    balanceRefresh !== 'idle' || blockedReason !== undefined ||
+    (amountError !== undefined && amountError !== 'send.step.amountInvalid');
+  const continueDisabled = building || !active || canRecheckBalance || amountError !== undefined;
 
   return (
     <>
@@ -235,8 +242,18 @@ export function SendFormScreen({
           </>
         )}
         {blockedReason ? <Text style={styles.fieldHint}>{blockedReason}</Text> : null}
-        {amountMessage || error ? (
-          <Text accessibilityRole="alert" style={styles.error}>{amountMessage ?? error}</Text>
+        {balanceRefresh === 'failed' || amountMessage || error ? (
+          <Text accessibilityRole="alert" style={styles.error}>
+            {balanceRefresh === 'failed' ? t('send.blocked.loadErrorTitle') : amountMessage ?? error}
+          </Text>
+        ) : null}
+        {onRefreshBalance && canRecheckBalance ? (
+          <NativeButton
+            label={t(balanceRefresh === 'checking' ? 'send.step.checkingBalance' : 'send.step.recheckBalance')}
+            variant="quiet"
+            disabled={building || !active || balanceRefresh === 'checking'}
+            onPress={onRefreshBalance}
+          />
         ) : null}
       </ScrollView>
 
