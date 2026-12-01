@@ -93,17 +93,23 @@ export function AppModal({
           const accepted =
             origin !== undefined && shouldStartSheetSwipe(event.absoluteY - origin.y, event.absoluteX - origin.x);
           dragState.current.accepted = accepted;
-          if (accepted) offsetY.stopAnimation();
+          if (accepted && origin) {
+            offsetY.stopAnimation();
+            offsetY.setValue(event.absoluteY - origin.y);
+          }
         })
         .onUpdate(event => {
-          if (dragState.current.accepted) offsetY.setValue(Math.max(0, event.translationY));
+          const { origin, accepted } = dragState.current;
+          if (accepted && origin) offsetY.setValue(Math.max(0, event.absoluteY - origin.y));
         })
         .onEnd((event, success) => {
-          if (!dragState.current.accepted) return;
+          const { origin, accepted } = dragState.current;
+          if (!accepted || !origin) return;
+          const distanceY = event.absoluteY - origin.y;
           dragState.current = { accepted: false };
           // The close callback may keep the sheet open while a caller action is pending.
           Animated.spring(offsetY, { toValue: 0, useNativeDriver: true }).start();
-          if (success && shouldDismissSheetSwipe(event.translationY, event.velocityY)) {
+          if (success && shouldDismissSheetSwipe(distanceY, event.velocityY)) {
             onRequestClose();
           }
         })
