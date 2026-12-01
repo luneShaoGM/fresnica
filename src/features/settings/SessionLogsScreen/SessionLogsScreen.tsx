@@ -68,11 +68,14 @@ export function SessionLogsScreen({
     }
   };
   return (
-    <SettingsSubpage title={t('settings.sessionLogs')} onBack={onBack}>
+    <SettingsSubpage
+      title={t('settings.sessionLogs')}
+      onBack={onBack}
+      action={enabled ? { label: t('preferences.refresh'), onPress: refresh } : undefined}
+    >
       <Text style={styles.helper}>{t('preferences.logsNote')}</Text>
       {enabled ? (
         <>
-          <Button label={t('preferences.refresh')} onPress={refresh} />
           <Button label={t('preferences.export')} disabled={sharing} onPress={exportLogs} variant="secondary" />
           <Button
             label={t('preferences.clear')}

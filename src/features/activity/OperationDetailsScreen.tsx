@@ -23,6 +23,7 @@ import type {
   HistoryParticipantRole,
 } from '@capabilities/history/types';
 import { Header, Screen, StateView } from '@ui/components';
+import { RefreshAction } from '@ui/components/RefreshAction';
 import { SmallChevron } from '@ui/components/SmallIcons';
 import { useThemedStyles } from '@ui/theme';
 
@@ -83,19 +84,23 @@ export function OperationDetailsScreen({
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   const [explorerOpenState, setExplorerOpenState] = useState<'idle' | 'opening' | 'failed'>('idle');
   const requestVersion = useRef(0);
+  const readPending = useRef(false);
+  const [manualPending, setManualPending] = useState(false);
   const partition = JSON.stringify([dependencies.networkId, account.networkId, account.address, operationId]);
   const displayedPartition = useRef(partition);
 
   const load = useCallback(() => {
     const version = requestVersion.current + 1;
     requestVersion.current = version;
+    readPending.current = true;
     const changed = displayedPartition.current !== partition;
     displayedPartition.current = partition;
 
     const snapshot = readHistoryCacheSnapshotBestEffort(dependencies, account);
     const cachedEntry = readCachedHistoryDetail(snapshot, operationId);
     setState(current => {
-      if (!changed && current.kind !== 'loading') return current;
+      if (!changed && current.kind === 'loaded') return { ...current, refreshing: true };
+      if (!changed && current.kind === 'error') return current;
       if (cachedEntry) {
         return {
           kind: 'loaded',
@@ -129,6 +134,7 @@ export function OperationDetailsScreen({
         setState(current =>
           current.kind === 'loaded' &&
           !current.stale &&
+          !current.refreshing &&
           !current.refreshFailed &&
           JSON.stringify(current.result) === JSON.stringify(result)
             ? current
@@ -164,6 +170,12 @@ export function OperationDetailsScreen({
             }).message,
           };
         });
+      })
+      .finally(() => {
+        if (requestVersion.current === version) {
+          readPending.current = false;
+          setManualPending(false);
+        }
       });
   }, [account, dependencies, operationId, partition, t]);
 
@@ -176,6 +188,12 @@ export function OperationDetailsScreen({
       requestVersion.current += 1;
     };
   }, [active, invalidationRevision, load]);
+
+  const manualRefresh = () => {
+    if (!active || readPending.current) return;
+    setManualPending(true);
+    load();
+  };
 
   const dateFormatter = useMemo(
     () =>
@@ -233,12 +251,19 @@ export function OperationDetailsScreen({
               <Text allowFontScaling={false} style={styles.backGlyph}>‹</Text>
             </Pressable>
           }
+          trailing={
+            <RefreshAction
+              label={t('activity.detail.refresh')}
+              onPress={manualRefresh}
+              busy={manualPending || (state.kind === 'loaded' && state.refreshing)}
+              disabled={!active || state.kind === 'loading'}
+            />
+          }
         />
       </View>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {renderContent(
           displayedPartition.current === partition ? state : { kind: 'loading' },
-          load,
           dateFormatter,
           formatNumber,
           t,
@@ -280,7 +305,6 @@ type DetailPresentation = Readonly<{
 
 function renderContent(
   state: LoadState,
-  onRefresh: () => void,
   dateFormatter: Intl.DateTimeFormat,
   formatNumber: FormatNumber,
   t: Translate,
@@ -302,8 +326,6 @@ function renderContent(
         kind="error"
         title={t('activity.detail.errorTitle')}
         message={state.message}
-        actionLabel={t('activity.retry')}
-        onAction={onRefresh}
       />
     );
   }
@@ -315,8 +337,6 @@ function renderContent(
           kind="empty"
           title={t('activity.detail.notFoundTitle')}
           message={t('activity.detail.notFoundMessage')}
-          actionLabel={t('activity.detail.refresh')}
-          onAction={onRefresh}
         />
       );
     case 'not-associated':
@@ -340,14 +360,10 @@ function renderContent(
         <>
           {state.stale ? (
             <DetailCacheStatus
-              dateFormatter={dateFormatter}
-              onRefresh={onRefresh}
               refreshFailed={state.refreshFailed}
               refreshing={state.refreshing}
-              source={state.source}
               styles={styles}
               t={t}
-              updatedAt={state.lastSuccessfulHorizonUpdateAt}
             />
           ) : null}
           {renderEntry(
@@ -368,46 +384,22 @@ function renderContent(
 }
 
 export function DetailCacheStatus({
-  source,
   refreshing,
   refreshFailed,
-  updatedAt,
-  dateFormatter,
-  onRefresh,
   t,
   styles,
 }: Readonly<{
-  source: 'cache' | 'online';
   refreshing: boolean;
   refreshFailed: boolean;
-  updatedAt?: Date;
-  dateFormatter: Intl.DateTimeFormat;
-  onRefresh: () => void;
   t: Translate;
   styles: Styles;
 }>) {
-  const title = source === 'cache' ? t('activity.detail.cache.cachedTitle') : t('activity.detail.cache.staleTitle');
-  const message = refreshing ? t('activity.detail.cache.revalidating') : t('activity.detail.cache.degraded');
-  const lastUpdated =
-    updatedAt === undefined ? undefined : t('activity.cache.lastUpdated', { time: dateFormatter.format(updatedAt) });
-  const accessibilityLabel = [title, message, lastUpdated].filter(Boolean).join('. ');
-
+  if (refreshing) return null;
   return (
     <View style={styles.cacheStatus}>
-      <View accessible accessibilityLabel={accessibilityLabel}>
-        <Text style={styles.cacheStatusTitle}>{title}</Text>
-        <Text style={styles.cacheStatusMessage}>{message}</Text>
-        {lastUpdated ? <Text style={styles.cacheStatusTimestamp}>{lastUpdated}</Text> : null}
-      </View>
-      {refreshFailed ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={onRefresh}
-          style={({ pressed }) => [styles.cacheRetry, pressed ? styles.cacheRetryPressed : undefined]}
-        >
-          <Text style={styles.cacheRetryText}>{t('activity.retry')}</Text>
-        </Pressable>
-      ) : null}
+      <Text accessibilityRole="alert" style={styles.cacheStatusMessage}>
+        {t(refreshFailed ? 'activity.refreshNotice.failed' : 'activity.refreshNotice.stale')}
+      </Text>
     </View>
   );
 }

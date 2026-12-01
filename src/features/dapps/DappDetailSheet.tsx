@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 
 import type { DappCatalogEntry } from '@capabilities/dapp-catalog/catalog';
 import type { PublicDappDetailResult, DappPublicMediaPort } from '@capabilities/dapp-catalog/dappPublicMedia';
 import { BottomSheet } from '@ui/components';
 import { NativeButton } from '@ui/components/NativeButton';
+import { RefreshAction } from '@ui/components/RefreshAction';
 import { useLocalization } from '../../locale';
 import { DappCatalogIcon, useDappIconState } from './DappCatalogIcon';
 
@@ -39,10 +40,14 @@ export function DappDetailSheet({
 }>) {
   const { t } = useLocalization();
   const [state, setState] = useState<DetailState>({ kind: 'loading' });
-  const [retry, setRetry] = useState<{ appId: string; count: number }>({ appId: '', count: 0 });
+  const [detailPending, setDetailPending] = useState(false);
+  const detailRefresh = useRef<
+    { entry: DappCatalogEntry; media: DappPublicMediaPort; run: () => void } | undefined
+  >(undefined);
   const iconState = useDappIconState(media);
 
   useEffect(() => {
+    setDetailPending(false);
     if (!entry || !media) return;
     const cached = media.readCachedDetail(entry.id);
     setState(
@@ -51,28 +56,44 @@ export function DappDetailSheet({
         : { kind: online && active ? 'loading' : 'unavailable', appId: entry.id, owner: media },
     );
     if (!active || !online) return;
-    let current = true;
-    const controller = new AbortController();
-    media
-      .loadDetail(entry.id, controller.signal, retry.appId === entry.id && retry.count > 0)
-      .then(result => {
-        if (current && !controller.signal.aborted)
+    let controller: AbortController | undefined;
+    const load = async (force: boolean) => {
+      if (controller) return;
+      const request = new AbortController();
+      controller = request;
+      setDetailPending(true);
+      try {
+        const result = await media.loadDetail(entry.id, request.signal, force);
+        if (!request.signal.aborted)
           setState({ kind: 'ready', appId: entry.id, owner: media, value: result });
-      })
-      .catch(() => {
-        if (current && !controller.signal.aborted) {
+      } catch {
+        if (!request.signal.aborted) {
           setState(previous =>
             previous.kind === 'ready' && previous.appId === entry.id && previous.owner === media
               ? previous
               : { kind: 'unavailable', appId: entry.id, owner: media },
           );
         }
-      });
-    return () => {
-      current = false;
-      controller.abort();
+      } finally {
+        if (!request.signal.aborted) {
+          controller = undefined;
+          setDetailPending(false);
+        }
+      }
     };
-  }, [entry, media, active, online, retry]);
+    detailRefresh.current = {
+      entry,
+      media,
+      run: () => {
+        void load(true);
+      },
+    };
+    void load(false);
+    return () => {
+      detailRefresh.current = undefined;
+      controller?.abort();
+    };
+  }, [entry, media, active, online]);
 
   // A closed/changed sheet must never momentarily show another dApp's or
   // another network session's details while a fresh effect is pending.
@@ -93,6 +114,16 @@ export function DappDetailSheet({
         <View style={styles.urlSheetHeader}>
           {entry ? <DappCatalogIcon entry={entry} media={media} styles={styles} /> : null}
           <Text style={[styles.sectionTitle, styles.sheetHeaderTitle]}>{entry?.title ?? t('dapps.details.title')}</Text>
+          {active && online && entry && media ? (
+            <RefreshAction
+              label={t('dapps.details.retry')}
+              onPress={() => {
+                const refresh = detailRefresh.current;
+                if (refresh?.entry === entry && refresh.media === media) refresh.run();
+              }}
+              busy={detailPending || !currentState || currentState.kind === 'loading'}
+            />
+          ) : null}
           <NativeButton label={t('common.close')} onPress={onClose} variant="quiet" />
         </View>
         <Text style={styles.websiteDetail}>{t('dapps.details.untrusted')}</Text>
@@ -149,15 +180,6 @@ export function DappDetailSheet({
           </Text>
         )}
         {onShare ? <NativeButton label={t('dapps.browser.shareOrigin')} onPress={onShare} variant="primary" /> : null}
-        {active && online && currentState?.kind !== 'loading' ? (
-          <NativeButton
-            label={t('dapps.details.retry')}
-            variant="secondary"
-            onPress={() =>
-              entry && setRetry(value => ({ appId: entry.id, count: value.appId === entry.id ? value.count + 1 : 1 }))
-            }
-          />
-        ) : null}
       </ScrollView>
     </BottomSheet>
   );

@@ -11,12 +11,19 @@ export function SettingsSubpage({
   onBack,
   children,
   scrollable = true,
-}: Readonly<{ title: string; onBack: () => void; children: React.ReactNode; scrollable?: boolean }>) {
+  action,
+}: Readonly<{
+  title: string;
+  onBack: () => void;
+  children: React.ReactNode;
+  scrollable?: boolean;
+  action?: Readonly<{ label: string; onPress: () => void; disabled?: boolean }>;
+}>) {
   const styles = useThemedStyles(createStyles);
   const { t } = useLocalization();
   return (
     <Screen scrollable={false} contentInset="none">
-      <CenteredPageHeader title={title} backLabel={t('common.back')} onBack={onBack} />
+      <CenteredPageHeader title={title} backLabel={t('common.back')} onBack={onBack} action={action} />
       {scrollable ? (
         <ScrollView
           contentContainerStyle={styles.content}

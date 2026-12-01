@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pressable, FlatList } from 'react-native';
+import { RefreshAction } from '@ui/components/RefreshAction';
 import type { AccountRecord } from '@capabilities/account/types';
 import type { HistoryProductDependencies } from '@capabilities/history/HistoryCacheHydration';
 import { loadHistoryPage } from '@capabilities/history/loadHistoryPage';
@@ -113,6 +114,7 @@ function effects() {
   mockEffects = [];
   pending.forEach(effect => effect());
 }
+const manualRefresh = jest.fn(async () => undefined);
 function activity(revision = 0, selectedAccount: AccountRecord = account) {
   mockCursor = 0;
   return ActivityScreen({
@@ -121,7 +123,7 @@ function activity(revision = 0, selectedAccount: AccountRecord = account) {
     active: true,
     invalidationRevision: revision,
     onOpenOperation: jest.fn(),
-    onManualRefresh: async () => undefined,
+    onManualRefresh: manualRefresh,
   });
 }
 function detail(revision = 0, operationId = '1') {
@@ -142,6 +144,8 @@ function detail(revision = 0, operationId = '1') {
 function children(node: React.ReactNode): React.ReactElement<{
   children?: React.ReactNode;
   onLoadMore?: () => void;
+  onPress?: () => void;
+  refreshControl?: React.ReactElement<{ refreshing: boolean; onRefresh: () => void }>;
   ListHeaderComponent?: React.ReactNode;
   ListFooterComponent?: React.ReactNode;
 }>[] {
@@ -219,6 +223,43 @@ it('silently revalidates a paged activity list, blocks concurrent pagination, th
     refreshFailed: true,
   });
 });
+it('prioritizes one manual refresh over background revalidation and ignores the retired response', async () => {
+  const head: HistoryPage = { status: 'active', entries: [entry('2')] };
+  pageLoad.mockResolvedValueOnce(head);
+  activity();
+  effects();
+  await settle();
+
+  const background = deferred<HistoryPage>();
+  const foreground = deferred<HistoryPage>();
+  pageLoad.mockReturnValueOnce(background.promise).mockReturnValueOnce(foreground.promise);
+  activity(1);
+  effects();
+  await settle();
+
+  const frame = () => children(activity(1));
+  const action = frame().find(node => node.type === RefreshAction);
+  const pull = frame().find(node => node.type === FlatList)?.props.refreshControl;
+  expect(action?.props).toMatchObject({ busy: false });
+  action?.props.onPress?.();
+  pull?.props.onRefresh();
+  await settle();
+  expect(manualRefresh).toHaveBeenCalledTimes(1);
+  expect(pageLoad).toHaveBeenCalledTimes(3);
+  expect(frame().find(node => node.type === RefreshAction)?.props).toMatchObject({ busy: true });
+  expect(frame().find(node => node.type === FlatList)?.props.refreshControl?.props.refreshing).toBe(true);
+
+  background.resolve({ status: 'active', entries: [entry('retired')], nextCursor: 'retired-cursor' });
+  await settle();
+  expect(pageLoad).toHaveBeenCalledTimes(3);
+  expect(mockSlots[0].value).toMatchObject({ entries: head.entries, refreshing: true });
+
+  foreground.resolve({ status: 'active', entries: [entry('3'), ...head.entries] });
+  await settle();
+  expect(mockSlots[0].value).toMatchObject({ entries: [entry('3'), ...head.entries], refreshing: false });
+  expect(frame().find(node => node.type === RefreshAction)?.props).toMatchObject({ busy: false });
+});
+
 it('keeps earlier history when a new head has no overlap and only resumes online pagination after recovery', async () => {
   const older = [entry('2'), entry('1')];
   const newEntry = { ...entry('3'), occurredAt: '2026-10-31T00:00:00Z' };
@@ -382,16 +423,16 @@ it('keeps live operation details steady through revalidation and rejects a previ
   detail();
   effects();
   await settle();
-  const ready = mockSlots[0].value;
+  expect(mockSlots[0].value).toMatchObject({ result, refreshing: false, stale: false });
   const pending = deferred<typeof result>();
   detailLoad.mockReturnValueOnce(pending.promise);
   detail(1);
   effects();
   await settle();
-  expect(mockSlots[0].value).toBe(ready);
+  expect(mockSlots[0].value).toMatchObject({ result, refreshing: true });
   pending.resolve(result);
   await settle();
-  expect(mockSlots[0].value).toBe(ready);
+  expect(mockSlots[0].value).toMatchObject({ result, refreshing: false });
   const old = deferred<typeof result>();
   detailLoad.mockReturnValueOnce(old.promise);
   detail(2);
@@ -416,11 +457,10 @@ it('retains details with honest failure state until a retry succeeds', async () 
   effects();
   await settle();
   expect(mockSlots[0].value).toMatchObject({ result, stale: true, refreshFailed: true });
-  const failed = mockSlots[0].value;
   detailLoad.mockResolvedValueOnce(result);
   detail(2);
   effects();
-  expect(mockSlots[0].value).toBe(failed);
+  expect(mockSlots[0].value).toMatchObject({ result, refreshing: true });
   await settle();
   expect(mockSlots[0].value).toMatchObject({ result, stale: false, refreshFailed: false });
 });

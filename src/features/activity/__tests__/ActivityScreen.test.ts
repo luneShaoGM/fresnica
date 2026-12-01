@@ -312,11 +312,9 @@ describe('ActivityScreen filter/search closure', () => {
 
   it('identifies an uncached history read failure without claiming the device is offline', () => {
     const localization = createLocalization('en');
-    const onRetry = jest.fn();
     const root = ActivityContent({
       state: { kind: 'offline-empty' },
       entries: [],
-      onRetry,
       onLoadMore: jest.fn(),
       onOpenOperation: jest.fn(),
       t: localization.t,
@@ -329,15 +327,12 @@ describe('ActivityScreen filter/search closure', () => {
     const panel = root as React.ReactElement<React.ComponentProps<typeof StatePanel>>;
     expect(panel.props.title).toBe('Unable to load activity');
     expect(panel.props.message).toBe(
-      'Could not load activity from the selected Horizon node, and no cached history is available. Check your connection, retry, or choose another Horizon node in Networks.',
+      'Unable to load activity. Check your connection and refresh, or try another network node in Settings.',
     );
-    expect(panel.props.action).toBe('Try again');
-    panel.props.onAction?.();
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(panel.props.action).toBeUndefined();
   });
   it('keeps a retry action while stale cached history remains visible', () => {
     const localization = createLocalization('en');
-    const onRetry = jest.fn();
     const entry = trustline('cached-1');
     const cached = createCachedActivityReadyState({
       schemaVersion: HISTORY_CACHE_SCHEMA_VERSION,
@@ -349,7 +344,6 @@ describe('ActivityScreen filter/search closure', () => {
     const root = ActivityContent({
       state: failed,
       entries: [entry],
-      onRetry,
       onLoadMore: jest.fn(),
       onOpenOperation: jest.fn(),
       t: localization.t,
@@ -359,13 +353,8 @@ describe('ActivityScreen filter/search closure', () => {
       indicatorColor: defaultTheme.colors.actionPrimaryPressed,
       styles: createStyles(defaultTheme),
     });
-    const retry = findElement(root, element => element.type === NativeButton);
-
-    expect(retry?.props).toMatchObject({ label: localization.t('activity.retry'), variant: 'secondary' });
-    expect(findElement(root, element => element.props.source === 'cache')).toBeDefined();
+    expect(textValues(root)).toContain('Unable to refresh activity.');
     expect(findElement(root, element => element.props.entry?.id === 'cached-1')).toBeDefined();
-    retry?.props.onPress?.();
-    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   it('distinguishes no-match from empty history and preserves manual load-more', () => {
@@ -380,8 +369,7 @@ describe('ActivityScreen filter/search closure', () => {
       }),
     };
     const common = {
-      onRetry: jest.fn(),
-      onLoadMore,
+        onLoadMore,
       onOpenOperation: jest.fn(),
       t: localization.t,
       formatNumber: localization.formatNumber,
@@ -500,7 +488,6 @@ it('keeps concrete calendar dates and opens the exact operation ID from the rend
     ...rowProps(),
     state: { kind: 'ready', ...createActivityReadyState({ entries: [payment] }) },
     entries: [payment],
-    onRetry: jest.fn(),
     onLoadMore: jest.fn(),
     onOpenOperation,
     dateFormatter: formatter,
@@ -543,7 +530,6 @@ it('renders a Swap pair with the actual destination leg and retains exact path n
     ...props,
     state: { kind: 'ready', ...createActivityReadyState({ entries: [path] }) },
     entries: [path],
-    onRetry: jest.fn(),
     onLoadMore: jest.fn(),
     onOpenOperation,
     dateFormatter: new Intl.DateTimeFormat('en-US'),

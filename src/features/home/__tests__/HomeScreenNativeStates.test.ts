@@ -18,6 +18,7 @@ import { AppBrandMark } from '@ui/components/AppBrandMark';
 import { InactiveAccountPanel } from '../components/InactiveAccountPanel';
 import { AccountSummary } from '../components/AccountSummary';
 import { AccountPickerSheet } from '@features/accounts/AccountPickerSheet';
+import { RefreshAction } from '@ui/components/RefreshAction';
 let mockFontScale = 1;
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
   __esModule: true,
@@ -236,7 +237,7 @@ describe('Home native balance-state presentation', () => {
     mockedUseEffect.mockReset();
   });
 
-  it('keeps the gateway failure message and retries with the same account and dependencies', async () => {
+  it('shows a localized failure and refreshes the same account and dependencies', async () => {
     mockedLoadBalanceSnapshot.mockResolvedValue({
       status: 'active',
       address: account.address,
@@ -251,15 +252,14 @@ describe('Home native balance-state presentation', () => {
     expect(state?.props).toMatchObject({
       title: 'home.balancesUnavailable',
       tone: 'error',
-      description: 'Timeout reading Horizon for account A',
+      description: 'home.balancesLoadError',
     });
 
-    const retry = React.isValidElement<NodeProps>(state?.props.action) ? state.props.action : undefined;
-    expect(retry?.type).toBe(NativeButton);
-    expect(retry?.props).toMatchObject({ label: 'home.tryAgain', size: 'sm', variant: 'secondary' });
-    retry?.props.onPress?.();
-    await Promise.resolve();
-    await Promise.resolve();
+    expect(state?.props.action).toBeUndefined();
+    const refresh = findElement(root, element => element.type === RefreshAction);
+    expect(refresh?.props.label).toBe('preferences.refresh');
+    refresh?.props.onPress?.();
+    for (let index = 0; index < 10; index++) await Promise.resolve();
 
     expect(setBalanceState.mock.calls[0][0]({ kind: 'error', message: 'Previous error' })).toEqual({
       kind: 'error',
@@ -267,7 +267,7 @@ describe('Home native balance-state presentation', () => {
     });
     expect(mockedLoadBalanceSnapshot).toHaveBeenCalledWith(balanceDependencies, account);
     expect(onSelectAccount).not.toHaveBeenCalled();
-    expect(onManualRefresh).not.toHaveBeenCalled();
+    expect(onManualRefresh).toHaveBeenCalledTimes(1);
     expect(onSend).not.toHaveBeenCalled();
   });
 

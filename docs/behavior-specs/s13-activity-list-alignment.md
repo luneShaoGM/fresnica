@@ -1,5 +1,7 @@
 # S13 Activity list alignment
 
+Refresh presentation update (2026-12-01 candidate): [cross-page refresh inventory](refresh-ux-inventory.md) supersedes earlier filter-sheet Refresh, cache-card, timestamp and body Retry presentation wording. History freshness, stale mutation gates, pagination and account/network isolation remain as specified here.
+
 Status: Slice 1 merged through PR #147 at
 `main@c7e525bf0bb64863756078561e6d40feee143c55`, including S22 #145/#146.
 Slice 2 merged through PR #148 at

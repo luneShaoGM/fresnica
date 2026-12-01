@@ -11,6 +11,7 @@ import { matchingNativeBalance, useNativeBalanceBreakdown } from './useNativeBal
 import { TokenAssetIcon } from '../assets/TokenAssetIcon';
 import type { NativeBalanceBreakdown } from '@capabilities/balance/nativeBalanceBreakdown';
 import { BalanceFreshnessNotice } from './components/BalanceFreshnessNotice';
+import { RefreshAction } from '@ui/components/RefreshAction';
 import type { BalanceAsset, BalanceLine } from '../../capabilities/balance/types';
 import {
   projectCreditBalanceAvailability,
@@ -105,15 +106,18 @@ export function AssetDetailsSheet({
             <Text numberOfLines={1} style={styles.title}>
               {asset.kind === 'native' ? t('home.asset.balanceTitle') : asset.code}
             </Text>
+            <RefreshAction
+              label={t('preferences.refresh')}
+              onPress={() => refresh(undefined, true)}
+              busy={balanceState.kind === 'ready' && balanceState.refreshing}
+              disabled={!active || balanceState.kind === 'loading'}
+            />
             <Pressable accessibilityRole="button" onPress={onClose} style={styles.close}>
               <Text style={styles.closeText}>{t('common.close')}</Text>
             </Pressable>
           </View>
         </View>
         <BalanceFreshnessNotice state={balanceState} onRefresh={refresh} showRefreshStatus={false} />
-        <Pressable accessibilityRole="button" onPress={() => refresh()}>
-          <Text style={styles.helper}>{t('trustlines.add.retry')}</Text>
-        </Pressable>
         {state.kind === 'loading' ? (
           <View style={styles.status}>
             <ActivityIndicator color={theme.colors.actionPrimary} />

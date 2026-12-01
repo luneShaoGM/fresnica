@@ -16,7 +16,7 @@ export function useBalanceDisplay(
   invalidationRevision: number,
 ): {
   state: BalanceDisplayState;
-  refresh: (beforeLoad?: () => Promise<unknown>) => Promise<void> | undefined;
+  refresh: (beforeLoad?: () => Promise<unknown>, showProgress?: boolean) => Promise<void> | undefined;
   verifiedInactive?: boolean;
   hasFreshInactiveSnapshot: () => boolean;
 } {
@@ -30,13 +30,13 @@ export function useBalanceDisplay(
   const displayedPartition = useRef(partition);
 
   const refresh = useCallback(
-    (beforeLoad?: () => Promise<unknown>) => {
+    (beforeLoad?: () => Promise<unknown>, showProgress = false) => {
       if (!enabled.current) return;
       const request = ++version.current;
       const changed = displayedPartition.current !== partition;
       displayedPartition.current = partition;
       if (changed) verifiedInactivePartition.current = undefined;
-      const silent = !changed && acceptedPartition.current === partition;
+      const silent = !showProgress && !changed && acceptedPartition.current === partition;
       const cached =
         dependencies.networkId === account.networkId ? readBalanceCacheBestEffort(dependencies, account) : undefined;
       if (!silent)
@@ -86,7 +86,7 @@ export function useBalanceDisplay(
             fallbackRetryable: true,
           }).message;
           setState(current =>
-            silent && current.kind === 'ready' && current.refreshFailed
+            silent && current.kind === 'ready' && current.refreshFailed && !current.refreshing
               ? current
               : failBalanceRefresh(current, message),
           );
