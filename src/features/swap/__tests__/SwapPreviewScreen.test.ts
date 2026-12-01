@@ -5,7 +5,6 @@ import { Text } from 'react-native';
 import type { AccountRecord } from '../../../capabilities/account/types';
 import type { PreparedPathPaymentReview } from '../../../capabilities/path-payment/types';
 import { NativeButton } from '../../../ui/components/NativeButton';
-import { SlideToConfirm } from '../../../ui/SlideToConfirm';
 import { SwapResultScreen } from '../SwapResultScreen';
 import { SwapAmountInput } from '../SwapAmountInput';
 import type { SwapTerminalResult } from '../SwapResultScreen';
@@ -93,7 +92,6 @@ type NodeProps = Readonly<{
   label?: string;
   onPress?: () => void;
   onConfirm?: () => Promise<void>;
-  onComplete?: () => void;
   secureTextEntry?: boolean;
   disabled?: boolean;
   result?: SwapTerminalResult;
@@ -144,7 +142,7 @@ describe('Swap Preview user-visible scope', () => {
     expect(buttons).not.toContain('swap.preview.review');
   });
 
-  it('shows exact reviewed XDR with explicit slide authorization and no tap-to-send button', () => {
+  it('shows exact reviewed XDR with explicit Continue and no direct-send button', () => {
     render();
     stateSlots[0].current = [{ kind: 'native' }, issued];
     stateSlots[1].current = false;
@@ -156,11 +154,11 @@ describe('Swap Preview user-visible scope', () => {
     const slides: string[] = [];
     visit(root, node => {
       if (node.type === NativeButton) buttons.push(node.props.label ?? '');
-      if (node.type === SlideToConfirm) slides.push(node.props.label ?? '');
+      if (node.type === NativeButton && node.props.label === 'passphrase.review.continue') slides.push(node.props.label ?? '');
       if (node.type === Text) texts.push(node.props.children);
       if (typeof node.props.value === 'string') values.push(node.props.value);
     });
-    expect(slides).toEqual(['swap.execution.slide']);
+    expect(slides).toEqual(['passphrase.review.continue']);
     expect(buttons).not.toContain('swap.preview.done');
     expect(buttons).not.toContain('swap.preview.review');
     expect(buttons).not.toContain('swap.preview.getQuotes');
@@ -170,18 +168,18 @@ describe('Swap Preview user-visible scope', () => {
     expect(values).toContain('100');
   });
 
-  it('opens the password prompt after the slide without signing', () => {
+  it('opens the password prompt after Continue without signing', () => {
     render();
     stateSlots[1].current = false;
     stateSlots[8].current = { kind: 'review', review };
     let slide: React.ReactElement<NodeProps> | undefined;
     let prompt: React.ReactElement<Parameters<typeof PassphrasePrompt>[0]> | undefined;
     visit(render(), node => {
-      if (node.type === SlideToConfirm) slide = node;
+      if (node.type === NativeButton && node.props.label === 'passphrase.review.continue') slide = node;
       if (node.type === PassphrasePrompt) prompt = node as unknown as typeof prompt;
     });
     expect(prompt?.props.visible).toBe(false);
-    slide?.props.onComplete?.();
+    slide?.props.onPress?.();
     visit(render(), node => {
       if (node.type === PassphrasePrompt) prompt = node as unknown as typeof prompt;
     });
@@ -211,7 +209,7 @@ describe('Swap Preview user-visible scope', () => {
     const values: string[] = [];
     visit(root, node => {
       if (node.type === Text) texts.push(node.props.children);
-      if (node.type === SlideToConfirm) slides.push(node.props.label ?? '');
+      if (node.type === NativeButton && node.props.label === 'passphrase.review.continue') slides.push(node.props.label ?? '');
       if (typeof node.props.value === 'string') values.push(node.props.value);
     });
     let result: SwapTerminalResult | undefined;
@@ -222,7 +220,7 @@ describe('Swap Preview user-visible scope', () => {
     expect(slides).toEqual([]);
   });
 
-  it('blocks the confirmation slide while a prior same-account Swap is unresolved', () => {
+  it('blocks Continue while a prior same-account Swap is unresolved', () => {
     render();
     stateSlots[1].current = false;
     stateSlots[8].current = { kind: 'review', review };
@@ -244,7 +242,7 @@ describe('Swap Preview user-visible scope', () => {
     let slide: React.ReactElement<NodeProps> | undefined;
     const labels: string[] = [];
     visit(root, node => {
-      if (node.type === SlideToConfirm) slide = node;
+      if (node.type === NativeButton && node.props.label === 'passphrase.review.continue') slide = node;
       if (node.type === NativeButton) labels.push(node.props.label ?? '');
     });
     expect(slide?.props.disabled).toBe(true);
@@ -274,7 +272,7 @@ describe('Swap Preview user-visible scope', () => {
     const slides: string[] = [];
     visit(root, node => {
       if (node.type === Text) texts.push(node.props.children);
-      if (node.type === SlideToConfirm) slides.push(node.props.label ?? '');
+      if (node.type === NativeButton && node.props.label === 'passphrase.review.continue') slides.push(node.props.label ?? '');
     });
     expect(texts).toContain('swap.history.state.confirmed');
     expect(texts).toContain('hash-confirmed');
@@ -326,7 +324,7 @@ describe('Swap Preview user-visible scope', () => {
     const values: string[] = [];
     const slides: string[] = [];
     visit(render(), node => {
-      if (node.type === SlideToConfirm) slides.push(node.props.label ?? '');
+      if (node.type === NativeButton && node.props.label === 'passphrase.review.continue') slides.push(node.props.label ?? '');
       if (typeof node.props.value === 'string') values.push(node.props.value);
     });
     const results: SwapTerminalResult[] = [];
@@ -357,7 +355,7 @@ describe('Swap Preview user-visible scope', () => {
     const slides: string[] = [];
     visit(render(), node => {
       if (node.type === NativeButton) buttons.push(node.props.label ?? '');
-      if (node.type === SlideToConfirm) slides.push(node.props.label ?? '');
+      if (node.type === NativeButton && node.props.label === 'passphrase.review.continue') slides.push(node.props.label ?? '');
     });
     expect(stateSlots[8].current).toMatchObject({
       kind: 'result',
@@ -367,7 +365,7 @@ describe('Swap Preview user-visible scope', () => {
     expect(buttons).toContain('swap.history.check');
   });
 
-  it('keeps the same reviewed transaction across passphrase re-entry and a second explicit slide', async () => {
+  it('keeps the same reviewed transaction across passphrase re-entry and a second explicit authorization', async () => {
     submitSwapReview
       .mockResolvedValueOnce({ status: 'passphrase-required' })
       .mockResolvedValueOnce({ status: 'submitted', authorization: 'passphrase', hash: 'signed-hash' });

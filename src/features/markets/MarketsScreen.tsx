@@ -9,8 +9,9 @@ import { assetKey } from '@capabilities/stellar/classicAmounts';
 import { Screen } from '@ui/components';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { NativeButton } from '@ui/components/NativeButton';
-import { PassphraseInput, type PassphraseInputHandle } from '@ui/components/PassphraseInput';
-import { SlideToConfirm } from '@ui/SlideToConfirm';
+import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
+import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
+import { useReviewAuthorization } from '@ui/components/PassphrasePrompt/useReviewAuthorization';
 import { useAppTheme, useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
 import { createStyles } from './styles';
@@ -90,6 +91,7 @@ export function MarketsScreen({
   const reviewSession = useRef<(() => boolean) | undefined>(undefined);
   const password = useRef<PassphraseInputHandle>(null);
   const [present, setPresent] = useState(false);
+  const { ticket, open: openAuthorization, clear: clearAuthorization, owns: ownsAuthorization } = useReviewAuthorization(password, setPresent);
   const [busy, setBusy] = useState(false),
     [loading, setLoading] = useState(false);
   const [data, setData] = useState<Data>();
@@ -109,19 +111,18 @@ export function MarketsScreen({
     readEpoch.current += 1;
     running.current = false;
     reviewSession.current = undefined;
-    password.current?.clear();
-  }, []);
+    clearAuthorization();
+  }, [clearAuthorization]);
   useFocusEffect(useCallback(() => () => retire(), [retire]));
   useEffect(() => {
     epoch.current += 1;
     reviewSession.current = undefined;
     running.current = false;
-    password.current?.clear();
+    clearAuthorization();
     setBusy(false);
-    setPresent(false);
     setError('');
     setFlow(current => (current.kind === 'result' ? current : { kind: 'list' }));
-  }, [selectionRevision]);
+  }, [selectionRevision, clearAuthorization]);
   useEffect(() => () => retire(), [retire]);
   useEffect(() => {
     const subscription = AppState.addEventListener('change', next => {
@@ -134,8 +135,7 @@ export function MarketsScreen({
     epoch.current += 1;
     running.current = false;
     reviewSession.current = undefined;
-    password.current?.clear();
-    setPresent(false);
+    clearAuthorization();
     setBusy(false);
     setError('');
     setFlow({ kind: 'list' });
@@ -185,9 +185,7 @@ export function MarketsScreen({
     try {
       const review = await product.prepare(account.id, request, current);
       if (current()) {
-        reviewSession.current = undefined;
-        password.current?.clear();
-        setPresent(false);
+        clearAuthorization();
         reviewSession.current = current;
         setFlow({ kind: 'review', review });
       }
@@ -204,17 +202,43 @@ export function MarketsScreen({
       }
     }
   }
-  async function submit(review: MarketReview, presentedEpoch: number) {
+  const reviewExpired = (review: MarketReview) =>
+    review.expiresAtUnixSeconds !== undefined && Date.now() >= review.expiresAtUnixSeconds * 1000;
+  const expireReview = () => {
+    reset();
+    setError('passphrase.review.expired');
+  };
+  function beginAuthorization(review: MarketReview, presentedEpoch: number) {
     if (!activeRef.current || !isCurrentAccount() || !canSign || running.current || presentedEpoch !== epoch.current)
       return;
+    if (!reviewSession.current?.()) {
+      reset();
+      setError('market.selectionChanged');
+      return;
+    }
+    if (reviewExpired(review)) {
+      expireReview();
+      return;
+    }
+    setError('');
+    openAuthorization();
+  }
+  async function submit(review: MarketReview, presentedEpoch: number, authorization: symbol | undefined) {
+    if (!activeRef.current || !isCurrentAccount() || !canSign || running.current ||
+        presentedEpoch !== epoch.current || !ownsAuthorization(authorization)) return;
     const current = reviewSession.current;
     if (!current || !current()) {
       reset();
       setError('market.selectionChanged');
       return;
     }
+    if (reviewExpired(review)) {
+      expireReview();
+      return;
+    }
     const passphrase = password.current?.consume();
     if (!passphrase) return;
+    setPresent(false);
     running.current = true;
     setBusy(true);
     setError('');
@@ -223,7 +247,12 @@ export function MarketsScreen({
       const result = await product.submit(review, passphrase, current);
       if (current()) {
         if (result.status === 'passphrase-required') setError('market.error.general');
-        else
+        else {
+          epoch.current += 1;
+          reviewSession.current = undefined;
+          running.current = false;
+          setBusy(false);
+          clearAuthorization();
           setFlow({
             kind: 'result',
             result: {
@@ -236,6 +265,7 @@ export function MarketsScreen({
               ...('resultCode' in result ? { code: result.resultCode } : {}),
             },
           });
+        }
       }
     } catch (failure) {
       if (current()) onError(failure);
@@ -244,6 +274,7 @@ export function MarketsScreen({
         running.current = false;
         setBusy(false);
         if (!current()) {
+          clearAuthorization();
           setFlow({ kind: 'list' });
           setError('market.selectionChanged');
         }
@@ -374,7 +405,13 @@ export function MarketsScreen({
         <View style={styles.content}>{content}</View>
       )}
       {active && flow.kind !== 'list' ? (
-        <Modal visible animationType="slide" onRequestClose={reset}>
+        <Modal
+          visible
+          animationType="slide"
+          onRequestClose={() => {
+            if (flow.kind !== 'review' || (!running.current && ticket === undefined)) reset();
+          }}
+        >
           <Screen
             scrollable={false}
             title={t(
@@ -538,14 +575,6 @@ export function MarketsScreen({
                           : fact.value,
                     ),
                   )}
-                  <PassphraseInput
-                    ref={password}
-                    label={t('market.passphrase')}
-                    hint={t('market.passphraseHint')}
-                    disabled={busy}
-                    style={styles.input}
-                    onPresenceChange={setPresent}
-                  />
                 </>
               ) : null}
               {flow.kind === 'result' ? (
@@ -594,23 +623,56 @@ export function MarketsScreen({
                   ) : null}
                 </>
               ) : null}
-              {error ? (
+              {error && ticket === undefined ? (
                 <Text accessibilityRole="alert" style={styles.error}>
                   {t(error)}
                 </Text>
               ) : null}
             </ScrollView>
+            {flow.kind === 'review' ? (
+              <PassphrasePrompt
+                visible={ticket !== undefined}
+                active={active && canSign}
+                busy={busy}
+                title={t('passphrase.prompt.title')}
+                label={t('market.passphrase')}
+                hint={t('market.passphraseHint')}
+                confirmLabel={t('passphrase.prompt.sign')}
+                cancelLabel={t('common.cancel')}
+                inputRef={password}
+                hasValue={present}
+                error={error ? t(error) : undefined}
+                expiresAtUnixMs={flow.review.expiresAtUnixSeconds === undefined ? undefined : flow.review.expiresAtUnixSeconds * 1000}
+                onPresenceChange={value => {
+                  if (ownsAuthorization(ticket)) setPresent(value);
+                }}
+                onConfirm={() => void submit(flow.review, presentedEpoch, ticket)}
+                onCancel={() => {
+                  if (!ownsAuthorization(ticket) || running.current) return;
+                  clearAuthorization();
+                  setError('');
+                }}
+                onExpire={() => {
+                  if (!ownsAuthorization(ticket)) return;
+                  // Do not discard a running submission; the capability retains its
+                  // exact-XDR freshness and durable recovery checks.
+                  if (!running.current) expireReview();
+                }}
+              />
+            ) : null}
             <View style={styles.footer}>
               {flow.kind === 'review' ? (
-                <SlideToConfirm
-                  label={t('market.confirm')}
-                  disabled={busy || !present || !canSign}
+                <NativeButton
+                  label={t('passphrase.review.continue')}
+                  disabled={busy || !canSign || !active || ticket !== undefined}
                   loading={busy}
-                  onComplete={() => submit(flow.review, presentedEpoch)}
+                  loadingLabel={t('passphrase.review.submitting')}
+                  onPress={() => beginAuthorization(flow.review, presentedEpoch)}
                 />
               ) : null}
               <NativeButton
                 label={t('common.close')}
+                disabled={flow.kind === 'review' && (busy || ticket !== undefined)}
                 onPress={() => {
                   reset();
                   refresh();

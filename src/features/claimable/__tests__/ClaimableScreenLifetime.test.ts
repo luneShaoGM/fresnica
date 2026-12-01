@@ -1,9 +1,12 @@
 import React from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import type { AccountRecord } from '../../../capabilities/account/types';
 import type { ClaimableProduct } from '../../../capabilities/claimable/createClaimableProduct';
 import type { ClaimableRecord } from '../../../capabilities/claimable/records';
 import { AppModal } from '@ui/components';
+import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
+import { NativeButton } from '@ui/components/NativeButton';
 import type {
   ClaimableReview,
   ClaimableTransactionDependencies,
@@ -12,8 +15,13 @@ import { submitClaimableReview } from '../../../capabilities/claimable/claimable
 import { ClaimableScreen } from '../ClaimableScreen';
 
 let mockStateCursor = 0;
+let mockRefCursor = 0;
+let mockStateValues: unknown[] = [];
+let mockRefs: { current: unknown }[] = [];
 let mockBlur: (() => void) | undefined;
 let mockActiveEffect: (() => void | (() => void)) | undefined;
+let mockNativeEffect = false;
+let mockEffectIndex = 0;
 let mockStateSetters: jest.Mock[] = [];
 let mockFlow: { kind: 'review'; review: ClaimableReview } | { kind: 'list' };
 let mockSelectedId: string | undefined;
@@ -23,22 +31,30 @@ jest.mock('react', () => ({
   ...jest.requireActual('react'),
   useState: (initial: unknown) => {
     const index = mockStateCursor++;
-    const setter = jest.fn((_next: unknown) => undefined);
-    mockStateSetters[index] = setter;
-    return [
-      index === 9
+    if (!(index in mockStateValues)) {
+      mockStateValues[index] = index === 9
         ? mockFlow
         : index === 4
           ? mockSelectedId
           : typeof initial === 'function'
             ? (initial as () => unknown)()
-            : initial,
-      setter,
-    ];
+            : initial;
+    }
+    const setter = mockStateSetters[index] ??= jest.fn((next: unknown) => {
+      mockStateValues[index] = typeof next === 'function'
+        ? (next as (mockPrevious: unknown) => unknown)(mockStateValues[index])
+        : next;
+    });
+    return [mockStateValues[index], setter];
   },
-  useRef: (initial: unknown) => ({ current: initial }),
+  useRef: (initial: unknown) => {
+    const index = mockRefCursor++;
+    return mockRefs[index] ??= { current: initial };
+  },
   useCallback: (callback: unknown) => callback,
   useEffect: (effect: () => void | (() => void)) => {
+    if (mockNativeEffect && mockEffectIndex === 0) effect();
+    mockEffectIndex += 1;
     mockActiveEffect = effect;
   },
 }));
@@ -50,7 +66,6 @@ jest.mock('@react-navigation/native', () => ({
 }));
 jest.mock('@ui/components', () => ({ Screen: () => null, AppModal: () => null }));
 jest.mock('@ui/components/NativeButton', () => ({ NativeButton: () => null }));
-jest.mock('../../../ui/SlideToConfirm', () => ({ SlideToConfirm: () => null }));
 jest.mock('../../assets/TokenAssetIcon', () => ({ TokenAssetIcon: () => null }));
 jest.mock('@ui/theme', () => {
   const actual = jest.requireActual('@ui/theme');
@@ -105,6 +120,8 @@ const transaction = {} as ClaimableTransactionDependencies;
 
 function renderReview(isCurrentAccount: () => boolean = () => true) {
   mockStateCursor = 0;
+  mockRefCursor = 0;
+  mockEffectIndex = 0;
   const tree = ClaimableScreen({
     account,
     product,
@@ -135,7 +152,10 @@ describe('S11 Claimable final review and captured route lifetime', () => {
     mockRecords = [];
     mockBlur = undefined;
     mockActiveEffect = undefined;
+    mockNativeEffect = false;
     mockStateSetters = [];
+    mockStateValues = [];
+    mockRefs = [];
   });
 
   it('clears retired submission controls on a new foreground/focus activation', () => {
@@ -144,7 +164,8 @@ describe('S11 Claimable final review and captured route lifetime', () => {
     // suspended review, stale passphrase prompt or disabled submit slide.
     const cleanup = mockActiveEffect?.();
     expect(mockStateSetters[11]).toHaveBeenCalledWith(false);
-    expect(mockStateSetters[12]).toHaveBeenCalledWith(true);
+    expect(mockStateSetters[12]).toHaveBeenCalledWith(false);
+    expect(mockStateSetters[13]).toHaveBeenCalledWith(undefined);
     const flowUpdater = mockStateSetters[9].mock.calls[0][0] as (previous: {
       kind: string;
       review?: ClaimableReview;
@@ -212,7 +233,7 @@ describe('S11 Claimable final review and captured route lifetime', () => {
     ).toBe(true);
   });
 
-  it('renders full issuer identity next to the credit asset before the final slide', () => {
+  it('renders full issuer identity next to the credit asset before Continue', () => {
     const elements = renderReview();
     expect(
       elements.some(
@@ -236,21 +257,66 @@ describe('S11 Claimable final review and captured route lifetime', () => {
     expect(elements.some(element => (element.props as { label?: string }).label === 'claimable.issuer')).toBe(false);
   });
 
-  it('does not resurrect a cancelled review from a late slide-complete callback', () => {
+  it('shows only Continue on review and clears a cancelled prompt before a retry', () => {
+    const elements = renderReview();
+    const next = elements.find(element => element.type === NativeButton && (element.props as { label?: string }).label === 'passphrase.review.continue')!;
+    const hidden = elements.find(element => element.type === PassphrasePrompt)!.props as React.ComponentProps<typeof PassphrasePrompt>;
+    expect(hidden.visible).toBe(false);
+    expect((next.props as { disabled?: boolean }).disabled).toBe(false);
+    (next.props as { onPress(): void }).onPress();
+    const first = renderReview().find(element => element.type === PassphrasePrompt)!.props as React.ComponentProps<typeof PassphrasePrompt>;
+    expect(first.visible).toBe(true);
+    const clear = jest.fn();
+    first.inputRef.current = { clear, consume: jest.fn(() => 'test passphrase') };
+    first.onPresenceChange(true);
+    first.onCancel();
+    expect(clear).toHaveBeenCalled();
+    expect(submitClaimableReview).not.toHaveBeenCalled();
+    expect((renderReview().find(element => element.type === PassphrasePrompt)!.props as React.ComponentProps<typeof PassphrasePrompt>).visible).toBe(false);
+    first.onConfirm();
+    expect(submitClaimableReview).not.toHaveBeenCalled();
+  });
+
+  it('retires the open prompt on a native inactive event before a rerender', () => {
+    let onAppState!: (state: AppStateStatus) => void;
+    const listener = jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, callback) => {
+      onAppState = callback;
+      return { remove: jest.fn() };
+    });
+    // The first effect is the native lifecycle listener, not the later refresh effect.
+    mockNativeEffect = true;
+    const elements = renderReview();
+    const next = elements.find(element => element.type === NativeButton && (element.props as { label?: string }).label === 'passphrase.review.continue')!;
+    (next.props as { onPress(): void }).onPress();
+    const authorization = renderReview().find(element => element.type === PassphrasePrompt)!.props as React.ComponentProps<typeof PassphrasePrompt>;
+    expect(authorization.visible).toBe(true);
+    const consume = jest.fn(() => 'test passphrase');
+    const clear = jest.fn();
+    authorization.inputRef.current = { consume, clear };
+    onAppState('inactive');
+    onAppState('active');
+    authorization.onConfirm();
+    expect(clear).toHaveBeenCalled();
+    expect(consume).not.toHaveBeenCalled();
+    expect(submitClaimableReview).not.toHaveBeenCalled();
+    listener.mockRestore();
+  });
+
+  it('does not resurrect a cancelled review from a late Continue callback', () => {
     const elements = renderReview();
     const header = elements.find(element => element.type === CenteredPageHeader);
-    const slide = elements.find(element => (element.props as { label?: string }).label === 'claimable.slideToClaim');
+    const slide = elements.find(element => (element.props as { label?: string }).label === 'passphrase.review.continue');
     expect(header?.props).toMatchObject({ backLabel: 'common.back' });
     expect(slide).toBeDefined();
     if (!React.isValidElement<React.ComponentProps<typeof CenteredPageHeader>>(header)) {
       throw new Error('Missing claim review header');
     }
     header.props.onBack?.();
-    (slide!.props as { onComplete: () => void }).onComplete();
+    (slide!.props as { onPress: () => void }).onPress();
     expect(submitClaimableReview).not.toHaveBeenCalled();
   });
 
-  it('passes a live predicate to Claim even if the account or navigation focus changes after sliding', async () => {
+  it('passes a live predicate to Claim even if the account or navigation focus changes after authorization', async () => {
     let selectedAccount = 'wallet-A';
     let complete!: (value: Awaited<ReturnType<typeof submitClaimableReview>>) => void;
     const pending = new Promise<Awaited<ReturnType<typeof submitClaimableReview>>>(resolve => {
@@ -258,11 +324,18 @@ describe('S11 Claimable final review and captured route lifetime', () => {
     });
     jest.mocked(submitClaimableReview).mockReturnValue(pending);
     const elements = renderReview(() => selectedAccount === 'wallet-A');
-    const slide = elements.find(element => (element.props as { label?: string }).label === 'claimable.slideToClaim');
+    const slide = elements.find(element => (element.props as { label?: string }).label === 'passphrase.review.continue');
     expect(slide).toBeDefined();
-    const onComplete = (slide!.props as { onComplete: () => void }).onComplete;
-    onComplete();
+    (slide!.props as { onPress: () => void }).onPress();
+    expect(submitClaimableReview).not.toHaveBeenCalled();
+    const prompt = renderReview(() => selectedAccount === 'wallet-A').find(element => element.type === PassphrasePrompt);
+    const authorization = prompt!.props as React.ComponentProps<typeof PassphrasePrompt>;
+    expect(authorization.visible).toBe(true);
+    authorization.inputRef.current = { consume: jest.fn(() => 'fresh test passphrase'), clear: jest.fn() };
+    authorization.onPresenceChange(true);
+    authorization.onConfirm();
     expect(submitClaimableReview).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(submitClaimableReview).mock.calls[0][5]).toBe('fresh test passphrase');
     const isCurrent = jest.mocked(submitClaimableReview).mock.calls[0][4];
     expect(isCurrent()).toBe(true);
 

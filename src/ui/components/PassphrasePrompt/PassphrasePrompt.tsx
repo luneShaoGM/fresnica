@@ -9,6 +9,7 @@ import { createStyles } from './styles';
 export function PassphrasePrompt({
   visible,
   active = true,
+  embedded = false,
   busy,
   title,
   label,
@@ -26,6 +27,7 @@ export function PassphrasePrompt({
 }: Readonly<{
   visible: boolean;
   active?: boolean;
+  embedded?: boolean;
   busy: boolean;
   title: string;
   label: string;
@@ -77,6 +79,34 @@ export function PassphrasePrompt({
     };
   }, [active, visible, inputRef, expiresAtUnixMs]);
   if (!visible || !active) return null;
+  const content = (
+    <View style={styles.content}>
+      {embedded ? (
+        <Text accessibilityRole="header" style={styles.title}>
+          {title}
+        </Text>
+      ) : null}
+      <PassphraseInput
+        ref={inputRef}
+        autoFocus
+        label={label}
+        hint={hint}
+        disabled={busy}
+        onPresenceChange={onPresenceChange}
+        style={styles.input}
+      />
+      {error ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      ) : null}
+      <Button label={confirmLabel} disabled={busy || !hasValue} onPress={onConfirm} />
+      <Button label={cancelLabel} disabled={busy} variant="secondary" onPress={onCancel} />
+    </View>
+  );
+  // dApp review already owns a native sheet. Switch its contents rather
+  // than opening a second native modal while the first is presented.
+  if (embedded) return content;
   return (
     <AppModal
       visible
@@ -87,24 +117,7 @@ export function PassphrasePrompt({
         if (!busy) onCancel();
       }}
     >
-      <View style={styles.content}>
-        <PassphraseInput
-          ref={inputRef}
-          autoFocus
-          label={label}
-          hint={hint}
-          disabled={busy}
-          onPresenceChange={onPresenceChange}
-          style={styles.input}
-        />
-        {error ? (
-          <Text accessibilityRole="alert" style={styles.error}>
-            {error}
-          </Text>
-        ) : null}
-        <Button label={confirmLabel} disabled={busy || !hasValue} onPress={onConfirm} />
-        <Button label={cancelLabel} disabled={busy} variant="secondary" onPress={onCancel} />
-      </View>
+      {content}
     </AppModal>
   );
 }

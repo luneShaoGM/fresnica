@@ -2,7 +2,7 @@ import React from 'react';
 import { AppState, TextInput, type AppStateStatus } from 'react-native';
 import { NativeButton } from '@ui/components/NativeButton';
 import { PassphraseInput } from '@ui/components/PassphraseInput';
-import { SlideToConfirm } from '@ui/SlideToConfirm';
+import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import type { Markets } from '@capabilities/markets/createMarkets';
 import type { MarketReview } from '@capabilities/markets/types';
 import { account, pool, poolId, native, usd } from '@platform/stellar/__tests__/marketFixtures';
@@ -16,6 +16,7 @@ let mockEffects: (() => void | (() => void))[] = [];
 let mockBlur: (() => void) | undefined;
 let mockFocused = true;
 let mockSelectionRevision = 0;
+let mockKind: 'orders' | 'pools' = 'pools';
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
   useState: (initial: unknown) => {
@@ -48,7 +49,6 @@ jest.mock('@react-navigation/native', () => ({
 jest.mock('@ui/components', () => ({ Screen: () => null, AppModal: () => null }));
 jest.mock('@ui/components/NativeButton', () => ({ NativeButton: () => null }));
 jest.mock('@ui/components/PassphraseInput', () => ({ PassphraseInput: () => null }));
-jest.mock('@ui/SlideToConfirm', () => ({ SlideToConfirm: () => null }));
 jest.mock('../../../locale', () => ({ useLocalization: () => ({ t: (key: string) => key }) }));
 jest.mock('@ui/theme', () => {
   const actual = jest.requireActual('@ui/theme');
@@ -106,7 +106,7 @@ function render(canSign = true) {
         const revision = mockSelectionRevision;
         return () => focus() && revision === mockSelectionRevision;
       },
-      kind: 'pools',
+      kind: mockKind,
       active: true,
       canSign,
       invalidationRevision: 0,
@@ -139,17 +139,30 @@ async function openPosition() {
   press(row);
   return render();
 }
+function prompt(tree: Node[]) {
+  const node = tree.find(node => node.type === PassphrasePrompt);
+  if (!node) throw new Error('missing-review-prompt');
+  return node.props as unknown as React.ComponentProps<typeof PassphrasePrompt>;
+}
+function authorize(tree: Node[]) {
+  expect(prompt(tree).visible).toBe(false);
+  const next = button(tree, 'passphrase.review.continue');
+  expect(next.props.disabled).toBe(false);
+  expect(tree.some(node => node.type === PassphraseInput)).toBe(false);
+  press(next);
+  expect(submit).not.toHaveBeenCalled();
+  const visible = prompt(render());
+  expect(visible.visible).toBe(true);
+  clear = jest.fn();
+  visible.inputRef.current = { clear, consume: jest.fn(() => 'transient') };
+  visible.onPresenceChange(true);
+  return prompt(render());
+}
 async function openReview() {
   const detail = await openPosition();
   press(button(detail, 'market.exit'));
   await settle();
-  let tree = render();
-  const field = tree.find(node => node.type === PassphraseInput)!;
-  clear = jest.fn();
-  (field.props.ref as { current: unknown }).current = { clear, consume: jest.fn(() => 'transient') };
-  (field.props.onPresenceChange as (value: boolean) => void)(true);
-  tree = render();
-  return tree;
+  return authorize(render());
 }
 beforeEach(() => {
   mockStates = [];
@@ -157,6 +170,7 @@ beforeEach(() => {
   mockEffects = [];
   mockFocused = true;
   mockSelectionRevision = 0;
+  mockKind = 'pools';
   mockBlur = undefined;
   prepare = jest.fn(async () => review);
   submit = jest.fn(async () => ({ status: 'submitted', hash: 'hash' }));
@@ -197,50 +211,90 @@ describe('S12 product lifetime and native input boundary', () => {
     expect(button(tree, 'market.exit').props.disabled).toBe(true);
   });
   it('consumes the uncontrolled native field and submits only the exact reviewed object', async () => {
-    const tree = await openReview();
-    const slide = tree.find(node => node.type === SlideToConfirm)!;
-    expect(slide.props.disabled).toBe(false);
-    await (slide.props.onComplete as () => Promise<void>)();
+    const authorization = await openReview();
+    expect(authorization.hasValue).toBe(true);
+    authorization.onConfirm();
     await settle();
     expect(submit).toHaveBeenCalledWith(review, 'transient', expect.any(Function));
-    const field = tree.find(node => node.type === PassphraseInput)!;
-    expect(field.props.value).toBeUndefined();
-    expect(field.props.defaultValue).toBeUndefined();
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+  it('opens offer review without a password and cannot submit until the separate prompt confirms', async () => {
+    mockKind = 'orders';
+    const offerReview = {
+      ...review,
+      kind: 'offer',
+      operation: { type: 'sell', selling: native, buying: usd, amount: '3', price: { n: 2, d: 1 }, offerId: '0' },
+    } as MarketReview;
+    prepare.mockResolvedValueOnce(offerReview);
+    render();
+    mockEffects.forEach(effect => effect());
+    await settle();
+    press(button(render(), 'market.create'));
+    const detail = render();
+    const amount = detail.find(node => node.type === TextInput && node.props.accessibilityLabel === 'market.amount')!;
+    const price = detail.find(node => node.type === TextInput && node.props.accessibilityLabel === 'market.price')!;
+    (amount.props.onChangeText as (value: string) => void)('3');
+    (price.props.onChangeText as (value: string) => void)('2');
+    const createButtons = render().filter(node => node.type === NativeButton && node.props.label === 'market.create');
+    press(createButtons[createButtons.length - 1]);
+    await settle();
+    expect(prepare).toHaveBeenCalledWith(account.id, expect.objectContaining({ kind: 'offer', action: 'create', amount: '3', price: '2' }), expect.any(Function));
+    const authorization = authorize(render());
+    authorization.onConfirm();
+    await settle();
+    expect(submit).toHaveBeenCalledWith(offerReview, 'transient', expect.any(Function));
+  });
+  it('cancel clears the credential and retires old prompt callbacks even when reopened for the same review', async () => {
+    const first = await openReview();
+    first.onCancel();
+    expect(clear).toHaveBeenCalled();
+    const second = authorize(render());
+    first.onConfirm();
+    expect(submit).not.toHaveBeenCalled();
+    second.onConfirm();
+    await settle();
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+  it('does not authorize an expired review', async () => {
+    prepare.mockResolvedValueOnce({ ...review, expiresAtUnixSeconds: Math.floor(Date.now() / 1000) - 1 });
+    const detail = await openPosition();
+    press(button(detail, 'market.exit'));
+    await settle();
+    press(button(render(), 'passphrase.review.continue'));
+    expect(submit).not.toHaveBeenCalled();
+    expect(render().some(node => node.type === PassphrasePrompt && node.props.visible === true)).toBe(false);
   });
   it.each(['blur', 'background', 'unmount'])('retires a captured confirmation on %s before any submit', async cause => {
-    const tree = await openReview();
-    const slide = tree.find(node => node.type === SlideToConfirm)!;
+    const authorization = await openReview();
     if (cause === 'blur') mockBlur?.();
     else if (cause === 'background') background?.('inactive');
     else {
       const cleanup = mockEffects[1]?.();
       if (typeof cleanup === 'function') cleanup();
     }
-    (slide.props.onComplete as () => void)();
+    authorization.onConfirm();
     await settle();
     expect(submit).not.toHaveBeenCalled();
     expect(clear).toHaveBeenCalled();
   });
   it('does not revive a captured review after A -> B -> A before React commits', async () => {
-    const tree = await openReview();
-    const slide = tree.find(node => node.type === SlideToConfirm)!;
+    const authorization = await openReview();
     mockSelectionRevision += 2;
-    (slide.props.onComplete as () => void)();
+    authorization.onConfirm();
     await settle();
     expect(submit).not.toHaveBeenCalled();
   });
   it.each(['background', 'account revision'])(
     'retires an already-running authorization on %s and ignores its late result',
     async cause => {
-      const tree = await openReview();
-      const slide = tree.find(node => node.type === SlideToConfirm)!;
+      const authorization = await openReview();
       let resolve!: (value: unknown) => void;
       submit.mockReturnValueOnce(
         new Promise(done => {
           resolve = done;
         }),
       );
-      (slide.props.onComplete as () => void)();
+      authorization.onConfirm();
       const current = submit.mock.calls[0][2] as () => boolean;
       expect(current()).toBe(true);
       if (cause === 'background') background?.('background');

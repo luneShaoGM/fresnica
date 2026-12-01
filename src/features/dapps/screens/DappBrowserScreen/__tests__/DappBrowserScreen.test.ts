@@ -1,3 +1,4 @@
+import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { AccountPickerSheet } from '@features/accounts/AccountPickerSheet';
 import type { DappAuthorizationSigner } from '@capabilities/dapp-interaction/dappAuthorizationSigner';
 import type { DappContractTracking } from '@capabilities/dapp-interaction/dappContractTracking';
@@ -1773,22 +1774,19 @@ describe('native SEP-53 reply deadline', () => {
       ri = 0;
       return DappSignSheet(props);
     };
-    const confirm = (tree: React.ReactNode) =>
-      find(tree, node =>
-        React.Children.toArray(node.props.children).some(
-          child => React.isValidElement<{ children?: unknown }>(child) && child.props.children === 'dapps.sign.confirm',
-        ),
-      );
-    confirm(draw())?.props.onPress?.();
-    refs[0].current = { consume, clear };
-    find(draw(), node => node.props.label === 'dapps.sign.passphrase')?.props.onPresenceChange?.(true);
-    const pendingPress = confirm(draw())?.props.onPress;
+    const next = (tree: React.ReactNode) => find(tree, node => node.props.label === 'passphrase.review.continue');
+    const prompt = (tree: React.ReactNode) =>
+      find(tree, node => node.type === PassphrasePrompt)?.props as unknown as React.ComponentProps<typeof PassphrasePrompt> | undefined;
+    next(draw())?.props.onPress?.();
+    prompt(draw())!.inputRef.current = { consume, clear };
+    prompt(draw())!.onPresenceChange(true);
+    const pendingPress = prompt(draw())?.onConfirm;
     expect(pendingPress).toBeDefined();
     if (state === 'expired') {
       jest.setSystemTime(now + 1000);
     } else {
       props.busy = true;
-      expect(find(draw(), node => node.props.children === 'dapps.sign.signing')).toBeDefined();
+      expect(prompt(draw())).toMatchObject({ busy: true, confirmLabel: 'dapps.sign.signing' });
     }
     pendingPress?.();
     expect(consume).not.toHaveBeenCalled();
@@ -1819,47 +1817,40 @@ describe('native SEP-53 reply deadline', () => {
       ri = 0;
       return DappSignSheet(props);
     };
-    const namedButton = (tree: React.ReactNode, label = 'dapps.sign.confirm') =>
-      find(
-        tree,
-        node =>
-          node.props.onPress !== undefined &&
-          React.Children.toArray(node.props.children).some(
-            child => React.isValidElement<NodeProps>(child) && child.props.children === label,
-          ),
-      );
-    const field = (tree: React.ReactNode) => find(tree, node => node.props.label === 'dapps.sign.passphrase');
+    const next = (tree: React.ReactNode) => find(tree, node => node.props.label === 'passphrase.review.continue');
+    const field = (tree: React.ReactNode) =>
+      find(tree, node => node.type === PassphrasePrompt)?.props as unknown as React.ComponentProps<typeof PassphrasePrompt> | undefined;
     const review = draw();
     expect(field(review)).toBeUndefined();
-    expect(namedButton(review)?.props.disabled).toBe(false);
-    namedButton(review)?.props.onPress?.();
-    const prompt = draw();
-    refs[0].current = { consume, clear };
-    expect(field(prompt)).toBeDefined();
-    expect(namedButton(prompt)?.props.disabled).toBe(true);
+    expect(next(review)?.props.disabled).toBe(false);
+    next(review)?.props.onPress?.();
+    const prompt = field(draw())!;
+    prompt.inputRef.current = { consume, clear };
+    expect(prompt).toMatchObject({ visible: true, embedded: true, hasValue: false });
+    expect(next(draw())).toBeUndefined();
     expect(onConfirm).not.toHaveBeenCalled();
-    field(prompt)?.props.onPresenceChange?.(true);
-    const old = namedButton(draw())?.props.onPress;
-    namedButton(draw(), 'dapps.sign.backToReview')?.props.onPress?.();
+    prompt.onPresenceChange(true);
+    const old = field(draw())?.onConfirm;
+    field(draw())?.onCancel();
     expect(clear).toHaveBeenCalledTimes(1);
     expect(field(draw())).toBeUndefined();
     old?.();
     expect(onConfirm).not.toHaveBeenCalled();
     expect(onReject).not.toHaveBeenCalled();
-    namedButton(draw())?.props.onPress?.();
-    field(draw())?.props.onPresenceChange?.(true);
-    const stale = namedButton(draw())?.props.onPress;
+    next(draw())?.props.onPress?.();
+    field(draw())?.onPresenceChange(true);
+    const stale = field(draw())?.onConfirm;
     props.reviewRevision = 2;
     expect(field(draw())).toBeUndefined();
     stale?.();
     expect(onConfirm).not.toHaveBeenCalled();
-    namedButton(draw())?.props.onPress?.();
-    field(draw())?.props.onPresenceChange?.(true);
-    namedButton(draw())?.props.onPress?.();
+    next(draw())?.props.onPress?.();
+    field(draw())?.onPresenceChange(true);
+    field(draw())?.onConfirm();
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onConfirm).toHaveBeenCalledWith('test-value');
     props.failed = true;
-    expect(find(draw(), node => node.props.children === 'dapps.sign.retryError')).toBeDefined();
+    expect(field(draw())?.error).toBe('dapps.sign.retryError');
   });
 
   it('requires a native document handle and a fresh approval before submitting a Classic asset', async () => {
@@ -1940,23 +1931,23 @@ describe('Classic dApp transaction review', () => {
     const tree = DappSignSheet(props);
     const leaves = (label: string) => {
       return (node: React.ReactElement<NodeProps>) =>
-        React.Children.toArray(node.props.children).some(
+        (node.props.label === label || React.Children.toArray(node.props.children).some(
           child => React.isValidElement<NodeProps>(child) && child.props.children === label,
-        ) && node.props.onPress !== undefined;
+        )) && node.props.onPress !== undefined;
     };
     const order: string[] = [];
     find(tree, node => {
       if (node.props.children === 'dapps.sign.memoUnchecked') order.push('warning');
       if (leaves('dapps.sign.acknowledgeMemo')(node)) order.push('acknowledge');
       if (node.props.label === 'dapps.sign.passphrase') order.push('passphrase');
-      if (leaves('dapps.sign.confirm')(node)) order.push('confirm');
+      if (leaves('passphrase.review.continue')(node)) order.push('confirm');
       return false;
     });
     expect(order).toEqual(['warning', 'acknowledge', 'confirm']);
     expect(find(tree, node => node.props.label === 'dapps.sign.passphrase')).toBeUndefined();
     const acknowledge = find(tree, leaves('dapps.sign.acknowledgeMemo'));
     expect(acknowledge?.props.disabled).toBe(false);
-    const sign = find(tree, leaves('dapps.sign.confirm'));
+    const sign = find(tree, leaves('passphrase.review.continue'));
     expect(sign?.props.disabled).toBe(true);
     sign?.props.onPress?.();
     expect(onConfirm).not.toHaveBeenCalled();
@@ -1965,7 +1956,7 @@ describe('Classic dApp transaction review', () => {
     const acknowledged = DappSignSheet({ ...props, memoAcknowledged: true });
     expect(find(acknowledged, leaves('dapps.sign.acknowledgeMemo'))).toBeUndefined();
     expect(find(acknowledged, node => node.props.label === 'dapps.sign.passphrase')).toBeUndefined();
-    expect(find(acknowledged, leaves('dapps.sign.confirm'))?.props.disabled).toBe(false);
+    expect(find(acknowledged, leaves('passphrase.review.continue'))?.props.disabled).toBe(false);
   });
 
   it.each([true, false])('warns before signing and blocks only known missing Memo (%s)', known => {
@@ -1991,7 +1982,7 @@ describe('Classic dApp transaction review', () => {
       find(tree, node => node.props.children === (known ? 'dapps.sign.memoRequired' : 'dapps.sign.memoUnchecked')),
     ).toBeDefined();
     expect(find(tree, node => node.props.selectable === true && node.props.children === 'GDEST')).toBeDefined();
-    expect(Boolean(find(tree, node => node.props.children === 'dapps.sign.confirm'))).toBe(!known);
+    expect(Boolean(find(tree, node => node.props.label === 'passphrase.review.continue'))).toBe(!known);
     expect(find(tree, node => node.props.children === 'dapps.sign.reject')).toBeDefined();
   });
 

@@ -20,8 +20,8 @@ System Auth preference and the earlier passphrase-only App-lock limitation.
   Enabling Developer Mode is a separate warning/confirmation-only operation;
   no protected signer or passphrase is required, including watch-only wallets.
 - Every Payment, Trustline, Swap, Claimable and dApp transaction signature requires
-  a freshly supplied App Passphrase. Send/Swap request it in the shared password prompt after explicit Review confirmation; other consumers retain their existing entry surfaces;
-  each explicit attempt consumes/clears the input. Retry requires new input.
+  a freshly supplied App Passphrase. Payment, Swap, Trustline, Claimable, SDEX orders, LP exit and dApp signing use an explicit Review Continue button followed by the shared PassphrasePrompt; no inline password field or slide-to-confirm control remains.
+  Each explicit attempt consumes/clears the input. Retry requires new input.
   Send and Trustline reuse the existing Swap/dApp transient input implementation
   through a shared presentation primitive: no passphrase in React state or
   controlled render props, only a Boolean presence signal.
@@ -121,7 +121,7 @@ New protection and rotation require a fresh acknowledgement for short phrases;
 editing the new password clears it. Weak-password rejection cannot be overridden.
 
 Send/Swap Review no longer embeds a password field or pre-announces a password
-step. The slide opens the shared PassphrasePrompt with title, secure input,
+step. The Continue button opens the shared PassphrasePrompt with title, secure input,
 Cancel and Confirm-and-sign only, without a duplicated transaction summary.
 It never re-prepares/re-quotes a reviewed transaction. Password is consumed/cleared
 before signing with the existing pipeline. Wrong password stays retryable inside
@@ -153,3 +153,7 @@ pending/original-hash reconciliation after broadcast remains unchanged.
 Regression evidence covers complete Create paths (legacy numeric/short and
 watch-only first short-risk consent), deferred Send expiry and deferred Swap
 expiry/rebuild/settlement/retry. Native product acceptance remains pending.
+
+## 2026-12-01 unified Review interaction
+
+Owner-approved S04 cross-consumer presentation slice (S07/S10/S11/S12/S18/S19/S30), clean-room Adapt of the existing Fresnica Review and shared PassphrasePrompt components. Review shows only the reviewed intent and one ordinary Continue button. The independent prompt consumes a fresh transient password; cancellation clears it and returns to the still-current review without signing. dApp Review replaces the contents of its existing native sheet with the shared prompt to avoid presenting competing native modals. Every consumer retains its capability-owned exact XDR, account/network and session checks, expiry and durable submission/recovery semantics. Non-signing security and onboarding forms are unchanged. Automated flow tests are not Android/iOS native product acceptance.

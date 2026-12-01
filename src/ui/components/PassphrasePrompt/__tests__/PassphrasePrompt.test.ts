@@ -107,3 +107,13 @@ it('removes listeners, cancels the expiry timer and clears credentials on unmoun
   expect(h.props.inputRef.current?.clear).toHaveBeenCalledTimes(1);
   expect(h.props.onExpire).not.toHaveBeenCalled();
 });
+
+it('reuses the identical secure field and confirm/cancel controls inside an existing review sheet', () => {
+  const h = fixture({ embedded: true, hasValue: true });
+  expect(h.nodes.some(node => node.type === AppModal)).toBe(false);
+  expect(h.nodes.some(node => node.type === PassphraseInput && node.props.autoFocus === true)).toBe(true);
+  const sign = h.nodes.find(node => node.type === Button && node.props.label === 'Confirm and sign')!;
+  expect(sign.props.disabled).toBe(false);
+  (sign.props.onPress as () => void)();
+  expect(h.props.onConfirm).toHaveBeenCalledTimes(1);
+});

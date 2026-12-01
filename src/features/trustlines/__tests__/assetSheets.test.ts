@@ -17,14 +17,14 @@ import type { TrustlineReview } from '@capabilities/trustline/buildTrustlineRevi
 import { AddAssetSheet } from '../AddAssetSheet';
 import { RefreshAction } from '@ui/components/RefreshAction';
 import {
-  PassphraseInput,
   createTransientPassphraseBuffer,
   type PassphraseInputHandle,
 } from '@ui/components/PassphraseInput';
-import { SlideToConfirm } from '../../../ui/SlideToConfirm';
+import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
+import { NativeButton } from '@ui/components/NativeButton';
 import { captureAccountRouteSession, type SwapCurrentSelection } from '../../../app/navigation/swapCurrentSession';
 
-type Slot = { value?: unknown; deps?: readonly unknown[]; cleanup?: () => void };
+type Slot = { value?: unknown; deps?: readonly unknown[]; cleanup?: () => void; setter?: (next: unknown) => void };
 let mockSlots: Slot[] = [];
 let mockCursor = 0;
 let mockEffects: Array<() => void> = [];
@@ -43,12 +43,11 @@ jest.mock('react', () => ({
   useState: (initial: unknown) => {
     const i = mockCursor++;
     if (!mockSlots[i]) mockSlots[i] = { value: initial };
-    return [
-      mockSlots[i].value,
-      (next: unknown) => {
-        mockSlots[i].value = typeof next === 'function' ? next(mockSlots[i].value) : next;
-      },
-    ];
+    const slot = mockSlots[i];
+    slot.setter ??= (next: unknown) => {
+      slot.value = typeof next === 'function' ? next(slot.value) : next;
+    };
+    return [slot.value, slot.setter];
   },
   useRef: (initial: unknown) => {
     const i = mockCursor++;
@@ -127,7 +126,7 @@ type Props = {
   children?: React.ReactNode;
   onPress?: () => void;
   onChangeText?: (value: string) => void;
-  onComplete?: () => void;
+  label?: string;
   onPresenceChange?: (present: boolean) => void;
   ref?: { current: PassphraseInputHandle | null };
   placeholder?: string;
@@ -507,31 +506,29 @@ describe('sheet-to-Trustline review lifecycle', () => {
     return render(() => ManageAssetsScreen(current));
   }
 
-  function password(root: React.ReactNode, text = 'fresh test passphrase') {
-    const input = find(root, node => node.type === PassphraseInput);
-    if (!input?.props.ref) throw new Error('missing-passphrase-input');
+  function authorize(root: React.ReactNode, current: ReturnType<typeof props>, text = 'fresh test passphrase') {
+    const next = find(root, node => node.type === NativeButton && node.props.label === 'passphrase.review.continue');
+    expect(next?.props.disabled).toBe(false);
+    const hidden = find(root, node => node.type === PassphrasePrompt)!.props as unknown as React.ComponentProps<typeof PassphrasePrompt>;
+    expect(hidden.visible).toBe(false);
+    next?.props.onPress?.();
+    const prompt = find(render(() => ManageAssetsScreen(current)), node => node.type === PassphrasePrompt)!.props as unknown as React.ComponentProps<typeof PassphrasePrompt>;
+    expect(prompt.visible).toBe(true);
     const buffer = createTransientPassphraseBuffer();
     buffer.replace(text);
-    input.props.ref.current = { consume: buffer.consume, clear: buffer.clear };
-    input.props.onPresenceChange?.(true);
-    return buffer;
+    prompt.inputRef.current = { consume: buffer.consume, clear: buffer.clear };
+    prompt.onPresenceChange(true);
+    return { buffer, confirm: prompt.onConfirm, cancel: prompt.onCancel };
   }
 
-  function slide(root: React.ReactNode) {
-    const action = find(root, node => node.type === SlideToConfirm)?.props.onComplete;
-    if (!action) throw new Error('missing-review-slide');
-    return action;
-  }
-
-  it('submits once, retires old slides on blur/refocus, and offers an explicit fresh retry', async () => {
+  it('submits once, retires old prompts on blur/refocus, and offers an explicit fresh retry', async () => {
     let resolve!: (value: TrustlineSubmissionResult) => void;
     jest.mocked(submitTrustlineProductReview).mockReturnValueOnce(new Promise(done => {
       resolve = done;
     }));
     const current = props();
     const root = await prepareReview(current);
-    password(root);
-    const oldSlide = slide(root);
+    const oldSlide = authorize(root, current).confirm;
     oldSlide();
     oldSlide();
     expect(submitTrustlineProductReview).toHaveBeenCalledTimes(1);
@@ -555,13 +552,27 @@ describe('sheet-to-Trustline review lifecycle', () => {
     retired.props.onAction();
     await settle();
     const fresh = render(() => ManageAssetsScreen(current));
-    password(fresh);
+    const newAuthorization = authorize(fresh, current);
     oldSlide();
     expect(submitTrustlineProductReview).toHaveBeenCalledTimes(1);
     jest.mocked(submitTrustlineProductReview).mockResolvedValueOnce({ status: 'watch-only' });
-    slide(fresh)();
+    newAuthorization.confirm();
     await settle();
     expect(submitTrustlineProductReview).toHaveBeenCalledTimes(2);
+  });
+
+  it('cancels without signing and ignores the cancelled prompt after a new authorization', async () => {
+    const current = props();
+    const first = authorize(await prepareReview(current), current);
+    first.cancel();
+    expect(first.buffer.hasValue()).toBe(false);
+    const second = authorize(render(() => ManageAssetsScreen(current)), current);
+    first.confirm();
+    expect(submitTrustlineProductReview).not.toHaveBeenCalled();
+    jest.mocked(submitTrustlineProductReview).mockResolvedValueOnce({ status: 'watch-only' });
+    second.confirm();
+    await settle();
+    expect(submitTrustlineProductReview).toHaveBeenCalledTimes(1);
   });
 
   it('retains the original review revision through a fast A to B to A switch before rerender', async () => {
@@ -579,10 +590,10 @@ describe('sheet-to-Trustline review lifecycle', () => {
       isCurrentFocusEpoch: focus,
     });
     const root = await prepareReview(current);
-    password(root);
+    const authorization = authorize(root, current);
     selection = { ...selection, selectedAccountId: 'b', selectionRevision: 2 };
     selection = { ...selection, selectedAccountId: account.id, selectionRevision: 3 };
-    slide(root)();
+    authorization.confirm();
     expect(submitTrustlineProductReview).not.toHaveBeenCalled();
   });
 
@@ -598,8 +609,7 @@ describe('sheet-to-Trustline review lifecycle', () => {
     }));
     const current = props();
     const root = await prepareReview(current);
-    password(root);
-    slide(root)();
+    authorize(root, current).confirm();
     const guard = jest.mocked(submitTrustlineProductReview).mock.calls[0][5]!;
     onAppState('inactive');
     onAppState('active');
@@ -617,8 +627,7 @@ describe('sheet-to-Trustline review lifecycle', () => {
       .mockResolvedValueOnce({ status: 'watch-only' });
     const current = props();
     const root = await prepareReview(current);
-    const buffer = password(root, 'wrong test passphrase');
-    const confirm = slide(root);
+    const { buffer, confirm } = authorize(root, current, 'wrong test passphrase');
     confirm();
     await settle();
     const guard = jest.mocked(submitTrustlineProductReview).mock.calls[0][5]!;

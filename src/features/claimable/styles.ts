@@ -59,14 +59,6 @@ export function createClaimableStyles(theme: AppTheme) {
     value: { ...theme.typography.label, color: theme.colors.textPrimary, flex: 1, textAlign: 'right' },
     sheetContent: { gap: theme.spacing.md, padding: theme.spacing.md, minHeight: 180 },
     sheetActions: { gap: theme.spacing.sm, marginTop: theme.spacing.sm },
-    passphrase: {
-      borderColor: theme.colors.border,
-      borderWidth: 1,
-      borderRadius: theme.radii.md,
-      color: theme.colors.textPrimary,
-      padding: theme.spacing.md,
-      minHeight: 48,
-    },
     embeddedList: {
       gap: theme.spacing.sm,
       paddingBottom: theme.spacing.md,
