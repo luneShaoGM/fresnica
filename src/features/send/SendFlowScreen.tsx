@@ -30,7 +30,7 @@ import { resolveRequestSendPrefill } from './requestSendPrefill';
 
 type LoadState =
   | Readonly<{ kind: 'loading' }>
-  | Readonly<{ kind: 'blocked'; title: string; description: string }>
+  | Readonly<{ kind: 'blocked'; title: string; description: string; canRetry?: boolean }>
   | Readonly<{ kind: 'ready'; balances: readonly BalanceLine[]; nativeAvailable: string; canPayFee: boolean }>;
 
 type FlowState =
@@ -80,6 +80,7 @@ export function SendFlowScreen({
   const [passphraseRequired, setPassphraseRequired] = useState(true);
   const [hasPassphrase, setHasPassphrase] = useState(false);
   const [error, setError] = useState<string | undefined>();
+  const [entryRetry, setEntryRetry] = useState(0);
   const { t } = useLocalization();
   const loadVersion = useRef(0);
   const balanceRequest = useRef<symbol | undefined>(undefined);
@@ -226,6 +227,7 @@ export function SendFlowScreen({
             kind: 'blocked',
             title: t('send.blocked.loadErrorTitle'),
             description: readableError(caught, t),
+            canRetry: true,
           });
         }
       });
@@ -237,7 +239,7 @@ export function SendFlowScreen({
       buildGeneration.current += 1;
       loadVersion.current += 1;
     };
-  }, [account, dependencies.gateway, dependencies.network, dependencies.repository, initialAsset, requestIntent, t]);
+  }, [account, dependencies.gateway, dependencies.network, dependencies.repository, entryRetry, initialAsset, requestIntent, t]);
 
   useEffect(() => {
     if (!active) {
@@ -466,9 +468,19 @@ export function SendFlowScreen({
   };
 
   if (loadState.kind !== 'ready') {
+    const renderedLoadVersion = loadVersion.current;
+    const retry = () => {
+      if (!activeRef.current || loadVersion.current !== renderedLoadVersion) return;
+      loadVersion.current += 1;
+      setLoadState({ kind: 'loading' });
+      setEntryRetry(revision => revision + 1);
+    };
     return (
       <SendEntryScreen onCancel={cancelEntry}>
-        <SendEntryStatus state={loadState} />
+        <SendEntryStatus
+          state={loadState}
+          onRetry={active && loadState.kind === 'blocked' && loadState.canRetry ? retry : undefined}
+        />
       </SendEntryScreen>
     );
   }

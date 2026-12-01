@@ -367,3 +367,44 @@ it.each([false, true])('rechecks a blocked request draft in place after funding 
     destination, amount: '1', asset: native, memo: { type: 'return', value: hex },
   });
 });
+
+it('recovers an initial preflight timeout from the same payment link', async () => {
+  const read = jest.mocked(loadPaymentSourceBalance);
+  read.mockRejectedValueOnce(new Error('ledger parameters timeout'));
+  const intent = await mount();
+  const blocked = screen(draw(intent), SendEntryStatus);
+  expect(blocked.props.state).toMatchObject({ kind: 'blocked', title: 'send.blocked.loadErrorTitle' });
+  expect(blocked.props.onRetry).toBeDefined();
+  blocked.props.onRetry?.();
+  expect(screen(draw(intent), SendEntryStatus).props.state.kind).toBe('loading');
+  expect(screen(draw(intent), SendEntryStatus).props.onRetry).toBeUndefined();
+
+  jest.mocked(useEffect).mockClear();
+  draw(intent);
+  jest.mocked(useEffect).mock.calls[0][0]();
+  for (let i = 0; i < 4; i++) await Promise.resolve();
+  expect(read).toHaveBeenCalledTimes(2);
+  const form = screen(draw(intent), SendFormScreen);
+  expect(form.props).toMatchObject({
+    step: 'details',
+    amount: '1',
+    destination,
+    memoType: 'return',
+    memoValue: hex,
+  });
+  form.props.onContinue();
+  expect(screen(draw(intent), SendFormScreen).props.step).toBe('recipient');
+  expect(submitSendReview).not.toHaveBeenCalled();
+});
+
+it('does not restart a cancelled entry through a stale retry callback', async () => {
+  const read = jest.mocked(loadPaymentSourceBalance);
+  read.mockRejectedValueOnce(new Error('ledger parameters timeout'));
+  const intent = await mount();
+  const blocked = draw(intent);
+  const retry = screen(blocked, SendEntryStatus).props.onRetry;
+  screen(blocked, SendEntryScreen).props.onCancel();
+  retry?.();
+  expect(screen(draw(intent), SendEntryStatus).props.state.kind).toBe('blocked');
+  expect(read).toHaveBeenCalledTimes(1);
+});
