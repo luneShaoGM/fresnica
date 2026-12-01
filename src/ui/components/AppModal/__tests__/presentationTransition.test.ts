@@ -22,7 +22,9 @@ const mockEffects: Array<() => void> = [];
 
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
-  useRef: () => ({ current: mockOffset }),
+  useRef: (initial: unknown) => ({
+    current: initial instanceof jest.requireActual('react-native').Animated.Value ? mockOffset : initial,
+  }),
   useMemo: (factory: () => unknown) => factory(),
   useEffect: (effect: () => void) => {
     mockEffects.push(effect);
@@ -142,13 +144,37 @@ describe('content-sized Actions sheet', () => {
     expect(gesture.config).toMatchObject({
       activeOffsetYEnd: 8,
       failOffsetYStart: -8,
-      failOffsetXStart: -8,
-      failOffsetXEnd: 8,
     });
+    expect(gesture.config.failOffsetXStart).toBeUndefined();
+    expect(gesture.config.failOffsetXEnd).toBeUndefined();
+    const activate = (dx: number, dy: number) => {
+      gesture.handlers.onBegin?.({ absoluteX: 100, absoluteY: 200 } as never);
+      gesture.handlers.onStart?.({
+        absoluteX: 100 + dx,
+        absoluteY: 200 + dy,
+        translationX: 0,
+        translationY: 0,
+      } as never);
+    };
+
+    // Native activation resets translation; both axes can cross 8dp in the same move.
+    const move = jest.spyOn(mockOffset, 'setValue');
+    activate(24, 10);
+    gesture.handlers.onUpdate?.({ translationY: 140 } as never);
+    gesture.handlers.onEnd?.({ translationY: 140, velocityY: 1500 } as never, true);
+    expect(move).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    expect(springStart).not.toHaveBeenCalled();
+
+    activate(10, 24);
+    gesture.handlers.onUpdate?.({ translationY: 40 } as never);
+    expect(move).toHaveBeenCalledWith(40);
     gesture.handlers.onEnd?.({ translationY: 40, velocityY: 200 } as never, true);
+    activate(0, 12);
     gesture.handlers.onEnd?.({ translationY: 120, velocityY: 200 } as never, false);
     expect(springStart).toHaveBeenCalledTimes(2);
     expect(close).not.toHaveBeenCalled();
+    activate(10, 24);
     gesture.handlers.onEnd?.({ translationY: 120, velocityY: 200 } as never, true);
     expect(close).toHaveBeenCalledTimes(1);
     expect(springStart).toHaveBeenCalledTimes(3);
@@ -180,6 +206,8 @@ describe('AppModal sheet-to-dialog drag handoff', () => {
 
     mockOffset.setValue(40);
     const gesture = createPan.mock.results[createPan.mock.results.length - 1]!.value;
+    gesture.handlers.onBegin?.({ absoluteX: 100, absoluteY: 200 } as never);
+    gesture.handlers.onStart?.({ absoluteX: 100, absoluteY: 212 } as never);
     gesture.handlers.onEnd?.({ translationY: 40, velocityY: 250 } as never, true);
     expect(animationStart).toHaveBeenCalledTimes(1);
 
@@ -218,6 +246,8 @@ describe('AppModal sheet-to-dialog drag handoff', () => {
     expect(header.props.onPress).toBe(onClose);
     const gesture = createPan.mock.results[createPan.mock.results.length - 1]!.value;
     expect(dragRegion?.props.gesture).toBe(gesture);
+    gesture.handlers.onBegin?.({ absoluteX: 100, absoluteY: 200 } as never);
+    gesture.handlers.onStart?.({ absoluteX: 100, absoluteY: 212 } as never);
     gesture.handlers.onEnd?.({ translationY: 124, velocityY: 250 } as never, true);
     expect(onClose).toHaveBeenCalledTimes(1);
   });

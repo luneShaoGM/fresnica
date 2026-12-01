@@ -24,6 +24,10 @@ export function shouldDismissSheetSwipe(distanceY: number, velocityY: number): b
   return distanceY > DISMISS_DISTANCE || (distanceY > 16 && velocityY > DISMISS_VELOCITY);
 }
 
+export function shouldStartSheetSwipe(distanceY: number, distanceX: number): boolean {
+  return distanceY > 8 && distanceY > Math.abs(distanceX);
+}
+
 export type AppModalProps = React.PropsWithChildren<
   Readonly<{
     visible: boolean;
@@ -62,9 +66,11 @@ export function AppModal({
 }: AppModalProps) {
   const styles = useThemedStyles(createStyles);
   const offsetY = useRef(new Animated.Value(0)).current;
+  const dragState = useRef<{ origin?: { x: number; y: number }; accepted: boolean }>({ accepted: false });
   const draggable = visible && presentation === 'sheet' && swipeToDismiss;
   useEffect(() => {
     if (!draggable) {
+      dragState.current = { accepted: false };
       offsetY.stopAnimation();
       offsetY.setValue(0);
     }
@@ -77,15 +83,32 @@ export function AppModal({
         .maxPointers(1)
         .activeOffsetY(8)
         .failOffsetY(-8)
-        .failOffsetX([-8, 8])
-        .onStart(() => offsetY.stopAnimation())
-        .onUpdate(event => offsetY.setValue(Math.max(0, event.translationY)))
+        .onBegin(event => {
+          dragState.current = { origin: { x: event.absoluteX, y: event.absoluteY }, accepted: false };
+        })
+        .onStart(event => {
+          // RNGH resets translation on activation. Compare window positions across BEGAN and ACTIVE
+          // instead of letting a fixed horizontal fail offset reject a vertical-dominant diagonal pull.
+          const origin = dragState.current.origin;
+          const accepted =
+            origin !== undefined && shouldStartSheetSwipe(event.absoluteY - origin.y, event.absoluteX - origin.x);
+          dragState.current.accepted = accepted;
+          if (accepted) offsetY.stopAnimation();
+        })
+        .onUpdate(event => {
+          if (dragState.current.accepted) offsetY.setValue(Math.max(0, event.translationY));
+        })
         .onEnd((event, success) => {
+          if (!dragState.current.accepted) return;
+          dragState.current = { accepted: false };
           // The close callback may keep the sheet open while a caller action is pending.
           Animated.spring(offsetY, { toValue: 0, useNativeDriver: true }).start();
           if (success && shouldDismissSheetSwipe(event.translationY, event.velocityY)) {
             onRequestClose();
           }
+        })
+        .onFinalize(() => {
+          dragState.current = { accepted: false };
         }),
     [draggable, offsetY, onRequestClose],
   );
