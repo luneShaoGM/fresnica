@@ -52,6 +52,7 @@ type Props = {
   onContinue?: () => void;
   step?: 'details' | 'recipient';
   amount?: string;
+  error?: string;
   memoType?: string;
   memoValue?: string;
   onBack?: () => void;
@@ -748,8 +749,8 @@ it('Send QR cancel retires an in-flight permission check and late camera callbac
 
 it('Send amount and asset step precedes recipient selection and supports Back without losing the draft', () => {
   const asset = { kind: 'native' as const, code: 'XLM' as const };
-  values = [{ kind: 'ready', balances: [{ asset, balance: '12' }] }, { kind: 'form' },
-    asset, 'GVALID', '0', 'id', '007', false, false, false, '', undefined, false];
+  values = [{ kind: 'ready', balances: [{ asset, balance: '12' }], nativeAvailable: '10.9999900', canPayFee: true }, { kind: 'form' },
+    asset, 'GVALID', '0', 'id', '007'];
   const account = { id: 'sender', networkId: book.network.id } as AccountRecord;
   const dependencies = { network: book.network } as SendProductDependencies;
   const draw = () => render(() => SendFlowScreen({ account, dependencies, contacts: book, onDone: jest.fn() }));
@@ -757,7 +758,7 @@ it('Send amount and asset step precedes recipient selection and supports Back wi
   expect(form.props.step).toBe('details');
   form.props.onContinue!();
   expect(nodes(draw(), SendFormScreen)[0].props.step).toBe('details');
-  expect(values[11]).toBe('send.step.amountInvalid');
+  expect(nodes(draw(), SendFormScreen)[0].props.error).toBe('send.step.amountInvalid');
   values[4] = '1.5';
   form = nodes(draw(), SendFormScreen)[0];
   form.props.onContinue!();
@@ -773,8 +774,8 @@ it('Send amount and asset step precedes recipient selection and supports Back wi
 
 it('Recipient QR fills an exact address/memo and retires a cancelled scan frame', () => {
   const asset = { kind: 'native' as const, code: 'XLM' as const };
-  values = [{ kind: 'ready', balances: [{ asset, balance: '12' }] }, { kind: 'form' },
-    asset, '', '1', 'none', '', false, false, false, '', undefined, false];
+  values = [{ kind: 'ready', balances: [{ asset, balance: '12' }], nativeAvailable: '10.9999900', canPayFee: true }, { kind: 'form' },
+    asset, '', '1', 'none', ''];
   const account = { id: 'sender', networkId: book.network.id } as AccountRecord;
   const scanner: ContactScanner = {
     ScannerView: () => null,
@@ -803,8 +804,8 @@ it('Recipient QR fills an exact address/memo and retires a cancelled scan frame'
 
 it('removing or editing a previously selected contact address does not reuse its original saved Memo', () => {
   const asset = { kind: 'native' as const, code: 'XLM' as const };
-  values = [{ kind: 'ready', balances: [{ asset, balance: '12' }] }, { kind: 'form' },
-    asset, '', '1', 'none', '', false, false, false, '', undefined, false];
+  values = [{ kind: 'ready', balances: [{ asset, balance: '12' }], nativeAvailable: '10.9999900', canPayFee: true }, { kind: 'form' },
+    asset, '', '1', 'none', ''];
   const account = { id: 'sender', networkId: book.network.id } as AccountRecord;
   const draw = () => render(() =>
     SendFlowScreen({ account, dependencies: { network: book.network } as SendProductDependencies,
@@ -860,8 +861,8 @@ it('keeps Return and Hash contacts distinct through Send selection, Back, and ma
     { address: row.address, memo: { type: 'hash', value } },
   ]);
   const asset = { kind: 'native' as const, code: 'XLM' as const };
-  values = [{ kind: 'ready', balances: [{ asset, balance: '10' }] }, { kind: 'form' },
-    asset, '', '1', 'none', '', false, false, false, '', undefined, false];
+  values = [{ kind: 'ready', balances: [{ asset, balance: '10' }], nativeAvailable: '8.9999900', canPayFee: true }, { kind: 'form' },
+    asset, '', '1', 'none', ''];
   const account = { id: 'sender', networkId: book.network.id } as AccountRecord;
   const draw = () => render(() => SendFlowScreen({
     account, dependencies: { network: book.network } as SendProductDependencies,
@@ -980,19 +981,13 @@ it('keeps another same-network wallet name from recipient selection through Send
   const foreign = { ...receiver, id: 'other-network', networkId: 'main', label: 'Foreign label' };
   const dependencies = { network: book.network } as SendProductDependencies;
   values = [
-    { kind: 'ready', balances: [{ asset, balance: '10' }] },
+    { kind: 'ready', balances: [{ asset, balance: '10' }], nativeAvailable: '8.9999900', canPayFee: true },
     { kind: 'form' },
     asset,
     '',
     '1',
     'none',
     '',
-    false,
-    false,
-    false,
-    '',
-    undefined,
-    false,
   ];
   const props = {
     account: sender,
@@ -1043,19 +1038,13 @@ it('keeps another same-network wallet name from recipient selection through Send
 it('Send picker applies the exact contact memo and ignores late selections after cancel and reopening', () => {
   const asset = { kind: 'native' as const, code: 'XLM' as const };
   values = [
-    { kind: 'ready', balances: [{ asset, balance: '10' }] },
+    { kind: 'ready', balances: [{ asset, balance: '10' }], nativeAvailable: '8.9999900', canPayFee: true },
     { kind: 'form' },
     asset,
     'GOLD',
     '1',
     'id',
     '99',
-    false,
-    false,
-    false,
-    '',
-    undefined,
-    false,
   ];
   const account = { id: 'a', address: 'GSOURCE', networkId: book.network.id } as AccountRecord;
   const dependencies = { network: book.network, gateway: {}, repository: {} } as unknown as SendProductDependencies;
@@ -1087,19 +1076,13 @@ it('Send picker applies the exact contact memo and ignores late selections after
 it('route blur immediately blocks a queued picker selection and hides the sheet', () => {
   const asset = { kind: 'native' as const, code: 'XLM' as const };
   values = [
-    { kind: 'ready', balances: [{ asset, balance: '10' }] },
+    { kind: 'ready', balances: [{ asset, balance: '10' }], nativeAvailable: '8.9999900', canPayFee: true },
     { kind: 'form' },
     asset,
     'GOLD',
     '1',
     'id',
     '99',
-    false,
-    false,
-    false,
-    '',
-    undefined,
-    false,
   ];
   const account = { id: 'a', networkId: book.network.id } as AccountRecord;
   const dependencies = { network: book.network } as SendProductDependencies;
@@ -1121,7 +1104,7 @@ it.each(['submitted', 'uncertain', 'rejected'])(
   status => {
     const asset = { kind: 'native' as const, code: 'XLM' as const };
     values = [
-      { kind: 'ready', balances: [{ asset, balance: '10' }] },
+      { kind: 'ready', balances: [{ asset, balance: '10' }], nativeAvailable: '8.9999900', canPayFee: true },
       { kind: 'result', result: { status }, recipient: { address: row.address, memo: { type: 'id', value: '7' } } },
     ];
     const root = render(() =>

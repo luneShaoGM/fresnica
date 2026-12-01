@@ -4,6 +4,7 @@ import type { StellarAccountState } from '../../stellar/types';
 import type { PaymentGatewayPort } from '../PaymentGateway';
 import {
   preparePayment,
+  loadPaymentSourceBalance,
   validateClassicDestination,
   validatePaymentAsset,
   validatePaymentMemo,
@@ -537,5 +538,59 @@ describe('preparePayment', () => {
     expect(validatePaymentAsset({ kind: 'credit', code: 'USD', issuer: issuerAddress }, isClassicAddress)).not.toEqual(
       validatePaymentAsset({ kind: 'credit', code: 'usd', issuer: issuerAddress }, isClassicAddress),
     );
+  });
+});
+
+describe('loadPaymentSourceBalance', () => {
+  it('projects selling liabilities, sponsored reserve and fee consistently with Payment', async () => {
+    const source = {
+      ...activeAccount(sourceAddress, {
+        native: '4.0000100', nativeSelling: '0.5',
+        trustline: { code: 'USD', issuer: issuerAddress, balance: '5.0000001', selling: '5' },
+      }),
+      numSponsoring: 2,
+      numSponsored: 1,
+    };
+    const stellar = gateway({ source });
+    const snapshot = await loadPaymentSourceBalance(dependencies(stellar), account());
+    expect(snapshot).toMatchObject({
+      status: 'active', address: sourceAddress, nativeAvailable: '1.5000000', canPayFee: true,
+      balances: [
+        { asset: { kind: 'native', code: 'XLM' }, balance: '4.0000100' },
+        { asset: { kind: 'credit', code: 'USD', issuer: issuerAddress }, balance: '5.0000001', sellingLiabilities: '5', isAuthorized: true },
+      ],
+    });
+    expect(stellar.loadAccountState).toHaveBeenCalledTimes(1);
+    expect(stellar.loadLedgerParameters).toHaveBeenCalledTimes(1);
+    expect(stellar.buildPayment).not.toHaveBeenCalled();
+    await expect(preparePayment(dependencies(stellar), account(), {
+      destination: destinationAddress, asset: { kind: 'native' }, amount: '1.5000000',
+    })).resolves.toMatchObject({ amount: '1.5000000' });
+    await expect(preparePayment(dependencies(stellar), account(), {
+      destination: destinationAddress, asset: { kind: 'native' }, amount: '1.5000001',
+    })).rejects.toThrow('payment-insufficient-source-balance');
+  });
+
+  it.each([
+    ['1.0000099', false],
+    ['1.0000100', true],
+  ] as const)('handles exact XLM fee boundary at %s', async (native, canPayFee) => {
+    const stellar = gateway({ source: activeAccount(sourceAddress, { native }) });
+    await expect(loadPaymentSourceBalance(dependencies(stellar), account())).resolves.toMatchObject({
+      nativeAvailable: '0.0000000', canPayFee,
+    });
+  });
+
+  it('rejects mismatched account and network', async () => {
+    const stellar = gateway({ source: activeAccount('GOTHER') });
+    await expect(loadPaymentSourceBalance(dependencies(stellar), { ...account(), networkId: 'stellar-mainnet' })).rejects.toThrow('send-network-mismatch');
+    expect(stellar.loadAccountState).not.toHaveBeenCalled();
+    await expect(loadPaymentSourceBalance(dependencies(stellar), account())).rejects.toThrow('payment-source-account-mismatch');
+    expect(stellar.loadLedgerParameters).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid reserve facts', async () => {
+    const stellar = gateway({ source: { ...activeAccount(sourceAddress), numSponsored: NaN } });
+    await expect(loadPaymentSourceBalance(dependencies(stellar), account())).rejects.toThrow('invalid-ledger-reserve-or-fee');
   });
 });

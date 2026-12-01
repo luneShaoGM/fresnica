@@ -2,6 +2,7 @@ import type { AccountSignerRepository } from '../../capabilities/account/Account
 import type { AccountRecord } from '../../capabilities/account/types';
 import type { BalanceGatewayPort } from '../../capabilities/balance/BalanceGateway';
 import type { BalanceAsset } from '../../capabilities/balance/types';
+import { stroops } from '../../capabilities/stellar/classicAmounts';
 import type { NetworkContext } from '../../capabilities/network/types';
 import type { StellarPaymentMemo } from '../../capabilities/stellar/types';
 import type { PaymentGatewayPort } from '../../capabilities/payment/PaymentGateway';
@@ -107,6 +108,26 @@ export function validateDestination(dependencies: Pick<SendProductDependencies, 
 }
 export const validateStellarAmount = validatePaymentAmount;
 export const validateTextMemo = validatePaymentTextMemo;
+
+export function sendAmountError(
+  value: string,
+  available: string | undefined,
+  canPayFee: boolean,
+): 'send.step.amountInvalid' | 'send.step.insufficientBalance' | 'send.step.insufficientFee' | 'assets.availability.send.unknown' | undefined {
+  if (!canPayFee) return 'send.step.insufficientFee';
+  let requested: bigint;
+  try {
+    requested = stroops(validateStellarAmount(value));
+  } catch {
+    return 'send.step.amountInvalid';
+  }
+  try {
+    if (available === undefined) return 'assets.availability.send.unknown';
+    return requested > stroops(available) ? 'send.step.insufficientBalance' : undefined;
+  } catch {
+    return 'assets.availability.send.unknown';
+  }
+}
 
 export function sendAssetKey(asset: BalanceAsset | PaymentReviewAsset): string {
   return asset.kind === 'native' ? 'XLM' : `${asset.code}:${asset.issuer}`;

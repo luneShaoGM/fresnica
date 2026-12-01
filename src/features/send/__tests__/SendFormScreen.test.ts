@@ -4,6 +4,7 @@ import { ScrollView, Text, TextInput } from 'react-native';
 
 import { Screen } from '@ui/components';
 import { SelectField } from '@ui/components/SelectField';
+import { NativeButton } from '@ui/components/NativeButton';
 import { defaultTheme } from '@ui/theme';
 
 import { SendEntryScreen, SendFormScreen } from '../SendFormScreen';
@@ -78,6 +79,8 @@ function renderForm(onSelectMemoType = jest.fn(), building = false, step: 'detai
       accountLabel: 'Primary',
       balances: [{ asset: { kind: 'native', code: 'XLM' }, balance: '10.0000000' }],
       selectedAsset: { kind: 'native', code: 'XLM' },
+      nativeAvailable: '8.9999900',
+      canPayFee: true,
       destination: 'GDESTINATION',
       amount: '1',
       memoType: 'id',
@@ -208,6 +211,7 @@ describe('Send credit availability', () => {
   it('delegates credit balance display to the Send picker and keeps valid credit available', () => {
     const { root } = renderForm(jest.fn(), false, 'details', {
       selectedAsset: asset,
+      amount: '0.0000001',
       balances: [{ asset, balance: '10.0000001', sellingLiabilities: '10', isAuthorized: true }],
     });
     const texts: React.ReactNode[] = [];
@@ -238,5 +242,65 @@ describe('Send credit availability', () => {
     const text: React.ReactNode[] = [];
     visit(root, node => { if (node.type === Text) text.push(node.props.children); });
     expect(text).toContain('assets.availability.send.unknown');
+  });
+});
+
+describe('Send amount and recipient actions', () => {
+  it.each([
+    ['8.9999900', true, undefined],
+    ['8.9999901', true, 'send.step.insufficientBalance'],
+    ['0', true, 'send.step.amountInvalid'],
+    ['0.00000001', true, 'send.step.amountInvalid'],
+    ['1', false, 'send.step.insufficientFee'],
+    ['', true, undefined],
+  ] as const)('validates amount %s and fee capacity %s', (amount, canPayFee, message) => {
+    const onContinue = jest.fn();
+    const { root } = renderForm(jest.fn(), false, 'details', { amount, canPayFee, onContinue });
+    let button: React.ReactElement<NodeProps> | undefined;
+    visit(root, node => {
+      if (node.props.accessibilityState?.disabled !== undefined) button = node;
+    });
+    const disabled = amount === '' || message !== undefined;
+    expect(button?.props.disabled).toBe(disabled);
+    expect(button?.props.accessibilityHint).toBe(message);
+    button?.props.onPress?.();
+    expect(onContinue).toHaveBeenCalledTimes(disabled ? 0 : 1);
+  });
+  it('offers a balance recheck when fees block Continue and disables duplicate presses while checking', () => {
+    const onRefreshBalance = jest.fn();
+    for (const balanceRefresh of ['idle', 'checking'] as const) {
+      const { root } = renderForm(jest.fn(), false, 'details', { canPayFee: false, balanceRefresh, onRefreshBalance });
+      const label = balanceRefresh === 'idle' ? 'send.step.recheckBalance' : 'send.step.checkingBalance';
+      let recheck: React.ReactElement<NodeProps> | undefined;
+      visit(root, node => { if (node.type === NativeButton && node.props.label === label) recheck = node; });
+      expect(recheck?.props.disabled).toBe(balanceRefresh === 'checking');
+      if (!recheck?.props.disabled) recheck?.props.onPress?.();
+    }
+    expect(onRefreshBalance).toHaveBeenCalledTimes(1);
+  });
+
+  it('exposes account/address book selection and scanning only on Recipient', () => {
+    const onChooseRecipient = jest.fn();
+    const onScanRecipient = jest.fn();
+    for (const [step, building, active, expected] of [
+      ['details', false, true, 0],
+      ['recipient', false, true, 2],
+      ['recipient', true, true, 2],
+      ['recipient', false, false, 2],
+    ] as const) {
+      const { root } = renderForm(jest.fn(), building, step, { onChooseRecipient, onScanRecipient, active });
+      const actions: React.ReactElement<NodeProps>[] = [];
+      visit(root, node => { if (node.type === NativeButton) actions.push(node); });
+      expect(actions).toHaveLength(expected);
+      if (expected) {
+        expect(actions.map(node => node.props.label)).toEqual(['send.recipient.chooseFrom', 'contacts.scan.open']);
+        for (const action of actions) {
+          expect(action.props.disabled).toBe(building || !active);
+          action.props.onPress?.();
+        }
+      }
+    }
+    expect(onChooseRecipient).toHaveBeenCalledTimes(1);
+    expect(onScanRecipient).toHaveBeenCalledTimes(1);
   });
 });

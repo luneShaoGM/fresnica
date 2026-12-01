@@ -16,6 +16,7 @@ export function AssetPicker({
   onSelect,
   label,
   purpose,
+  nativeSendAvailable,
 }: Readonly<{
   balances: readonly BalanceLine[];
   selectedAsset: BalanceAsset;
@@ -23,6 +24,7 @@ export function AssetPicker({
   onSelect: (asset: BalanceAsset) => void;
   label: string;
   purpose?: 'send';
+  nativeSendAvailable?: string;
 }>) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -40,8 +42,15 @@ export function AssetPicker({
     }
   }, [disabled]);
   const selected = balances.find(line => assetSelectionKey(line.asset) === assetSelectionKey(selectedAsset));
-  const selectedAvailability =
-    purpose === 'send' && selectedAsset.kind === 'credit' ? sendAssetAvailability(selected) : undefined;
+  const displayAvailability = (asset: BalanceAsset, line?: BalanceLine) =>
+    purpose !== 'send'
+      ? undefined
+      : asset.kind === 'credit'
+        ? sendAssetAvailability(line)
+        : nativeSendAvailable === undefined
+          ? undefined
+          : { available: nativeSendAvailable, blockedReason: undefined };
+  const selectedAvailability = displayAvailability(selectedAsset, selected);
   const selectedLabel = [
     `${label}: ${selectedAsset.code}`,
     selectedAsset.kind === 'credit' ? selectedAsset.issuer : t('assets.picker.native'),
@@ -53,7 +62,7 @@ export function AssetPicker({
     .filter(Boolean)
     .join(', ');
   const content = (asset: BalanceAsset, balance: string, line?: BalanceLine) => {
-    const availability = purpose === 'send' && asset.kind === 'credit' ? sendAssetAvailability(line) : undefined;
+    const availability = displayAvailability(asset, line);
     return (
       <>
         <TokenAssetIcon asset={asset} />

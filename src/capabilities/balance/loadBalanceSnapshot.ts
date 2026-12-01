@@ -1,5 +1,6 @@
 import type { AccountRecord } from '../account/types';
 import type { BalanceGatewayPort } from './BalanceGateway';
+import type { StellarAccountBalanceResult } from '../stellar/types';
 import type { BalanceLine, BalanceSnapshot } from './types';
 
 export type BalanceDependencies = Readonly<{
@@ -24,6 +25,12 @@ export async function loadBalanceSnapshot(
     return result;
   }
 
+  return projectActiveBalanceSnapshot(result);
+}
+
+export function projectActiveBalanceSnapshot(
+  result: Extract<StellarAccountBalanceResult, { status: 'active' }>,
+): Extract<BalanceSnapshot, { status: 'active' }> {
   const balances: BalanceLine[] = [];
   let hiddenLiquidityPoolShareCount = 0;
 

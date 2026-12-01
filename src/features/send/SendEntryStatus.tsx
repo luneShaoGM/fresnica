@@ -1,6 +1,7 @@
 import React from 'react';
 import { ActivityIndicator, ScrollView, Text } from 'react-native';
 
+import { NativeButton } from '@ui/components/NativeButton';
 import { NativeStateView } from '@ui/components/NativeStateView';
 
 import { useLocalization } from '../../locale';
@@ -9,7 +10,11 @@ import { createSendStatusStyles } from './styles';
 
 export function SendEntryStatus({
   state,
-}: Readonly<{ state: { kind: 'loading' } | { kind: 'blocked'; title: string; description: string } }>) {
+  onRetry,
+}: Readonly<{
+  state: { kind: 'loading' } | { kind: 'blocked'; title: string; description: string };
+  onRetry?: () => void;
+}>) {
   const theme = useAppTheme();
   const { t } = useLocalization();
   const styles = useThemedStyles(createSendStatusStyles);
@@ -24,7 +29,16 @@ export function SendEntryStatus({
           </Text>
         </>
       ) : (
-        <NativeStateView title={state.title} description={state.description} tone="error" />
+        <NativeStateView
+          title={state.title}
+          description={state.description}
+          tone="error"
+          action={
+            onRetry ? (
+              <NativeButton label={t('send.step.recheckBalance')} onPress={onRetry} variant="secondary" />
+            ) : undefined
+          }
+        />
       )}
     </ScrollView>
   );
