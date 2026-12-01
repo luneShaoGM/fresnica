@@ -68,8 +68,7 @@ export function createSendFormStyles(theme: AppTheme) {
       paddingLeft: 14,
     },
     fieldInput: {flex: 1, minHeight: 52, color: theme.colors.textPrimary, fontSize: 14, paddingVertical: 0},
-    fieldAction: {width: 45, height: 52, alignItems: 'center', justifyContent: 'center'},
-    fieldActionGlyph: {fontSize: 18, color: theme.colors.textSecondary},
+    recipientActions: {marginHorizontal: 18, marginTop: theme.spacing.sm, gap: theme.spacing.sm},
     fieldHint: {paddingHorizontal: 22, paddingTop: 5, fontSize: 9, lineHeight: 13, color: theme.colors.textTertiary},
     memoPicker: {marginHorizontal: 18, marginTop: theme.spacing.lg, marginBottom: theme.spacing.sm},
     amountBox: {

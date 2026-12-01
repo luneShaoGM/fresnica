@@ -1,4 +1,6 @@
 import type { AccountRecord } from '../account/types';
+import { projectActiveBalanceSnapshot } from '../balance/loadBalanceSnapshot';
+import type { BalanceSnapshot } from '../balance/types';
 import type { NetworkContext } from '../network/types';
 import type {
   StellarAccountState,
@@ -17,6 +19,37 @@ export type PreparePaymentDependencies = Readonly<{
   gateway: PaymentGatewayPort;
   network: NetworkContext;
 }>;
+
+export type PaymentSourceBalanceSnapshot =
+  | Exclude<BalanceSnapshot, { status: 'active' }>
+  | (Extract<BalanceSnapshot, { status: 'active' }> &
+      Readonly<{ nativeAvailable: string; canPayFee: boolean }>);
+
+// One source-account read supplies the picker and the amount limit. The live
+// preparePayment path still re-reads source, destination and ledger before review.
+export async function loadPaymentSourceBalance(
+  dependencies: PreparePaymentDependencies,
+  account: AccountRecord,
+): Promise<PaymentSourceBalanceSnapshot> {
+  if (account.networkId !== dependencies.network.id) throw new Error('send-network-mismatch');
+  if (account.identityKind !== 'classic') return { status: 'unsupported-account', address: account.address };
+  const source = await dependencies.gateway.loadAccountState(account.address);
+  if (source.status === 'inactive') {
+    if (source.address !== account.address) throw new Error('payment-source-account-mismatch');
+    return source;
+  }
+  if (source.account.address !== account.address) throw new Error('payment-source-account-mismatch');
+  const ledger = await dependencies.gateway.loadLedgerParameters();
+  assertLedgerParameters(ledger.baseReserveStroops, ledger.baseFeeStroops);
+  const free = nativeFreeBalance(source.account, ledger.baseReserveStroops);
+  if (free === undefined) throw new Error('payment-source-native-balance-missing');
+  const fee = BigInt(ledger.baseFeeStroops);
+  return {
+    ...projectActiveBalanceSnapshot({ status: 'active', address: source.account.address, balances: source.account.balances }),
+    nativeAvailable: canonicalAmount(maxZero(free - fee)),
+    canPayFee: free >= fee,
+  };
+}
 
 export type PaymentRequest = Readonly<{
   destination: string;
@@ -252,15 +285,8 @@ function validateSourceAvailability(
   }
 
   if (asset.kind === 'native') {
-    const native = findNative(account);
-    const available = native
-      ? maxZero(
-          parseStroops(native.balance) -
-            parseStroops(native.sellingLiabilities) -
-            minimumBalance(account, baseReserveStroops) -
-            BigInt(baseFeeStroops),
-        )
-      : 0n;
+    const free = nativeFreeBalance(account, baseReserveStroops);
+    const available = free === undefined ? 0n : maxZero(free - BigInt(baseFeeStroops));
     if (amount > available) {
       throw new Error('payment-insufficient-source-balance');
     }
@@ -325,23 +351,25 @@ function ensureNativeFeeCapacity(
   baseReserveStroops: number,
   baseFeeStroops: number,
 ): void {
-  const native = findNative(account);
-  if (!native) {
-    throw new Error('payment-insufficient-xlm-for-fee');
-  }
-  const free = maxZero(
-    parseStroops(native.balance) -
-      parseStroops(native.sellingLiabilities) -
-      minimumBalance(account, baseReserveStroops),
-  );
-  if (free < BigInt(baseFeeStroops)) {
+  const free = nativeFreeBalance(account, baseReserveStroops);
+  if (free === undefined || free < BigInt(baseFeeStroops)) {
     throw new Error('payment-insufficient-xlm-for-fee');
   }
 }
 
+function nativeFreeBalance(account: StellarAccountState, baseReserveStroops: number): bigint | undefined {
+  const native = findNative(account);
+  if (!native) return undefined;
+  return parseStroops(native.balance) - parseStroops(native.sellingLiabilities) - minimumBalance(account, baseReserveStroops);
+}
+
 function minimumBalance(account: StellarAccountState, baseReserveStroops: number): bigint {
-  const reserveUnits = Math.max(0, 2 + account.subentryCount + account.numSponsoring - account.numSponsored);
-  return BigInt(reserveUnits) * BigInt(baseReserveStroops);
+  const counts = [account.subentryCount, account.numSponsoring, account.numSponsored];
+  const reserveUnits = 2 + account.subentryCount + account.numSponsoring - account.numSponsored;
+  if (!counts.every(count => Number.isSafeInteger(count) && count >= 0) || !Number.isSafeInteger(reserveUnits)) {
+    throw new Error('invalid-ledger-reserve-or-fee');
+  }
+  return BigInt(Math.max(0, reserveUnits)) * BigInt(baseReserveStroops);
 }
 
 function findNative(account: StellarAccountState): StellarNativeBalance | undefined {

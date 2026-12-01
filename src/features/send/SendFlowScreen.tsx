@@ -8,7 +8,7 @@ import { RecipientScanSheet } from '../contacts/RecipientScanSheet';
 import { ParticipantCard } from '../contacts/ParticipantCard';
 import { recipientFields, type ContactBook, type ContactScanner, type Recipient } from '../contacts/contactBook';
 import type { AccountRecord } from '../../capabilities/account/types';
-import { loadBalanceSnapshot } from '../../capabilities/balance/loadBalanceSnapshot';
+import { loadPaymentSourceBalance } from '../../capabilities/payment/preparePayment';
 import type { BalanceAsset, BalanceLine } from '../../capabilities/balance/types';
 import { sameBalanceAsset } from '../home/assetDetails';
 import type { PaymentReview } from '../../capabilities/payment/buildPaymentReview';
@@ -23,7 +23,7 @@ import { projectFeatureError } from '../featureError';
 import {
   buildSendReview,
   submitSendReview,
-  validateStellarAmount,
+  sendAmountError,
   type SendProductDependencies,
 } from './sendProductFlow';
 import { resolveRequestSendPrefill } from './requestSendPrefill';
@@ -31,7 +31,7 @@ import { resolveRequestSendPrefill } from './requestSendPrefill';
 type LoadState =
   | Readonly<{ kind: 'loading' }>
   | Readonly<{ kind: 'blocked'; title: string; description: string }>
-  | Readonly<{ kind: 'ready'; balances: readonly BalanceLine[] }>;
+  | Readonly<{ kind: 'ready'; balances: readonly BalanceLine[]; nativeAvailable: string; canPayFee: boolean }>;
 
 type FlowState =
   | Readonly<{ kind: 'form' }>
@@ -123,7 +123,7 @@ export function SendFlowScreen({
     setPassphraseRequired(true);
     setError(undefined);
 
-    void loadBalanceSnapshot({ gateway: dependencies.gateway, networkId: dependencies.network.id }, account)
+    void loadPaymentSourceBalance({ gateway: dependencies.gateway, network: dependencies.network }, account)
       .then(snapshot => {
         if (loadVersion.current !== version) {
           return;
@@ -203,7 +203,12 @@ export function SendFlowScreen({
           }
           setSelectedAsset(requested.asset);
         }
-        setLoadState({ kind: 'ready', balances: selectable });
+        setLoadState({
+          kind: 'ready',
+          balances: selectable,
+          nativeAvailable: snapshot.nativeAvailable,
+          canPayFee: snapshot.canPayFee,
+        });
       })
       .catch(caught => {
         if (loadVersion.current === version) {
@@ -280,21 +285,25 @@ export function SendFlowScreen({
   const continueForm = () => {
     if (!activeRef.current || building || pickerOpen || scanOpen) return;
     if (loadState.kind !== 'ready') return;
-    const blockedReason = sendAssetAvailability(
+    const availability = sendAssetAvailability(
       loadState.balances.find(line => selectedAsset && sameBalanceAsset(line.asset, selectedAsset)),
-    ).blockedReason;
-    if (blockedReason) {
-      setError(t(`assets.availability.send.${blockedReason}`));
+    );
+    if (availability.blockedReason) {
+      setError(t(`assets.availability.send.${availability.blockedReason}`));
+      return;
+    }
+    const amountError = sendAmountError(
+      amount,
+      selectedAsset?.kind === 'native' ? loadState.nativeAvailable : availability.available,
+      loadState.canPayFee,
+    );
+    if (amountError) {
+      setError(t(amountError));
       return;
     }
     if (entryStep === 'details') {
-      try {
-        validateStellarAmount(amount);
-        setError(undefined);
-        setEntryStep('recipient');
-      } catch {
-        setError(t('send.step.amountInvalid'));
-      }
+      setError(undefined);
+      setEntryStep('recipient');
       return;
     }
     void buildReview();
@@ -457,6 +466,8 @@ export function SendFlowScreen({
         accountLabel={account.label || account.address}
         requestMessage={requestIntent?.message}
         balances={loadState.balances}
+        nativeAvailable={loadState.nativeAvailable}
+        canPayFee={loadState.canPayFee}
         selectedAsset={selectedAsset ?? loadState.balances[0].asset}
         destination={destination}
         amount={amount}
@@ -480,7 +491,7 @@ export function SendFlowScreen({
         onChooseRecipient={
           contacts && contacts.network.id === account.networkId
             ? () => {
-                if (activeRef.current && !building && entryStep === 'recipient') {
+                if (activeRef.current && !building && entryStep === 'recipient' && !scanOpen) {
                   pickerLive.current = true;
                   setPickerOpen(true);
                 }
@@ -496,7 +507,11 @@ export function SendFlowScreen({
           setDestination(value);
           setError(undefined);
         }}
-        onChangeAmount={setAmount}
+        onChangeAmount={value => {
+          if (!activeRef.current || building) return;
+          setAmount(value);
+          setError(undefined);
+        }}
         onSelectMemoType={nextType => {
           if (nextType === memoType) {
             return;
@@ -582,6 +597,8 @@ function readableError(error: unknown, t: (key: string) => string): string {
   return projectFeatureError(error, {
     fallbackMessage: 'Unable to complete Send.',
     messages: {
+      'payment-insufficient-source-balance': t('send.step.insufficientBalance'),
+      'payment-insufficient-xlm-for-fee': t('send.step.insufficientFee'),
       'payment-memo-too-long': t('send.memo.error.textTooLong'),
       'payment-memo-id-invalid': t('send.memo.error.idInvalid'),
       'payment-memo-hash-invalid': t('send.memo.error.hashInvalid'),

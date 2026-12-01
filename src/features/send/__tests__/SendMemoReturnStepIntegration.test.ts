@@ -1,7 +1,7 @@
 import { PassphrasePrompt } from '../../../ui/components/PassphrasePrompt/PassphrasePrompt';
 import React, { useEffect, useRef, useState } from 'react';
 import type { AccountRecord } from '@capabilities/account/types';
-import { loadBalanceSnapshot } from '@capabilities/balance/loadBalanceSnapshot';
+import { loadPaymentSourceBalance } from '@capabilities/payment/preparePayment';
 import type { PaymentReview } from '@capabilities/payment/buildPaymentReview';
 import { buildRequestUri, parseRequestInput } from '@capabilities/request/requestUri';
 import type { NetworkContext } from '@capabilities/network/types';
@@ -25,7 +25,7 @@ jest.mock('../../../ui/theme', () => {
   return { ...actual, useThemedStyles: (factory: (theme: unknown) => unknown) => factory(actual.defaultTheme) };
 });
 jest.mock('../../../locale', () => ({ useLocalization: () => ({ t: (key: string) => key }) }));
-jest.mock('@capabilities/balance/loadBalanceSnapshot', () => ({ loadBalanceSnapshot: jest.fn() }));
+jest.mock('@capabilities/payment/preparePayment', () => ({ ...jest.requireActual('@capabilities/payment/preparePayment'), loadPaymentSourceBalance: jest.fn() }));
 jest.mock('../sendProductFlow', () => ({
   ...jest.requireActual('../sendProductFlow'),
   buildSendReview: jest.fn(),
@@ -91,9 +91,9 @@ beforeEach(() => {
     references[index] ??= { current: initial };
     return references[index] as ReturnType<typeof useRef>;
   });
-  jest.mocked(loadBalanceSnapshot).mockResolvedValue({
+  jest.mocked(loadPaymentSourceBalance).mockResolvedValue({
     status: 'active', address: account.address,
-    balances: [{ asset: native, balance: '10' }], hiddenLiquidityPoolShareCount: 0,
+    balances: [{ asset: native, balance: '10' }], hiddenLiquidityPoolShareCount: 0, nativeAvailable: '8.9999900', canPayFee: true,
   });
   jest.mocked(buildSendReview).mockImplementation(async (_deps, _account, draft) => ({
     transactionXdrBase64: 'review-xdr-stub-not-a-native-transaction',
@@ -216,9 +216,9 @@ it.each([
 ] as const)('blocks direct asset selection without losing the current draft: %s', async (fields, reason) => {
   const asset = { kind: 'credit', code: 'USD', issuer: 'GISSUER' } as const;
   const credit: BalanceLine = { asset, balance: '2', ...fields };
-  jest.mocked(loadBalanceSnapshot).mockResolvedValue({
+  jest.mocked(loadPaymentSourceBalance).mockResolvedValue({
     status: 'active', address: account.address,
-    balances: [{ asset: native, balance: '10' }, credit], hiddenLiquidityPoolShareCount: 0,
+    balances: [{ asset: native, balance: '10' }, credit], hiddenLiquidityPoolShareCount: 0, nativeAvailable: '8.9999900', canPayFee: true,
   });
   draw(undefined);
   jest.mocked(useEffect).mock.calls[0][0]();
@@ -234,9 +234,9 @@ it.each([
 
 it('chooses an available default asset while keeping an unavailable first credit row visible', async () => {
   const credit: BalanceLine = { asset: { kind: 'credit', code: 'USD', issuer: 'GISSUER' }, balance: '2' };
-  jest.mocked(loadBalanceSnapshot).mockResolvedValue({
+  jest.mocked(loadPaymentSourceBalance).mockResolvedValue({
     status: 'active', address: account.address,
-    balances: [credit, { asset: native, balance: '10' }], hiddenLiquidityPoolShareCount: 0,
+    balances: [credit, { asset: native, balance: '10' }], hiddenLiquidityPoolShareCount: 0, nativeAvailable: '8.9999900', canPayFee: true,
   });
   draw(undefined);
   jest.mocked(useEffect).mock.calls[0][0]();
@@ -279,4 +279,44 @@ it('retires a busy Send on password-prompt expiry and ignores the deferred submi
   expect(screen(draw(intent), SendFormScreen).props.step).toBe('recipient');
   expect(submitSendReview).toHaveBeenCalledTimes(1);
   expect(current()).toBe(false);
+});
+
+it('blocks an amount greater than the XLM sendable balance and accepts the exact maximum', async () => {
+  const intent = await mount();
+  let form = screen(draw(intent), SendFormScreen);
+  form.props.onChangeAmount('8.9999901');
+  screen(draw(intent), SendFormScreen).props.onContinue();
+  form = screen(draw(intent), SendFormScreen);
+  expect(form.props.step).toBe('details');
+  expect(form.props.error).toBe('send.step.insufficientBalance');
+  expect(buildSendReview).not.toHaveBeenCalled();
+  form.props.onChangeAmount('8.9999900');
+  form = screen(draw(intent), SendFormScreen);
+  expect(form.props.error).toBeUndefined();
+  form.props.onContinue();
+  expect(screen(draw(intent), SendFormScreen).props.step).toBe('recipient');
+});
+
+it.each([true, false])('checks exact credit availability and XLM fee capacity (%s)', async canPayFee => {
+  const asset = { kind: 'credit', code: 'USD', issuer: 'GISSUER' } as const;
+  jest.mocked(loadPaymentSourceBalance).mockResolvedValue({
+    status: 'active', address: account.address,
+    balances: [
+      { asset: native, balance: '10' },
+      { asset, balance: '5.0000001', sellingLiabilities: '5', isAuthorized: true },
+    ],
+    hiddenLiquidityPoolShareCount: 0, nativeAvailable: canPayFee ? '8.4999900' : '0.0000000', canPayFee,
+  });
+  draw(undefined);
+  jest.mocked(useEffect).mock.calls[0][0]();
+  for (let i = 0; i < 4; i++) await Promise.resolve();
+  screen(draw(undefined), SendFormScreen).props.onSelectAsset(asset);
+  screen(draw(undefined), SendFormScreen).props.onChangeAmount('0.0000002');
+  screen(draw(undefined), SendFormScreen).props.onContinue();
+  const form = screen(draw(undefined), SendFormScreen);
+  expect(form.props.error).toBe(canPayFee ? 'send.step.insufficientBalance' : 'send.step.insufficientFee');
+  expect(form.props.step).toBe('details');
+  form.props.onChangeAmount('0.0000001');
+  screen(draw(undefined), SendFormScreen).props.onContinue();
+  expect(screen(draw(undefined), SendFormScreen).props.step).toBe(canPayFee ? 'recipient' : 'details');
 });

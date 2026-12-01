@@ -32,7 +32,7 @@ function find<P>(root: React.ReactNode, type: unknown): React.ReactElement<P> {
   if (!match) throw new Error('missing component');
   return match;
 }
-function harness(sourceBalances = balances, purpose?: 'send', selectedAsset: BalanceLine['asset'] = native) {
+function harness(sourceBalances = balances, purpose?: 'send', selectedAsset: BalanceLine['asset'] = native, nativeSendAvailable?: string) {
   const slots: unknown[] = [];
   let cursor = 0;
   jest.mocked(useState).mockImplementation((initial?: unknown) => {
@@ -50,7 +50,7 @@ function harness(sourceBalances = balances, purpose?: 'send', selectedAsset: Bal
     onSelect,
     draw: (disabled = false) => {
       cursor = 0;
-      return AssetPicker({ balances: sourceBalances, selectedAsset, label: 'Assets', disabled, onSelect, purpose });
+      return AssetPicker({ balances: sourceBalances, selectedAsset, label: 'Assets', disabled, onSelect, purpose, nativeSendAvailable });
     },
   };
 }
@@ -130,4 +130,9 @@ it.each([
   expect(button.props.accessibilityLabel).toBe(
     `Assets: USD, GISSUER, assets.picker.balance: 10.0000001, assets.availability.available: ${available}`,
   );
+});
+
+it('shows exact XLM sendable availability without changing the displayed ledger balance', () => {
+  const button = find<React.ComponentProps<typeof Pressable>>(harness(balances, 'send', native, '8.9999900').draw(), Pressable);
+  expect(button.props.accessibilityLabel).toBe('Assets: XLM, assets.picker.native, assets.picker.balance: 10, assets.availability.available: 8.9999900');
 });

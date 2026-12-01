@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { AccountRecord } from '@capabilities/account/types';
-import { loadBalanceSnapshot } from '@capabilities/balance/loadBalanceSnapshot';
+import { loadPaymentSourceBalance } from '@capabilities/payment/preparePayment';
 import type { BalanceAsset, BalanceLine } from '@capabilities/balance/types';
 import { SendFlowScreen } from '../SendFlowScreen';
 import type { SendProductDependencies } from '../sendProductFlow';
@@ -15,8 +15,8 @@ jest.mock('react', () => ({
   useCallback: (fn: unknown) => fn,
 }));
 jest.mock('../../../locale', () => ({ useLocalization: () => ({ t: (key: string) => key }) }));
-jest.mock('@capabilities/balance/loadBalanceSnapshot', () => ({ loadBalanceSnapshot: jest.fn() }));
-const load = jest.mocked(loadBalanceSnapshot);
+jest.mock('@capabilities/payment/preparePayment', () => ({ ...jest.requireActual('@capabilities/payment/preparePayment'), loadPaymentSourceBalance: jest.fn() }));
+const load = jest.mocked(loadPaymentSourceBalance);
 const account = { id: 'a', address: 'GA', networkId: 'stellar-testnet', identityKind: 'classic' } as AccountRecord;
 const dependencies = {
   gateway: {},
@@ -40,7 +40,7 @@ async function prepare(initialAsset: BalanceAsset, fields: Partial<BalanceLine> 
       { asset: native, balance: '1' },
       { asset: usd, balance: '2', isAuthorized: true, sellingLiabilities: '0', ...fields },
     ],
-    hiddenLiquidityPoolShareCount: 0,
+    hiddenLiquidityPoolShareCount: 0, nativeAvailable: '0.9999900', canPayFee: true,
   });
   SendFlowScreen({ account, dependencies, initialAsset, onDone: jest.fn() });
   jest.mocked(useEffect).mock.calls[0][0]();

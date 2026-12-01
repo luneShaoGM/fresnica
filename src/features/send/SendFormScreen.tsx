@@ -11,7 +11,7 @@ import type { BalanceAsset, BalanceLine } from '../../capabilities/balance/types
 import type { StellarPaymentMemo } from '../../capabilities/stellar/types';
 import { useLocalization } from '../../locale';
 import { useAppTheme, useThemedStyles } from '../../ui/theme';
-import { sendAssetKey } from './sendProductFlow';
+import { sendAmountError, sendAssetKey } from './sendProductFlow';
 import { sendAssetAvailability } from '../assets/assetSelection';
 import { createSendFormStyles } from './styles';
 
@@ -21,6 +21,8 @@ type Props = Readonly<{
   accountLabel: string;
   requestMessage?: string;
   balances: readonly BalanceLine[];
+  nativeAvailable: string;
+  canPayFee: boolean;
   selectedAsset: BalanceAsset;
   destination: string;
   amount: string;
@@ -65,6 +67,8 @@ export function SendFormScreen({
   accountLabel,
   requestMessage,
   balances,
+  nativeAvailable,
+  canPayFee,
   selectedAsset,
   destination,
   amount,
@@ -89,7 +93,15 @@ export function SendFormScreen({
   const blockedReason = availability.blockedReason
     ? t(`assets.availability.send.${availability.blockedReason}`)
     : undefined;
-  const continueDisabled = building || !active || blockedReason !== undefined;
+  const amountError = sendAmountError(
+    amount,
+    selectedAsset.kind === 'native' ? nativeAvailable : availability.available,
+    canPayFee,
+  );
+  const amountMessage = !blockedReason && amountError && (amount.trim() !== '' || amountError !== 'send.step.amountInvalid')
+    ? t(amountError)
+    : undefined;
+  const continueDisabled = building || !active || blockedReason !== undefined || amountError !== undefined;
 
   return (
     <>
@@ -113,6 +125,7 @@ export function SendFormScreen({
                 onSelect={onSelectAsset}
                 label={t('assets.picker.title')}
                 purpose="send"
+                nativeSendAvailable={nativeAvailable}
               />
             </View>
 
@@ -150,20 +163,30 @@ export function SendFormScreen({
                 style={styles.fieldInput}
                 value={destination}
               />
-              {onChooseRecipient ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t('contacts.choose')}
-                  disabled={building}
-                  onPress={onChooseRecipient}
-                  style={styles.fieldAction}
-                >
-                  <Text style={styles.fieldActionGlyph}>⌕</Text>
-                </Pressable>
-              ) : null}
             </View>
-            {onScanRecipient ? (
-              <NativeButton label={t('contacts.scan.open')} variant="quiet" onPress={onScanRecipient} />
+            {onChooseRecipient || onScanRecipient ? (
+              <View style={styles.recipientActions}>
+                {onChooseRecipient ? (
+                  <NativeButton
+                    label={t('send.recipient.chooseFrom')}
+                    variant="secondary"
+                    disabled={building || !active}
+                    onPress={() => {
+                      if (active && !building) onChooseRecipient();
+                    }}
+                  />
+                ) : null}
+                {onScanRecipient ? (
+                  <NativeButton
+                    label={t('contacts.scan.open')}
+                    variant="quiet"
+                    disabled={building || !active}
+                    onPress={() => {
+                      if (active && !building) onScanRecipient();
+                    }}
+                  />
+                ) : null}
+              </View>
             ) : null}
 
             <View style={styles.memoPicker}>
@@ -212,14 +235,16 @@ export function SendFormScreen({
           </>
         )}
         {blockedReason ? <Text style={styles.fieldHint}>{blockedReason}</Text> : null}
-        {error ? <Text style={styles.error}>{error}</Text> : null}
+        {amountMessage || error ? (
+          <Text accessibilityRole="alert" style={styles.error}>{amountMessage ?? error}</Text>
+        ) : null}
       </ScrollView>
 
       <View style={styles.bottomBar}>
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ disabled: continueDisabled }}
-          accessibilityHint={blockedReason}
+          accessibilityHint={blockedReason ?? amountMessage}
           disabled={continueDisabled}
           onPress={() => {
             if (!continueDisabled) onContinue();
