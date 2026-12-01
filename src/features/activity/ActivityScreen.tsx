@@ -92,7 +92,7 @@ export function ActivityScreen({
   const [hideDust, setHideDust] = useState(true);
   const requestVersion = useRef(0);
   const hasHydrated = useRef(false);
-  const revalidating = useRef(false);
+  const headReadMode = useRef<ActivityLoadMode | undefined>(undefined);
   const currentState = useRef<ActivityState>(state);
   const backfill = useRef<{ version: number; stop: boolean } | undefined>(undefined);
   const continuation = useRef<HistoryWindow | undefined>(undefined);
@@ -140,14 +140,14 @@ export function ActivityScreen({
 
   const loadInitial = useCallback(
     (mode: ActivityLoadMode, beforeLoad?: () => Promise<unknown>) => {
-      if (mode === 'revalidate' && revalidating.current) {
+      if (mode === 'revalidate' && headReadMode.current) {
         queuedRevalidation.current = true;
         return;
       }
       if (backfill.current) backfill.current.stop = true;
       const version = requestVersion.current + 1;
       requestVersion.current = version;
-      revalidating.current = true;
+      headReadMode.current = mode;
       setHeadReadPending(mode !== 'revalidate');
 
       const snapshot = mode === 'hydrate' ? readHistoryCacheSnapshotBestEffort(dependencies, account) : undefined;
@@ -175,12 +175,13 @@ export function ActivityScreen({
         : Promise.resolve();
 
       void before
-        .then(() => loadHistoryHead(dependencies, account, cached, () => requestVersion.current === version))
+        .then(() => {
+          if (requestVersion.current !== version) return;
+          return loadHistoryHead(dependencies, account, cached, () => requestVersion.current === version);
+        })
         .then(window => {
+          if (!window || requestVersion.current !== version) return;
           const page = window.page;
-          if (requestVersion.current !== version) {
-            return;
-          }
 
           switch (page.status) {
             case 'inactive':
@@ -327,7 +328,7 @@ export function ActivityScreen({
         })
         .finally(() => {
           if (requestVersion.current === version) {
-            revalidating.current = false;
+            headReadMode.current = undefined;
             setHeadReadPending(false);
             if (queuedRevalidation.current && activeRef.current) {
               queuedRevalidation.current = false;
@@ -341,10 +342,12 @@ export function ActivityScreen({
 
   useEffect(() => {
     if (!active) return;
+    activeRef.current = true;
     return () => {
+      activeRef.current = false;
       if (backfill.current) backfill.current.stop = true;
       requestVersion.current += 1;
-      revalidating.current = false;
+      headReadMode.current = undefined;
       queuedRevalidation.current = false;
     };
   }, [active, loadInitial]);
@@ -359,7 +362,7 @@ export function ActivityScreen({
   const loadMore = useCallback(() => {
     if (backfill.current) return;
     if (
-      revalidating.current ||
+      headReadMode.current ||
       state.kind !== 'ready' ||
       state.source !== 'online' ||
       state.stale ||
@@ -463,11 +466,11 @@ export function ActivityScreen({
     [locale, timeZone],
   );
 
-  const refreshing = state.kind === 'ready' && state.refreshing;
+  const refreshing = headReadMode.current === 'refresh';
   const manualRefresh = () => {
-    if (!headReadPending && !revalidating.current && state.kind !== 'loading') {
-      loadInitial('refresh', onManualRefresh);
-    }
+    if (!activeRef.current || state.kind === 'loading') return;
+    if (headReadMode.current && headReadMode.current !== 'revalidate') return;
+    loadInitial('refresh', onManualRefresh);
   };
 
   const contentProps = {

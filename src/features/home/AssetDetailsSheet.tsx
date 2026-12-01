@@ -108,7 +108,7 @@ export function AssetDetailsSheet({
             </Text>
             <RefreshAction
               label={t('preferences.refresh')}
-              onPress={() => refresh()}
+              onPress={() => refresh(undefined, true)}
               busy={balanceState.kind === 'ready' && balanceState.refreshing}
               disabled={!active || balanceState.kind === 'loading'}
             />

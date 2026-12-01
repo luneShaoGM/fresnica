@@ -235,6 +235,27 @@ describe('Balance display product lifecycle', () => {
     expect(current.render().state).toMatchObject({ kind: 'ready', stale: false, snapshot: { status: 'inactive' } });
     expect(current.cache.getSnapshot(balancePartition)?.balance).toEqual({ status: 'inactive', address: 'GA' });
   });
+  it('shows a manual refresh as busy while retaining a previously accepted balance', async () => {
+    const current = setup();
+    current.render();
+    current.effects();
+    await settle();
+    const ready = current.render();
+    const response = deferred<StellarAccountBalanceResult>();
+    current.gateway.loadAccountBalances.mockReturnValueOnce(response.promise);
+
+    const refresh = ready.refresh(undefined, true);
+    expect(current.render().state).toMatchObject({
+      kind: 'ready',
+      refreshing: true,
+      snapshot: { balances: [{ balance: '2.0000000' }] },
+    });
+    await settle();
+    response.resolve(active());
+    await refresh;
+    expect(current.render().state).toMatchObject({ kind: 'ready', refreshing: false, stale: false });
+  });
+
   it('keeps a successful display steady when invalidated and rejects the older pending refresh', async () => {
     const current = setup();
     current.render();

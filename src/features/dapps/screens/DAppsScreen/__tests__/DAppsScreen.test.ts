@@ -5,6 +5,7 @@ import { createStyles } from '../styles';
 import { createDappRecentHistory } from '@capabilities/dapp-interaction/dappRecentHistory';
 
 import type { DappCatalogEntry, DappCatalogPort } from '@capabilities/dapp-catalog/catalog';
+import type { DappPublicMediaPort, PublicDappDetailResult } from '@capabilities/dapp-catalog/dappPublicMedia';
 
 jest.mock('@fresnica/ui-native', () => {
   const ReactActual = jest.requireActual<typeof import('react')>('react');
@@ -20,6 +21,7 @@ jest.mock('@fresnica/ui-native', () => {
 
 jest.mock('@ui/components', () => ({
   Screen: ({ children }: { children?: React.ReactNode }) => children ?? null,
+  BottomSheet: 'BottomSheet',
 }));
 
 jest.mock('@ui/theme', () => {
@@ -170,7 +172,7 @@ type NodeProps = Readonly<{
   value?: string;
   accessibilityLabel?: string;
   accessibilityRole?: string;
-  accessibilityState?: { selected?: boolean };
+  accessibilityState?: { selected?: boolean; busy?: boolean; disabled?: boolean };
   selected?: boolean;
   size?: string;
   autoCapitalize?: string;
@@ -1351,4 +1353,84 @@ it('uses the explicit system browser handoff when a directory row cannot start a
   after.find(node => node.props.label === 'dapps.website.confirm')?.props.onPress?.();
   await settle();
   expect(openExternalUrl).toHaveBeenCalledWith(publicEntry.websiteUrl);
+});
+
+it('keeps cached browser details visible and coalesces refresh presses in the detail sheet', async () => {
+  resetHarness();
+  const { DappDetailSheet } = require('../../../DappDetailSheet') as typeof import('../../../DappDetailSheet');
+  const cached: PublicDappDetailResult = {
+    detail: { ...entry, longDescription: 'Cached details', developerName: 'Demo' },
+    fromCache: true,
+    stale: true,
+    refreshFailed: false,
+  };
+  const updated: PublicDappDetailResult = {
+    ...cached,
+    detail: { ...cached.detail, longDescription: 'Updated details' },
+    fromCache: false,
+    stale: false,
+  };
+  let finish: ((result: PublicDappDetailResult) => void) | undefined;
+  const loadDetail = jest
+    .fn<ReturnType<DappPublicMediaPort['loadDetail']>, Parameters<DappPublicMediaPort['loadDetail']>>()
+    .mockResolvedValueOnce(cached)
+    .mockImplementationOnce(
+      () => new Promise(resolve => {
+        finish = resolve;
+      }),
+    );
+  const media: DappPublicMediaPort = {
+    available: true,
+    readCachedDetail: () => cached,
+    loadDetail,
+    getIconState: () => ({ enabled: false, revision: 0 }),
+    subscribeIcons: () => () => undefined,
+    setIconsEnabled: jest.fn(),
+    setIconsReadable: jest.fn(),
+    readIcon: jest.fn(),
+    loadIcon: jest.fn(),
+    close: jest.fn(),
+  };
+  const styles = createStyles(defaultTheme);
+  const frame = () => {
+    beginRender();
+    return elements(
+      DappDetailSheet({
+        entry,
+        media,
+        styles,
+        active: true,
+        online: true,
+        onClose: jest.fn(),
+        networkLabel: 'Testnet',
+        siteOrigin: entry.websiteUrl,
+      }),
+    );
+  };
+  const action = (tree: ReturnType<typeof frame>) =>
+    tree.find(node => node.props.accessibilityLabel === 'dapps.details.retry');
+
+  frame();
+  await settle();
+  const press = action(frame())?.props.onPress;
+  expect(press).toBeDefined();
+  press?.();
+  press?.();
+  await settle();
+  const pending = frame();
+  expect(action(pending)?.props.accessibilityState).toMatchObject({ busy: true, disabled: true });
+  expect(pending.some(node => node.props.children === 'Cached details')).toBe(true);
+  action(pending)?.props.onPress?.();
+  frame();
+  await settle();
+  expect(loadDetail).toHaveBeenCalledTimes(2);
+  const [, signal, force] = loadDetail.mock.calls[1];
+  expect(force).toBe(true);
+  expect(signal.aborted).toBe(false);
+
+  finish?.(updated);
+  await settle();
+  const done = frame();
+  expect(action(done)?.props.accessibilityState).toMatchObject({ busy: false, disabled: false });
+  expect(done.some(node => node.props.children === 'Updated details')).toBe(true);
 });
