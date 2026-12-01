@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { AccountRecord } from '@capabilities/account/types';
 import { transactionExplorerUrl } from '@capabilities/network/transactionExplorer';
-import { TransactionResult, type TransactionResultDetail, type TransactionResultTone } from '@ui/components';
+import { Screen, TransactionResult, type TransactionResultDetail, type TransactionResultTone } from '@ui/components';
 import { useLocalization } from '../../locale';
 import type { SendSubmissionResult } from './sendProductFlow';
 
@@ -67,35 +67,37 @@ export function SendResultScreen({
     }
   };
   return (
-    <TransactionResult
-      tone={tone}
-      title={t(`send.result.${result.status}.title`)}
-      subtitle={t(`send.result.${result.status}.description`)}
-      details={details}
-      notice={output === 'failed' ? t('swap.result.outputError') : undefined}
-      actions={[
-        ...(hash && copyPublicText && captureSession
-          ? [
-              {
-                label: t(output === 'copied' ? 'swap.result.copiedHash' : 'swap.result.copyHash'),
-                disabled: output === 'busy',
-                onPress: () => runOutput(() => copyPublicText(hash), 'copied'),
-              },
-            ]
-          : []),
-        ...(explorer && openExternalUrl && captureSession
-          ? [
-              {
-                label: t('activity.detail.explorer.open'),
-                disabled: output === 'busy',
-                onPress: () => runOutput(() => openExternalUrl(explorer), 'idle'),
-              },
-            ]
-          : []),
-      ]}
-      primaryAction={{ label: t('send.navigation.done'), onPress: onDone }}
-    >
-      {recipientCard}
-    </TransactionResult>
+    <Screen scrollable={false} contentInset="none">
+      <TransactionResult
+        tone={tone}
+        title={t(`send.result.${result.status}.title`)}
+        subtitle={t(`send.result.${result.status}.description`)}
+        details={details}
+        notice={output === 'failed' ? t('swap.result.outputError') : undefined}
+        actions={[
+          ...(hash && copyPublicText && captureSession
+            ? [
+                {
+                  label: t(output === 'copied' ? 'swap.result.copiedHash' : 'swap.result.copyHash'),
+                  disabled: output === 'busy',
+                  onPress: () => runOutput(() => copyPublicText(hash), 'copied'),
+                },
+              ]
+            : []),
+          ...(explorer && openExternalUrl && captureSession
+            ? [
+                {
+                  label: t('activity.detail.explorer.open'),
+                  disabled: output === 'busy',
+                  onPress: () => runOutput(() => openExternalUrl(explorer), 'idle'),
+                },
+              ]
+            : []),
+        ]}
+        primaryAction={{ label: t('send.navigation.done'), onPress: onDone }}
+      >
+        {recipientCard}
+      </TransactionResult>
+    </Screen>
   );
 }

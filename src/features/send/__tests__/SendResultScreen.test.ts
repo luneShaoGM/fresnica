@@ -1,5 +1,5 @@
 import type { AccountRecord } from '@capabilities/account/types';
-import { TransactionResult } from '@ui/components';
+import { Screen, TransactionResult } from '@ui/components';
 import type { SendTerminalResult } from '../SendResultScreen';
 
 jest.mock('../../../locale', () => ({ useLocalization: () => ({ t: (key: string) => key }) }));
@@ -70,6 +70,15 @@ beforeEach(() => {
 });
 afterEach(() => cleanups.forEach(cleanup => cleanup()));
 
+it('places the shared result and its fixed Done footer inside the full screen safe area', () => {
+  const screen = setup({ status: 'watch-only' }).render();
+  expect(screen.type).toBe(Screen);
+  expect(screen.props).toMatchObject({ scrollable: false, contentInset: 'none' });
+  expect(screen.props.safeAreaEdges).toBeUndefined();
+  expect(screen.props.children.type).toBe(TransactionResult);
+  expect(screen.props.children.props.primaryAction.label).toBe('send.navigation.done');
+});
+
 it.each<[SendTerminalResult, string]>([
   [{ status: 'submitted', hash, ledger: 123, authorization: 'system-auth' }, 'success'],
   [{ status: 'uncertain', transactionHash: hash, reason: 'pending-reconciliation' }, 'unverified'],
@@ -80,7 +89,7 @@ it.each<[SendTerminalResult, string]>([
   [{ status: 'authorization-blocked', reason: 'insufficient-weight', requiredWeight: 2, availableWeight: 1 }, 'failed'],
 ])('preserves terminal evidence and Done for %s', (result, tone) => {
   const h = setup(result);
-  const root = h.render();
+  const root = h.render().props.children;
   expect(root.type).toBe(TransactionResult);
   expect(root.props.tone).toBe(tone);
   expect(root.props.title).toBe(`send.result.${result.status}.title`);
@@ -95,18 +104,18 @@ it.each<[SendTerminalResult, string]>([
 
 it('copies the exact hash and opens only the current network explorer', async () => {
   const h = setup({ status: 'uncertain', transactionHash: hash, reason: 'pending-reconciliation' });
-  h.render().props.actions[0].onPress();
+  h.render().props.children.props.actions[0].onPress();
   await settle();
   expect(h.copy).toHaveBeenCalledWith(hash);
-  h.render().props.actions[1].onPress();
+  h.render().props.children.props.actions[1].onPress();
   await settle();
   expect(h.open).toHaveBeenCalledWith(`https://stellar.expert/explorer/testnet/tx/${hash}`);
-  expect(h.render().props.tone).toBe('unverified');
+  expect(h.render().props.children.props.tone).toBe('unverified');
 });
 
 it('does not start output after session retirement', () => {
   const h = setup({ status: 'submitted', hash, authorization: 'system-auth' });
-  const action = h.render().props.actions[0];
+  const action = h.render().props.children.props.actions[0];
   h.expire();
   action.onPress();
   expect(h.copy).not.toHaveBeenCalled();
@@ -114,5 +123,5 @@ it('does not start output after session retirement', () => {
 
 it('omits explorer for an invalid hash', () => {
   const h = setup({ status: 'rejected', transactionHash: 'invalid', resultCode: 'tx_bad_seq' });
-  expect(h.render().props.actions).toHaveLength(1);
+  expect(h.render().props.children.props.actions).toHaveLength(1);
 });
