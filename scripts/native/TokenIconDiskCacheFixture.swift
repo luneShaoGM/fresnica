@@ -101,6 +101,25 @@ struct TokenIconDiskCacheFixture {
     expect(try reopenedAvatars.read(session: renewed, key: avatarKey) == nil, "avatar expiry")
     print("PASS avatar native cache: restart, source binding, network isolation and expiry")
 
+    let dappDirectory = root.appendingPathComponent("dapp-icons")
+    let dappKey = "[\"stellar-mainnet\",\"demo.app\"]"
+    let dapps = TokenIconDiskCache(directory: dappDirectory, now: { date }, dapp: true)
+    let dappSession = try dapps.open(owner: "dapp-first")
+    try dapps.write(session: dappSession, key: dappKey, sourceUrl: sourceUrl, base64: png.base64EncodedString())
+    try expectFailure { try dapps.write(session: dappSession, key: asset, sourceUrl: sourceUrl, base64: png.base64EncodedString()) }
+    try expectFailure { try dapps.write(session: dappSession, key: dappKey, sourceUrl: "https://127.0.0.1/a.png", base64: png.base64EncodedString()) }
+    try dapps.close(session: dappSession, clearAll: false)
+    let reopenedDapps = TokenIconDiskCache(directory: dappDirectory, now: { date }, dapp: true)
+    let dappReopenedLease = try reopenedDapps.open(owner: "dapp-restart")
+    expect(try reopenedDapps.read(session: dappReopenedLease, key: dappKey)?.bytes == png, "dApp restart")
+    expect(try reopenedDapps.read(session: dappReopenedLease, key: dappKey.replacingOccurrences(of: "mainnet", with: "testnet")) == nil, "dApp network isolation")
+    expect(try reopenedDapps.read(session: dappReopenedLease, key: dappKey.replacingOccurrences(of: "demo", with: "Demo")) == nil, "dApp case-sensitive ID")
+    try reopenedDapps.close(session: dappReopenedLease, clearAll: true)
+    try expectFailure { try reopenedDapps.write(session: dappReopenedLease, key: dappKey, sourceUrl: sourceUrl, base64: png.base64EncodedString()) }
+    let dappNewLease = try reopenedDapps.open(owner: "dapp-reenabled", epoch: "1")
+    expect(try reopenedDapps.read(session: dappNewLease, key: dappKey) == nil, "dApp opt-out")
+    print("PASS dApp native cache: restart, source validation, exact identity, privacy lease")
+
     try verifyFailedPurge(root.appendingPathComponent("failed-purge"), bytes: png)
     try verifyFailedEviction(root.appendingPathComponent("failed-eviction"), bytes: png)
     try verifyLRU(root.appendingPathComponent("lru"), bytes: png)

@@ -151,8 +151,20 @@ export function createNetworkSettings(
       });
     },
     setExternalDappLogosEnabled(value: boolean) {
+      if (typeof value !== 'boolean') return Promise.reject(new Error('invalid-dapp-logo-preference'));
       return run(async signal => {
-        save({ ...snapshot.preferences, externalDappLogosEnabled: value }, signal, false);
+        const current = snapshot.preferences;
+        const wasEnabled = current.externalDappLogosEnabled !== false;
+        const rotate = wasEnabled ? !value : value && current.dappLogoCacheEpoch === undefined;
+        save(
+          {
+            ...current,
+            externalDappLogosEnabled: value,
+            ...(rotate ? { dappLogoCacheEpoch: (current.dappLogoCacheEpoch ?? 0) + 1 } : {}),
+          },
+          signal,
+          false,
+        );
       });
     },
     setExternalTokenImagesEnabled(value: boolean) {

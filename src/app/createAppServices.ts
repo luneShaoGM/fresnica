@@ -56,7 +56,11 @@ import type { TokenIconPort } from '../capabilities/assets/TokenIcons';
 import { createNativeSafePublicTransport } from '../platform/assets/NativeSafePublicTransport';
 import { createTokenMetadataPort } from '../platform/assets/TokenMetadataResolver';
 import { createTokenIconPort } from '../platform/assets/TokenIconPort';
-import { createNativeAccountAvatarCache, createNativeTokenIconCache } from '../platform/assets/NativeTokenIconCache';
+import {
+  createNativeAccountAvatarCache,
+  createNativeDappIconCache,
+  createNativeTokenIconCache,
+} from '../platform/assets/NativeTokenIconCache';
 import { RealmTokenMetadataRepository } from '../platform/persistence/realm/RealmTokenMetadataRepository';
 import { createHttpAssetCatalog } from '../platform/assets/HttpAssetCatalog';
 import { createCachedAssetCatalog } from '../platform/assets/CachedAssetCatalog';
@@ -552,9 +556,18 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
     const publicMedia = createFchainDappPublicMedia({
       cache: new RealmDappDetailCacheRepository(realm),
       initialEnabled: initialPreferences.externalDappLogosEnabled !== false,
+      diskCache:
+        networkSettings &&
+        createNativeDappIconCache(() => networkSettings?.getSnapshot().preferences.dappLogoCacheEpoch ?? 0),
       networkId: networkProfile.id,
       transport: createNativeSafePublicTransport(),
     });
+    const syncDappIconRuntime = () => {
+      const runtime = ledgerReadRuntime.getSnapshot();
+      publicMedia.setIconsReadable(runtime.foreground && runtime.connectivity !== 'offline');
+    };
+    syncDappIconRuntime();
+    const stopDappIconRuntime = ledgerReadRuntime.subscribe(syncDappIconRuntime);
     const dappRecent = createDappRecentHistory(new RealmDappRecentRepository(realm), networkProfile.id);
     const dappCatalog: DappCatalogPort = {
       load: directory.load,
@@ -563,6 +576,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
       publicMedia,
     };
     closeDappCatalog = () => {
+      stopDappIconRuntime();
       dappRecent.close();
       directory.close();
       publicMedia.close();

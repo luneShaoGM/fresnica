@@ -176,6 +176,10 @@ type NodeProps = Readonly<{
   autoCorrect?: boolean;
   secureTextEntry?: boolean;
   onPress?: () => void;
+  onLayout?: (event: { nativeEvent: { layout: { y: number; height: number } } }) => void;
+  onScroll?: (event: { nativeEvent: { contentOffset: { y: number }; layoutMeasurement: { height: number } } }) => void;
+  loadWhenVisible?: boolean;
+  entry?: DappCatalogEntry;
   refreshControl?: React.ReactElement<{ refreshing: boolean; onRefresh: () => void }>;
   onChangeText?: (value: string) => void;
   onSubmitEditing?: () => void;
@@ -245,6 +249,42 @@ describe('catalog presentation parity', () => {
     expect(
       nodes.slice(recommended, all).some(node => node.props.accessibilityLabel === 'dapps.website.openInApp: Alpha'),
     ).toBe(false);
+  });
+
+  it('limits directory icon loading to measured visible rows and stops when unfocused', async () => {
+    const alpha = { ...entry, id: 'a', title: 'Alpha' };
+    const beta = { ...entry, id: 'b', title: 'Beta' };
+    const listing: DappCatalogPort = {
+      load: async () => ({ kind: 'ready', entries: [alpha, beta] }),
+    };
+    const icon = (nodes: ReturnType<typeof elements>, id: string) =>
+      nodes.find(node => node.props.entry?.id === id && node.props.loadWhenVisible !== undefined);
+    const render = (focused = true) => {
+      beginRender();
+      return elements(DAppsScreen({ catalog: listing, openExternalUrl, active: true, focused }));
+    };
+    const nodes = elements(await renderCatalog(listing));
+    expect(icon(nodes, 'a')?.props.loadWhenVisible).toBe(false);
+    expect(icon(nodes, 'b')?.props.loadWhenVisible).toBe(false);
+    const scroll = nodes.find(node => node.props.onScroll && node.props.refreshControl)!;
+    scroll.props.onLayout?.({ nativeEvent: { layout: { y: 0, height: 200 } } });
+    const row = (name: string) =>
+      nodes.find(node => node.props.accessibilityLabel === 'dapps.website.openInApp: ' + name)!;
+    row('Alpha').props.onLayout?.({ nativeEvent: { layout: { y: 100, height: 80 } } });
+    row('Beta').props.onLayout?.({ nativeEvent: { layout: { y: 220, height: 80 } } });
+    let after = render();
+    expect(icon(after, 'a')?.props.loadWhenVisible).toBe(true);
+    expect(icon(after, 'b')?.props.loadWhenVisible).toBe(false);
+    after
+      .find(node => node.props.onScroll && node.props.refreshControl)
+      ?.props.onScroll?.({
+        nativeEvent: { contentOffset: { y: 200 }, layoutMeasurement: { height: 200 } },
+      });
+    after = render();
+    expect(icon(after, 'a')?.props.loadWhenVisible).toBe(false);
+    expect(icon(after, 'b')?.props.loadWhenVisible).toBe(true);
+    after = render(false);
+    expect(icon(after, 'b')?.props.loadWhenVisible).toBe(false);
   });
 
   it('labels known Recent sites without granting them the catalog launch path', async () => {
@@ -651,6 +691,7 @@ describe('DAppsScreen native field and catalog states', () => {
           getIconState: () => ({ enabled: false, revision: 0 }),
           subscribeIcons: () => () => {},
           setIconsEnabled: jest.fn(),
+          setIconsReadable: jest.fn(),
           readIcon: jest.fn(),
           loadIcon: jest.fn(),
           readCachedDetail: jest.fn(),
