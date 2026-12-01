@@ -306,7 +306,6 @@ export function MarketsScreen({
           {t(error)}
         </Text>
       ) : null}
-      <NativeButton label={t('market.refresh')} onPress={refresh} variant="secondary" disabled={!active || loading} />
       {kind === 'orders' ? (
         <NativeButton label={t('market.create')} disabled={!active || !canSign || !data} onPress={() => openOffer()} />
       ) : null}
@@ -361,7 +360,12 @@ export function MarketsScreen({
     <>
       {onBack ? (
         <Screen scrollable={false} contentInset="none">
-          <CenteredPageHeader backLabel={t('common.back')} title={t('market.' + kind)} onBack={onBack} />
+          <CenteredPageHeader
+            backLabel={t('common.back')}
+            title={t('market.' + kind)}
+            onBack={onBack}
+            action={{ label: t('market.refresh'), onPress: refresh, disabled: !active || loading }}
+          />
           <ScrollView contentContainerStyle={styles.pageContent}>
             <View style={styles.content}>{content}</View>
           </ScrollView>

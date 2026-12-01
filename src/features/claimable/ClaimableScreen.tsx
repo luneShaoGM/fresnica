@@ -427,9 +427,6 @@ export function ClaimableScreen({
       {dataStale && data ? <Text style={styles.error}>{t('claimable.stale')}</Text> : null}
       {loadError && !data ? <Text style={styles.error}>{t('claimable.loadError')}</Text> : null}
       {loading ? <ActivityIndicator color={theme.colors.actionPrimary} /> : null}
-      {!data && !loading ? (
-        <NativeButton label={t('claimable.refresh')} variant="secondary" onPress={() => refresh(true)} />
-      ) : null}
       {data && displayed.length === 0 ? <Text style={styles.helper}>{t('claimable.empty')}</Text> : null}
       {safe.map(renderRow)}
       {suspect.length ? (

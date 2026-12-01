@@ -324,7 +324,6 @@ describe('OperationDetailsScreen product hardening', () => {
     expect(stateView?.props).toMatchObject({
       title: 'Unable to load operation',
       message: 'The operation could not be loaded. Check the connection and try again.',
-      actionLabel: 'Try again',
     });
   });
 

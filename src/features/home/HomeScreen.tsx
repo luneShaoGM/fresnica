@@ -14,7 +14,6 @@ import {
 } from 'react-native';
 
 import { Screen } from '@ui/components';
-import { NativeButton } from '@ui/components/NativeButton';
 import { NativeStateView } from '@ui/components/NativeStateView';
 import { useAppTheme, useThemedStyles } from '@ui/theme';
 
@@ -35,6 +34,7 @@ import { AssetList, PinnedNativeAssetRow } from './components/AssetList';
 import { matchingNativeBalance, useNativeBalanceBreakdown } from './useNativeBalanceBreakdown';
 import { SmallChevron, SmallClock } from '../../ui/components/SmallIcons';
 import { AppBrandMark } from '@ui/components/AppBrandMark';
+import { RefreshAction } from '@ui/components/RefreshAction';
 import { InactiveAccountPanel, type FriendbotFundingState } from './components/InactiveAccountPanel';
 import { NetworkStatus } from './components/NetworkStatus';
 import { createHomeViewModel, type HomeBalanceState } from './homeViewModel';
@@ -115,10 +115,29 @@ export function HomeScreen({
   } = useBalanceDisplay(account, balanceDependencies, active, invalidationRevision);
   const [accountPickerVisible, setAccountPickerVisible] = useState(false);
   const [manualRefreshing, setManualRefreshing] = useState(false);
+  const manualRefreshPending = useRef(false);
   const [friendbotStateByAccount, setFriendbotStateByAccount] = useState<Record<string, FriendbotFundingState>>({});
   const currentAccountId = useRef(account.id);
   const friendbotRequestAccountIds = useRef<Set<string>>(new Set());
   currentAccountId.current = account.id;
+  const canRefreshCategory =
+    assetCategory === 'tokens' ||
+    (assetCategory === 'pools' && !!poolsContent && !!onClaimablePullRefresh) ||
+    (assetCategory === 'claimable' && !!claimableContent && !!onClaimablePullRefresh);
+  const manualRefresh = () => {
+    if (!active || !canRefreshCategory || manualRefreshPending.current) return;
+    if (assetCategory !== 'tokens') {
+      onClaimablePullRefresh?.();
+      return;
+    }
+    manualRefreshPending.current = true;
+    setManualRefreshing(true);
+    void Promise.resolve(refreshBalances(onManualRefresh)).finally(() => {
+      manualRefreshPending.current = false;
+      setManualRefreshing(false);
+      onBalanceReload?.();
+    });
+  };
 
   const clearFriendbotState = useCallback((accountId: string) => {
     setFriendbotStateByAccount(current => {
@@ -239,6 +258,12 @@ export function HomeScreen({
                 Fresnica
               </Text>
             </View>
+            <RefreshAction
+              label={t('preferences.refresh')}
+              onPress={manualRefresh}
+              busy={manualRefreshing}
+              disabled={!active || !canRefreshCategory || (assetCategory === 'tokens' && balanceState.kind === 'loading')}
+            />
             <NetworkStatus networkLabel={viewModel.networkLabel} onPress={onSwitchNetwork} />
           </View>
 
@@ -317,17 +342,7 @@ export function HomeScreen({
           contentContainerStyle={styles.tokenContent}
           refreshControl={assetCategory === 'contracts' ? undefined : (
             <RefreshControl
-              onRefresh={() => {
-                if (assetCategory !== 'tokens') {
-                  onClaimablePullRefresh?.();
-                  return;
-                }
-                setManualRefreshing(true);
-                void Promise.resolve(refreshBalances(onManualRefresh)).finally(() => {
-                  setManualRefreshing(false);
-                  onBalanceReload?.();
-                });
-              }}
+              onRefresh={manualRefresh}
               refreshing={manualRefreshing}
               tintColor={theme.colors.actionPrimary}
             />
@@ -427,8 +442,7 @@ function renderPortfolio(
   if (state.kind === 'error') {
     return (
       <NativeStateView
-        action={<NativeButton label={t('home.tryAgain')} onPress={onRefresh} size="sm" variant="secondary" />}
-        description={state.message}
+        description={t('home.balancesLoadError')}
         title={t('home.balancesUnavailable')}
         tone="error"
       />

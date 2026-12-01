@@ -20,6 +20,7 @@ import { SelectableChip } from '@ui/components/SelectableChip';
 import { NativeButton } from '@ui/components/NativeButton';
 import { NativeField } from '@ui/components/NativeField';
 import { NativeStateView } from '@ui/components/NativeStateView';
+import { RefreshAction } from '@ui/components/RefreshAction';
 import { useThemedStyles } from '@ui/theme';
 
 import { useLocalization } from '../../../../locale';
@@ -536,18 +537,12 @@ export function DAppsScreen({
             <Text style={styles.title}>{t('nav.dapps')}</Text>
             <View style={styles.headerActions}>
               {canRefreshCatalog ? (
-                <Pressable
-                  accessibilityLabel={t('dapps.catalog.refresh')}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: refreshingCatalog || state.kind === 'loading' }}
-                  disabled={refreshingCatalog || state.kind === 'loading'}
-                  focusable
+                <RefreshAction
+                  label={t('dapps.catalog.refresh')}
                   onPress={refreshCatalog}
-                  style={styles.headerIcon}
-                  hitSlop={4}
-                >
-                  <Text style={styles.headerGlyph}>↻</Text>
-                </Pressable>
+                  busy={refreshingCatalog}
+                  disabled={state.kind === 'loading'}
+                />
               ) : null}
               <Pressable
                 accessibilityLabel={t('dapps.website.customTitle')}
@@ -598,7 +593,6 @@ export function DAppsScreen({
 
           {section === 'recent' ? (
             <View style={styles.websiteSection}>
-              <Text style={styles.websiteDetail}>{t('dapps.website.recentNotice')}</Text>
               {recent.unavailable ? (
                 <>
                   <Text accessibilityLiveRegion="polite" style={styles.websiteDetail}>

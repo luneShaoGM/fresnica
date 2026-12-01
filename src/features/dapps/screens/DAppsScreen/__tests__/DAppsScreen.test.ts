@@ -26,6 +26,7 @@ jest.mock('@ui/theme', () => {
   const actual = jest.requireActual<typeof import('@ui/theme')>('@ui/theme');
   return {
     ...actual,
+    useAppTheme: () => actual.defaultTheme,
     useThemedStyles: (factory: (theme: typeof actual.defaultTheme) => unknown) => factory(actual.defaultTheme),
   };
 });

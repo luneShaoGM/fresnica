@@ -5,6 +5,7 @@ import type { DappCatalogEntry } from '@capabilities/dapp-catalog/catalog';
 import type { PublicDappDetailResult, DappPublicMediaPort } from '@capabilities/dapp-catalog/dappPublicMedia';
 import { BottomSheet } from '@ui/components';
 import { NativeButton } from '@ui/components/NativeButton';
+import { RefreshAction } from '@ui/components/RefreshAction';
 import { useLocalization } from '../../locale';
 import { DappCatalogIcon, useDappIconState } from './DappCatalogIcon';
 
@@ -93,6 +94,13 @@ export function DappDetailSheet({
         <View style={styles.urlSheetHeader}>
           {entry ? <DappCatalogIcon entry={entry} media={media} styles={styles} /> : null}
           <Text style={[styles.sectionTitle, styles.sheetHeaderTitle]}>{entry?.title ?? t('dapps.details.title')}</Text>
+          {active && online && entry && media ? (
+            <RefreshAction
+              label={t('dapps.details.retry')}
+              onPress={() => setRetry(value => ({ appId: entry.id, count: value.appId === entry.id ? value.count + 1 : 1 }))}
+              busy={currentState?.kind === 'loading'}
+            />
+          ) : null}
           <NativeButton label={t('common.close')} onPress={onClose} variant="quiet" />
         </View>
         <Text style={styles.websiteDetail}>{t('dapps.details.untrusted')}</Text>
@@ -149,15 +157,6 @@ export function DappDetailSheet({
           </Text>
         )}
         {onShare ? <NativeButton label={t('dapps.browser.shareOrigin')} onPress={onShare} variant="primary" /> : null}
-        {active && online && currentState?.kind !== 'loading' ? (
-          <NativeButton
-            label={t('dapps.details.retry')}
-            variant="secondary"
-            onPress={() =>
-              entry && setRetry(value => ({ appId: entry.id, count: value.appId === entry.id ? value.count + 1 : 1 }))
-            }
-          />
-        ) : null}
       </ScrollView>
     </BottomSheet>
   );

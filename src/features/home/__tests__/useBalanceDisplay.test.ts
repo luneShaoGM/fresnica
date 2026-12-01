@@ -494,7 +494,7 @@ it('omits Home refresh copy and timestamps while retaining honest cache/failure 
     BalanceFreshnessNotice({ state, onRefresh: jest.fn(), showRefreshStatus: false });
   expect(render(ready)).toBeNull();
   const cached = render({ ...ready, stale: true, refreshing: true });
-  expect(JSON.stringify(cached)).toContain('balance.cache.stale');
+  expect(cached).toBeNull();
   expect(JSON.stringify(cached)).not.toContain('balance.cache.refreshing');
   expect(JSON.stringify(cached)).not.toContain('balance.cache.updated');
   const failed = render({ ...ready, stale: true, refreshFailed: true });
@@ -503,10 +503,8 @@ it('omits Home refresh copy and timestamps while retaining honest cache/failure 
   expect(elements(failed).some(node => node.type === NativeButton)).toBe(false);
   const retry = jest.fn();
   const detail = BalanceFreshnessNotice({ state: { ...ready, stale: true, refreshFailed: true }, onRefresh: retry });
-  const button = elements(detail).find(node => node.type === NativeButton);
-  expect(button?.props.label).toBe('balance.cache.retry');
-  button?.props.onPress?.();
-  expect(retry).toHaveBeenCalledTimes(1);
+  expect(elements(detail).some(node => node.type === NativeButton)).toBe(false);
+  expect(retry).not.toHaveBeenCalled();
 });
 
 it('keeps a no-cache error visible during automatic retry instead of flashing a loader', async () => {
