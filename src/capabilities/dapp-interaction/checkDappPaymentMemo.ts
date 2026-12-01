@@ -30,6 +30,8 @@ export async function checkDappPaymentMemo(
   intent: DappTransactionIntent,
   loadAccount: LoadDappMemoAccount,
 ): Promise<DappMemoCheck | undefined> {
+  // SEP-29 requires a present memo, not a particular type. The parser
+  // validates typed values; the existing blank-text guard still applies.
   if (intent.memo?.trim()) return undefined;
   const destinations = new Set<string>();
   for (const operation of intent.operations) {

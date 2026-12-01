@@ -767,3 +767,105 @@ describe('dApp Classic order signing', () => {
     }
   });
 });
+
+describe('reviewed Classic dApp payment Memo types', () => {
+  const digest = '0011aaff'.repeat(8);
+  const typedMemos = [
+    ['id', '0', Memo.id('0')],
+    ['id', '18446744073709551615', Memo.id('18446744073709551615')],
+    ['hash', digest, Memo.hash(digest)],
+    ['return', digest, Memo.return(digest)],
+  ] as const;
+
+  function setup(memo: Memo, operation = Operation.payment({ destination, asset: Asset.native(), amount: '2' })) {
+    const transactionXdrBase64 = new TransactionBuilder(new Account(address, '7'), { fee: '100', networkPassphrase })
+      .addOperation(operation)
+      .addMemo(memo)
+      .setTimeout(30)
+      .build()
+      .toXDR();
+    const loadMemoAccount = jest.fn(loadNoMemoAccount);
+    const signWithPassphrase = jest.fn().mockResolvedValue('signed-envelope');
+    const sign = createDappTransactionSigner({
+      sdk: { signWithPassphrase } as unknown as FresnicaSdkPort,
+      repository: {
+        getAccount: () => account,
+        listSignersForAccount: () => [signer],
+      } as unknown as AccountSignerRepository,
+      loadMemoAccount,
+    });
+    return {
+      sign,
+      input: {
+        accountId: account.id,
+        accountAddress: address,
+        networkId: account.networkId,
+        networkPassphrase,
+        transactionXdrBase64,
+      },
+      loadMemoAccount,
+      signWithPassphrase,
+    };
+  }
+
+  it.each(typedMemos)(
+    'preserves type %s and complete value %s in review and exact signed XDR',
+    async (memoType, value, memo) => {
+      const { sign, input, signWithPassphrase, loadMemoAccount } = setup(memo);
+      const result = await sign({ ...input, phase: 'inspect' });
+      expect(result).toMatchObject({ status: 'ready', intent: { memoType, memo: value } });
+      if (result.status !== 'ready') throw new Error('review missing');
+      expect(signWithPassphrase).not.toHaveBeenCalled();
+      await expect(
+        sign({
+          ...input,
+          phase: 'sign',
+          reviewedHash: result.intent.hash,
+          isCurrent: () => true,
+          appPassphrase: 'test',
+        }),
+      ).resolves.toMatchObject({ status: 'signed' });
+      expect(signWithPassphrase).toHaveBeenCalledWith(
+        expect.objectContaining({ transactionXdrBase64: input.transactionXdrBase64 }),
+      );
+      expect(loadMemoAccount).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not confuse Hash and Return for identical bytes', async () => {
+    const first = setup(Memo.hash(digest));
+    const second = setup(Memo.return(digest));
+    const review = await first.sign({ ...first.input, phase: 'inspect' });
+    if (review.status !== 'ready') throw new Error('review missing');
+    await expect(
+      second.sign({
+        ...second.input,
+        phase: 'sign',
+        reviewedHash: review.intent.hash,
+        isCurrent: () => true,
+        appPassphrase: 'test',
+      }),
+    ).resolves.toEqual({ status: 'invalid' });
+    expect(second.signWithPassphrase).not.toHaveBeenCalled();
+  });
+
+  it('allows typed Path Payment but does not broaden typed Memo to account creation', async () => {
+    const path = setup(
+      Memo.id('123'),
+      Operation.pathPaymentStrictSend({
+        sendAsset: Asset.native(),
+        sendAmount: '2',
+        destination,
+        destAsset: new Asset('USD', address),
+        destMin: '1',
+        path: [],
+      }),
+    );
+    await expect(path.sign({ ...path.input, phase: 'inspect' })).resolves.toMatchObject({
+      status: 'ready',
+      intent: { memoType: 'id', memo: '123', operations: [{ type: 'path-payment-strict-send' }] },
+    });
+    const create = setup(Memo.id('123'), Operation.createAccount({ destination, startingBalance: '2' }));
+    await expect(create.sign({ ...create.input, phase: 'inspect' })).resolves.toEqual({ status: 'invalid' });
+  });
+});
