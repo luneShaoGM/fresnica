@@ -72,6 +72,30 @@ describe('confirmed node and network settings', () => {
     expect(s.saved()).toMatchObject({ externalTokenImagesEnabled: true, tokenIconCacheEpoch: 1 });
   });
 
+  it('rotates only the dApp cache epoch on opt-out and legacy re-enable', async () => {
+    const s = setup(false, { ...DEFAULT_NETWORK_PREFERENCES, tokenIconCacheEpoch: 5, accountAvatarCacheEpoch: 7 });
+    await s.settings.setExternalDappLogosEnabled(false);
+    expect(s.saved()).toMatchObject({
+      externalDappLogosEnabled: false,
+      dappLogoCacheEpoch: 1,
+      tokenIconCacheEpoch: 5,
+      accountAvatarCacheEpoch: 7,
+    });
+    const reopened = setup(false, s.saved());
+    await reopened.settings.setExternalDappLogosEnabled(true);
+    expect(reopened.saved()).toMatchObject({ externalDappLogosEnabled: true, dappLogoCacheEpoch: 1 });
+    await reopened.settings.setExternalDappLogosEnabled(false);
+    expect(reopened.saved()).toMatchObject({ externalDappLogosEnabled: false, dappLogoCacheEpoch: 2 });
+    const legacy = setup(false, { ...DEFAULT_NETWORK_PREFERENCES, externalDappLogosEnabled: false });
+    await legacy.settings.setExternalDappLogosEnabled(true);
+    expect(legacy.saved()).toMatchObject({ externalDappLogosEnabled: true, dappLogoCacheEpoch: 1 });
+    expect(s.restart).not.toHaveBeenCalled();
+    expect(reopened.restart).not.toHaveBeenCalled();
+    s.settings.close();
+    reopened.settings.close();
+    legacy.settings.close();
+  });
+
   it('preserves icon privacy on preference write failure or background cancellation', async () => {
     const s = setup(false);
     s.store.save.mockImplementationOnce(() => {

@@ -38,8 +38,9 @@ describe('Native bounded public transport adapter', () => {
       cancel: jest.fn(),
     };
     const transport = createNativeSafePublicTransport(native);
-    await expect(transport.readIcon('https://127.0.0.1/icon.png', new AbortController().signal))
-      .rejects.toMatchObject({ kind: 'blocked' });
+    await expect(transport.readIcon('https://127.0.0.1/icon.png', new AbortController().signal)).rejects.toMatchObject({
+      kind: 'blocked',
+    });
     expect(native.fetch).not.toHaveBeenCalled();
 
     const controller = new AbortController();
@@ -127,11 +128,11 @@ describe('Native bounded public transport adapter', () => {
     ['invalid padding', 'AAAA='],
     ['byte limit despite valid base64 length', 'A'.repeat(87_384)],
   ])('rejects native image bytes with %s', async (_label, base64) => {
-      const native = { fetch: jest.fn(async () => ({ mimeType: 'image/png', base64 })), cancel: jest.fn() };
-      const transport = createNativeSafePublicTransport(native);
-      await expect(transport.readIcon(good, new AbortController().signal)).rejects.toMatchObject({ kind: 'invalid' });
-      transport.close();
-    });
+    const native = { fetch: jest.fn(async () => ({ mimeType: 'image/png', base64 })), cancel: jest.fn() };
+    const transport = createNativeSafePublicTransport(native);
+    await expect(transport.readIcon(good, new AbortController().signal)).rejects.toMatchObject({ kind: 'invalid' });
+    transport.close();
+  });
 });
 
 it('admits real-size address media within its independent budget without widening Token icons', async () => {
@@ -146,4 +147,29 @@ it('admits real-size address media within its independent budget without widenin
   native.fetch.mockResolvedValueOnce({ mimeType: 'image/png', base64: 'A'.repeat(349_532) });
   await expect(port.readAvatar(url, new AbortController().signal)).rejects.toThrow();
   port.close();
+});
+
+it('allows only normalized vectors in the dedicated directory icon request', async () => {
+  const valid = '<svg viewBox="0 0 32 32"><path d="M0 0L1 1"/></svg>';
+  const hostile = '<svg viewBox="0 0 32 32"><image href="https://example.org/image"/></svg>';
+  const native = {
+    fetch: jest
+      .fn()
+      .mockResolvedValueOnce({ mimeType: 'image/svg+xml', text: valid })
+      .mockResolvedValueOnce({ mimeType: 'image/svg+xml', text: hostile })
+      .mockResolvedValueOnce({ mimeType: 'image/svg+xml', text: valid })
+      .mockResolvedValueOnce({ mimeType: 'image/png', base64: 'iVBORw0KGgo=' }),
+    cancel: jest.fn(),
+  };
+  const transport = createNativeSafePublicTransport(native);
+  const signal = new AbortController().signal;
+  await expect(transport.readDappIcon!(good, signal)).resolves.toEqual({
+    mimeType: 'image/svg+xml',
+    dataUri: 'data:image/svg+xml,<svg viewBox="0 0 32 32"><path d="M 0 0 L 1 1"/></svg>',
+  });
+  await expect(transport.readDappIcon!(good, signal)).rejects.toMatchObject({ kind: 'invalid' });
+  await expect(transport.readIcon(good, signal)).rejects.toMatchObject({ kind: 'invalid' });
+  await expect(transport.readDappIcon!(good, signal)).resolves.toMatchObject({ mimeType: 'image/png' });
+  expect(native.fetch.mock.calls.map(call => call[1])).toEqual(['dapp-icon', 'dapp-icon', 'icon', 'dapp-icon']);
+  transport.close();
 });

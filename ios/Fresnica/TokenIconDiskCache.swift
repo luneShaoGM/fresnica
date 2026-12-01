@@ -32,6 +32,7 @@ final class TokenIconDiskCache {
   enum Failure: Error { case unavailable }
 
   private let avatar: Bool
+  private let dapp: Bool
   private let imageLimit: Int
   private var entryLimit: Int { 4 + Self.headerLimit + imageLimit + 32 }
   private let directory: URL
@@ -47,8 +48,10 @@ final class TokenIconDiskCache {
        now: @escaping () -> Date = Date.init,
        byteLimit: Int = TokenIconDiskCache.maximumBytes,
        entryCountLimit: Int = TokenIconDiskCache.maximumEntries,
-       avatar: Bool = false) {
+       avatar: Bool = false, dapp: Bool = false) {
+    precondition(!(avatar && dapp))
     self.avatar = avatar
+    self.dapp = dapp
     self.imageLimit = avatar ? 262_144 : 65_536
     self.directory = directory
     self.fileManager = fileManager
@@ -168,12 +171,14 @@ final class TokenIconDiskCache {
   private func entryURL(_ key: String) -> URL? {
     guard key.utf8.count <= 180,
       let data = key.data(using: .utf8),
-      let parts = try? JSONSerialization.jsonObject(with: data) as? [String], parts.count == (avatar ? 2 : 3),
+      let parts = try? JSONSerialization.jsonObject(with: data) as? [String], parts.count == ((avatar || dapp) ? 2 : 3),
       parts[0] == "stellar-mainnet" || parts[0] == "stellar-testnet",
       (avatar
         ? parts[1].range(of: "^(G[A-Z2-7]{55}|M[A-Z2-7]{68})\\z", options: .regularExpression) != nil
-        : parts[1].range(of: "^[a-zA-Z0-9]{1,12}$", options: .regularExpression) != nil &&
-          parts[2].range(of: "^G[A-Z2-7]{55}$", options: .regularExpression) != nil),
+        : dapp
+          ? parts[1].range(of: "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}\\z", options: .regularExpression) != nil
+          : parts[1].range(of: "^[a-zA-Z0-9]{1,12}$", options: .regularExpression) != nil &&
+            parts[2].range(of: "^G[A-Z2-7]{55}$", options: .regularExpression) != nil),
       let canonical = try? JSONSerialization.data(withJSONObject: parts), canonical == data
     else { return nil }
     return directory.appendingPathComponent(epoch + "-" + Self.digest(data) + ".fic", isDirectory: false)

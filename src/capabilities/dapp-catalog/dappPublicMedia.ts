@@ -17,7 +17,8 @@ export interface DappPublicMediaPort {
   getIconState(): PublicDappIconState;
   subscribeIcons(listener: () => void): () => void;
   setIconsEnabled(value: boolean): void;
+  setIconsReadable(value: boolean): void;
   readIcon(entry: DappCatalogEntry): string | undefined;
-  loadIcon(entry: DappCatalogEntry, signal: AbortSignal): Promise<string | undefined>;
+  loadIcon(entry: DappCatalogEntry, signal: AbortSignal, allowNetwork?: boolean): Promise<string | undefined>;
   close(): void;
 }

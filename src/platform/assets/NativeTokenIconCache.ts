@@ -202,3 +202,29 @@ export function createNativeAccountAvatarCache(
     close: cache.close,
   };
 }
+
+type NativeDappIconCache = Readonly<{
+  openDappIconCache: NativeCache['openIconCache'];
+  readDappIconCache: NativeCache['readIconCache'];
+  writeDappIconCache: NativeCache['writeIconCache'];
+  removeDappIconCache: NativeCache['removeIconCache'];
+  closeDappIconCache: NativeCache['closeIconCache'];
+}>;
+
+// Use the same bounded native cache/lease adapter, with an independent namespace.
+export function createNativeDappIconCache(
+  getEpoch: () => number,
+  native = (NativeModules.SecureAssetFetch ?? {}) as Partial<NativeDappIconCache>,
+): TokenIconDiskCache {
+  return createNativeTokenIconCache(
+    undefined,
+    {
+      openIconCache: native.openDappIconCache,
+      readIconCache: native.readDappIconCache,
+      writeIconCache: native.writeDappIconCache,
+      removeIconCache: native.removeDappIconCache,
+      closeIconCache: native.closeDappIconCache,
+    },
+    getEpoch,
+  );
+}

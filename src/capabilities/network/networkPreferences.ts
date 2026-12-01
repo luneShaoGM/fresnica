@@ -24,6 +24,7 @@ export type NetworkPreferences = Readonly<{
   selectionConfirmed: boolean;
   retainedTestnet?: boolean;
   externalDappLogosEnabled?: boolean;
+  dappLogoCacheEpoch?: number;
   externalTokenImagesEnabled?: boolean;
   tokenIconCacheEpoch?: number;
   externalAccountAvatarsEnabled?: boolean;
@@ -64,6 +65,7 @@ export function validateNetworkPreferences(value: unknown): NetworkPreferences {
   if (!value || typeof value !== 'object') return fail();
   const v = value as Record<string, unknown>;
   const tokenIconCacheEpoch = v.tokenIconCacheEpoch;
+  const dappLogoCacheEpoch = v.dappLogoCacheEpoch;
   const avatarCacheEpoch = v.accountAvatarCacheEpoch;
   if (
     (v.retainedTestnet !== undefined && typeof v.retainedTestnet !== 'boolean') ||
@@ -74,6 +76,10 @@ export function validateNetworkPreferences(value: unknown): NetworkPreferences {
       (typeof avatarCacheEpoch !== 'number' || !Number.isSafeInteger(avatarCacheEpoch) || avatarCacheEpoch < 0)) ||
     (v.externalAccountAvatarsEnabled !== undefined && typeof v.externalAccountAvatarsEnabled !== 'boolean') ||
     (v.externalDappLogosEnabled !== undefined && typeof v.externalDappLogosEnabled !== 'boolean') ||
+    (dappLogoCacheEpoch !== undefined &&
+      (typeof dappLogoCacheEpoch !== 'number' ||
+        !Number.isSafeInteger(dappLogoCacheEpoch) ||
+        dappLogoCacheEpoch < 0)) ||
     (v.externalTokenImagesEnabled !== undefined && typeof v.externalTokenImagesEnabled !== 'boolean') ||
     (tokenIconCacheEpoch !== undefined &&
       (typeof tokenIconCacheEpoch !== 'number' ||
@@ -119,6 +125,7 @@ export function validateNetworkPreferences(value: unknown): NetworkPreferences {
     developerMode: v.developerMode,
     selectionConfirmed: v.selectionConfirmed,
     externalDappLogosEnabled: v.externalDappLogosEnabled !== false,
+    ...(typeof dappLogoCacheEpoch === 'number' ? { dappLogoCacheEpoch } : {}),
     externalTokenImagesEnabled: v.externalTokenImagesEnabled !== false,
     ...(typeof tokenIconCacheEpoch === 'number' ? { tokenIconCacheEpoch } : {}),
     externalAccountAvatarsEnabled:

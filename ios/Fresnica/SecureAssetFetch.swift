@@ -19,6 +19,11 @@ final class SecureAssetFetch: NSObject {
       TokenIconDiskCache(directory: $0.appendingPathComponent("public-account-avatars-v1", isDirectory: true), avatar: true)
     }
 
+  private static let dappCache: TokenIconDiskCache? = FileManager.default
+    .urls(for: .cachesDirectory, in: .userDomainMask).first.map {
+      TokenIconDiskCache(directory: $0.appendingPathComponent("public-dapp-icons-v1", isDirectory: true), dapp: true)
+    }
+
   @objc static func requiresMainQueueSetup() -> Bool { true }
   @objc var methodQueue: DispatchQueue { .main }
 
@@ -31,7 +36,7 @@ final class SecureAssetFetch: NSObject {
     rejecter reject: @escaping RCTPromiseRejectBlock
   ) {
     guard !retired,
-      kind == "icon" || kind == "avatar" || kind == "text",
+      kind == "icon" || kind == "avatar" || kind == "text" || kind == "dapp-icon",
       requestId.range(of: "^[A-Za-z0-9-]{1,48}$", options: .regularExpression) != nil,
       active[requestId] == nil,
       let url = PublicAssetValidation.safeURL(rawURL)
@@ -152,6 +157,50 @@ final class SecureAssetFetch: NSObject {
     }
   }
 
+  @objc(openDappIconCache:resolver:rejecter:)
+  func openDappIconCache(_ epoch: String, resolver resolve: @escaping RCTPromiseResolveBlock,
+                     rejecter reject: @escaping RCTPromiseRejectBlock) {
+    let owner = cacheOwner
+    performCache(resolve, reject, cache: Self.dappCache) { try $0.open(owner: owner, epoch: epoch) }
+  }
+
+  @objc(readDappIconCache:key:resolver:rejecter:)
+  func readDappIconCache(_ session: String, key: String,
+                     resolver resolve: @escaping RCTPromiseResolveBlock,
+                     rejecter reject: @escaping RCTPromiseRejectBlock) {
+    performCache(resolve, reject, cache: Self.dappCache) { try $0.read(session: session, key: key)?.bridgeValue }
+  }
+
+  @objc(writeDappIconCache:key:sourceUrl:base64:resolver:rejecter:)
+  func writeDappIconCache(_ session: String, key: String, sourceUrl: String, base64: String,
+                      resolver resolve: @escaping RCTPromiseResolveBlock,
+                      rejecter reject: @escaping RCTPromiseRejectBlock) {
+    performCache(resolve, reject, cache: Self.dappCache) {
+      try $0.write(session: session, key: key, sourceUrl: sourceUrl, base64: base64)
+      return nil
+    }
+  }
+
+  @objc(removeDappIconCache:key:resolver:rejecter:)
+  func removeDappIconCache(_ session: String, key: String,
+                       resolver resolve: @escaping RCTPromiseResolveBlock,
+                       rejecter reject: @escaping RCTPromiseRejectBlock) {
+    performCache(resolve, reject, cache: Self.dappCache) {
+      try $0.remove(session: session, key: key)
+      return nil
+    }
+  }
+
+  @objc(closeDappIconCache:clearAll:resolver:rejecter:)
+  func closeDappIconCache(_ session: String, clearAll: Bool,
+                      resolver resolve: @escaping RCTPromiseResolveBlock,
+                      rejecter reject: @escaping RCTPromiseRejectBlock) {
+    performCache(resolve, reject, cache: Self.dappCache) {
+      try $0.close(session: session, clearAll: clearAll)
+      return nil
+    }
+  }
+
   private func performCache(_ resolve: @escaping RCTPromiseResolveBlock,
                             _ reject: @escaping RCTPromiseRejectBlock,
                             cache: TokenIconDiskCache? = SecureAssetFetch.iconCache,
@@ -174,6 +223,7 @@ final class SecureAssetFetch: NSObject {
     Self.cacheQueue.async {
       Self.iconCache?.closeOwner(owner)
       Self.avatarCache?.closeOwner(owner)
+      Self.dappCache?.closeOwner(owner)
     }
   }
 }
@@ -202,6 +252,7 @@ private final class SecureAssetFetchRequest {
   private var deadline: DispatchSourceTimer?
   private var finished = false
   private var hasHeaders = false
+  private var svg = false
   private var framing: BodyFraming = .untilClose
   private var pending = Data()
   private var bytes = Data()
@@ -210,7 +261,7 @@ private final class SecureAssetFetchRequest {
   init(url: URL, kind: String, onFinished: @escaping (Result<[String: String], Error>) -> Void) {
     self.url = url
     self.kind = kind
-    self.limit = kind == "icon" ? 65_536 : kind == "avatar" ? 262_144 : 524_288
+    self.limit = (kind == "icon" || kind == "dapp-icon") ? 65_536 : kind == "avatar" ? 262_144 : 524_288
     self.onFinished = onFinished
   }
 
@@ -283,7 +334,8 @@ private final class SecureAssetFetchRequest {
     else { fail(); return }
     let path = (components.percentEncodedPath.isEmpty ? "/" : components.percentEncodedPath) +
       (components.percentEncodedQuery.map { "?" + $0 } ?? "")
-    let accept = kind != "text" ? "image/png,image/jpeg" : "application/json,text/plain"
+    let accept = kind == "text" ? "application/json,text/plain" :
+      kind == "dapp-icon" ? "image/svg+xml,image/png,image/jpeg" : "image/png,image/jpeg"
     let request = "GET \(path) HTTP/1.1\r\nHost: \(hostname)\r\n" +
       "Accept: \(accept)\r\nAccept-Encoding: identity\r\n" +
       "Connection: close\r\n\r\n"
@@ -370,6 +422,8 @@ private final class SecureAssetFetchRequest {
       else { return false }
       framing = .length(size)
     }
+    svg = kind == "dapp-icon" && headers["content-type"]?.components(separatedBy: ";").first?
+      .trimmingCharacters(in: .whitespaces).lowercased() == "image/svg+xml"
     hasHeaders = true
     return true
   }
@@ -423,9 +477,9 @@ private final class SecureAssetFetchRequest {
   }
 
   private func completeBody() {
-    if kind == "text" {
+    if kind == "text" || svg {
       guard let text = String(data: bytes, encoding: .utf8) else { fail(); return }
-      finish(.success(["text": text]))
+      finish(.success(svg ? ["text": text, "mimeType": "image/svg+xml"] : ["text": text]))
       return
     }
     guard let mimeType = PublicAssetValidation.imageMime(bytes) else { fail(); return }

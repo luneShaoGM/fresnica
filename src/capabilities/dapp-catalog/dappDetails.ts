@@ -5,7 +5,7 @@ import type { DappCatalogEntry } from './catalog';
 export const DAPP_DETAIL_CACHE_VERSION = 1 as const;
 export const DAPP_DETAIL_TTL_MS = 24 * 60 * 60 * 1000;
 export const DAPP_DETAIL_RETRY_MS = 30 * 1000;
-export const DAPP_ICON_WINNER_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const DAPP_ICON_WINNER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const DAPP_ICON_FAILURE_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_SNAPSHOT_BYTES = 8_192;
 

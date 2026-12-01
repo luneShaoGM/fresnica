@@ -2,11 +2,13 @@ import {
   DAPP_DETAIL_RETRY_MS,
   DAPP_DETAIL_TTL_MS,
   DAPP_ICON_FAILURE_TTL_MS,
+  DAPP_ICON_WINNER_TTL_MS,
   type DappDetailCacheRepository,
   type DappDetailSnapshot,
 } from '../../../capabilities/dapp-catalog/dappDetails';
 import type { DappCatalogEntry } from '../../../capabilities/dapp-catalog/catalog';
-import type { SafePublicTransport } from '../../assets/NativeSafePublicTransport';
+import { PublicAssetError, type SafePublicTransport } from '../../assets/NativeSafePublicTransport';
+import type { CachedTokenIcon, TokenIconDiskCache } from '../../assets/NativeTokenIconCache';
 import { createFchainDappPublicMedia } from '../FchainDappPublicMedia';
 
 const icon = 'https://cdn.example.org/demo.png';
@@ -154,7 +156,7 @@ describe('LC5 S14 dApp detail and icon candidate consumer', () => {
     let now = 10_000;
     const { cache } = memoryCache();
     const readIcon = jest.fn(async (url: string) => {
-      if (url === icon) throw new Error('broken icon');
+      if (url === icon) throw new PublicAssetError('invalid');
       return { mimeType: 'image/png' as const, dataUri: 'data:image/png;base64,iVBORw0KGgo=' };
     });
     const service = createFchainDappPublicMedia({
@@ -181,13 +183,13 @@ describe('LC5 S14 dApp detail and icon candidate consumer', () => {
     });
 
     now += 10 * 60 * 1000;
-    expect(service.readIcon(sample)).toBeUndefined();
+    expect(service.readIcon(sample)).toBe('data:image/png;base64,iVBORw0KGgo=');
     expect(await service.loadIcon(sample, new AbortController().signal)).toBe('data:image/png;base64,iVBORw0KGgo=');
-    expect(readIcon).toHaveBeenCalledTimes(3); // 7-day winner checked first
+    expect(readIcon).toHaveBeenCalledTimes(2); // Fresh image remains usable for 30 days.
     service.setIconsEnabled(false);
     expect(service.readIcon(sample)).toBeUndefined();
     await service.loadIcon(sample, new AbortController().signal);
-    expect(readIcon).toHaveBeenCalledTimes(3);
+    expect(readIcon).toHaveBeenCalledTimes(2);
     service.close();
   });
 
@@ -269,7 +271,7 @@ describe('LC5 S14 dApp detail and icon candidate consumer', () => {
         replyIcon = resolve;
       });
       const readIcon = jest.fn((url: string) =>
-        url === icon ? Promise.reject(new Error('invalid primary icon')) : pendingIconResponse,
+        url === icon ? Promise.reject(new PublicAssetError('invalid')) : pendingIconResponse,
       );
       const service = createFchainDappPublicMedia({
         networkId: 'stellar-mainnet',
@@ -322,7 +324,7 @@ describe('LC5 S14 dApp detail and icon candidate consumer', () => {
     });
     const readIcon = jest.fn((url: string) =>
       url === icon
-        ? Promise.reject(new Error('primary image unavailable'))
+        ? Promise.reject(new PublicAssetError('invalid'))
         : Promise.resolve({ mimeType: 'image/png' as const, dataUri: 'data:image/png;base64,iVBORw0KGgo=' }),
     );
     const service = createFchainDappPublicMedia({
@@ -368,7 +370,7 @@ describe('LC5 S14 dApp detail and icon candidate consumer', () => {
       rejectPrimaryIcon = reject;
     });
     const readIcon = jest.fn((url: string) =>
-      url === icon ? pendingPrimaryIcon : Promise.reject(new Error('secondary unavailable')),
+      url === icon ? pendingPrimaryIcon : Promise.reject(new PublicAssetError('invalid')),
     );
     const service = createFchainDappPublicMedia({
       networkId: 'stellar-mainnet',
@@ -384,7 +386,7 @@ describe('LC5 S14 dApp detail and icon candidate consumer', () => {
     const iconLoad = service.loadIcon(sample, new AbortController().signal);
     finishRefresh(JSON.stringify(refreshed));
     await expect(refresh).resolves.toMatchObject({ detail: { longDescription: refreshed.description } });
-    rejectPrimaryIcon(new Error('primary unavailable'));
+    rejectPrimaryIcon(new PublicAssetError('invalid'));
     await expect(iconLoad).resolves.toBeUndefined();
 
     expect(cache.read('stellar-mainnet', sample.id)).toMatchObject({
@@ -422,4 +424,172 @@ describe('LC5 S14 dApp detail and icon candidate consumer', () => {
     service.close();
     expect(transport.close).toHaveBeenCalledTimes(1);
   });
+});
+
+describe('network-scoped dApp icon bytes', () => {
+  const image = { mimeType: 'image/png' as const, dataUri: 'data:image/png;base64,iVBORw0KGgo=' };
+
+  it('reopens a disk image offline, refreshes after 30 days, and rejects a changed source or network', async () => {
+    let now = 10_000;
+    const bytes = new Map<string, CachedTokenIcon>();
+    const cache = memoryCache().cache;
+    const makeDisk = (): TokenIconDiskCache => ({
+      setEnabled: value => {
+        if (!value) bytes.clear();
+      },
+      read: async key => bytes.get(key),
+      write: async (key, sourceUrl, value) => {
+        bytes.set(key, { ...value, sourceUrl, savedAtUnixMs: now });
+      },
+      remove: async key => {
+        bytes.delete(key);
+      },
+      close: jest.fn(),
+    });
+    const readIcon = jest.fn(async () => image);
+    const makeService = (networkId = 'stellar-mainnet') =>
+      createFchainDappPublicMedia({
+        networkId,
+        cache,
+        diskCache: makeDisk(),
+        now: () => now,
+        transport: { available: true, readText: jest.fn(), readIcon, close: jest.fn() },
+      });
+    const signal = new AbortController().signal;
+    const original = makeService();
+    expect(await original.loadIcon(sample, signal)).toBe(image.dataUri);
+    original.close();
+    now += DAPP_ICON_WINNER_TTL_MS - 1;
+    const reopened = makeService();
+    reopened.setIconsReadable(false);
+    expect(await reopened.loadIcon(sample, signal, false)).toBe(image.dataUri);
+    expect(readIcon).toHaveBeenCalledTimes(1);
+    const otherNetwork = makeService('stellar-testnet');
+    expect(await otherNetwork.loadIcon(sample, signal, false)).toBeUndefined();
+    expect(await reopened.loadIcon({ ...sample, iconUrl: alternate }, signal, false)).toBeUndefined();
+    expect(reopened.readIcon({ ...sample, iconUrl: alternate })).toBeUndefined();
+    now += 1;
+    reopened.setIconsReadable(true);
+    expect(await reopened.loadIcon(sample, signal)).toBe(image.dataUri);
+    expect(readIcon).toHaveBeenCalledTimes(2);
+    reopened.setIconsEnabled(false);
+    expect(bytes.size).toBe(0);
+    expect(reopened.readIcon(sample)).toBeUndefined();
+    reopened.close();
+    otherNetwork.close();
+  });
+
+  it('shares one download and does not cancel the other visible consumer', async () => {
+    let complete!: (value: typeof image) => void;
+    const readIcon = jest.fn(
+      () =>
+        new Promise<typeof image>(resolve => {
+          complete = resolve;
+        }),
+    );
+    const service = createFchainDappPublicMedia({
+      networkId: 'stellar-mainnet',
+      cache: memoryCache().cache,
+      transport: { available: true, readText: jest.fn(), readIcon, close: jest.fn() },
+    });
+    const first = new AbortController();
+    const second = new AbortController();
+    const a = service.loadIcon(sample, first.signal);
+    const b = service.loadIcon(sample, second.signal);
+    first.abort();
+    await expect(a).resolves.toBeUndefined();
+    expect(readIcon).toHaveBeenCalledTimes(1);
+    complete(image);
+    await expect(b).resolves.toBe(image.dataUri);
+    expect(service.readIcon(sample)).toBe(image.dataUri);
+    service.close();
+  });
+
+  it('discards late completion after opt-out, including a rapid re-enable', async () => {
+    let complete!: (value: typeof image) => void;
+    const diskCache: TokenIconDiskCache = {
+      setEnabled: jest.fn(),
+      read: jest.fn(async () => undefined),
+      write: jest.fn(),
+      remove: jest.fn(),
+      close: jest.fn(),
+    };
+    const readIcon = jest.fn(
+      () =>
+        new Promise<typeof image>(resolve => {
+          complete = resolve;
+        }),
+    );
+    const service = createFchainDappPublicMedia({
+      networkId: 'stellar-mainnet',
+      cache: memoryCache().cache,
+      diskCache,
+      transport: { available: true, readText: jest.fn(), readIcon, close: jest.fn() },
+    });
+    const pending = service.loadIcon(sample, new AbortController().signal);
+    await Promise.resolve();
+    expect(readIcon).toHaveBeenCalledTimes(1);
+    service.setIconsEnabled(false);
+    service.setIconsEnabled(true);
+    complete(image);
+    await expect(pending).resolves.toBeUndefined();
+    expect(service.readIcon(sample)).toBeUndefined();
+    expect(diskCache.write).not.toHaveBeenCalled();
+    service.close();
+  });
+
+  it('uses a short retry for transient queue or network errors', async () => {
+    let now = 1000;
+    const readIcon = jest.fn().mockRejectedValueOnce(new PublicAssetError('transient')).mockResolvedValue(image);
+    const service = createFchainDappPublicMedia({
+      networkId: 'stellar-mainnet',
+      cache: memoryCache().cache,
+      now: () => now,
+      transport: { available: true, readText: jest.fn(), readIcon, close: jest.fn() },
+    });
+    const signal = new AbortController().signal;
+    await expect(service.loadIcon(sample, signal)).resolves.toBeUndefined();
+    now += DAPP_DETAIL_RETRY_MS - 1;
+    await expect(service.loadIcon(sample, signal)).resolves.toBeUndefined();
+    expect(readIcon).toHaveBeenCalledTimes(1);
+    now += 1;
+    await expect(service.loadIcon(sample, signal)).resolves.toBe(image.dataUri);
+    expect(readIcon).toHaveBeenCalledTimes(2);
+    service.close();
+  });
+});
+
+it('uses the vector-aware transport only for directory logos and keeps normalized vectors out of raster disk storage', async () => {
+  const svg = 'data:image/svg+xml,<svg viewBox="0 0 32 32"><path d="M 0 0 L 1 1"/></svg>';
+  const diskCache = {
+    read: jest.fn(),
+    write: jest.fn(),
+    remove: jest.fn(),
+    setEnabled: jest.fn(),
+    close: jest.fn(),
+  };
+  const transport: SafePublicTransport = {
+    available: true,
+    readText: jest.fn(),
+    readIcon: jest.fn(),
+    readDappIcon: jest.fn(async () => ({ mimeType: 'image/svg+xml' as const, dataUri: svg })),
+    close: jest.fn(),
+  };
+  const media = createFchainDappPublicMedia({
+    networkId: 'stellar-mainnet',
+    cache: memoryCache().cache,
+    transport,
+    diskCache,
+  });
+  const signal = new AbortController().signal;
+  await expect(media.loadIcon(sample, signal)).resolves.toBe(svg);
+  expect(media.readIcon(sample)).toBe(svg);
+  expect(transport.readDappIcon).toHaveBeenCalledTimes(1);
+  expect(transport.readIcon).not.toHaveBeenCalled();
+  expect(diskCache.write).not.toHaveBeenCalled();
+  media.setIconsEnabled(false);
+  expect(media.readIcon(sample)).toBeUndefined();
+  await expect(media.loadIcon(sample, signal)).resolves.toBeUndefined();
+  expect(transport.readDappIcon).toHaveBeenCalledTimes(1);
+  media.close();
 });

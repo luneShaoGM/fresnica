@@ -1,8 +1,11 @@
 import { NativeModules } from 'react-native';
 
+import { svgIconPrefix, validateDappSvg } from '../../capabilities/dapp-catalog/validateDappSvg';
 import { safePublicHttpsUrl } from '../../capabilities/assets/safePublicHttpsUrl';
 
 export type SafeImageBytes = Readonly<{ mimeType: 'image/png' | 'image/jpeg'; dataUri: string }>;
+
+export type SafeDappIcon = SafeImageBytes | Readonly<{ mimeType: 'image/svg+xml'; dataUri: string }>;
 
 export type PublicAssetFailure = 'transient' | 'blocked' | 'invalid' | 'cancelled';
 
@@ -19,10 +22,14 @@ export function publicAssetFailure(error: unknown): PublicAssetFailure {
   if (error instanceof PublicAssetError) return error.kind;
   const code = error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined;
   switch (code) {
-    case 'asset-download-blocked': return 'blocked';
-    case 'asset-download-invalid': return 'invalid';
-    case 'asset-download-cancelled': return 'cancelled';
-    default: return 'transient';
+    case 'asset-download-blocked':
+      return 'blocked';
+    case 'asset-download-invalid':
+      return 'invalid';
+    case 'asset-download-cancelled':
+      return 'cancelled';
+    default:
+      return 'transient';
   }
 }
 
@@ -30,18 +37,19 @@ export interface SafePublicTransport {
   readonly available: boolean;
   readText(url: string, signal: AbortSignal): Promise<string>;
   readIcon(url: string, signal: AbortSignal): Promise<SafeImageBytes>;
+  readDappIcon?(url: string, signal: AbortSignal): Promise<SafeDappIcon>;
   close(): void;
 }
 
 type NativeResult = Readonly<{ text?: unknown; mimeType?: unknown; base64?: unknown }>;
 type NativeFetch = Readonly<{
-  fetch(url: string, kind: 'text' | 'icon' | 'avatar', requestId: string): Promise<NativeResult>;
+  fetch(url: string, kind: 'text' | 'icon' | 'avatar' | 'dapp-icon', requestId: string): Promise<NativeResult>;
   cancel(requestId: string): void;
 }>;
 
 type Pending = {
   url: string;
-  kind: 'icon' | 'text' | 'avatar';
+  kind: 'icon' | 'text' | 'avatar' | 'dapp-icon';
   signal: AbortSignal;
   resolve: (result: NativeResult) => void;
   reject: (error: Error) => void;
@@ -81,9 +89,9 @@ export function createNativeSafePublicTransport(
           if (!closed && !item.signal.aborted) item.resolve(result);
           else item.reject(new PublicAssetError('cancelled'));
         })
-        .catch(error => item.reject(new PublicAssetError(
-          closed || item.signal.aborted ? 'cancelled' : publicAssetFailure(error),
-        )))
+        .catch(error =>
+          item.reject(new PublicAssetError(closed || item.signal.aborted ? 'cancelled' : publicAssetFailure(error))),
+        )
         .finally(() => {
           active.delete(item.requestId);
           item.signal.removeEventListener('abort', item.onAbort);
@@ -92,16 +100,15 @@ export function createNativeSafePublicTransport(
     }
   }
 
-  function request(url: string, kind: 'icon' | 'text' | 'avatar', signal: AbortSignal): Promise<NativeResult> {
+  function request(
+    url: string,
+    kind: 'icon' | 'text' | 'avatar' | 'dapp-icon',
+    signal: AbortSignal,
+  ): Promise<NativeResult> {
     const allowed = safePublicHttpsUrl(url);
     if (closed || signal.aborted) return Promise.reject(new PublicAssetError('cancelled'));
     if (!allowed) return Promise.reject(new PublicAssetError('blocked'));
-    if (
-      !native ||
-      typeof native.fetch !== 'function' ||
-      typeof native.cancel !== 'function' ||
-      waiting.length >= 16
-    ) {
+    if (!native || typeof native.fetch !== 'function' || typeof native.cancel !== 'function' || waiting.length >= 16) {
       return Promise.reject(new PublicAssetError('transient'));
     }
     return new Promise<NativeResult>((resolve, reject) => {
@@ -129,14 +136,7 @@ export function createNativeSafePublicTransport(
     });
   }
 
-  async function readImage(
-    url: string,
-    signal: AbortSignal,
-    kind: 'icon' | 'avatar',
-    maxBytes: number,
-  ): Promise<SafeImageBytes> {
-    const result = await request(url, kind, signal);
-    if (closed || signal.aborted) throw new PublicAssetError('cancelled');
+  function rasterResult(result: NativeResult, maxBytes: number): SafeImageBytes {
     if (
       (result.mimeType !== 'image/png' && result.mimeType !== 'image/jpeg') ||
       typeof result.base64 !== 'string' ||
@@ -144,10 +144,17 @@ export function createNativeSafePublicTransport(
       result.base64.length > Math.ceil(maxBytes / 3) * 4 ||
       result.base64.length % 4 !== 0 ||
       !/^[A-Za-z0-9+/]+={0,2}$/.test(result.base64) ||
-      result.base64.length / 4 * 3 - (result.base64.endsWith('==') ? 2 : result.base64.endsWith('=') ? 1 : 0) > maxBytes
+      (result.base64.length / 4) * 3 - (result.base64.endsWith('==') ? 2 : result.base64.endsWith('=') ? 1 : 0) >
+        maxBytes
     )
       throw new PublicAssetError('invalid');
     return { mimeType: result.mimeType, dataUri: `data:${result.mimeType};base64,${result.base64}` };
+  }
+
+  async function readImage(url: string, signal: AbortSignal, kind: 'icon' | 'avatar', maxBytes: number) {
+    const result = await request(url, kind, signal);
+    if (closed || signal.aborted) throw new PublicAssetError('cancelled');
+    return rasterResult(result, maxBytes);
   }
 
   return {
@@ -159,6 +166,14 @@ export function createNativeSafePublicTransport(
       return result.text;
     },
     readIcon: (url, signal) => readImage(url, signal, 'icon', 65_536),
+    async readDappIcon(url, signal) {
+      const result = await request(url, 'dapp-icon', signal);
+      if (closed || signal.aborted) throw new PublicAssetError('cancelled');
+      if (result.mimeType !== 'image/svg+xml') return rasterResult(result, 65_536);
+      const xml = typeof result.text === 'string' && validateDappSvg(result.text);
+      if (!xml) throw new PublicAssetError('invalid');
+      return { mimeType: 'image/svg+xml', dataUri: svgIconPrefix + xml };
+    },
     readAvatar(url, signal) {
       if (!/^https:\/\/horizon\.stellarcn\.org\/avatar\/v2\/(?:G[A-Z2-7]{55}|M[A-Z2-7]{68})\?size=256$/.test(url))
         return Promise.reject(new PublicAssetError('blocked'));

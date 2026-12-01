@@ -1,5 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Keyboard,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  Text,
+  View,
+  type LayoutChangeEvent,
+} from 'react-native';
 
 import type { DappRecentHistory } from '@capabilities/dapp-interaction/dappRecentHistory';
 import { useDappRecent } from '../../useDappRecent';
@@ -16,6 +25,7 @@ import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../../../locale';
 import { createStyles } from './styles';
 import { DappCatalogIcon } from '../../DappCatalogIcon';
+import { useCatalogViewport } from './useCatalogViewport';
 
 type CatalogState =
   | Readonly<{ kind: 'loading' }>
@@ -467,6 +477,12 @@ export function DAppsScreen({
     }
     return featured;
   }, [state, visibleEntries]);
+  const iconViewport = useCatalogViewport(
+    catalog,
+    JSON.stringify([section, featuredEntries.map(entry => entry.id), visibleEntries.map(entry => entry.id)]),
+  );
+  const catalogIconsActive =
+    active && focused && section === 'home' && previousCatalog.current === catalog && !urlSheetOpen && !preparedWebsite;
   const recentTitles = useMemo(() => {
     const result = new Map<string, string>();
     const ambiguous = new Set<string>();
@@ -494,6 +510,9 @@ export function DAppsScreen({
   return (
     <Screen scrollable={false} contentInset="none" safeAreaEdges={['top', 'right', 'left']}>
       <ScrollView
+        onLayout={iconViewport.onViewportLayout}
+        onScroll={iconViewport.onScroll}
+        scrollEventThrottle={32}
         style={styles.safeArea}
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
@@ -511,7 +530,7 @@ export function DAppsScreen({
           ) : undefined
         }
       >
-        <View style={styles.content}>
+        <View style={styles.content} onLayout={iconViewport.onContentLayout}>
           <View style={styles.header}>
             <Text style={styles.title}>{t('nav.dapps')}</Text>
             <Pressable
@@ -668,10 +687,13 @@ export function DAppsScreen({
                       </Text>
                       {featuredEntries.map(entry => (
                         <AppRow
-                          key={entry.id}
+                          key={iconViewport.rowKey('featured:' + entry.id)}
                           entry={entry}
                           styles={styles}
-                          media={catalog.publicMedia}
+                          media={previousCatalog.current === catalog ? catalog.publicMedia : undefined}
+                          loadIcon={catalogIconsActive && iconViewport.visible('featured:' + entry.id)}
+                          online={online}
+                          onLayout={iconViewport.onRowLayout('featured:' + entry.id)}
                           onSelect={() => openCatalogEntry(entry)}
                           openLabel={t('dapps.website.openInApp')}
                         />
@@ -684,10 +706,13 @@ export function DAppsScreen({
                   {visibleEntries.length > 0 ? (
                     visibleEntries.map(entry => (
                       <AppRow
-                        key={entry.id}
+                        key={iconViewport.rowKey('all:' + entry.id)}
                         entry={entry}
                         styles={styles}
-                        media={catalog.publicMedia}
+                        media={previousCatalog.current === catalog ? catalog.publicMedia : undefined}
+                        loadIcon={catalogIconsActive && iconViewport.visible('all:' + entry.id)}
+                        online={online}
+                        onLayout={iconViewport.onRowLayout('all:' + entry.id)}
                         onSelect={() => openCatalogEntry(entry)}
                         openLabel={t('dapps.website.openInApp')}
                       />
@@ -893,18 +918,24 @@ function AppRow({
   entry,
   styles,
   media,
+  loadIcon = false,
+  online = true,
+  onLayout,
   onSelect,
   openLabel,
 }: Readonly<{
   entry: DappCatalogEntry;
   styles: Styles;
   media?: DappCatalogPort['publicMedia'];
+  loadIcon?: boolean;
+  online?: boolean;
+  onLayout?: (event: LayoutChangeEvent) => void;
   onSelect?: () => void;
   openLabel?: string;
 }>) {
   const content = (
     <>
-      <DappCatalogIcon entry={entry} media={media} styles={styles} />
+      <DappCatalogIcon entry={entry} media={media} styles={styles} loadWhenVisible={loadIcon} online={online} />
       <View style={styles.appIdentity}>
         <Text style={styles.appTitle}>{entry.title}</Text>
         <Text numberOfLines={2} style={styles.appSubtitle}>
@@ -918,6 +949,7 @@ function AppRow({
       accessibilityRole="button"
       accessibilityLabel={`${openLabel ?? 'Open'}: ${entry.title}`}
       onPress={onSelect}
+      onLayout={onLayout}
       style={styles.appRow}
     >
       {content}
