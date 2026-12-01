@@ -5,7 +5,10 @@ import {
 import type { AccountSignerRepository } from '../../capabilities/account/AccountSignerRepository';
 import type { DappTransactionSigner } from '../../capabilities/dapp-interaction/dappTransactionSigner';
 import { signPreparedDappTransaction } from '../../capabilities/dapp-interaction/signPreparedDappTransaction';
-import type { DappPathAsset } from '../../capabilities/dapp-interaction/dappTransactionIntent';
+import {
+  dappTransactionReviewExpiryMs,
+  type DappPathAsset,
+} from '../../capabilities/dapp-interaction/dappTransactionIntent';
 import type { StellarLedgerParameters } from '../../capabilities/stellar/types';
 import type { Asset } from '../../capabilities/markets/types';
 import { preflightOffer } from '../../capabilities/sdex/offerPolicy';
@@ -36,6 +39,9 @@ export function createDappTransactionSigner(dependencies: {
 
     const intent = readReviewableDappTransaction(input.transactionXdrBase64, input.networkPassphrase, account.address);
     if (!intent) return { status: 'invalid' };
+    const expiresAt = dappTransactionReviewExpiryMs(intent);
+    const notExpired = () => expiresAt === undefined || Date.now() < expiresAt;
+    if (!notExpired()) return { status: 'invalid' };
     const offer = intent.operations.find(operation => operation.type === 'create-offer');
     if (offer) {
       if (input.phase === 'sign' && (input.reviewedHash !== intent.hash || !current(input.isCurrent))) {
@@ -110,12 +116,10 @@ export function createDappTransactionSigner(dependencies: {
     }
     if (input.phase === 'inspect') {
       const memoCheck = await checkDappPaymentMemo(intent, dependencies.loadMemoAccount);
+      if (!notExpired()) return { status: 'invalid' };
       return { status: 'ready', intent: memoCheck ? { ...intent, memoCheck } : intent };
     }
-    const expiresAt = intent.operations.some(operation => 'contract' in operation)
-      ? Number(intent.timeBounds?.maxTime) * 1000
-      : undefined;
-    const isCurrent = () => current(input.isCurrent) && (expiresAt === undefined || Date.now() < expiresAt);
+    const isCurrent = () => current(input.isCurrent) && notExpired();
     if (input.reviewedHash !== intent.hash || !isCurrent()) return { status: 'invalid' };
     if (input.reviewedMemoCheck?.required.length) {
       return { status: 'memo-review-required', memoCheck: input.reviewedMemoCheck };

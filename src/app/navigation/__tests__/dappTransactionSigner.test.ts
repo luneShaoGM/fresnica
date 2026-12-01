@@ -484,6 +484,7 @@ describe('dApp Classic order signing', () => {
     };
     const signWithPassphrase = jest.fn().mockResolvedValue('signed-envelope');
     let balance = options.balance ?? '100';
+    let beforeLedger = () => {};
     let hasLine = !options.missingLine;
     const loadMemoAccount: LoadDappMemoAccount = async key => ({
       status: 'active',
@@ -521,12 +522,19 @@ describe('dApp Classic order signing', () => {
         listSignersForAccount: () => [signer],
       } as unknown as AccountSignerRepository,
       loadMemoAccount,
-      loadLedgerParameters: async () => ({ baseFeeStroops: 100, baseReserveStroops: 5_000_000 }),
+      loadLedgerParameters: async () => {
+        beforeLedger();
+        return { baseFeeStroops: 100, baseReserveStroops: 5_000_000 };
+      },
     });
     return {
       sign,
       input,
       signWithPassphrase,
+      onLedger: (hook: () => void) => {
+        beforeLedger = hook;
+      },
+      expiresAt: Number(envelope.timeBounds?.maxTime) * 1000,
       addLine: () => {
         hasLine = true;
       },
@@ -667,5 +675,51 @@ describe('dApp Classic order signing', () => {
       sign({ ...input, phase: 'sign', reviewedHash: result.intent.hash, isCurrent: () => true, appPassphrase: 'test' }),
     ).resolves.toEqual({ status: 'offer-preflight-failed' });
     expect(signWithPassphrase).not.toHaveBeenCalled();
+  });
+  it.each(['single order', 'trustline bundle'] as const)('never signs a %s at or after its own maxTime', async kind => {
+    const bundled = kind === 'trustline bundle';
+    const { sign, input, signWithPassphrase, onLedger, expiresAt } = setup(
+      'stellar-mainnet',
+      bundled ? [Operation.changeTrust({ asset }), buy] : [buy],
+      '100',
+      { missingLine: bundled },
+    );
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(expiresAt - 1_000);
+    try {
+      const reviewed = await sign({ ...input, phase: 'inspect' });
+      if (reviewed.status !== 'ready') throw new Error('missing review');
+      const confirm = () =>
+        sign({
+          ...input,
+          phase: 'sign',
+          reviewedHash: reviewed.intent.hash,
+          isCurrent: () => true,
+          appPassphrase: 'test',
+        });
+
+      // Review is still open at first; the ledger read crosses the boundary.
+      onLedger(() => {
+        clock.mockReturnValue(expiresAt);
+      });
+      await expect(confirm()).resolves.toEqual({ status: 'invalid' });
+      expect(signWithPassphrase).not.toHaveBeenCalled();
+
+      const ledgerRead = jest.fn();
+      onLedger(ledgerRead);
+      await expect(confirm()).resolves.toEqual({ status: 'invalid' });
+      await expect(sign({ ...input, phase: 'inspect' })).resolves.toEqual({ status: 'invalid' });
+      expect(ledgerRead).not.toHaveBeenCalled();
+      expect(signWithPassphrase).not.toHaveBeenCalled();
+
+      clock.mockReturnValue(expiresAt - 1);
+      signWithPassphrase.mockImplementationOnce(async () => {
+        clock.mockReturnValue(expiresAt);
+        return 'signed-but-expired';
+      });
+      await expect(confirm()).resolves.toEqual({ status: 'invalid' });
+      expect(signWithPassphrase).toHaveBeenCalledTimes(1);
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

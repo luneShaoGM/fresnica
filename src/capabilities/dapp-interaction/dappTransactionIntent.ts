@@ -60,3 +60,12 @@ export type DappTransactionIntent = Readonly<{
   timeBounds?: Readonly<{ minTime: string; maxTime: string }>;
   operations: readonly DappOperationIntent[];
 }>;
+
+export function dappTransactionReviewExpiryMs(intent: DappTransactionIntent): number | undefined {
+  if (!intent.operations.some(op => op.type === 'create-offer' || 'contract' in op)) return undefined;
+  const maxTime = Number(intent.timeBounds?.maxTime);
+  const deadline = maxTime * 1000;
+  // Stellar uses zero for no upper bound. Values outside the safe millisecond
+  // range are farther in the future than a device wall clock can represent.
+  return maxTime > 0 && Number.isSafeInteger(deadline) ? deadline : undefined;
+}
