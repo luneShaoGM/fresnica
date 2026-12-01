@@ -36,7 +36,6 @@ type CatalogState =
       kind: 'ready';
       entries: readonly DappCatalogEntry[];
       featured?: readonly DappCatalogEntry[];
-      refreshFailed?: boolean;
       stale?: boolean;
     }>;
 
@@ -171,17 +170,11 @@ export function DAppsScreen({
       .then(() => (current ? catalog.load() : undefined))
       .then(result => {
         if (!current || result === undefined) return;
-        setState(
-          result.kind === 'unavailable'
-            ? { kind: 'unavailable' }
-            : { ...result, ...(result.stale ? { refreshFailed: true } : {}) },
-        );
+        setState(result.kind === 'unavailable' ? { kind: 'unavailable' } : result);
       })
       .catch(() => {
         if (current)
-          setState(previous =>
-            previous.kind === 'ready' ? { ...previous, refreshFailed: true, stale: true } : { kind: 'error' },
-          );
+          setState(previous => (previous.kind === 'ready' ? { ...previous, stale: true } : { kind: 'error' }));
       })
       .finally(() => {
         if (current) {
@@ -477,6 +470,23 @@ export function DAppsScreen({
     }
     return featured;
   }, [state, visibleEntries]);
+  const canRefreshCatalog = section === 'home' && active && focused && online;
+  const refreshCatalog = () => {
+    const current = liveCatalogRows.current;
+    if (
+      !mountedRef.current ||
+      !activeRef.current ||
+      !focusedRef.current ||
+      current.catalog !== catalog ||
+      current.section !== 'home' ||
+      !current.online ||
+      catalogLoadPending.current
+    )
+      return;
+    catalogLoadPending.current = true;
+    setRefreshingCatalog(true);
+    setRetryCount(value => value + 1);
+  };
   const iconViewport = useCatalogViewport(
     catalog,
     JSON.stringify([section, featuredEntries.map(entry => entry.id), visibleEntries.map(entry => entry.id)]),
@@ -515,43 +525,50 @@ export function DAppsScreen({
         scrollEventThrottle={32}
         style={styles.safeArea}
         contentContainerStyle={styles.scrollContent}
+        alwaysBounceVertical
         keyboardShouldPersistTaps="handled"
         refreshControl={
-          section === 'home' && active && focused && online ? (
-            <RefreshControl
-              refreshing={refreshingCatalog}
-              onRefresh={() => {
-                if (catalogLoadPending.current) return;
-                catalogLoadPending.current = true;
-                setRefreshingCatalog(true);
-                setRetryCount(value => value + 1);
-              }}
-            />
-          ) : undefined
+          canRefreshCatalog ? <RefreshControl refreshing={refreshingCatalog} onRefresh={refreshCatalog} /> : undefined
         }
       >
         <View style={styles.content} onLayout={iconViewport.onContentLayout}>
           <View style={styles.header}>
             <Text style={styles.title}>{t('nav.dapps')}</Text>
-            <Pressable
-              accessibilityLabel={t('dapps.website.customTitle')}
-              accessibilityRole="button"
-              disabled={opening}
-              hitSlop={12}
-              onPress={() => {
-                websiteEpoch.current += 1;
-                handoffEpoch.current += 1;
-                urlSheetSessionRef.current += 1;
-                urlSheetActiveRef.current = true;
-                setWebsiteInput('');
-                setWebsiteError(undefined);
-                setPreparedWebsite(undefined);
-                setUrlSheetOpen(true);
-              }}
-              style={styles.headerIcon}
-            >
-              <Text style={styles.headerGlyph}>🌐</Text>
-            </Pressable>
+            <View style={styles.headerActions}>
+              {canRefreshCatalog ? (
+                <Pressable
+                  accessibilityLabel={t('dapps.catalog.refresh')}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: refreshingCatalog || state.kind === 'loading' }}
+                  disabled={refreshingCatalog || state.kind === 'loading'}
+                  focusable
+                  onPress={refreshCatalog}
+                  style={styles.headerIcon}
+                  hitSlop={4}
+                >
+                  <Text style={styles.headerGlyph}>↻</Text>
+                </Pressable>
+              ) : null}
+              <Pressable
+                accessibilityLabel={t('dapps.website.customTitle')}
+                accessibilityRole="button"
+                disabled={opening}
+                hitSlop={12}
+                onPress={() => {
+                  websiteEpoch.current += 1;
+                  handoffEpoch.current += 1;
+                  urlSheetSessionRef.current += 1;
+                  urlSheetActiveRef.current = true;
+                  setWebsiteInput('');
+                  setWebsiteError(undefined);
+                  setPreparedWebsite(undefined);
+                  setUrlSheetOpen(true);
+                }}
+                style={styles.headerIcon}
+              >
+                <Text style={styles.headerGlyph}>🌐</Text>
+              </Pressable>
+            </View>
           </View>
 
           {resumeNotice ? (
@@ -639,19 +656,6 @@ export function DAppsScreen({
             <>
               {state.kind === 'ready' ? (
                 <>
-                  {state.stale ? (
-                    <>
-                      <Text accessibilityLiveRegion="polite" style={styles.previewNotice}>
-                        {t(state.refreshFailed ? 'dapps.catalog.stale' : 'dapps.catalog.cached')}
-                      </Text>
-                      <NativeButton
-                        label={t('dapps.catalog.retry')}
-                        onPress={() => setRetryCount(value => value + 1)}
-                        disabled={!active || !online}
-                        variant="secondary"
-                      />
-                    </>
-                  ) : null}
                   <NativeField
                     accessibilityLabel={t('dapps.catalog.search')}
                     autoCapitalize="none"
@@ -752,14 +756,7 @@ export function DAppsScreen({
                   ) : null}
                 </>
               ) : (
-                <>
-                  <EmptyCatalog message={t('dapps.catalog.error')} styles={styles} />
-                  <NativeButton
-                    label={t('dapps.catalog.retry')}
-                    onPress={() => setRetryCount(value => value + 1)}
-                    variant="primary"
-                  />
-                </>
+                <EmptyCatalog message={t('dapps.catalog.loadFailed')} styles={styles} />
               )}
             </>
           )}

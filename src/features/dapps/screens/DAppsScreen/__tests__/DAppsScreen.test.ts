@@ -341,6 +341,52 @@ describe('dApp catalog pull to refresh', () => {
     ).toBe(true);
   });
 
+  it('provides a focusable refresh action after the initial load fails, sharing the pull guard', async () => {
+    const load = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('directory-down'))
+      .mockResolvedValueOnce({
+        kind: 'ready',
+        entries: [entry],
+      });
+    const catalog = { load };
+    const failed = elements(await renderCatalog(catalog));
+    expect(failed.some(node => node.props.title === 'dapps.catalog.loadFailed')).toBe(true);
+    const action = failed.find(node => node.props.accessibilityLabel === 'dapps.catalog.refresh');
+    expect(action?.props.accessibilityRole).toBe('button');
+    expect(action?.props.disabled).toBe(false);
+    expect(action?.props).toMatchObject({ focusable: true });
+    expect(failed.some(node => node.props.label === 'dapps.catalog.retry')).toBe(false);
+    action?.props.onPress?.();
+    failed.find(node => node.props.refreshControl)?.props.refreshControl?.props.onRefresh();
+    const recovered = elements(await renderCatalog(catalog));
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(recovered.some(node => node.props.children === entry.title)).toBe(true);
+  });
+
+  it('allows the alternative action on an empty directory and rejects retired callbacks', async () => {
+    const load = jest.fn().mockResolvedValue({ kind: 'ready', entries: [] });
+    const catalog = { load };
+    const initial = elements(await renderCatalog(catalog));
+    const refresh = initial.find(node => node.props.accessibilityLabel === 'dapps.catalog.refresh');
+    expect(refresh).toBeDefined();
+    refresh?.props.onPress?.();
+    const updated = elements(await renderCatalog(catalog));
+    expect(load).toHaveBeenCalledTimes(2);
+    const old = updated.find(node => node.props.accessibilityLabel === 'dapps.catalog.refresh');
+    updated.filter(node => node.props.accessibilityState?.selected !== undefined)[1]?.props.onPress?.();
+    const recent = elements(await renderCatalog(catalog));
+    expect(recent.some(node => node.props.accessibilityLabel === 'dapps.catalog.refresh')).toBe(false);
+    old?.props.onPress?.();
+    await renderCatalog(catalog);
+    expect(load).toHaveBeenCalledTimes(2);
+    resetHarness();
+    const offline = elements(await renderCatalog(catalog, false, true, false));
+    expect(offline.some(node => node.props.accessibilityLabel === 'dapps.catalog.refresh')).toBe(false);
+    const unfocused = elements(await renderCatalog(catalog, false, true, true, false));
+    expect(unfocused.some(node => node.props.accessibilityLabel === 'dapps.catalog.refresh')).toBe(false);
+  });
+
   it('ends the spinner and retains the catalog as stale when a refresh fails', async () => {
     const load = jest
       .fn()
@@ -353,9 +399,15 @@ describe('dApp catalog pull to refresh', () => {
     const done = await renderCatalog(catalog);
     expect(control(done)?.props.refreshing).toBe(false);
     const nodes = elements(done);
-    expect(nodes.some(node => node.props.children === 'dapps.catalog.stale')).toBe(true);
+    expect(nodes.some(node => node.props.children === 'dapps.catalog.stale')).toBe(false);
+    expect(nodes.some(node => node.props.label === 'dapps.catalog.retry')).toBe(false);
     expect(nodes.some(node => node.props.accessibilityLabel === 'dapps.website.openInApp: Demo Exchange')).toBe(true);
     expect(load).toHaveBeenCalledTimes(2);
+    load.mockResolvedValueOnce({ kind: 'ready', entries: [entry] });
+    control(done)?.props.onRefresh();
+    const recovered = await renderCatalog(catalog);
+    expect(control(recovered)?.props.refreshing).toBe(false);
+    expect(load).toHaveBeenCalledTimes(3);
   });
 
   it('does not expose pull to refresh on Recent or while offline', async () => {
@@ -373,7 +425,7 @@ describe('dApp catalog pull to refresh', () => {
   });
 });
 
-describe('DAppsScreen native field and retry', () => {
+describe('DAppsScreen native field and catalog states', () => {
   it('uses the Tab Bar bottom inset and a compact catalog scroll ending', async () => {
     const catalog: DappCatalogPort = { load: jest.fn().mockResolvedValue({ kind: 'unavailable' }) };
     const tree = await renderCatalog(catalog);
@@ -565,13 +617,15 @@ describe('DAppsScreen native field and retry', () => {
     expect(searchedNodes.some(node => node.props.title === 'dapps.catalog.noMatch')).toBe(true);
   });
 
-  it('labels offline fallback rows stale and offers retry without hiding the catalog', async () => {
+  it('shows fallback rows without a status banner or Retry button and permits pull to refresh', async () => {
     const catalog: DappCatalogPort = {
       load: jest.fn().mockResolvedValue({ kind: 'ready', stale: true, entries: [entry] }),
     };
     const nodes = elements(await renderCatalog(catalog));
-    expect(nodes.some(node => node.props.children === 'dapps.catalog.stale')).toBe(true);
-    expect(nodes.some(node => node.props.label === 'dapps.catalog.retry')).toBe(true);
+    expect(nodes.some(node => node.props.children === 'dapps.catalog.stale')).toBe(false);
+    expect(nodes.some(node => node.props.children === 'dapps.catalog.cached')).toBe(false);
+    expect(nodes.some(node => node.props.label === 'dapps.catalog.retry')).toBe(false);
+    expect(nodes.some(node => node.props.refreshControl)).toBe(true);
     expect(nodes.some(node => node.props.children === 'Demo Exchange')).toBe(true);
   });
 
@@ -582,9 +636,10 @@ describe('DAppsScreen native field and retry', () => {
     const nodes = elements(await renderCatalog(catalog, false, true, false));
     expect(readCached).toHaveBeenCalledTimes(1);
     expect(load).not.toHaveBeenCalled();
-    expect(nodes.some(node => node.props.children === 'dapps.catalog.cached')).toBe(true);
+    expect(nodes.some(node => node.props.children === 'dapps.catalog.cached')).toBe(false);
     expect(nodes.some(node => node.props.children === 'Demo Exchange')).toBe(true);
-    expect(nodes.find(node => node.props.label === 'dapps.catalog.retry')?.props.disabled).toBe(true);
+    expect(nodes.some(node => node.props.label === 'dapps.catalog.retry')).toBe(false);
+    expect(nodes.some(node => node.props.refreshControl)).toBe(false);
   });
 
   it('never shows the previous catalog after a source change while offline', async () => {
@@ -603,22 +658,25 @@ describe('DAppsScreen native field and retry', () => {
     expect(other.load).not.toHaveBeenCalled();
   });
 
-  it('retries a failed catalog load from the native button', async () => {
-    const load = jest.fn().mockRejectedValue(new Error('catalog-down'));
+  it.each(['error', 'empty'] as const)('pulls to refresh an initial %s catalog', async initial => {
+    const load = jest.fn();
+    if (initial === 'error') load.mockRejectedValueOnce(new Error('catalog-down'));
+    else load.mockResolvedValueOnce({ kind: 'ready', entries: [] });
+    load.mockResolvedValueOnce({ kind: 'ready', entries: [entry] });
     const catalog = { load };
-    const tree = await renderCatalog(catalog);
-    const button = elements(tree).find(node => node.props.label === 'dapps.catalog.retry');
+    const nodes = elements(await renderCatalog(catalog));
+    const title = initial === 'error' ? 'dapps.catalog.loadFailed' : 'dapps.catalog.empty';
+    expect(nodes.some(node => node.props.title === title)).toBe(true);
+    expect(nodes.some(node => node.props.label === 'dapps.catalog.retry')).toBe(false);
+    const control = nodes.find(node => node.props.refreshControl)?.props.refreshControl;
+    expect(control?.props.refreshing).toBe(false);
+    control?.props.onRefresh();
 
-    expect(elements(tree).some(node => node.props.title === 'dapps.catalog.error')).toBe(true);
-    expect(button?.props.label).toBe('dapps.catalog.retry');
-    expect(button?.props.disabled).toBeUndefined();
-
-    load.mockResolvedValueOnce({ kind: 'unavailable' });
-    button?.props.onPress?.();
-    const retried = await renderCatalog(catalog);
-
+    const retried = elements(await renderCatalog(catalog));
     expect(load).toHaveBeenCalledTimes(2);
-    expect(elements(retried).some(node => node.props.title === 'dapps.catalog.unavailable')).toBe(true);
+    expect(retried.some(node => node.props.title === title)).toBe(false);
+    expect(retried.some(node => node.props.children === 'Demo Exchange')).toBe(true);
+    expect(retried.find(node => node.props.refreshControl)?.props.refreshControl?.props.refreshing).toBe(false);
   });
 
   it.each([false, true])(
@@ -1116,10 +1174,11 @@ describe('catalog and browser lifecycle', () => {
     load.mockRejectedValueOnce(new Error('offline'));
     const stale = elements(await renderCatalog(catalog));
     expect(stale.some(node => node.props.children === entry.title)).toBe(true);
-    expect(stale.some(node => node.props.children === 'dapps.catalog.stale')).toBe(true);
-    stale.find(node => node.props.label === 'dapps.catalog.retry')?.props.onPress?.();
+    expect(stale.some(node => node.props.children === 'dapps.catalog.stale')).toBe(false);
+    expect(stale.some(node => node.props.label === 'dapps.catalog.retry')).toBe(false);
+    stale.find(node => node.props.refreshControl)?.props.refreshControl?.props.onRefresh();
     const fresh = elements(await renderCatalog(catalog));
-    expect(fresh.some(node => node.props.children === 'dapps.catalog.stale')).toBe(false);
+    expect(fresh.some(node => node.props.children === entry.title)).toBe(true);
     expect(load).toHaveBeenCalledTimes(3);
   });
   it('drops an old catalog completion after leaving and starts a new activation read', async () => {
@@ -1167,7 +1226,7 @@ describe('catalog and browser lifecycle', () => {
     const replacement = { load: jest.fn().mockRejectedValue(new Error('new provider failed')) };
     const nodes = elements(await renderCatalog(replacement));
     expect(nodes.some(node => node.props.children === entry.title)).toBe(false);
-    expect(nodes.some(node => node.props.title === 'dapps.catalog.error')).toBe(true);
+    expect(nodes.some(node => node.props.title === 'dapps.catalog.loadFailed')).toBe(true);
   });
   it('ignores a browser handoff completion after the screen leaves', async () => {
     let opened!: () => void;
