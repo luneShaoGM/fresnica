@@ -235,7 +235,10 @@ export function DappSignSheet(props: Props) {
                   <Text style={styles.cardValue}>{intent.fee} stroops</Text>
                 </View>
                 <View style={styles.card}>
-                  <Text style={styles.cardLabel}>{t('dapps.sign.memo')}</Text>
+                  <Text style={styles.cardLabel}>
+                    {t('dapps.sign.memo')}
+                    {intent.memo === null ? '' : ' · ' + t(`send.memo.type.${intent.memoType ?? 'text'}`)}
+                  </Text>
                   <Text selectable style={styles.cardValue}>
                     {intent.memo ?? t('dapps.sign.none')}
                   </Text>

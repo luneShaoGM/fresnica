@@ -63,18 +63,6 @@ export function createDappTransactionSigner(dependencies: {
         )
           return { status: 'offer-preflight-failed' };
 
-        if (offer.type !== 'create-offer') {
-          if (!offer.offerId || !dependencies.loadOwnedOffer) return { status: 'offer-preflight-failed' };
-          reviewedOffer = await dependencies.loadOwnedOffer(account.id, offer.offerId);
-          if (
-            reviewedOffer.id !== offer.offerId ||
-            reviewedOffer.seller !== account.address ||
-            assetKey(reviewedOffer.selling) !== assetKey(marketAsset(offer.selling)) ||
-            assetKey(reviewedOffer.buying) !== assetKey(marketAsset(offer.buying)) ||
-            (input.phase === 'sign' && JSON.stringify(reviewedOffer) !== JSON.stringify(input.reviewedOffer))
-          )
-            return { status: 'offer-preflight-failed' };
-        }
         const [firstRead, ledger] = await Promise.all([
           dependencies.loadMemoAccount(lookupAddress),
           dependencies.loadLedgerParameters(),
@@ -120,6 +108,19 @@ export function createDappTransactionSigner(dependencies: {
               },
             ],
           };
+        }
+        // Re-read existing offers after other network preflight reads: they can fill during those lookups.
+        if (offer.type !== 'create-offer') {
+          if (!offer.offerId || !dependencies.loadOwnedOffer) return { status: 'offer-preflight-failed' };
+          reviewedOffer = await dependencies.loadOwnedOffer(account.id, offer.offerId);
+          if (
+            reviewedOffer.id !== offer.offerId ||
+            reviewedOffer.seller !== account.address ||
+            assetKey(reviewedOffer.selling) !== assetKey(marketAsset(offer.selling)) ||
+            assetKey(reviewedOffer.buying) !== assetKey(marketAsset(offer.buying)) ||
+            (input.phase === 'sign' && JSON.stringify(reviewedOffer) !== JSON.stringify(input.reviewedOffer))
+          )
+            return { status: 'offer-preflight-failed' };
         }
         preflightOffer(
           sourceState,
