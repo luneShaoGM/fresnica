@@ -301,6 +301,52 @@ describe('dApp catalog pull to refresh', () => {
     ).toBe(true);
   });
 
+  it('provides a focusable refresh action after the initial load fails, sharing the pull guard', async () => {
+    const load = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('directory-down'))
+      .mockResolvedValueOnce({
+        kind: 'ready',
+        entries: [entry],
+      });
+    const catalog = { load };
+    const failed = elements(await renderCatalog(catalog));
+    expect(failed.some(node => node.props.title === 'dapps.catalog.loadFailed')).toBe(true);
+    const action = failed.find(node => node.props.accessibilityLabel === 'dapps.catalog.refresh');
+    expect(action?.props.accessibilityRole).toBe('button');
+    expect(action?.props.disabled).toBe(false);
+    expect(action?.props).toMatchObject({ focusable: true });
+    expect(failed.some(node => node.props.label === 'dapps.catalog.retry')).toBe(false);
+    action?.props.onPress?.();
+    failed.find(node => node.props.refreshControl)?.props.refreshControl?.props.onRefresh();
+    const recovered = elements(await renderCatalog(catalog));
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(recovered.some(node => node.props.children === entry.title)).toBe(true);
+  });
+
+  it('allows the alternative action on an empty directory and rejects retired callbacks', async () => {
+    const load = jest.fn().mockResolvedValue({ kind: 'ready', entries: [] });
+    const catalog = { load };
+    const initial = elements(await renderCatalog(catalog));
+    const refresh = initial.find(node => node.props.accessibilityLabel === 'dapps.catalog.refresh');
+    expect(refresh).toBeDefined();
+    refresh?.props.onPress?.();
+    const updated = elements(await renderCatalog(catalog));
+    expect(load).toHaveBeenCalledTimes(2);
+    const old = updated.find(node => node.props.accessibilityLabel === 'dapps.catalog.refresh');
+    updated.filter(node => node.props.accessibilityState?.selected !== undefined)[1]?.props.onPress?.();
+    const recent = elements(await renderCatalog(catalog));
+    expect(recent.some(node => node.props.accessibilityLabel === 'dapps.catalog.refresh')).toBe(false);
+    old?.props.onPress?.();
+    await renderCatalog(catalog);
+    expect(load).toHaveBeenCalledTimes(2);
+    resetHarness();
+    const offline = elements(await renderCatalog(catalog, false, true, false));
+    expect(offline.some(node => node.props.accessibilityLabel === 'dapps.catalog.refresh')).toBe(false);
+    const unfocused = elements(await renderCatalog(catalog, false, true, true, false));
+    expect(unfocused.some(node => node.props.accessibilityLabel === 'dapps.catalog.refresh')).toBe(false);
+  });
+
   it('ends the spinner and retains the catalog as stale when a refresh fails', async () => {
     const load = jest
       .fn()

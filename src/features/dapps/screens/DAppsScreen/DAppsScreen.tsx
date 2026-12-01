@@ -164,9 +164,7 @@ export function DAppsScreen({
       })
       .catch(() => {
         if (current)
-          setState(previous =>
-            previous.kind === 'ready' ? { ...previous, stale: true } : { kind: 'error' },
-          );
+          setState(previous => (previous.kind === 'ready' ? { ...previous, stale: true } : { kind: 'error' }));
       })
       .finally(() => {
         if (current) {
@@ -462,6 +460,23 @@ export function DAppsScreen({
     }
     return featured;
   }, [state, visibleEntries]);
+  const canRefreshCatalog = section === 'home' && active && focused && online;
+  const refreshCatalog = () => {
+    const current = liveCatalogRows.current;
+    if (
+      !mountedRef.current ||
+      !activeRef.current ||
+      !focusedRef.current ||
+      current.catalog !== catalog ||
+      current.section !== 'home' ||
+      !current.online ||
+      catalogLoadPending.current
+    )
+      return;
+    catalogLoadPending.current = true;
+    setRefreshingCatalog(true);
+    setRetryCount(value => value + 1);
+  };
   const recentTitles = useMemo(() => {
     const result = new Map<string, string>();
     const ambiguous = new Set<string>();
@@ -494,41 +509,47 @@ export function DAppsScreen({
         alwaysBounceVertical
         keyboardShouldPersistTaps="handled"
         refreshControl={
-          section === 'home' && active && focused && online ? (
-            <RefreshControl
-              refreshing={refreshingCatalog}
-              onRefresh={() => {
-                if (catalogLoadPending.current) return;
-                catalogLoadPending.current = true;
-                setRefreshingCatalog(true);
-                setRetryCount(value => value + 1);
-              }}
-            />
-          ) : undefined
+          canRefreshCatalog ? <RefreshControl refreshing={refreshingCatalog} onRefresh={refreshCatalog} /> : undefined
         }
       >
         <View style={styles.content}>
           <View style={styles.header}>
             <Text style={styles.title}>{t('nav.dapps')}</Text>
-            <Pressable
-              accessibilityLabel={t('dapps.website.customTitle')}
-              accessibilityRole="button"
-              disabled={opening}
-              hitSlop={12}
-              onPress={() => {
-                websiteEpoch.current += 1;
-                handoffEpoch.current += 1;
-                urlSheetSessionRef.current += 1;
-                urlSheetActiveRef.current = true;
-                setWebsiteInput('');
-                setWebsiteError(undefined);
-                setPreparedWebsite(undefined);
-                setUrlSheetOpen(true);
-              }}
-              style={styles.headerIcon}
-            >
-              <Text style={styles.headerGlyph}>🌐</Text>
-            </Pressable>
+            <View style={styles.headerActions}>
+              {canRefreshCatalog ? (
+                <Pressable
+                  accessibilityLabel={t('dapps.catalog.refresh')}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: refreshingCatalog || state.kind === 'loading' }}
+                  disabled={refreshingCatalog || state.kind === 'loading'}
+                  focusable
+                  onPress={refreshCatalog}
+                  style={styles.headerIcon}
+                  hitSlop={4}
+                >
+                  <Text style={styles.headerGlyph}>↻</Text>
+                </Pressable>
+              ) : null}
+              <Pressable
+                accessibilityLabel={t('dapps.website.customTitle')}
+                accessibilityRole="button"
+                disabled={opening}
+                hitSlop={12}
+                onPress={() => {
+                  websiteEpoch.current += 1;
+                  handoffEpoch.current += 1;
+                  urlSheetSessionRef.current += 1;
+                  urlSheetActiveRef.current = true;
+                  setWebsiteInput('');
+                  setWebsiteError(undefined);
+                  setPreparedWebsite(undefined);
+                  setUrlSheetOpen(true);
+                }}
+                style={styles.headerIcon}
+              >
+                <Text style={styles.headerGlyph}>🌐</Text>
+              </Pressable>
+            </View>
           </View>
 
           {resumeNotice ? (

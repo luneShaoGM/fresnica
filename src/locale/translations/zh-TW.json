@@ -567,6 +567,7 @@
   "dapps.catalog.loadFailed": "載入 dApp 目錄失敗。",
   "dapps.catalog.cached": "正在顯示上次目錄，等待更新。",
   "dapps.catalog.stale": "正在顯示上次目錄。重新整理失敗，內容可能已過期。",
+  "dapps.catalog.refresh": "重新整理目錄",
   "dapps.catalog.retry": "重試",
   "dapps.catalog.empty": "目錄目前沒有項目。",
   "dapps.catalog.noMatch": "沒有符合目前搜尋或分類的 dApp。",
