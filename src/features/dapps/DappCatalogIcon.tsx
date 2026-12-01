@@ -1,4 +1,4 @@
-import React, { useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { Image, Text, View, type ImageStyle, type ViewStyle, type TextStyle } from 'react-native';
 
 import type { DappCatalogEntry } from '@capabilities/dapp-catalog/catalog';
@@ -17,8 +17,22 @@ export function DappCatalogIcon({
   entry,
   media,
   styles,
-}: Readonly<{ entry: DappCatalogEntry; media?: DappPublicMediaPort; styles: IconStyles }>) {
+  loadWhenVisible = false,
+  online = true,
+}: Readonly<{
+  entry: DappCatalogEntry;
+  media?: DappPublicMediaPort;
+  styles: IconStyles;
+  loadWhenVisible?: boolean;
+  online?: boolean;
+}>) {
   const state = useDappIconState(media);
+  useEffect(() => {
+    if (!loadWhenVisible || !media?.available || !state.enabled) return;
+    const controller = new AbortController();
+    media.loadIcon(entry, controller.signal, online).catch(() => undefined);
+    return () => controller.abort();
+  }, [entry, media, loadWhenVisible, state.enabled, online]);
   const [failed, setFailed] = useState<{ appId: string; uri: string }>();
   const candidate = state.enabled ? media?.readIcon(entry) : undefined;
   const uri = failed?.appId === entry.id && failed.uri === candidate ? undefined : candidate;

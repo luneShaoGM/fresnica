@@ -56,6 +56,7 @@ class SecureAssetFetchModule(context: ReactApplicationContext) : ReactContextBas
   // be reclaimed by the OS. Only validated public token icons live here.
   private val iconCache = TokenIconDiskCache(File(context.cacheDir, "token-icons-v1"))
   private val avatarCache = TokenIconDiskCache(File(context.cacheDir, "account-avatars-v1"), avatar = true)
+  private val dappCache = TokenIconDiskCache(File(context.cacheDir, "dapp-icons-v1"), dapp = true)
   @Volatile private var retired = false
 
   override fun getName(): String = "SecureAssetFetch"
@@ -171,6 +172,42 @@ class SecureAssetFetchModule(context: ReactApplicationContext) : ReactContextBas
   }
 
   @ReactMethod
+  fun openDappIconCache(epoch: String, promise: Promise) {
+    try {
+      check(!retired)
+      val generation = dappCache.openGeneration()
+      cacheTask(promise) { dappCache.open(generation, epoch) }
+    } catch (_: Exception) {
+      promise.reject(CACHE_FAIL, CACHE_FAIL)
+    }
+  }
+
+  @ReactMethod
+  fun readDappIconCache(sessionId: String, key: String, promise: Promise) = cacheTask(promise) {
+    val entry = dappCache.read(sessionId, key)
+    cacheEntry(entry)
+  }
+
+  @ReactMethod
+  fun writeDappIconCache(sessionId: String, key: String, sourceUrl: String, base64: String, promise: Promise) {
+    writeCache(dappCache, sessionId, key, sourceUrl, base64, MAX_ICON_BASE64, promise)
+  }
+
+  @ReactMethod
+  fun removeDappIconCache(sessionId: String, key: String, promise: Promise) = cacheTask(promise) {
+    dappCache.remove(sessionId, key)
+    null
+  }
+
+  @ReactMethod
+  fun closeDappIconCache(sessionId: String, clearAll: Boolean, promise: Promise) {
+    // Revoke before queued IO can run. A writer checks this same lease under
+    // its rename lock, so a late response cannot repopulate an opted-out cache.
+    dappCache.revoke(sessionId, clearAll)
+    if (clearAll) cacheTask(promise) { dappCache.clear(); null } else promise.resolve(null)
+  }
+
+  @ReactMethod
   fun openAvatarCache(epoch: String, promise: Promise) {
     try {
       check(!retired)
@@ -252,6 +289,7 @@ class SecureAssetFetchModule(context: ReactApplicationContext) : ReactContextBas
     retired = true
     iconCache.invalidate()
     avatarCache.invalidate()
+    dappCache.invalidate()
     requests.keys.toList().forEach(::cancel)
     executor.shutdownNow()
     watchdog.shutdownNow()

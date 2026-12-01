@@ -24,6 +24,7 @@ internal class TokenIconDiskCache(
   private val now: () -> Long = System::currentTimeMillis,
   private val imageMime: (ByteArray) -> String? = PublicAssetValidation::checkedImageMime,
   private val avatar: Boolean = false,
+  private val dapp: Boolean = false,
 ) {
   data class Entry(val mimeType: String, val bytes: ByteArray, val sourceUrl: String, val savedAtUnixMs: Long)
 
@@ -35,6 +36,8 @@ internal class TokenIconDiskCache(
     var clearRequired = false
     var epoch = "0"
   }
+
+  init { require(!(avatar && dapp)) }
 
   private val imageLimit = if (avatar) MAX_AVATAR_IMAGE_BYTES else MAX_IMAGE_BYTES
   private val entryLimit = imageLimit + MAX_SOURCE_BYTES + 84
@@ -234,7 +237,7 @@ internal class TokenIconDiskCache(
   }
 
   private fun identityHash(key: String): ByteArray {
-    require((if (avatar) AVATAR_KEY else KEY).matches(key))
+    require((when { avatar -> AVATAR_KEY; dapp -> DAPP_KEY; else -> KEY }).matches(key))
     return hash(key.toByteArray(Charsets.UTF_8))
   }
 
@@ -271,6 +274,7 @@ internal class TokenIconDiskCache(
     private val ENTRY_NAME = Regex("[a-f0-9]{64}\\.icon")
     private val KEY = Regex("""^\["(stellar-mainnet|stellar-testnet)","[A-Za-z0-9]{1,12}","G[A-Z2-7]{55}"\]$""")
     private val AVATAR_KEY = Regex("""^\["(stellar-mainnet|stellar-testnet)","(G[A-Z2-7]{55}|M[A-Z2-7]{68})"\]$""")
+    private val DAPP_KEY = Regex("""^\["(stellar-mainnet|stellar-testnet)","[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}"\]$""")
     private val states = ConcurrentHashMap<String, State>()
   }
 }

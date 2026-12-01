@@ -89,6 +89,30 @@ class TokenIconDiskCacheTest {
     assertNull(restarted.read(renewed, key))
   }
 
+  @Test fun dappCacheRestartsWithExactIdentityAndIndependentPrivacyLease() {
+    val directory = temporary.newFolder("dapps")
+    val dappKey = "[\"stellar-mainnet\",\"demo.app\"]"
+    val first = TokenIconDiskCache(directory, { clock }, ::fixtureMime, dapp = true)
+    val lease = first.open()
+    first.write(lease, dappKey, source, png)
+    rejected { first.write(lease, key(), source, png) }
+    rejected { first.write(lease, dappKey, "https://127.0.0.1/a.png", png) }
+    first.invalidate()
+    val reopened = TokenIconDiskCache(directory, { clock }, ::fixtureMime, dapp = true)
+    val renewed = reopened.open()
+    assertArrayEquals(png, reopened.read(renewed, dappKey)?.bytes)
+    assertNull(reopened.read(renewed, dappKey.replace("mainnet", "testnet")))
+    assertNull(reopened.read(renewed, dappKey.replace("demo", "Demo")))
+    val tokens = cache(temporary.newFolder("tokens"))
+    val tokenLease = tokens.open()
+    tokens.write(tokenLease, key(), source, png)
+    reopened.revoke(renewed, true)
+    reopened.clear()
+    rejected { reopened.write(renewed, dappKey, source, png) }
+    assertNull(reopened.read(reopened.open(epoch = "1"), dappKey))
+    assertArrayEquals(png, tokens.read(tokenLease, key())?.bytes)
+  }
+
   @Test fun usesCaseSensitiveNetworkCodeAndFullIssuerIdentity() {
     val directory = temporary.newFolder("cache")
     val store = cache(directory)

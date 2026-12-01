@@ -19,6 +19,11 @@ final class SecureAssetFetch: NSObject {
       TokenIconDiskCache(directory: $0.appendingPathComponent("public-account-avatars-v1", isDirectory: true), avatar: true)
     }
 
+  private static let dappCache: TokenIconDiskCache? = FileManager.default
+    .urls(for: .cachesDirectory, in: .userDomainMask).first.map {
+      TokenIconDiskCache(directory: $0.appendingPathComponent("public-dapp-icons-v1", isDirectory: true), dapp: true)
+    }
+
   @objc static func requiresMainQueueSetup() -> Bool { true }
   @objc var methodQueue: DispatchQueue { .main }
 
@@ -152,6 +157,50 @@ final class SecureAssetFetch: NSObject {
     }
   }
 
+  @objc(openDappIconCache:resolver:rejecter:)
+  func openDappIconCache(_ epoch: String, resolver resolve: @escaping RCTPromiseResolveBlock,
+                     rejecter reject: @escaping RCTPromiseRejectBlock) {
+    let owner = cacheOwner
+    performCache(resolve, reject, cache: Self.dappCache) { try $0.open(owner: owner, epoch: epoch) }
+  }
+
+  @objc(readDappIconCache:key:resolver:rejecter:)
+  func readDappIconCache(_ session: String, key: String,
+                     resolver resolve: @escaping RCTPromiseResolveBlock,
+                     rejecter reject: @escaping RCTPromiseRejectBlock) {
+    performCache(resolve, reject, cache: Self.dappCache) { try $0.read(session: session, key: key)?.bridgeValue }
+  }
+
+  @objc(writeDappIconCache:key:sourceUrl:base64:resolver:rejecter:)
+  func writeDappIconCache(_ session: String, key: String, sourceUrl: String, base64: String,
+                      resolver resolve: @escaping RCTPromiseResolveBlock,
+                      rejecter reject: @escaping RCTPromiseRejectBlock) {
+    performCache(resolve, reject, cache: Self.dappCache) {
+      try $0.write(session: session, key: key, sourceUrl: sourceUrl, base64: base64)
+      return nil
+    }
+  }
+
+  @objc(removeDappIconCache:key:resolver:rejecter:)
+  func removeDappIconCache(_ session: String, key: String,
+                       resolver resolve: @escaping RCTPromiseResolveBlock,
+                       rejecter reject: @escaping RCTPromiseRejectBlock) {
+    performCache(resolve, reject, cache: Self.dappCache) {
+      try $0.remove(session: session, key: key)
+      return nil
+    }
+  }
+
+  @objc(closeDappIconCache:clearAll:resolver:rejecter:)
+  func closeDappIconCache(_ session: String, clearAll: Bool,
+                      resolver resolve: @escaping RCTPromiseResolveBlock,
+                      rejecter reject: @escaping RCTPromiseRejectBlock) {
+    performCache(resolve, reject, cache: Self.dappCache) {
+      try $0.close(session: session, clearAll: clearAll)
+      return nil
+    }
+  }
+
   private func performCache(_ resolve: @escaping RCTPromiseResolveBlock,
                             _ reject: @escaping RCTPromiseRejectBlock,
                             cache: TokenIconDiskCache? = SecureAssetFetch.iconCache,
@@ -174,6 +223,7 @@ final class SecureAssetFetch: NSObject {
     Self.cacheQueue.async {
       Self.iconCache?.closeOwner(owner)
       Self.avatarCache?.closeOwner(owner)
+      Self.dappCache?.closeOwner(owner)
     }
   }
 }

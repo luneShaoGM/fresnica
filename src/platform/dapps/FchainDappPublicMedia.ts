@@ -15,10 +15,19 @@ import type { DappCatalogEntry } from '../../capabilities/dapp-catalog/catalog';
 import type { DappPublicMediaPort, PublicDappIconState } from '../../capabilities/dapp-catalog/dappPublicMedia';
 import { safePublicHttpsUrl } from '../../capabilities/assets/safePublicHttpsUrl';
 import { normalizeUntrustedDappUrl } from '../../capabilities/dapp-interaction/externalDappUrl';
-import type { SafePublicTransport } from '../assets/NativeSafePublicTransport';
+import { publicAssetFailure, type SafePublicTransport } from '../assets/NativeSafePublicTransport';
+import type { CachedTokenIcon, TokenIconDiskCache } from '../assets/NativeTokenIconCache';
 
 const DETAIL_BASE_URL = 'https://dapp.fchain.io/v1/dapps/';
-const ICON_MEMORY_TTL_MS = 10 * 60 * 1000;
+const MAX_MEMORY_ICONS = 24;
+
+type IconLoad = {
+  signature: string;
+  online: boolean;
+  controller: AbortController;
+  promise: Promise<string | undefined>;
+  consumers: number;
+};
 
 function detailFromFchain(value: unknown, networkId: string, appId: string): PublicDappDetail | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return;
@@ -81,6 +90,7 @@ export function createFchainDappPublicMedia(
     cache: DappDetailCacheRepository;
     transport: SafePublicTransport;
     initialEnabled?: boolean;
+    diskCache?: TokenIconDiskCache;
     now?: () => number;
   }>,
 ): DappPublicMediaPort {
@@ -90,8 +100,11 @@ export function createFchainDappPublicMedia(
   const listeners = new Set<() => void>();
   const detailRequests = new Map<string, number>();
   const detailControllers = new Set<AbortController>();
-  const iconControllers = new Set<AbortController>();
-  const images = new Map<string, { uri: string; expiresAt: number }>();
+  const iconLoads = new Map<string, IconLoad>();
+  const images = new Map<string, CachedTokenIcon>();
+  let consent = input.initialEnabled !== false;
+  let iconReadable = true;
+  input.diskCache?.setEnabled(consent);
   let state: PublicDappIconState = Object.freeze({ enabled: available && input.initialEnabled !== false, revision: 0 });
   let revision = 0;
   let closed = false;
@@ -141,11 +154,122 @@ export function createFchainDappPublicMedia(
     for (const listener of listeners) listener();
   }
 
-  function validEntry(entry: DappCatalogEntry): boolean {
-    return (
-      validDappIdentity(input.networkId, entry.id) &&
-      Boolean(safePublicHttpsUrl(entry.iconUrl) || safePublicHttpsUrl(cached(entry.id)?.detail?.iconUrl))
+  function candidates(entry: DappCatalogEntry): string[] {
+    if (!validDappIdentity(input.networkId, entry.id)) return [];
+    return Array.from(
+      new Set(
+        [safePublicHttpsUrl(entry.iconUrl), safePublicHttpsUrl(cached(entry.id)?.detail?.iconUrl)].filter(
+          (candidate): candidate is string => !!candidate,
+        ),
+      ),
     );
+  }
+
+  function matching(entry: DappCatalogEntry, image: CachedTokenIcon | undefined): image is CachedTokenIcon {
+    return !!image && image.savedAtUnixMs <= now() && candidates(entry).includes(image.sourceUrl);
+  }
+
+  function remember(key: string, image: CachedTokenIcon) {
+    images.delete(key);
+    images.set(key, image);
+    while (images.size > MAX_MEMORY_ICONS) images.delete(images.keys().next().value as string);
+    notify();
+  }
+
+  function cancelLoads(onlineOnly = false) {
+    for (const [key, load] of iconLoads) {
+      if (onlineOnly && !load.online) continue;
+      iconLoads.delete(key);
+      load.controller.abort();
+    }
+  }
+
+  async function fetchIcon(entry: DappCatalogEntry, signal: AbortSignal, online: boolean) {
+    const key = entry.id;
+    const diskKey = JSON.stringify([input.networkId, key]);
+    const current = () => !closed && state.enabled && !signal.aborted;
+    const readable = () => current() && online && iconReadable;
+    const fresh = (image: CachedTokenIcon) => now() - image.savedAtUnixMs < DAPP_ICON_WINNER_TTL_MS;
+    let fallback = images.get(key);
+    if (!matching(entry, fallback)) fallback = undefined;
+    if (fallback && fresh(fallback)) return fallback.dataUri;
+    if (!fallback && input.diskCache) {
+      try {
+        const stored = await input.diskCache.read(diskKey);
+        if (!current()) return;
+        if (matching(entry, stored)) {
+          fallback = stored;
+          remember(key, stored);
+          if (fresh(stored)) return stored.dataUri;
+        }
+      } catch {
+        // Local cache failure is a display miss, not a catalog failure.
+      }
+    }
+    if (!readable()) return current() ? fallback?.dataUri : undefined;
+    const candidateUrls = candidates(entry);
+    const pref = cached(key)?.iconPreference;
+    const urls =
+      pref?.winner && (pref.winnerExpiresAt ?? 0) > now() && candidateUrls.includes(pref.winner)
+        ? [pref.winner, ...candidateUrls.filter(item => item !== pref.winner)]
+        : candidateUrls;
+    const failures = { ...pref?.failures };
+    for (const url of urls) {
+      if (!readable()) return;
+      if ((failures[url] ?? 0) > now()) continue;
+      try {
+        const image = await input.transport.readIcon(url, signal);
+        if (!readable() || !candidates(entry).includes(url)) return;
+        if (!image.dataUri.startsWith('data:' + image.mimeType + ';base64,')) continue;
+        const savedAtUnixMs = Math.floor(now());
+        const stored = { ...image, sourceUrl: url, savedAtUnixMs };
+        remember(key, stored);
+        delete failures[url];
+        write(key, latest => {
+          const mergedFailures = { ...latest?.iconPreference?.failures, ...failures };
+          delete mergedFailures[url];
+          return {
+            savedAtUnixMs: latest?.savedAtUnixMs ?? 0,
+            ...(latest?.detail ? { detail: latest.detail } : {}),
+            ...(latest?.retryAfterUnixMs ? { retryAfterUnixMs: latest.retryAfterUnixMs } : {}),
+            iconPreference: {
+              winner: url,
+              winnerExpiresAt: savedAtUnixMs + DAPP_ICON_WINNER_TTL_MS,
+              failures: mergedFailures,
+            },
+          };
+        });
+        if (current()) {
+          try {
+            await input.diskCache?.write(diskKey, url, image);
+          } catch {
+            // Keep the validated session image when disk storage is unavailable.
+          }
+        }
+        return current() ? image.dataUri : undefined;
+      } catch (error) {
+        if (!readable()) return;
+        const kind = publicAssetFailure(error);
+        if (kind === 'cancelled') return;
+        failures[url] = now() + (kind === 'transient' ? DAPP_DETAIL_RETRY_MS : DAPP_ICON_FAILURE_TTL_MS);
+      }
+    }
+    if (readable() && urls.length > 0)
+      write(key, latest => ({
+        savedAtUnixMs: latest?.savedAtUnixMs ?? 0,
+        ...(latest?.detail ? { detail: latest.detail } : {}),
+        ...(latest?.retryAfterUnixMs ? { retryAfterUnixMs: latest.retryAfterUnixMs } : {}),
+        iconPreference: {
+          ...(latest?.iconPreference?.winner
+            ? {
+                winner: latest.iconPreference.winner,
+                winnerExpiresAt: latest.iconPreference.winnerExpiresAt,
+              }
+            : {}),
+          failures: { ...latest?.iconPreference?.failures, ...failures },
+        },
+      }));
+    return current() && matching(entry, fallback) ? fallback.dataUri : undefined;
   }
 
   return {
@@ -217,109 +341,84 @@ export function createFchainDappPublicMedia(
       return () => listeners.delete(listener);
     },
     setIconsEnabled(value) {
-      if (closed || !available || value === state.enabled) return;
+      if (closed || value === consent) return;
+      consent = value;
       if (!value) {
-        for (const controller of iconControllers) controller.abort();
+        cancelLoads();
         images.clear();
       }
-      notify(value);
+      input.diskCache?.setEnabled(value);
+      notify(available && value);
+    },
+    setIconsReadable(value) {
+      if (closed || value === iconReadable) return;
+      iconReadable = value;
+      if (!value) cancelLoads(true);
     },
     readIcon(entry) {
-      if (closed || !available || !state.enabled || !validEntry(entry)) return;
+      if (closed || !available || !state.enabled) return;
       const stored = images.get(entry.id);
-      if (!stored) return;
-      if (stored.expiresAt <= now()) {
-        images.delete(entry.id);
-        return;
-      }
-      return stored.uri;
+      if (!matching(entry, stored)) return;
+      images.delete(entry.id);
+      images.set(entry.id, stored);
+      return stored.dataUri;
     },
-    async loadIcon(entry, signal) {
-      if (closed || !available || !state.enabled || signal.aborted || !validEntry(entry)) return;
+    async loadIcon(entry, signal, allowNetwork = true) {
+      if (closed || !available || !state.enabled || signal.aborted) return;
+      const urls = candidates(entry);
+      if (!urls.length) return;
       const key = entry.id;
-      const existing = images.get(key);
-      if (existing && existing.expiresAt > now()) return existing.uri;
-      const controller = new AbortController();
-      iconControllers.add(controller);
-      const abort = () => controller.abort();
-      signal.addEventListener('abort', abort);
-      if (signal.aborted) controller.abort();
-      const session = state;
-      const isCurrent = () =>
-        !closed && state.enabled && session.enabled && !controller.signal.aborted && !signal.aborted;
-      try {
-        const prior = cached(key);
-        const candidateUrls = Array.from(
-          new Set(
-            [safePublicHttpsUrl(entry.iconUrl), safePublicHttpsUrl(prior?.detail?.iconUrl)].filter(
-              (candidate): candidate is string => !!candidate,
-            ),
-          ),
-        );
-        const pref = prior?.iconPreference;
-        const urls =
-          pref?.winner && (pref.winnerExpiresAt ?? 0) > now() && candidateUrls.includes(pref.winner)
-            ? [pref.winner, ...candidateUrls.filter(item => item !== pref.winner)]
-            : candidateUrls;
-        const failures = { ...pref?.failures };
-        for (const url of urls) {
-          if (!isCurrent()) return;
-          if ((failures[url] ?? 0) > now()) continue;
-          try {
-            const image = await input.transport.readIcon(url, controller.signal);
-            if (!isCurrent() || !image.dataUri.startsWith('data:image/')) return;
-            images.delete(key);
-            images.set(key, { uri: image.dataUri, expiresAt: now() + ICON_MEMORY_TTL_MS });
-            while (images.size > 24) images.delete(images.keys().next().value as string);
-            delete failures[url];
-            if (!closed)
-              write(key, latest => {
-                const mergedFailures = { ...latest?.iconPreference?.failures, ...failures };
-                delete mergedFailures[url];
-                return {
-                  savedAtUnixMs: latest?.savedAtUnixMs ?? 0,
-                  ...(latest?.detail ? { detail: latest.detail } : {}),
-                  ...(latest?.retryAfterUnixMs ? { retryAfterUnixMs: latest.retryAfterUnixMs } : {}),
-                  iconPreference: {
-                    winner: url,
-                    winnerExpiresAt: now() + DAPP_ICON_WINNER_TTL_MS,
-                    failures: mergedFailures,
-                  },
-                };
-              });
-            notify();
-            return image.dataUri;
-          } catch {
-            if (!isCurrent()) return;
-            failures[url] = now() + DAPP_ICON_FAILURE_TTL_MS;
-          }
-        }
-        if (isCurrent() && urls.length > 0)
-          write(key, latest => ({
-            savedAtUnixMs: latest?.savedAtUnixMs ?? 0,
-            ...(latest?.detail ? { detail: latest.detail } : {}),
-            ...(latest?.retryAfterUnixMs ? { retryAfterUnixMs: latest.retryAfterUnixMs } : {}),
-            iconPreference: {
-              ...(latest?.iconPreference?.winner
-                ? {
-                    winner: latest.iconPreference.winner,
-                    winnerExpiresAt: latest.iconPreference.winnerExpiresAt,
-                  }
-                : {}),
-              failures: { ...latest?.iconPreference?.failures, ...failures },
-            },
-          }));
-        return;
-      } finally {
-        signal.removeEventListener('abort', abort);
-        iconControllers.delete(controller);
+      const online = allowNetwork && iconReadable;
+      const signature = JSON.stringify([online, urls.slice().sort()]);
+      let load = iconLoads.get(key);
+      if (load && (load.signature !== signature || load.controller.signal.aborted)) {
+        iconLoads.delete(key);
+        load.controller.abort();
+        load = undefined;
       }
+      if (!load) {
+        const controller = new AbortController();
+        const created: IconLoad = {
+          signature,
+          online,
+          controller,
+          promise: fetchIcon(entry, controller.signal, online),
+          consumers: 0,
+        };
+        iconLoads.set(key, created);
+        load = created;
+        const settled = () => {
+          if (iconLoads.get(key) === created) iconLoads.delete(key);
+        };
+        created.promise.then(settled, settled);
+      }
+      const shared = load;
+      shared.consumers += 1;
+      return new Promise<string | undefined>(resolve => {
+        let done = false;
+        const finish = (uri?: string) => {
+          if (done) return;
+          done = true;
+          signal.removeEventListener('abort', abort);
+          shared.consumers -= 1;
+          if (shared.consumers === 0 && iconLoads.get(key) === shared) {
+            iconLoads.delete(key);
+            shared.controller.abort();
+          }
+          resolve(uri);
+        };
+        const abort = () => finish();
+        signal.addEventListener('abort', abort);
+        if (signal.aborted) abort();
+        shared.promise.then(uri => finish(signal.aborted || shared.controller.signal.aborted ? undefined : uri), abort);
+      });
     },
     close() {
       if (closed) return;
       closed = true;
       for (const controller of detailControllers) controller.abort();
-      for (const controller of iconControllers) controller.abort();
+      cancelLoads();
+      input.diskCache?.close();
       images.clear();
       listeners.clear();
       detailRequests.clear();
