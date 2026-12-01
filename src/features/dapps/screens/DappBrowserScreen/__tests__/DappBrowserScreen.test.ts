@@ -860,7 +860,12 @@ describe('S15 browser product bridge is real but explicitly consent-gated', () =
     });
   });
 
-  it.each([1000, 5000])('closes Soroban review at the earlier deadline (native lifetime %i ms)', async lifetime => {
+  it.each([
+    ['Soroban', 1_000],
+    ['Soroban', 5_000],
+    ['Classic offer', 1_000],
+    ['Classic offer', 5_000],
+  ] as const)('closes %s review at the earlier deadline (native lifetime %i ms)', async (kind, lifetime) => {
     const now = 1_800_000_000_000;
     jest.useFakeTimers({ now });
     try {
@@ -873,9 +878,19 @@ describe('S15 browser product bridge is real but explicitly consent-gated', () =
           fee: '100',
           memo: null,
           timeBounds: { minTime: '0', maxTime: String(now / 1000 + 2) },
-          operations: [
-            { type: 'soroban-transfer', contract: 'CDEMO', destination: 'GDEST', amount: '2', assetCode: 'XLM' },
-          ],
+          operations:
+            kind === 'Soroban'
+              ? [{ type: 'soroban-transfer', contract: 'CDEMO', destination: 'GDEST', amount: '2', assetCode: 'XLM' }]
+              : [
+                  {
+                    type: 'create-offer',
+                    side: 'buy',
+                    buying: { code: 'USDC', issuer: 'GISSUER' },
+                    selling: { code: 'XLM' },
+                    amount: '2',
+                    price: { n: 5, d: 2 },
+                  },
+                ],
         },
       }));
       const origin = 'https://demo.example.org';

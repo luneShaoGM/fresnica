@@ -235,6 +235,63 @@ describe('Balance display product lifecycle', () => {
     expect(current.render().state).toMatchObject({ kind: 'ready', stale: false, snapshot: { status: 'inactive' } });
     expect(current.cache.getSnapshot(balancePartition)?.balance).toEqual({ status: 'inactive', address: 'GA' });
   });
+  it('shows a manual refresh as busy while retaining a previously accepted balance', async () => {
+    const current = setup();
+    current.render();
+    current.effects();
+    await settle();
+    const ready = current.render();
+    const response = deferred<StellarAccountBalanceResult>();
+    current.gateway.loadAccountBalances.mockReturnValueOnce(response.promise);
+
+    const refresh = ready.refresh(undefined, true);
+    expect(current.render().state).toMatchObject({
+      kind: 'ready',
+      refreshing: true,
+      snapshot: { balances: [{ balance: '2.0000000' }] },
+    });
+    await settle();
+    response.resolve(active());
+    await refresh;
+    expect(current.render().state).toMatchObject({ kind: 'ready', refreshing: false, stale: false });
+  });
+
+  it('clears manual refresh progress when a superseding background read fails', async () => {
+    const current = setup();
+    current.render();
+    current.effects();
+    await settle();
+
+    current.gateway.loadAccountBalances.mockRejectedValueOnce(new Error('first failure'));
+    await current.render().refresh();
+    const failed = current.render().state;
+    expect(failed).toMatchObject({ kind: 'ready', stale: true, refreshing: false, refreshFailed: true });
+
+    const retired = deferred<StellarAccountBalanceResult>();
+    current.gateway.loadAccountBalances
+      .mockReturnValueOnce(retired.promise)
+      .mockRejectedValueOnce(new Error('background failure'));
+    const manual = current.render().refresh(undefined, true);
+    await settle();
+    expect(current.render().state).toMatchObject({ refreshing: true, refreshFailed: true });
+    expect(current.gateway.loadAccountBalances).toHaveBeenCalledTimes(3);
+
+    current.render(accountA, true, 1);
+    current.effects();
+    await settle();
+    expect(current.gateway.loadAccountBalances).toHaveBeenCalledTimes(4);
+    expect(current.render(accountA, true, 1).state).toEqual(failed);
+
+    retired.resolve({ status: 'inactive', address: accountA.address });
+    await manual;
+    expect(current.render(accountA, true, 1).state).toEqual(failed);
+
+    await current.render(accountA, true, 1).refresh(undefined, true);
+    expect(current.render(accountA, true, 1).state).toMatchObject({
+      kind: 'ready', stale: false, refreshing: false, refreshFailed: false,
+    });
+  });
+
   it('keeps a successful display steady when invalidated and rejects the older pending refresh', async () => {
     const current = setup();
     current.render();
@@ -494,7 +551,7 @@ it('omits Home refresh copy and timestamps while retaining honest cache/failure 
     BalanceFreshnessNotice({ state, onRefresh: jest.fn(), showRefreshStatus: false });
   expect(render(ready)).toBeNull();
   const cached = render({ ...ready, stale: true, refreshing: true });
-  expect(JSON.stringify(cached)).toContain('balance.cache.stale');
+  expect(cached).toBeNull();
   expect(JSON.stringify(cached)).not.toContain('balance.cache.refreshing');
   expect(JSON.stringify(cached)).not.toContain('balance.cache.updated');
   const failed = render({ ...ready, stale: true, refreshFailed: true });
@@ -503,10 +560,8 @@ it('omits Home refresh copy and timestamps while retaining honest cache/failure 
   expect(elements(failed).some(node => node.type === NativeButton)).toBe(false);
   const retry = jest.fn();
   const detail = BalanceFreshnessNotice({ state: { ...ready, stale: true, refreshFailed: true }, onRefresh: retry });
-  const button = elements(detail).find(node => node.type === NativeButton);
-  expect(button?.props.label).toBe('balance.cache.retry');
-  button?.props.onPress?.();
-  expect(retry).toHaveBeenCalledTimes(1);
+  expect(elements(detail).some(node => node.type === NativeButton)).toBe(false);
+  expect(retry).not.toHaveBeenCalled();
 });
 
 it('keeps a no-cache error visible during automatic retry instead of flashing a loader', async () => {

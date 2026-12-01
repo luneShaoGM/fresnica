@@ -1,3 +1,4 @@
+import type { Offer } from '../markets/types';
 import type { DappMemoCheck, DappTransactionIntent } from './dappTransactionIntent';
 
 export type DappTransactionSignResult =
@@ -5,6 +6,7 @@ export type DappTransactionSignResult =
   | Readonly<{ status: 'signed'; signedTransaction: string; signerAddress: string }>
   | Readonly<{ status: 'passphrase-required' }>
   | Readonly<{ status: 'memo-review-required'; memoCheck: DappMemoCheck }>
+  | Readonly<{ status: 'offer-preflight-failed' }>
   | Readonly<{ status: 'invalid' }>
   | Readonly<{ status: 'unsupported-signer' }>;
 
@@ -24,6 +26,7 @@ export type DappTransactionSigner = (
           phase: 'sign';
           reviewedHash: string;
           reviewedMemoCheck?: DappMemoCheck;
+          reviewedOffer?: Offer;
           isCurrent: () => boolean;
           appPassphrase?: string;
         }>

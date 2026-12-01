@@ -44,11 +44,18 @@ export function readReviewableDappTransaction(
       return undefined;
     }
 
-    // Other memo types are unsupported until their exact semantics are
-    // displayed; never silently omit transaction-level intent.
     const memo = transaction.memo;
     const memoValue = memo.value;
-    if (memo.type !== 'none' && memo.type !== 'text') return undefined;
+    const [first, second] = transaction.operations;
+    const opensOfferTrustline =
+      envelope.type === 'envelopeTypeTx' &&
+      !soroban &&
+      transaction.operations.length === 2 &&
+      first?.type === 'changeTrust' &&
+      second !== undefined &&
+      (second.type === 'manageBuyOffer' || second.type === 'manageSellOffer') &&
+      first.line instanceof Asset &&
+      first.line.equals(second.buying);
     const operations: DappOperationIntent[] = [];
     for (const operation of transaction.operations) {
       if (soroban) {
@@ -93,7 +100,7 @@ export function readReviewableDappTransaction(
       }
       if (operation.type === 'changeTrust') {
         if (
-          transaction.operations.length !== 1 ||
+          (transaction.operations.length !== 1 && !opensOfferTrustline) ||
           !(operation.line instanceof Asset) ||
           operation.line.isNative() ||
           !/^(?!0(?:\.0+)?$)\d+(?:\.\d{1,7})?$/.test(operation.limit)
@@ -135,6 +142,42 @@ export function readReviewableDappTransaction(
         );
         continue;
       }
+      if (operation.type === 'manageBuyOffer' || operation.type === 'manageSellOffer') {
+        const buy = operation.type === 'manageBuyOffer';
+        const amount = buy ? operation.buyAmount : operation.amount;
+        const offerId = operation.offerId;
+        const newOffer = offerId === '0';
+        const cancellation = /^0(?:[.]0{1,7})?$/.test(amount);
+        if (
+          envelope.type !== 'envelopeTypeTx' ||
+          (transaction.operations.length !== 1 && !opensOfferTrustline) ||
+          (!newOffer && !/^[1-9]\d{0,18}$/.test(offerId)) ||
+          (opensOfferTrustline && !newOffer) ||
+          (cancellation ? newOffer : !positiveAmount(amount)) ||
+          operation.buying.equals(operation.selling)
+        )
+          return undefined;
+        const body = envelope.v1.tx.operations[opensOfferTrustline ? 1 : 0].body;
+        const price =
+          body.type === 'manageBuyOffer'
+            ? body.manageBuyOfferOp.price
+            : body.type === 'manageSellOffer'
+              ? body.manageSellOfferOp.price
+              : undefined;
+        if (!price || price.n <= 0 || price.d <= 0) return undefined;
+        operations.push(
+          Object.freeze({
+            type: newOffer ? 'create-offer' : cancellation ? 'cancel-offer' : 'update-offer',
+            ...(newOffer ? {} : { offerId }),
+            side: buy ? 'buy' : 'sell',
+            amount,
+            buying: describeAsset(operation.buying),
+            selling: describeAsset(operation.selling),
+            price: Object.freeze({ n: price.n, d: price.d }),
+          }),
+        );
+        continue;
+      }
       if (operation.type !== 'payment') return undefined;
       const assetCode = operation.asset.isNative() ? 'XLM' : operation.asset.getCode();
       const assetIssuer = operation.asset.isNative() ? undefined : operation.asset.getIssuer();
@@ -151,18 +194,46 @@ export function readReviewableDappTransaction(
       );
     }
 
+    const memoType = memo.type === 'id' || memo.type === 'hash' || memo.type === 'return' ? memo.type : undefined;
+    let reviewedMemo: string | null = null;
+    if (memoType) {
+      // Expand the existing payment surface, not the allowable combinations.
+      if (
+        !operations.every(
+          op =>
+            op.type === 'payment' ||
+            op.type === 'path-payment-strict-send' ||
+            op.type === 'path-payment-strict-receive',
+        )
+      )
+        return undefined;
+      if (memoType === 'id') {
+        if (
+          typeof memoValue !== 'string' ||
+          !/^(?:0|[1-9]\d{0,19})$/.test(memoValue) ||
+          BigInt(memoValue) > 18446744073709551615n
+        )
+          return undefined;
+        reviewedMemo = memoValue;
+      } else {
+        if (!(memoValue instanceof Uint8Array) || memoValue.length !== 32) return undefined;
+        reviewedMemo = Array.from(memoValue, byte => byte.toString(16).padStart(2, '0')).join('');
+      }
+    } else if (memo.type === 'text') {
+      reviewedMemo =
+        typeof memoValue === 'string'
+          ? memoValue
+          : new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(memoValue as Uint8Array);
+    } else if (memo.type !== 'none') return undefined;
+
     return Object.freeze({
       // Hash is network-passphrase-bound to the original exact XDR.
       hash: Array.from(transaction.hash(), byte => byte.toString(16).padStart(2, '0')).join(''),
       source: transaction.source,
       sequence: transaction.sequence,
       fee: transaction.fee,
-      memo:
-        memo.type !== 'text'
-          ? null
-          : typeof memoValue === 'string'
-            ? memoValue
-            : new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(memoValue as Uint8Array),
+      memo: reviewedMemo,
+      ...(memoType ? { memoType } : {}),
       ...(transaction.timeBounds === undefined
         ? {}
         : {

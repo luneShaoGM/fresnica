@@ -278,6 +278,7 @@ export function createMarkets(dependencies: MarketDependencies) {
       };
     },
     prepare,
+    readOwnedOffer: (accountId: string, id: string) => ownedOffer(account(accountId), id),
     outcome: (hash: string) => dependencies.recovery.repository.get(network.id, hash)?.state,
     async submit(review: MarketReview, passphrase: string | undefined, isCurrent: () => boolean) {
       if (!isCurrent()) throw new Error('market_session_retired');

@@ -55,7 +55,7 @@ function harness(initial: ActivityDisplayFilters = defaults, assets: readonly st
       },
     ] as ReturnType<typeof useState>;
   });
-  const props = { initial, assets, onClose: jest.fn(), onApply: jest.fn(), onRefresh: jest.fn() };
+  const props = { initial, assets, onClose: jest.fn(), onApply: jest.fn() };
   const draw = () => {
     cursor = 0;
     return ActivityFiltersSheet(props);
@@ -101,7 +101,7 @@ it('keeps hidden assets as independent draft checkboxes and applies only on Appl
   expect(h.onApply).not.toHaveBeenCalled();
   all = nodes(h.draw());
   expect(all.some(node => node.props.accessibilityLabel === 'Hide XLM · ')).toBe(false);
-  expect(all.some(node => node.type === NativeButton && node.props.onPress === h.onRefresh)).toBe(true);
+  expect(all.some(node => node.type === NativeButton && node.props.label === 'Refresh activity')).toBe(false);
   all.find(node => node.type === NativeButton && node.props.label === 'Apply')?.props.onPress?.();
   expect(h.onApply).toHaveBeenCalledWith(
     expect.objectContaining({

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, Text, TextInput, View } from 'react-native';
 
 import { BottomSheet } from '@ui/components';
+import { RefreshAction } from '@ui/components/RefreshAction';
 import { TokenAssetIcon } from '../assets/TokenAssetIcon';
 import { useAppTheme, useThemedStyles } from '@ui/theme';
 
@@ -82,7 +83,6 @@ export function AddAssetSheet({
   const urlRequest = useRef<AbortController | undefined>(undefined);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [usingCache, setUsingCache] = useState(false);
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [assets, setAssets] = useState<readonly ListedAsset[]>([]);
   const [sources, setSources] = useState<readonly CuratedAssetSourceId[]>(
@@ -113,7 +113,6 @@ export function AddAssetSheet({
     });
     const savedAssets = mergeSourceAssets(saved);
     setAssets(savedAssets);
-    setUsingCache(saved.length > 0);
     setRefreshFailed(false);
     setSelectedKey(savedAssets.length > 0 ? assetKey(savedAssets[0]) : undefined);
     setLoading(true);
@@ -122,7 +121,6 @@ export function AddAssetSheet({
       .then(result => {
         if (!current || controller.signal.aborted) return;
         setAssets(result.assets);
-        setUsingCache(result.fromCache);
         setRefreshFailed(result.refreshFailed);
         setFailed(result.refreshFailed && result.assets.length === 0);
         const firstAvailable = result.assets.find(asset => !asset.added);
@@ -189,6 +187,14 @@ export function AddAssetSheet({
               <View style={styles.header}>
                 <Text style={styles.title}>{t('trustlines.add.title')}</Text>
                 <View style={styles.headerActions}>
+                  {!manual && networkSources.length > 0 ? (
+                    <RefreshAction
+                      label={t('preferences.refresh')}
+                      onPress={() => setReloadKey(current => current + 1)}
+                      busy={loading}
+                      disabled={!visible || !active || sources.length === 0}
+                    />
+                  ) : null}
                   <Pressable accessibilityRole="button" onPress={() => setManual(current => !current)} style={styles.chip}>
                     <Text style={styles.chipText}>{manual ? t('trustlines.add.list') : t('trustlines.add.manual')}</Text>
                   </Pressable>
@@ -305,24 +311,9 @@ export function AddAssetSheet({
                       value={query}
                     />
                   ) : null}
-                  {(usingCache || refreshFailed) && assets.length > 0 ? (
+                  {refreshFailed && assets.length > 0 ? (
                     <View style={styles.inlineStatus}>
-                      <Text style={styles.statusText}>
-                        {refreshFailed
-                          ? t(usingCache ? 'trustlines.add.cacheRefreshFailed' : 'trustlines.add.partialSourcesFailed')
-                          : loading
-                            ? t('trustlines.add.cacheRefreshing')
-                            : t('trustlines.add.cachedList')}
-                      </Text>
-                      {refreshFailed ? (
-                        <Pressable
-                          accessibilityRole="button"
-                          onPress={() => setReloadKey(current => current + 1)}
-                          style={styles.chip}
-                        >
-                          <Text style={styles.chipText}>{t('trustlines.add.retry')}</Text>
-                        </Pressable>
-                      ) : null}
+                      <Text style={styles.statusText}>{t('trustlines.add.refreshFailedNotice')}</Text>
                     </View>
                   ) : null}
                 </>
@@ -351,13 +342,6 @@ export function AddAssetSheet({
                 ) : failed && assets.length === 0 ? (
                   <View style={styles.status}>
                     <Text style={styles.statusText}>{t('trustlines.add.loadError')}</Text>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => setReloadKey(current => current + 1)}
-                      style={styles.chip}
-                    >
-                      <Text style={styles.chipText}>{t('trustlines.add.retry')}</Text>
-                    </Pressable>
                   </View>
                 ) : (
                   <Text style={styles.statusText}>

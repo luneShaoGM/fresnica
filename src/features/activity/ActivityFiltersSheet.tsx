@@ -34,15 +34,11 @@ export function ActivityFiltersSheet({
   assets,
   onClose,
   onApply,
-  onRefresh,
-  refreshDisabled = false,
 }: Readonly<{
   initial: ActivityDisplayFilters;
   assets: readonly string[];
   onClose: () => void;
   onApply: (filters: ActivityDisplayFilters) => void;
-  onRefresh: () => void;
-  refreshDisabled?: boolean;
 }>) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
@@ -226,13 +222,6 @@ export function ActivityFiltersSheet({
               })}
           </View>
         ) : null}
-        <NativeButton
-          label={t('activity.refresh')}
-          size="sm"
-          variant="secondary"
-          disabled={refreshDisabled}
-          onPress={onRefresh}
-        />
       </ScrollView>
       <View style={styles.sheetFooter}>
         <NativeButton label={t('activity.filters.apply')} onPress={() => onApply(draft)} />

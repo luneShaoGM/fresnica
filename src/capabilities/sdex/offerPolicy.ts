@@ -116,6 +116,7 @@ export function preflightOffer(
   operation: OfferOperation,
   ledger: StellarLedgerParameters,
   old?: Offer,
+  feeStroops = BigInt(ledger.baseFeeStroops),
 ) {
   if (old) {
     const released = offerLiabilities('sell', old.amount, old.price);
@@ -136,7 +137,7 @@ export function preflightOffer(
       }),
     };
   }
-  const freeNative = nativeAvailable(account, ledger, BigInt(ledger.baseFeeStroops));
+  const freeNative = nativeAvailable(account, ledger, feeStroops);
   if (stroops(operation.amount) === 0n) return;
   const liabilities = offerLiabilities(operation.type, operation.amount, operation.price);
   function fullAuthorization(asset: Asset) {

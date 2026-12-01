@@ -100,7 +100,6 @@ export function SendFlowScreen({
   const scanLive = useRef(false);
   const scanGeneration = useRef(0);
   const buildGeneration = useRef(0);
-  const renderedBuildGeneration = buildGeneration.current;
   const pickedRecipientAddress = useRef<string | undefined>(undefined);
   const passphraseInput = useRef<PassphraseInputHandle>(null);
   const capturedScanGeneration = scanGeneration.current;

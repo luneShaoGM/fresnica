@@ -79,6 +79,9 @@ it('exports only an explicit developer-mode session snapshot and gates disabled 
   } as unknown as NetworkSettings;
   const root = SessionLogsScreen({ source, settings, share, active: true, onBack: jest.fn() });
   expect(share).not.toHaveBeenCalled();
+  expect(root.props.action?.label).toBe('preferences.refresh');
+  root.props.action?.onPress();
+  expect(source.exportSession).toHaveBeenCalled();
   await find(root, 'preferences.export')?.();
   expect(share).toHaveBeenCalledWith('{safe-events}');
   mockCleanup?.();
@@ -93,6 +96,7 @@ it('exports only an explicit developer-mode session snapshot and gates disabled 
     onBack: jest.fn(),
   });
   expect(find(disabled, 'preferences.export')).toBeUndefined();
+  expect(disabled.props.action).toBeUndefined();
   mockCleanup?.();
 });
 

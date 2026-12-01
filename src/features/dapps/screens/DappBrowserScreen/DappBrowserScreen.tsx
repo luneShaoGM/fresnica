@@ -22,7 +22,7 @@ import type {
   DappAuthorizationIntent,
   DappAuthorizationSigner,
 } from '../../../../capabilities/dapp-interaction/dappAuthorizationSigner';
-import type { DappTransactionIntent } from '../../../../capabilities/dapp-interaction/dappTransactionIntent';
+import { dappTransactionReviewExpiryMs, type DappTransactionIntent } from '../../../../capabilities/dapp-interaction/dappTransactionIntent';
 import type { DappMessageSigner } from '../../../../capabilities/dapp-interaction/dappMessageSigner';
 import type { DappTransactionSigner } from '../../../../capabilities/dapp-interaction/dappTransactionSigner';
 import {
@@ -662,31 +662,28 @@ export function DappBrowserScreen({
       transactionTarget.current = undefined;
       const failed = current.session.finishSign({
         status: 'failed',
-        error: inspected.status === 'unsupported-signer' ? 'unsupported-signer' : 'invalid-transaction',
+        error:
+          inspected.status === 'unsupported-signer'
+            ? 'unsupported-signer'
+            : inspected.status === 'offer-preflight-failed'
+              ? 'offer-preflight-failed'
+              : 'invalid-transaction',
       });
       if (failed) reply(failed, target);
       return;
     }
     let reviewExpiresAt = target?.expiresAt;
-    if (
-      target &&
-      inspected.intent.operations.some(
-        operation => operation.type === 'soroban-transfer' || operation.type === 'soroban-supply-collateral',
-      )
-    ) {
-      const envelopeExpiry = Number(inspected.intent.timeBounds?.maxTime) * 1000;
-      if (Number.isSafeInteger(envelopeExpiry)) {
-        reviewExpiresAt = Math.min(envelopeExpiry, reviewExpiresAt ?? Infinity);
-        // The original native reply handle stays unchanged. Keep the shorter
-        // review budget even if the device wall clock moves backward.
-        transactionDeadline.current = Math.min(
-          transactionDeadline.current,
-          performance.now() + (reviewExpiresAt - Date.now()),
-        );
-        if (transactionExpired(target, reviewExpiresAt)) {
-          expireTransaction(target);
-          return;
-        }
+    const envelopeExpiry = dappTransactionReviewExpiryMs(inspected.intent);
+    if (target && envelopeExpiry !== undefined) {
+      reviewExpiresAt = Math.min(envelopeExpiry, reviewExpiresAt ?? Infinity);
+      // Keep the shorter review budget without changing the native reply handle.
+      transactionDeadline.current = Math.min(
+        transactionDeadline.current,
+        performance.now() + (reviewExpiresAt - Date.now()),
+      );
+      if (transactionExpired(target, reviewExpiresAt)) {
+        expireTransaction(target);
+        return;
       }
     }
     setPendingSign({
@@ -861,6 +858,7 @@ export function DappBrowserScreen({
         transactionXdrBase64: request.transactionXdrBase64,
         reviewedHash: request.intent.hash,
         reviewedMemoCheck: request.acknowledgedMemoCheck,
+        reviewedOffer: request.intent.reviewedOffer,
         isCurrent,
         appPassphrase,
       });
@@ -885,7 +883,12 @@ export function DappBrowserScreen({
           ? { status: 'signed', signedTransaction: signed.signedTransaction, signerAddress: signed.signerAddress }
           : {
               status: 'failed',
-              error: signed.status === 'unsupported-signer' ? 'unsupported-signer' : 'invalid-transaction',
+              error:
+                signed.status === 'unsupported-signer'
+                  ? 'unsupported-signer'
+                  : signed.status === 'offer-preflight-failed'
+                    ? 'offer-preflight-failed'
+                    : 'invalid-transaction',
             },
       );
       transactionTarget.current = undefined;

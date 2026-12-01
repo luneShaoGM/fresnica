@@ -19,6 +19,7 @@ import { ActivityAccountAvatar, ActivitySymbol } from './ActivityAvatar';
 import { TokenAssetIcon } from '../assets/TokenAssetIcon';
 import { NativeButton } from '@ui/components/NativeButton';
 import { NativeField } from '@ui/components/NativeField';
+import { RefreshAction } from '@ui/components/RefreshAction';
 
 import type { AccountRecord } from '@capabilities/account/types';
 import {
@@ -91,7 +92,7 @@ export function ActivityScreen({
   const [hideDust, setHideDust] = useState(true);
   const requestVersion = useRef(0);
   const hasHydrated = useRef(false);
-  const revalidating = useRef(false);
+  const headReadMode = useRef<ActivityLoadMode | undefined>(undefined);
   const currentState = useRef<ActivityState>(state);
   const backfill = useRef<{ version: number; stop: boolean } | undefined>(undefined);
   const continuation = useRef<HistoryWindow | undefined>(undefined);
@@ -139,14 +140,14 @@ export function ActivityScreen({
 
   const loadInitial = useCallback(
     (mode: ActivityLoadMode, beforeLoad?: () => Promise<unknown>) => {
-      if (mode === 'revalidate' && revalidating.current) {
+      if (mode === 'revalidate' && headReadMode.current) {
         queuedRevalidation.current = true;
         return;
       }
       if (backfill.current) backfill.current.stop = true;
       const version = requestVersion.current + 1;
       requestVersion.current = version;
-      revalidating.current = true;
+      headReadMode.current = mode;
       setHeadReadPending(mode !== 'revalidate');
 
       const snapshot = mode === 'hydrate' ? readHistoryCacheSnapshotBestEffort(dependencies, account) : undefined;
@@ -174,12 +175,13 @@ export function ActivityScreen({
         : Promise.resolve();
 
       void before
-        .then(() => loadHistoryHead(dependencies, account, cached, () => requestVersion.current === version))
+        .then(() => {
+          if (requestVersion.current !== version) return;
+          return loadHistoryHead(dependencies, account, cached, () => requestVersion.current === version);
+        })
         .then(window => {
+          if (!window || requestVersion.current !== version) return;
           const page = window.page;
-          if (requestVersion.current !== version) {
-            return;
-          }
 
           switch (page.status) {
             case 'inactive':
@@ -326,7 +328,7 @@ export function ActivityScreen({
         })
         .finally(() => {
           if (requestVersion.current === version) {
-            revalidating.current = false;
+            headReadMode.current = undefined;
             setHeadReadPending(false);
             if (queuedRevalidation.current && activeRef.current) {
               queuedRevalidation.current = false;
@@ -340,10 +342,12 @@ export function ActivityScreen({
 
   useEffect(() => {
     if (!active) return;
+    activeRef.current = true;
     return () => {
+      activeRef.current = false;
       if (backfill.current) backfill.current.stop = true;
       requestVersion.current += 1;
-      revalidating.current = false;
+      headReadMode.current = undefined;
       queuedRevalidation.current = false;
     };
   }, [active, loadInitial]);
@@ -358,7 +362,7 @@ export function ActivityScreen({
   const loadMore = useCallback(() => {
     if (backfill.current) return;
     if (
-      revalidating.current ||
+      headReadMode.current ||
       state.kind !== 'ready' ||
       state.source !== 'online' ||
       state.stale ||
@@ -462,7 +466,12 @@ export function ActivityScreen({
     [locale, timeZone],
   );
 
-  const refreshing = state.kind === 'ready' && state.refreshing;
+  const refreshing = headReadMode.current === 'refresh';
+  const manualRefresh = () => {
+    if (!activeRef.current || state.kind === 'loading') return;
+    if (headReadMode.current && headReadMode.current !== 'revalidate') return;
+    loadInitial('refresh', onManualRefresh);
+  };
 
   const contentProps = {
     now: calendarNow,
@@ -474,7 +483,6 @@ export function ActivityScreen({
     onLoadMore: loadMore,
     headReadPending,
     onOpenOperation,
-    onRetry: () => loadInitial('refresh', onManualRefresh),
     state,
     styles,
     t,
@@ -490,6 +498,12 @@ export function ActivityScreen({
             {account.label || shortAddress(account.address)}
           </Text>
         </View>
+        <RefreshAction
+          label={t('activity.refresh')}
+          onPress={manualRefresh}
+          busy={headReadPending || refreshing}
+          disabled={!active || state.kind === 'loading'}
+        />
         <Pressable
           accessibilityLabel={t('activity.filters.title')}
           accessibilityRole="button"
@@ -529,9 +543,7 @@ export function ActivityScreen({
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={() => {
-              if (!headReadPending && state.kind !== 'loading') loadInitial('refresh', onManualRefresh);
-            }}
+            onRefresh={manualRefresh}
             tintColor={theme.colors.actionPrimaryPressed}
           />
         }
@@ -675,7 +687,6 @@ export function ActivityScreen({
         <ActivityFiltersSheet
           initial={{ type: filter, showHidden, showFailed, hideDust, hiddenAssets, quantity: quantityFilter }}
           assets={selectableAssets}
-          refreshDisabled={headReadPending || state.kind === 'loading' || refreshing}
           onClose={() => setFiltersOpen(false)}
           onApply={value => {
             setSearchText('');
@@ -686,10 +697,6 @@ export function ActivityScreen({
             setHiddenAssets(value.hiddenAssets);
             setQuantityFilter(value.quantity);
             setFiltersOpen(false);
-          }}
-          onRefresh={() => {
-            setFiltersOpen(false);
-            loadInitial('refresh', onManualRefresh);
           }}
         />
       ) : null}
@@ -708,7 +715,6 @@ type ActivityContentProps = Readonly<{
   state: ActivityState;
   entries: readonly HistoryEntry[];
   identityNames?: ActivityIdentityNames;
-  onRetry: () => void;
   onLoadMore: () => void;
   headReadPending?: boolean;
   onOpenOperation: (operationId: string) => void;
@@ -727,7 +733,6 @@ export function ActivityContent({
   state,
   entries,
   identityNames,
-  onRetry,
   onLoadMore,
   headReadPending = false,
   onOpenOperation,
@@ -753,9 +758,7 @@ export function ActivityContent({
     case 'inactive':
       return (
         <StatePanel
-          action={t('activity.retry')}
           message={t('activity.state.inactiveMessage')}
-          onAction={onRetry}
           styles={styles}
           title={t('activity.state.inactiveTitle')}
           indicatorColor={indicatorColor}
@@ -773,35 +776,19 @@ export function ActivityContent({
     case 'offline-empty':
       return (
         <StatePanel
-          action={t('activity.retry')}
           message={t('activity.state.offlineEmptyMessage')}
-          onAction={onRetry}
           styles={styles}
           title={t('activity.state.offlineEmptyTitle')}
           indicatorColor={indicatorColor}
         />
       );
     case 'ready': {
-      const cacheStatus = state.stale ? (
-        <CacheStatus
-          dateFormatter={dateFormatter}
-          refreshing={state.refreshing}
-          refreshFailed={state.refreshFailed}
-          source={state.source}
-          styles={styles}
-          t={t}
-          timeFormatter={timeFormatter}
-          updatedAt={state.lastSuccessfulHorizonUpdateAt}
-        />
-      ) : null;
-      const refreshFailure = state.refreshFailed ? (
-        <>
-          <Text style={styles.loadMoreError}>
-            {state.stale ? t('activity.cache.refreshFailed') : t('activity.state.errorMessage')}
-          </Text>
-          <NativeButton label={t('activity.retry')} onPress={onRetry} size="sm" variant="secondary" />
-        </>
-      ) : null;
+      const freshnessNotice = state.refreshFailed
+        ? t('activity.refreshNotice.failed')
+        : state.stale && !state.refreshing
+          ? t('activity.refreshNotice.stale')
+          : undefined;
+      const cacheStatus = freshnessNotice ? <Text style={styles.loadMoreError}>{freshnessNotice}</Text> : null;
 
       const paginationDisabled = headReadPending || state.loadingMore || state.refreshing || state.stale;
       const loadMoreAction =
@@ -837,7 +824,6 @@ export function ActivityContent({
         return (
           <>
             {cacheStatus}
-            {refreshFailure}
             <StatePanel
               message={t('activity.state.emptyMessage')}
               styles={styles}
@@ -852,7 +838,6 @@ export function ActivityContent({
         return (
           <>
             {cacheStatus}
-            {refreshFailure}
             <StatePanel
               message={t('activity.state.noMatchMessage')}
               styles={styles}
@@ -870,7 +855,6 @@ export function ActivityContent({
       return (
         <>
           {cacheStatus}
-          {refreshFailure}
           {listChrome !== 'header'
             ? renderEntries(
                 entries,
@@ -893,48 +877,6 @@ export function ActivityContent({
       );
     }
   }
-}
-
-function CacheStatus({
-  source,
-  refreshing,
-  refreshFailed,
-  updatedAt,
-  dateFormatter,
-  timeFormatter,
-  t,
-  styles,
-}: Readonly<{
-  source: ActivityReadyState['source'];
-  refreshing: boolean;
-  refreshFailed: boolean;
-  updatedAt?: Date;
-  dateFormatter: Intl.DateTimeFormat;
-  timeFormatter: Intl.DateTimeFormat;
-  t: Translate;
-  styles: Styles;
-}>) {
-  const title = source === 'cache' ? t('activity.cache.cachedTitle') : t('activity.cache.staleTitle');
-  const message = refreshing
-    ? t('activity.cache.revalidating')
-    : refreshFailed
-      ? t('activity.cache.degraded')
-      : t('activity.cache.staleMessage');
-  const lastUpdated =
-    updatedAt === undefined
-      ? undefined
-      : t('activity.cache.lastUpdated', {
-          time: `${dateFormatter.format(updatedAt)} ${timeFormatter.format(updatedAt)}`,
-        });
-  const accessibilityLabel = [title, message, lastUpdated].filter(Boolean).join('. ');
-
-  return (
-    <View accessible accessibilityLabel={accessibilityLabel} style={styles.cacheStatus}>
-      <Text style={styles.cacheStatusTitle}>{title}</Text>
-      <Text style={styles.cacheStatusMessage}>{message}</Text>
-      {lastUpdated ? <Text style={styles.cacheStatusTimestamp}>{lastUpdated}</Text> : null}
-    </View>
-  );
 }
 
 function renderEntries(

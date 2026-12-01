@@ -15,6 +15,7 @@ import {
 } from '../trustlineProductFlow';
 import type { TrustlineReview } from '@capabilities/trustline/buildTrustlineReview';
 import { AddAssetSheet } from '../AddAssetSheet';
+import { RefreshAction } from '@ui/components/RefreshAction';
 import {
   PassphraseInput,
   createTransientPassphraseBuffer,
@@ -242,7 +243,7 @@ describe('asset sheet current balance integration', () => {
     });
     root = render(() => AssetDetailsSheet(props));
     expect(issued(root)).toBeUndefined();
-    button(root, 'trustlines.add.retry').props.onPress?.();
+    find(root, node => node.type === RefreshAction)?.props.onPress?.();
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
@@ -336,11 +337,11 @@ describe('asset sheet current balance integration', () => {
     let root = render(() => AddAssetSheet(props));
     effects();
     root = render(() => AddAssetSheet(props));
-    expect(hasText(root, 'trustlines.add.cacheRefreshing')).toBe(true);
+    expect(hasText(root, 'trustlines.add.cacheRefreshing')).toBe(false);
     expect(readCachedSource).toHaveBeenCalledWith('stellar-mainnet', 'lobstr');
     await settle();
     root = render(() => AddAssetSheet(props));
-    expect(hasText(root, 'trustlines.add.cacheRefreshFailed')).toBe(true);
+    expect(hasText(root, 'trustlines.add.refreshFailedNotice')).toBe(true);
     expect(
       find(
         root,
@@ -351,7 +352,7 @@ describe('asset sheet current balance integration', () => {
     button(root, 'trustlines.add.addAndSign').props.onPress?.();
     expect(onAddAndSign).toHaveBeenCalledWith(selected);
     expect(read).not.toHaveBeenCalled();
-    button(root, 'trustlines.add.retry').props.onPress?.();
+    find(root, node => node.type === RefreshAction)?.props.onPress?.();
     render(() => AddAssetSheet(props));
     effects();
     expect(loadSource).toHaveBeenLastCalledWith('stellar-mainnet', 'stellarexpert', expect.any(AbortSignal), true);
@@ -378,7 +379,7 @@ describe('asset sheet current balance integration', () => {
     effects();
     await settle();
     const root = render(() => AddAssetSheet(props));
-    expect(hasText(root, 'trustlines.add.partialSourcesFailed')).toBe(true);
+    expect(hasText(root, 'trustlines.add.refreshFailedNotice')).toBe(true);
     expect(hasText(root, 'trustlines.add.cachedList')).toBe(false);
     expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(false);
     expect(loadSource).toHaveBeenCalledTimes(3);
