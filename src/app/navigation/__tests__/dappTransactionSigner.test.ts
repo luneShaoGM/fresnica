@@ -1,3 +1,4 @@
+import type { Offer } from '../../../capabilities/markets/types';
 import { createNetworkAccountRepository } from '../../../capabilities/account/createNetworkAccountRepository';
 import { InMemoryAccountSignerRepository } from '../../../platform/persistence/memory/InMemoryAccountSignerRepository';
 import {
@@ -469,7 +470,7 @@ describe('dApp Classic order signing', () => {
     networkId: 'stellar-mainnet' | 'stellar-testnet',
     operations: Array<typeof buy>,
     fee = '100',
-    options: { missingLine?: boolean; issuerRequiresAuth?: boolean; balance?: string } = {},
+    options: { missingLine?: boolean; issuerRequiresAuth?: boolean; balance?: string; existingOffer?: Offer } = {},
   ) {
     const networkPassphrase = networkId === 'stellar-mainnet' ? Networks.PUBLIC : Networks.TESTNET;
     const builder = new TransactionBuilder(new Account(address, '7'), { fee, networkPassphrase });
@@ -486,6 +487,7 @@ describe('dApp Classic order signing', () => {
     let balance = options.balance ?? '100';
     let beforeLedger = () => {};
     let hasLine = !options.missingLine;
+    let existingOffer = options.existingOffer;
     let beforeIssuer: (() => Promise<void>) | undefined;
     const loadMemoAccount: LoadDappMemoAccount = async key => ({
       status: 'active',
@@ -496,7 +498,7 @@ describe('dApp Classic order signing', () => {
         numSponsored: 0,
         flags: { authRequired: key === destination && options.issuerRequiresAuth === true, authClawbackEnabled: false },
         balances: [
-          { kind: 'native', balance, sellingLiabilities: '0', buyingLiabilities: '0' },
+          { kind: 'native', balance, sellingLiabilities: existingOffer ? '2' : '0', buyingLiabilities: '0' },
           ...(key === address && hasLine
             ? [
                 {
@@ -506,7 +508,7 @@ describe('dApp Classic order signing', () => {
                   balance: '10',
                   limit: '100',
                   sellingLiabilities: '0',
-                  buyingLiabilities: '0',
+                  buyingLiabilities: existingOffer ? '1' : '0',
                   isAuthorized: true,
                   isAuthorizedToMaintainLiabilities: true,
                   isClawbackEnabled: false,
@@ -526,6 +528,10 @@ describe('dApp Classic order signing', () => {
         if (key === destination) await beforeIssuer?.();
         return loadMemoAccount(key);
       },
+      loadOwnedOffer: async () => {
+        if (!existingOffer) throw new Error('offer_not_found');
+        return existingOffer;
+      },
       loadLedgerParameters: async () => {
         beforeLedger();
         return { baseFeeStroops: 100, baseReserveStroops: 5_000_000 };
@@ -535,6 +541,9 @@ describe('dApp Classic order signing', () => {
       sign,
       input,
       signWithPassphrase,
+      setOffer: (offer: Offer | undefined) => {
+        existingOffer = offer;
+      },
       onLedger: (hook: () => void) => {
         beforeLedger = hook;
       },
@@ -597,7 +606,7 @@ describe('dApp Classic order signing', () => {
     });
   });
 
-  it('rejects mismatched or reversed trustline bundles and edits to existing offers', async () => {
+  it('rejects mismatched or reversed trustline bundles and a trustline plus edit', async () => {
     for (const operations of [
       [
         Operation.changeTrust({ asset: new Asset('USDC', StrKey.encodeEd25519PublicKey(new Uint8Array(32).fill(8))) }),
@@ -605,6 +614,7 @@ describe('dApp Classic order signing', () => {
       ],
       [buy, Operation.changeTrust({ asset })],
       [
+        Operation.changeTrust({ asset }),
         Operation.manageBuyOffer({
           selling: Asset.native(),
           buying: asset,
@@ -765,5 +775,86 @@ describe('dApp Classic order signing', () => {
     } finally {
       clock.mockRestore();
     }
+  });
+  const openOffer: Offer = {
+    id: '42',
+    seller: address,
+    selling: { kind: 'native' },
+    buying: { kind: 'credit', code: 'USDC', issuer: destination },
+    amount: '2.0000000',
+    price: { n: 1, d: 2 },
+  };
+  const update = Operation.manageBuyOffer({
+    selling: Asset.native(),
+    buying: asset,
+    buyAmount: '4',
+    price: { n: 5, d: 2 },
+    offerId: '42',
+  });
+  // FEX creates a zero-amount sell operation when cancelling an existing offer.
+  const cancel = Operation.manageSellOffer({
+    selling: Asset.native(),
+    buying: asset,
+    amount: '0',
+    price: { n: 1, d: 2 },
+    offerId: '42',
+  });
+
+  it.each([
+    ['update-offer', update],
+    ['cancel-offer', cancel],
+  ] as const)('reviews %s for the current owner and passes only the exact original XDR', async (type, operation) => {
+    const { sign, input, signWithPassphrase } = setup('stellar-mainnet', [operation], '100', {
+      existingOffer: openOffer,
+    });
+    const result = await sign({ ...input, phase: 'inspect' });
+    expect(result).toMatchObject({
+      status: 'ready',
+      intent: { reviewedOffer: openOffer, operations: [{ type, offerId: '42' }] },
+    });
+    if (result.status !== 'ready') throw new Error('missing review');
+    await expect(
+      sign({
+        ...input,
+        phase: 'sign',
+        reviewedHash: result.intent.hash,
+        reviewedOffer: result.intent.reviewedOffer,
+        isCurrent: () => true,
+        appPassphrase: 'test',
+      }),
+    ).resolves.toMatchObject({ status: 'signed' });
+    expect(signWithPassphrase).toHaveBeenCalledWith(
+      expect.objectContaining({ transactionXdrBase64: input.transactionXdrBase64 }),
+    );
+  });
+
+  it('rejects wrong-owner and wrong-pair offers at review and stale or absent orders at signing', async () => {
+    const { sign, input, signWithPassphrase, setOffer } = setup('stellar-testnet', [update], '100', {
+      existingOffer: openOffer,
+    });
+    for (const changed of [
+      { ...openOffer, seller: destination },
+      { ...openOffer, buying: { kind: 'credit' as const, code: 'USDT', issuer: destination } },
+    ]) {
+      setOffer(changed);
+      await expect(sign({ ...input, phase: 'inspect' })).resolves.toEqual({ status: 'offer-preflight-failed' });
+    }
+    setOffer(openOffer);
+    const result = await sign({ ...input, phase: 'inspect' });
+    if (result.status !== 'ready') throw new Error('missing review');
+    for (const changed of [{ ...openOffer, amount: '1' }, undefined]) {
+      setOffer(changed);
+      await expect(
+        sign({
+          ...input,
+          phase: 'sign',
+          reviewedHash: result.intent.hash,
+          reviewedOffer: result.intent.reviewedOffer,
+          isCurrent: () => true,
+          appPassphrase: 'test',
+        }),
+      ).resolves.toEqual({ status: 'offer-preflight-failed' });
+    }
+    expect(signWithPassphrase).not.toHaveBeenCalled();
   });
 });

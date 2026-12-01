@@ -1,3 +1,5 @@
+import type { Offer } from '../markets/types';
+
 export type DappPaymentIntent = Readonly<{
   type: 'payment';
   source: string;
@@ -29,7 +31,8 @@ export type DappPathPaymentIntent = Readonly<{
 }>;
 
 export type DappOfferIntent = Readonly<{
-  type: 'create-offer';
+  type: 'create-offer' | 'update-offer' | 'cancel-offer';
+  offerId?: string;
   side: 'buy' | 'sell';
   buying: DappPathAsset;
   selling: DappPathAsset;
@@ -57,12 +60,17 @@ export type DappTransactionIntent = Readonly<{
   fee: string;
   memo: string | null;
   memoCheck?: DappMemoCheck;
+  reviewedOffer?: Offer;
   timeBounds?: Readonly<{ minTime: string; maxTime: string }>;
   operations: readonly DappOperationIntent[];
 }>;
 
+export function isDappOfferIntent(op: DappOperationIntent): op is DappOfferIntent {
+  return op.type === 'create-offer' || op.type === 'update-offer' || op.type === 'cancel-offer';
+}
+
 export function dappTransactionReviewExpiryMs(intent: DappTransactionIntent): number | undefined {
-  if (!intent.operations.some(op => op.type === 'create-offer' || 'contract' in op)) return undefined;
+  if (!intent.operations.some(op => isDappOfferIntent(op) || 'contract' in op)) return undefined;
   const maxTime = Number(intent.timeBounds?.maxTime);
   const deadline = maxTime * 1000;
   // Stellar uses zero for no upper bound. Values outside the safe millisecond

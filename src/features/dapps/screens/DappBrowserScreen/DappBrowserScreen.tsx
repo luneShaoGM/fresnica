@@ -858,6 +858,7 @@ export function DappBrowserScreen({
         transactionXdrBase64: request.transactionXdrBase64,
         reviewedHash: request.intent.hash,
         reviewedMemoCheck: request.acknowledgedMemoCheck,
+        reviewedOffer: request.intent.reviewedOffer,
         isCurrent,
         appPassphrase,
       });
