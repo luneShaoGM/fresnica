@@ -67,7 +67,7 @@ class SecureAssetFetchModule(context: ReactApplicationContext) : ReactContextBas
     val invalid = when {
       retired -> CANCELLED
       url == null -> BLOCKED
-      kind != "icon" && kind != "avatar" && kind != "text" -> INVALID
+      kind != "icon" && kind != "avatar" && kind != "text" && kind != "dapp-icon" -> INVALID
       !requestId.matches(Regex("[A-Za-z0-9-]{1,48}")) -> INVALID
       else -> null
     }
@@ -92,10 +92,10 @@ class SecureAssetFetchModule(context: ReactApplicationContext) : ReactContextBas
       request.deadline = watchdog.schedule({ abort(requestId, TRANSIENT, request) }, 8, TimeUnit.SECONDS)
       request.future = executor.submit {
         try {
-          val bytes = fetchBounded(url, kind, request)
+          val (bytes, svg) = fetchBounded(url, kind, request)
           if (request.cancelled.get()) throw PublicAssetDownloadFailure(CANCELLED)
           val result = Arguments.createMap()
-          if (kind != "text") {
+          if (kind != "text" && !svg) {
             val mime = PublicAssetValidation.checkedImageMime(bytes) ?: throw PublicAssetDownloadFailure(INVALID)
             result.putString("mimeType", mime)
             result.putString("base64", Base64.encodeToString(bytes, Base64.NO_WRAP))
@@ -105,6 +105,7 @@ class SecureAssetFetchModule(context: ReactApplicationContext) : ReactContextBas
               .onUnmappableCharacter(CodingErrorAction.REPORT)
               .decode(ByteBuffer.wrap(bytes)).toString()
             result.putString("text", text)
+            if (svg) result.putString("mimeType", "image/svg+xml")
           }
           if (requests.remove(requestId, request)) request.promise.resolve(result)
         } catch (error: Exception) {
@@ -298,11 +299,15 @@ class SecureAssetFetchModule(context: ReactApplicationContext) : ReactContextBas
     super.invalidate()
   }
 
-  private fun fetchBounded(url: URL, kind: String, request: Request): ByteArray {
-    val limit = when (kind) { "icon" -> 65_536; "avatar" -> 262_144; else -> 524_288 }
+  private fun fetchBounded(url: URL, kind: String, request: Request): Pair<ByteArray, Boolean> {
+    val limit = when (kind) { "icon", "dapp-icon" -> 65_536; "avatar" -> 262_144; else -> 524_288 }
     val call = http.newCall(HttpRequest.Builder()
       .url(url)
-      .header("Accept", if (kind != "text") "image/png,image/jpeg" else "application/json,text/plain")
+      .header("Accept", when (kind) {
+        "text" -> "application/json,text/plain"
+        "dapp-icon" -> "image/svg+xml,image/png,image/jpeg"
+        else -> "image/png,image/jpeg"
+      })
       .header("Accept-Encoding", "identity")
       .get()
       .build())
@@ -331,7 +336,9 @@ class SecureAssetFetchModule(context: ReactApplicationContext) : ReactContextBas
         }
       }
       if (request.cancelled.get()) throw PublicAssetDownloadFailure(CANCELLED)
-      out.toByteArray()
+      val svg = kind == "dapp-icon" && response.header("Content-Type")
+        ?.substringBefore(';')?.trim()?.equals("image/svg+xml", ignoreCase = true) == true
+      Pair(out.toByteArray(), svg)
     }
   }
 

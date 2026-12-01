@@ -558,3 +558,38 @@ describe('network-scoped dApp icon bytes', () => {
     service.close();
   });
 });
+
+it('uses the vector-aware transport only for directory logos and keeps normalized vectors out of raster disk storage', async () => {
+  const svg = 'data:image/svg+xml,<svg viewBox="0 0 32 32"><path d="M 0 0 L 1 1"/></svg>';
+  const diskCache = {
+    read: jest.fn(),
+    write: jest.fn(),
+    remove: jest.fn(),
+    setEnabled: jest.fn(),
+    close: jest.fn(),
+  };
+  const transport: SafePublicTransport = {
+    available: true,
+    readText: jest.fn(),
+    readIcon: jest.fn(),
+    readDappIcon: jest.fn(async () => ({ mimeType: 'image/svg+xml' as const, dataUri: svg })),
+    close: jest.fn(),
+  };
+  const media = createFchainDappPublicMedia({
+    networkId: 'stellar-mainnet',
+    cache: memoryCache().cache,
+    transport,
+    diskCache,
+  });
+  const signal = new AbortController().signal;
+  await expect(media.loadIcon(sample, signal)).resolves.toBe(svg);
+  expect(media.readIcon(sample)).toBe(svg);
+  expect(transport.readDappIcon).toHaveBeenCalledTimes(1);
+  expect(transport.readIcon).not.toHaveBeenCalled();
+  expect(diskCache.write).not.toHaveBeenCalled();
+  media.setIconsEnabled(false);
+  expect(media.readIcon(sample)).toBeUndefined();
+  await expect(media.loadIcon(sample, signal)).resolves.toBeUndefined();
+  expect(transport.readDappIcon).toHaveBeenCalledTimes(1);
+  media.close();
+});

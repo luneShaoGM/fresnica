@@ -1,6 +1,9 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { Image, Text, View, type ImageStyle, type ViewStyle, type TextStyle } from 'react-native';
 
+import { SvgXml } from 'react-native-svg';
+
+import { svgIconPrefix } from '@capabilities/dapp-catalog/validateDappSvg';
 import type { DappCatalogEntry } from '@capabilities/dapp-catalog/catalog';
 import type { DappPublicMediaPort, PublicDappIconState } from '@capabilities/dapp-catalog/dappPublicMedia';
 
@@ -36,6 +39,18 @@ export function DappCatalogIcon({
   const [failed, setFailed] = useState<{ appId: string; uri: string }>();
   const candidate = state.enabled ? media?.readIcon(entry) : undefined;
   const uri = failed?.appId === entry.id && failed.uri === candidate ? undefined : candidate;
+  if (uri?.startsWith(svgIconPrefix)) {
+    return (
+      <View style={styles.appIcon} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <SvgXml
+          xml={uri.slice(svgIconPrefix.length)}
+          width="100%"
+          height="100%"
+          onError={() => setFailed({ appId: entry.id, uri })}
+        />
+      </View>
+    );
+  }
   if (uri?.startsWith('data:image/png;base64,') || uri?.startsWith('data:image/jpeg;base64,')) {
     return (
       <Image

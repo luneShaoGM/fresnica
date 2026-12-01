@@ -36,7 +36,7 @@ final class SecureAssetFetch: NSObject {
     rejecter reject: @escaping RCTPromiseRejectBlock
   ) {
     guard !retired,
-      kind == "icon" || kind == "avatar" || kind == "text",
+      kind == "icon" || kind == "avatar" || kind == "text" || kind == "dapp-icon",
       requestId.range(of: "^[A-Za-z0-9-]{1,48}$", options: .regularExpression) != nil,
       active[requestId] == nil,
       let url = PublicAssetValidation.safeURL(rawURL)
@@ -252,6 +252,7 @@ private final class SecureAssetFetchRequest {
   private var deadline: DispatchSourceTimer?
   private var finished = false
   private var hasHeaders = false
+  private var svg = false
   private var framing: BodyFraming = .untilClose
   private var pending = Data()
   private var bytes = Data()
@@ -260,7 +261,7 @@ private final class SecureAssetFetchRequest {
   init(url: URL, kind: String, onFinished: @escaping (Result<[String: String], Error>) -> Void) {
     self.url = url
     self.kind = kind
-    self.limit = kind == "icon" ? 65_536 : kind == "avatar" ? 262_144 : 524_288
+    self.limit = (kind == "icon" || kind == "dapp-icon") ? 65_536 : kind == "avatar" ? 262_144 : 524_288
     self.onFinished = onFinished
   }
 
@@ -333,7 +334,8 @@ private final class SecureAssetFetchRequest {
     else { fail(); return }
     let path = (components.percentEncodedPath.isEmpty ? "/" : components.percentEncodedPath) +
       (components.percentEncodedQuery.map { "?" + $0 } ?? "")
-    let accept = kind != "text" ? "image/png,image/jpeg" : "application/json,text/plain"
+    let accept = kind == "text" ? "application/json,text/plain" :
+      kind == "dapp-icon" ? "image/svg+xml,image/png,image/jpeg" : "image/png,image/jpeg"
     let request = "GET \(path) HTTP/1.1\r\nHost: \(hostname)\r\n" +
       "Accept: \(accept)\r\nAccept-Encoding: identity\r\n" +
       "Connection: close\r\n\r\n"
@@ -420,6 +422,8 @@ private final class SecureAssetFetchRequest {
       else { return false }
       framing = .length(size)
     }
+    svg = kind == "dapp-icon" && headers["content-type"]?.components(separatedBy: ";").first?
+      .trimmingCharacters(in: .whitespaces).lowercased() == "image/svg+xml"
     hasHeaders = true
     return true
   }
@@ -473,9 +477,9 @@ private final class SecureAssetFetchRequest {
   }
 
   private func completeBody() {
-    if kind == "text" {
+    if kind == "text" || svg {
       guard let text = String(data: bytes, encoding: .utf8) else { fail(); return }
-      finish(.success(["text": text]))
+      finish(.success(svg ? ["text": text, "mimeType": "image/svg+xml"] : ["text": text]))
       return
     }
     guard let mimeType = PublicAssetValidation.imageMime(bytes) else { fail(); return }

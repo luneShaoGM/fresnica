@@ -15,8 +15,11 @@ import type { DappCatalogEntry } from '../../capabilities/dapp-catalog/catalog';
 import type { DappPublicMediaPort, PublicDappIconState } from '../../capabilities/dapp-catalog/dappPublicMedia';
 import { safePublicHttpsUrl } from '../../capabilities/assets/safePublicHttpsUrl';
 import { normalizeUntrustedDappUrl } from '../../capabilities/dapp-interaction/externalDappUrl';
-import { publicAssetFailure, type SafePublicTransport } from '../assets/NativeSafePublicTransport';
-import type { CachedTokenIcon, TokenIconDiskCache } from '../assets/NativeTokenIconCache';
+import { svgIconPrefix } from '../../capabilities/dapp-catalog/validateDappSvg';
+import { publicAssetFailure, type SafeDappIcon, type SafePublicTransport } from '../assets/NativeSafePublicTransport';
+import type { TokenIconDiskCache } from '../assets/NativeTokenIconCache';
+
+type CachedDappIcon = SafeDappIcon & Readonly<{ sourceUrl: string; savedAtUnixMs: number }>;
 
 const DETAIL_BASE_URL = 'https://dapp.fchain.io/v1/dapps/';
 const MAX_MEMORY_ICONS = 24;
@@ -101,7 +104,7 @@ export function createFchainDappPublicMedia(
   const detailRequests = new Map<string, number>();
   const detailControllers = new Set<AbortController>();
   const iconLoads = new Map<string, IconLoad>();
-  const images = new Map<string, CachedTokenIcon>();
+  const images = new Map<string, CachedDappIcon>();
   let consent = input.initialEnabled !== false;
   let iconReadable = true;
   input.diskCache?.setEnabled(consent);
@@ -165,11 +168,11 @@ export function createFchainDappPublicMedia(
     );
   }
 
-  function matching(entry: DappCatalogEntry, image: CachedTokenIcon | undefined): image is CachedTokenIcon {
+  function matching(entry: DappCatalogEntry, image: CachedDappIcon | undefined): image is CachedDappIcon {
     return !!image && image.savedAtUnixMs <= now() && candidates(entry).includes(image.sourceUrl);
   }
 
-  function remember(key: string, image: CachedTokenIcon) {
+  function remember(key: string, image: CachedDappIcon) {
     images.delete(key);
     images.set(key, image);
     while (images.size > MAX_MEMORY_ICONS) images.delete(images.keys().next().value as string);
@@ -189,7 +192,7 @@ export function createFchainDappPublicMedia(
     const diskKey = JSON.stringify([input.networkId, key]);
     const current = () => !closed && state.enabled && !signal.aborted;
     const readable = () => current() && online && iconReadable;
-    const fresh = (image: CachedTokenIcon) => now() - image.savedAtUnixMs < DAPP_ICON_WINNER_TTL_MS;
+    const fresh = (image: CachedDappIcon) => now() - image.savedAtUnixMs < DAPP_ICON_WINNER_TTL_MS;
     let fallback = images.get(key);
     if (!matching(entry, fallback)) fallback = undefined;
     if (fallback && fresh(fallback)) return fallback.dataUri;
@@ -218,9 +221,10 @@ export function createFchainDappPublicMedia(
       if (!readable()) return;
       if ((failures[url] ?? 0) > now()) continue;
       try {
-        const image = await input.transport.readIcon(url, signal);
+        const image = await (input.transport.readDappIcon?.(url, signal) ?? input.transport.readIcon(url, signal));
         if (!readable() || !candidates(entry).includes(url)) return;
-        if (!image.dataUri.startsWith('data:' + image.mimeType + ';base64,')) continue;
+        const prefix = image.mimeType === 'image/svg+xml' ? svgIconPrefix : 'data:' + image.mimeType + ';base64,';
+        if (!image.dataUri.startsWith(prefix)) continue;
         const savedAtUnixMs = Math.floor(now());
         const stored = { ...image, sourceUrl: url, savedAtUnixMs };
         remember(key, stored);
@@ -239,7 +243,8 @@ export function createFchainDappPublicMedia(
             },
           };
         });
-        if (current()) {
+        // The disk cache only accepts native-validated raster images.
+        if (current() && image.mimeType !== 'image/svg+xml') {
           try {
             await input.diskCache?.write(diskKey, url, image);
           } catch {
