@@ -245,7 +245,7 @@ describe('S11 Claimable final review and captured route lifetime', () => {
     if (!React.isValidElement<React.ComponentProps<typeof CenteredPageHeader>>(header)) {
       throw new Error('Missing claim review header');
     }
-    header.props.onBack();
+    header.props.onBack?.();
     (slide!.props as { onComplete: () => void }).onComplete();
     expect(submitClaimableReview).not.toHaveBeenCalled();
   });

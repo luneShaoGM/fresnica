@@ -7,6 +7,7 @@ import {
   type RecoveryManagementDependencies,
 } from '@capabilities/application-security/recoveryManagement';
 import { Button, Screen } from '@ui/components';
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { PassphraseInput, type PassphraseInputHandle } from '@ui/components/PassphraseInput';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../../locale';
@@ -86,10 +87,8 @@ export function ChangePassphraseScreen({
   };
   return (
     <Screen>
+      <CenteredPageHeader title={t('recovery.change')} backLabel={t('common.back')} onBack={() => { clear(); onBack(); }} />
       <View style={styles.content}>
-        <Text accessibilityRole="header" style={styles.title}>
-          {t('recovery.change')}
-        </Text>
         <Text style={styles.body}>{t('recovery.changeNote')}</Text>
         {[
           { ref: current, label: 'recovery.current' },

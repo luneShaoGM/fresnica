@@ -3,7 +3,6 @@ import { Pressable, ScrollView } from 'react-native';
 
 import { Screen } from '@ui/components';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
-import { NativeButton } from '@ui/components/NativeButton';
 
 import { createLocalization } from '../../../locale/localization';
 import { LanguageSettingsScreen } from '../LanguageSettingsScreen';
@@ -33,6 +32,7 @@ jest.mock('../../../locale', () => {
 type NodeProps = Readonly<{
   children?: React.ReactNode;
   label?: string;
+  accessibilityLabel?: string;
   variant?: string;
   size?: string;
   onPress?: () => void;
@@ -69,15 +69,13 @@ describe('Language Settings native Back control', () => {
     mockSetLocale.mockReset();
   });
 
-  it('exposes a localized quiet button with the original Back callback', () => {
+  it('exposes a localized Back control with the original callback', () => {
     const onBack = jest.fn();
     const root = LanguageSettingsScreen({ onBack });
-    const [button] = findAll(root, element => element.type === NativeButton);
+    const [button] = findAll(root, element => element.type === Pressable && element.props.accessibilityLabel === 'Back');
 
     expect(button?.props).toMatchObject({
-      label: createLocalization('en').t('common.back'),
-      variant: 'quiet',
-      size: 'sm',
+      accessibilityLabel: createLocalization('en').t('common.back'),
     });
     button?.props.onPress?.();
     expect(onBack).toHaveBeenCalledTimes(1);
@@ -92,7 +90,7 @@ describe('Language Settings native Back control', () => {
   it('keeps the complete locale list, selected item, and same preference update callback', () => {
     const onBack = jest.fn();
     const root = LanguageSettingsScreen({ onBack });
-    const rows = findAll(root, element => element.type === Pressable);
+    const rows = findAll(root, element => element.type === Pressable && element.props.accessibilityState?.selected !== undefined);
     const locales = createLocalization('en').locales;
     const sortedLocales = [...locales].sort((left, right) => left.englishName.localeCompare(right.englishName));
 
@@ -114,14 +112,14 @@ describe('Language Settings native Back control', () => {
     for (const locale of ['zh', 'zh-TW']) {
       mockLocale = locale;
       const root = LanguageSettingsScreen({ onBack: jest.fn() });
-      const button = findAll(root, element => element.type === NativeButton)[0];
-      const rows = findAll(root, element => element.type === Pressable);
+      const button = findAll(root, element => element.type === Pressable && element.props.accessibilityLabel === createLocalization(locale).t('common.back'))[0];
+      const rows = findAll(root, element => element.type === Pressable && element.props.accessibilityState?.selected !== undefined);
       const sortedLocales = [...createLocalization(locale).locales].sort((a, b) =>
         a.englishName.localeCompare(b.englishName),
       );
       const selected = rows[sortedLocales.findIndex(option => option.code === locale)];
 
-      expect(button?.props.label).toBe(createLocalization(locale).t('common.back'));
+      expect(button?.props.accessibilityLabel).toBe(createLocalization(locale).t('common.back'));
       expect(selected?.props.accessibilityState?.selected).toBe(true);
     }
     expect(mockSetLocale).not.toHaveBeenCalled();

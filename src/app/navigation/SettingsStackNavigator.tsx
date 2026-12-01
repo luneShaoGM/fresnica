@@ -9,6 +9,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import { moveAccount, orderAccounts } from '@capabilities/account/accountOrder';
+import { recoverySigners } from '@capabilities/application-security/recoveryManagement';
 import { setAccountHidden } from '@capabilities/account/accountVisibility';
 import { deleteLocalAccount } from '@capabilities/account/deleteLocalAccount';
 import { renameAccount } from '@capabilities/account/renameAccount';
@@ -103,7 +104,6 @@ export function SettingsStackNavigator({
             settings={services.networkSettings}
             onBack={() => navigation.goBack()}
             onOpenNetwork={() => navigation.navigate('network-settings')}
-            onOpenAbout={() => navigation.navigate('about')}
             onOpenLogs={() => navigation.navigate('session-logs')}
           />
         )}
@@ -147,7 +147,7 @@ export function SettingsStackNavigator({
               account={account}
               copyPublicText={services.copyPublicText}
               canHide={account.hidden || visibleAccountCount > 1}
-              onOpenRecovery={services.recoveryManagement ? () => navigation.navigate('recovery-material', { accountId: account.id }) : undefined}
+              onOpenRecovery={services.recoveryManagement && recoverySigners(services.recoveryManagement.repository, account.id).length > 0 ? () => navigation.navigate('recovery-material', { accountId: account.id }) : undefined}
               onBack={() => navigation.goBack()}
               onRename={label => {
                 renameAccount(services.accountManagement, account.id, label);
@@ -186,10 +186,20 @@ export function SettingsStackNavigator({
         )}
       </Stack.Screen>
       <Stack.Screen name="security-settings">
-        {({ navigation }) => <SecuritySettingsRoute settings={services.securitySettings} networkSettings={services.networkSettings} onClose={() => navigation.goBack()} accounts={accounts} onChangePassphrase={services.recoveryManagement ? () => navigation.navigate('change-passphrase') : undefined} onOpenRecovery={services.recoveryManagement ? accountId => navigation.navigate('recovery-material', { accountId }) : undefined} />}
+        {({ navigation }) => <SecuritySettingsRoute settings={services.securitySettings} networkSettings={services.networkSettings} onClose={() => navigation.goBack()} onChangePassphrase={services.recoveryManagement ? () => navigation.navigate('change-passphrase') : undefined} />}
       </Stack.Screen>
       <Stack.Screen name="recovery-material">
-        {({ navigation, route }) => services.recoveryManagement ? <RecoveryMaterialRoute dependencies={services.recoveryManagement} accountId={route.params.accountId} onBack={() => navigation.goBack()} /> : null}
+        {({ navigation, route }) => {
+          const account = requireAccount(accounts, route.params.accountId);
+          return services.recoveryManagement ? (
+            <RecoveryMaterialRoute
+              dependencies={services.recoveryManagement}
+              accountId={account.id}
+              accountIdentity={`${account.label ? `${account.label}\n` : ''}${account.address}`}
+              onBack={() => navigation.goBack()}
+            />
+          ) : null;
+        }}
       </Stack.Screen>
       <Stack.Screen name="change-passphrase">
         {({ navigation }) => services.recoveryManagement ? <ChangePassphraseRoute dependencies={services.recoveryManagement} onBack={() => navigation.goBack()} onChanged={() => { navigation.popToTop(); services.applicationSession?.lock(); onAccountsChanged(); }} /> : null}

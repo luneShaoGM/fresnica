@@ -1,10 +1,10 @@
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import type { RequestPaymentIntent } from '../../capabilities/request/requestUri';
 import { useLocalization } from '../../locale';
 import { Screen } from '../../ui/components';
-import { NativeButton } from '@ui/components/NativeButton';
 import { useThemedStyles } from '../../ui/theme';
 import { maskRequestIssuer } from './RequestFormScreen';
 import { createRequestIngressStyles } from './ingressStyles';
@@ -28,12 +28,8 @@ export function RequestDeepLinkScreen({ state, onClose, onContinue }: Props) {
 
   return (
     <Screen scrollable={false} contentInset="none">
-      <View style={styles.deepLinkHeader}>
-        <View style={styles.deepLinkHeaderSide}>
-          <NativeButton label={t('request.deepLink.close')} onPress={onClose} size="sm" variant="quiet" />
-        </View>
-        <Text style={styles.title}>{t('request.deepLink.title')}</Text>
-      </View>
+      <CenteredPageHeader title={t('request.deepLink.title')} backLabel={t('request.deepLink.close')} onBack={onClose} close />
+
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {state.kind === 'ready' ? (
           <ReadyCard intent={state.intent} onContinue={onContinue} />

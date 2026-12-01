@@ -89,7 +89,7 @@ describe('S17 Connected dApps Settings UI', () => {
     const [header] = find(view, node => node.type === CenteredPageHeader);
     expect(header?.props).toMatchObject({ title: 'dapps.connected.title', backLabel: 'common.back', onBack });
     expect(onBack).not.toHaveBeenCalled();
-    if (React.isValidElement<React.ComponentProps<typeof CenteredPageHeader>>(header)) header.props.onBack();
+    if (React.isValidElement<React.ComponentProps<typeof CenteredPageHeader>>(header)) header.props.onBack?.();
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 

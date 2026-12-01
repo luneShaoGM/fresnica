@@ -305,7 +305,7 @@ function homeFrame(current: ReturnType<typeof setup>, revision = 0) {
         node.type === BalanceFreshnessNotice &&
         BalanceFreshnessNotice(node.props as React.ComponentProps<typeof BalanceFreshnessNotice>) !== null,
     ),
-    sendEnabled: elements(root).find(node => node.props.label === 'Send')?.props.enabled,
+    sendEnabled: elements(root).find(node => node.props.label === 'nav.send')?.props.enabled,
     refreshing: controls.find(node => node.type === RefreshControl)?.props.refreshing,
   };
 }

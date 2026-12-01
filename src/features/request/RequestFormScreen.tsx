@@ -1,9 +1,9 @@
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import React from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 
 import { Screen } from '../../ui/components';
-import { NativeButton } from '@ui/components/NativeButton';
 import { SelectField } from '@ui/components/SelectField';
 import { useAppTheme, useThemedStyles } from '../../ui/theme';
 import { useLocalization } from '../../locale';
@@ -34,8 +34,6 @@ type Props = Readonly<{
   onChangeMessage: (value: string) => void;
   onCopy: () => void;
   onShare: () => void;
-  onPasteRequest: () => void;
-  onScanRequest: () => void;
   onCancel: () => void;
 }>;
 
@@ -50,12 +48,7 @@ export function RequestFormScreen(props: Props) {
 
   const content = (
     <Screen scrollable={false} contentInset="none">
-      <View style={styles.header}>
-        <View style={styles.headerSide}>
-          <NativeButton label={t('request.back')} onPress={props.onCancel} size="sm" variant="quiet" />
-        </View>
-        <Text style={styles.headerTitle}>{t('request.title')}</Text>
-      </View>
+      <CenteredPageHeader title={t('request.title')} backLabel={t('request.back')} onBack={props.onCancel} />
 
       <ScrollView
         contentContainerStyle={styles.content}
@@ -192,15 +185,6 @@ export function RequestFormScreen(props: Props) {
           </Text>
         ) : null}
 
-        {props.canonicalUri ? (
-          <View style={styles.uriBox}>
-            <Text style={styles.uriLabel}>{t('request.uri')}</Text>
-            <Text selectable style={styles.uri}>
-              {props.canonicalUri}
-            </Text>
-          </View>
-        ) : null}
-
         <View style={styles.actions}>
           <RequestAction label={t('request.copy')} disabled={!actionsEnabled} onPress={props.onCopy} styles={styles} />
           <RequestAction
@@ -229,22 +213,6 @@ export function RequestFormScreen(props: Props) {
           )
         ) : null}
 
-        <Text style={styles.sectionLabel}>{t('request.ingress.section')}</Text>
-        <View style={styles.actions}>
-          <RequestAction
-            label={t('request.ingress.paste')}
-            disabled={props.busy}
-            onPress={props.onPasteRequest}
-            styles={styles}
-          />
-          <RequestAction
-            label={t('request.ingress.scan')}
-            disabled={props.busy}
-            onPress={props.onScanRequest}
-            secondary
-            styles={styles}
-          />
-        </View>
       </ScrollView>
     </Screen>
   );

@@ -1,3 +1,4 @@
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { assetKey } from '../../capabilities/stellar/classicAmounts';
 import { PassphrasePrompt } from '../../ui/components/PassphrasePrompt/PassphrasePrompt';
 import { AssetPicker } from '../assets/AssetPicker';
@@ -642,7 +643,7 @@ export function SwapPreviewScreen({
   if (historyOnly) {
     return (
       <Screen scrollable={false} contentInset="none">
-        {renderSwapHeader(styles, t, close, reconciling)}
+        {renderSwapHeader(t, close, reconciling)}
         <ScrollView contentContainerStyle={styles.content}>
           <AccountIdentityCard
             avatar={<AccountAvatar address={account.address} active={active} />}
@@ -684,7 +685,7 @@ export function SwapPreviewScreen({
 
   return (
     <Screen scrollable={false} contentInset="none">
-      {renderSwapHeader(styles, t, close, submitting)}
+      {renderSwapHeader(t, close, submitting)}
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <AccountIdentityCard
           avatar={<AccountAvatar address={account.address} active={active} />}
@@ -1083,7 +1084,7 @@ function renderSwapUnavailable(
 ) {
   return (
     <Screen scrollable={false} contentInset="none">
-      {renderSwapHeader(styles, t, onBack)}
+      {renderSwapHeader(t, onBack)}
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.heading}>{t('swap.error.session')}</Text>
       </ScrollView>
@@ -1092,19 +1093,9 @@ function renderSwapUnavailable(
 }
 
 function renderSwapHeader(
-  styles: ReturnType<typeof createSwapPreviewStyles>,
   t: ReturnType<typeof useLocalization>['t'],
   onBack: () => void,
   disabled?: boolean,
 ) {
-  return (
-    <View style={styles.header}>
-      <View style={styles.headerSide}>
-        <NativeButton label={t('common.back')} disabled={disabled} onPress={onBack} size="sm" variant="quiet" />
-      </View>
-      <Text accessibilityRole="header" style={styles.headerTitle}>
-        {t('swap.preview.title')}
-      </Text>
-    </View>
-  );
+  return <CenteredPageHeader title={t('swap.preview.title')} backLabel={t('common.back')} onBack={onBack} backDisabled={disabled} />;
 }

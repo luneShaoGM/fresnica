@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { AppState, Platform, Text, View } from 'react-native';
+import { AppState, Platform, Switch, Text, View } from 'react-native';
 import { AppModal, Button, ListRow } from '@ui/components';
 import { SelectField } from '@ui/components/SelectField';
 import { PassphraseInput, type PassphraseInputHandle } from '@ui/components/PassphraseInput';
@@ -19,8 +19,6 @@ const backgroundTimeouts = [0, 30000, 60000, 300000] as const;
 type Props = Readonly<{
   onClose(): void;
   onChangePassphrase?: () => void;
-  accounts?: readonly { id: string; label: string; address: string }[];
-  onOpenRecovery?: (accountId: string) => void;
   settings?: SecuritySettings;
   developerMode?: boolean;
   active?: boolean;
@@ -28,8 +26,6 @@ type Props = Readonly<{
 export function SecuritySettingsScreen({
   onClose,
   onChangePassphrase,
-  accounts = [],
-  onOpenRecovery,
   settings,
   developerMode = false,
   active = true,
@@ -45,7 +41,16 @@ export function SecuritySettingsScreen({
   const input = useRef<PassphraseInputHandle>(null);
   const request = useRef<AbortController | undefined>(undefined);
   const value = { ...saved, ...patch };
+  const changed = Object.keys(patch).some(
+    key => value[key as keyof SecurityPreferences] !== saved[key as keyof SecurityPreferences],
+  );
   const requiresPassphrase = settings?.requiresPassphrase() === true;
+  useEffect(() => {
+    if (!changed) {
+      input.current?.clear();
+      setPresent(false);
+    }
+  }, [changed]);
   const clear = (reset: boolean) => {
     request.current?.abort();
     request.current = undefined;
@@ -68,7 +73,7 @@ export function SecuritySettingsScreen({
     };
   }, [active, settings]);
   const save = async () => {
-    if (!active || !settings || request.current) return;
+    if (!active || !settings || !changed || request.current) return;
     const owner = new AbortController();
     request.current = owner;
     const passphrase = input.current?.consume() ?? '';
@@ -93,9 +98,14 @@ export function SecuritySettingsScreen({
       <ListRow
         title={t('security.settings.biometric')}
         subtitle={t('security.settings.biometricNote')}
-        selected={value.biometricUnlock}
-        disabled={busy || !settings}
-        onPress={() => setPatch(p => ({ ...p, biometricUnlock: !value.biometricUnlock }))}
+        trailing={
+          <Switch
+            accessibilityLabel={t('security.settings.biometric')}
+            value={value.biometricUnlock}
+            disabled={busy || !settings || !active}
+            onValueChange={biometricUnlock => setPatch(p => ({ ...p, biometricUnlock }))}
+          />
+        }
       />
       <SelectField
         label={t('security.settings.timeout')}
@@ -114,15 +124,20 @@ export function SecuritySettingsScreen({
         <ListRow
           title={t('security.settings.capture')}
           subtitle={t('security.settings.captureNote')}
-          selected={!developerMode || value.screenCaptureProtection}
-          disabled={busy || !settings || !developerMode}
-          onPress={() => {
-            if (value.screenCaptureProtection) setCaptureWarning(true);
-            else setPatch(p => ({ ...p, screenCaptureProtection: true }));
-          }}
+          trailing={
+            <Switch
+              accessibilityLabel={t('security.settings.capture')}
+              value={!developerMode || value.screenCaptureProtection}
+              disabled={busy || !settings || !developerMode || !active}
+              onValueChange={enabled => {
+                if (!enabled) setCaptureWarning(true);
+                else setPatch(p => ({ ...p, screenCaptureProtection: true }));
+              }}
+            />
+          }
         />
       ) : null}
-      {requiresPassphrase ? (
+      {requiresPassphrase && changed ? (
         <View style={styles.field}>
           <Text style={styles.body}>{t('recovery.current')}</Text>
           <PassphraseInput
@@ -135,27 +150,19 @@ export function SecuritySettingsScreen({
           />
         </View>
       ) : null}
-      <Button
-        label={t('security.settings.save')}
-        disabled={busy || !settings || !Object.keys(patch).length || (requiresPassphrase && !present)}
-        onPress={save}
-      />
+      {changed ? (
+        <Button
+          label={t('security.settings.save')}
+          disabled={busy || !settings || (requiresPassphrase && !present)}
+          onPress={save}
+        />
+      ) : null}
       {error ? (
         <Text accessibilityRole="alert" style={styles.body}>
           {t('security.settings.error')}
         </Text>
       ) : null}
-      {onChangePassphrase ? <Button label={t('recovery.change')} onPress={onChangePassphrase} /> : null}
-      {onOpenRecovery
-        ? accounts.map(account => (
-            <Button
-              key={account.id}
-              label={`${t('recovery.title')}: ${account.label || account.address}`}
-              onPress={() => onOpenRecovery(account.id)}
-              variant="secondary"
-            />
-          ))
-        : null}
+      {onChangePassphrase ? <ListRow title={t('recovery.change')} onPress={onChangePassphrase} navigation /> : null}
       <AppModal visible={captureWarning} onRequestClose={() => setCaptureWarning(false)} scrollable>
         <View style={styles.modalContent}>
           <Text style={styles.body}>{t('security.settings.captureWarning')}</Text>

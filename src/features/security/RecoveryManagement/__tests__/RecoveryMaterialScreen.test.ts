@@ -38,6 +38,7 @@ function setup() {
   const root = RecoveryMaterialScreen({
     dependencies: {} as RecoveryManagementDependencies,
     accountId: 'a',
+    accountIdentity: 'Account A',
     active: true,
     clipboard,
     onBack: jest.fn(),
@@ -73,6 +74,13 @@ it('presents transient output outside React props and destroys it at the 60-seco
   expect(mockRefs[2].current).toBe('');
   expect(h.output.clear).toHaveBeenCalled();
   expect(h.clipboard.clear).toHaveBeenCalled();
+  h.cleanup?.();
+});
+it('shows public account identity and keeps Hide absent before plaintext is displayed', () => {
+  const h = setup();
+  const rendered = JSON.stringify(h.root);
+  expect(rendered).toContain('Account A');
+  expect(rendered).not.toContain('recovery.hide');
   h.cleanup?.();
 });
 it('drops late reveal completion after leaving the screen', async () => {

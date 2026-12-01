@@ -55,7 +55,7 @@ export type ProductRouteParams = Readonly<{
   // transaction data must not be transported as navigation parameters.
   'send-review': undefined;
   'send-result': undefined;
-  request: Readonly<{ accountId: string; initialScan?: boolean }>;
+  request: Readonly<{ accountId: string; initialScan?: boolean; initialPaste?: boolean }>;
   swap: Readonly<{ accountId: string; selectSource?: boolean }>;
   'manage-assets': Readonly<{
     accountId: string;

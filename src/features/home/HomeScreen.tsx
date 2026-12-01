@@ -254,8 +254,8 @@ export function HomeScreen({
           />
 
           <View style={styles.actionsRow}>
-            <HomeAction enabled={viewModel.canSend} label="Send" onPress={onSend} />
-            <HomeAction enabled={viewModel.canSwap} label="Swap" onPress={onSwap} />
+            <HomeAction enabled={viewModel.canSend} label={t('nav.send')} onPress={onSend} />
+            <HomeAction enabled={viewModel.canSwap} label={t('nav.swap')} onPress={onSwap} />
             <HomeAction enabled={viewModel.canRequest} label={t('receive.title')} onPress={onReceive} />
           </View>
 
@@ -343,6 +343,7 @@ export function HomeScreen({
               : assetCategory === 'contracts'
                 ? contractsContent
                 : renderPortfolio(
+                  t,
                   balanceState,
                   viewModel.accountAddress,
                   friendbotAvailable,
@@ -401,6 +402,7 @@ function HomeAction({
 }
 
 function renderPortfolio(
+  t: ReturnType<typeof useLocalization>['t'],
   state: HomeBalanceState,
   address: string,
   friendbotAvailable: boolean,
@@ -417,7 +419,7 @@ function renderPortfolio(
     return (
       <View style={styles.stateBox}>
         <ActivityIndicator color={loadingColor} />
-        <Text style={styles.stateText}>Loading assets…</Text>
+        <Text style={styles.stateText}>{t('home.loadingAssets')}</Text>
       </View>
     );
   }
@@ -425,9 +427,9 @@ function renderPortfolio(
   if (state.kind === 'error') {
     return (
       <NativeStateView
-        action={<NativeButton label="Try again" onPress={onRefresh} size="sm" variant="secondary" />}
+        action={<NativeButton label={t('home.tryAgain')} onPress={onRefresh} size="sm" variant="secondary" />}
         description={state.message}
-        title="Balances unavailable"
+        title={t('home.balancesUnavailable')}
         tone="error"
       />
     );
@@ -450,8 +452,8 @@ function renderPortfolio(
   if (state.snapshot.status === 'unsupported-account') {
     return (
       <NativeStateView
-        description="Classic Horizon balance semantics are not applied to contract accounts."
-        title="Assets unavailable"
+        description={t('home.contractAssetsUnavailableDescription')}
+        title={t('home.assetsUnavailable')}
       />
     );
   }

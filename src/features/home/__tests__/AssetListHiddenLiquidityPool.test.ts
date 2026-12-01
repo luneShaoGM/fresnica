@@ -31,7 +31,7 @@ jest.mock('@ui/theme', () => {
 jest.mock('../../../locale', () => ({
   useLocalization: () => ({
     t: (key: string, params?: { count?: number }) =>
-      key === 'home.assets.poolPositionsNotListed'
+      key === 'home.assets.poolPositionsNotListed' || key === 'home.assets.emptyIssued'
         ? jest.requireActual('../../../locale/localization').createLocalization('en').t(key, params)
         : key,
   }),

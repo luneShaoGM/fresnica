@@ -1,15 +1,13 @@
 import React from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text } from 'react-native';
 
 import { Screen } from '@ui/components';
-import { NativeButton } from '@ui/components/NativeButton';
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 
-import { defaultTheme } from '../../../ui/theme';
 import { NetworkNodeHealth } from '../NetworkNodeHealth';
 import { NetworkSettingsScreen } from '../NetworkSettingsScreen';
 import { NetworkManagement } from '../NetworkManagement';
 import type { NetworkSettings } from '@capabilities/network/createNetworkSettings';
-import { createStyles } from '../NetworkSettingsScreen.styles';
 
 jest.mock('@react-navigation/native', () => ({ useFocusEffect: jest.fn() }));
 
@@ -34,6 +32,9 @@ type NodeProps = Readonly<{
   label?: string;
   value?: string;
   onPress?: () => void;
+  onBack?: () => void;
+  title?: string;
+  backLabel?: string;
   size?: string;
   variant?: string;
   scrollable?: boolean;
@@ -85,58 +86,19 @@ describe('Network Settings native Back and read-only contract', () => {
     expect(findAll(render(false), n => n.type === NetworkManagement)[0]?.props.section).toBe('all');
     expect(findAll(render(true), n => n.type === NetworkManagement)[0]?.props.section).toBe('nodes');
   });
-  it('keeps Back callback, App-owned safe area, and original hidden-indicator ScrollView', () => {
+  it('keeps Back callback, safe area, and the read-only node tools', () => {
     const onBack = jest.fn();
     const root = NetworkSettingsScreen({
-      onBack,
-      monitor,
+      onBack, monitor,
       network: { id: 'stellar-testnet', horizonUrl: 'https://horizon-testnet.example', isMainnet: false },
     });
-
-    const [back] = findAll(root, element => element.type === NativeButton);
-    expect(back?.props).toMatchObject({ label: 'Back', size: 'sm', variant: 'quiet', onPress: onBack });
-    back?.props.onPress?.();
+    const [header] = findAll(root, element => element.type === CenteredPageHeader);
+    expect(header?.props).toMatchObject({ title: 'Network', backLabel: 'Back', onBack });
+    header?.props.onBack?.();
     expect(onBack).toHaveBeenCalledTimes(1);
     expect(findAll(root, element => element.type === NetworkNodeHealth)[0]?.props).toEqual({ monitor });
-    expect(findAll(root, element => element.type === NativeButton)).toHaveLength(1);
-    expect(findAll(root, element => element.type === Pressable)).toHaveLength(0);
-    expect(findAll(root, element => element.type === Screen)[0]?.props).toMatchObject({
-      scrollable: false,
-      contentInset: 'none',
-    });
+    expect(findAll(root, element => element.type === Screen)[0]?.props).toMatchObject({ scrollable: false, contentInset: 'none' });
     expect(findAll(root, element => element.type === ScrollView)[0]?.props.showsVerticalScrollIndicator).toBe(false);
-  });
-
-  it('reserves the Back control width and gives Network the remaining header space', () => {
-    const root = NetworkSettingsScreen({
-      onBack: jest.fn(),
-      monitor,
-      network: { id: 'public', horizonUrl: 'https://horizon.example', isMainnet: true },
-    });
-    const styles = createStyles(defaultTheme);
-    const header = React.Children.toArray(root.props.children).find(
-      (child): child is React.ReactElement<NodeProps> => React.isValidElement<NodeProps>(child) && child.type === View,
-    );
-    expect(header?.props.style).toEqual(styles.header);
-    const columns = React.Children.toArray(header?.props.children).filter(
-      (child): child is React.ReactElement<NodeProps> => React.isValidElement<NodeProps>(child),
-    );
-    expect(columns).toHaveLength(2);
-    const [left, title] = columns;
-
-    expect(left?.type).toBe(View);
-    expect(title?.type).toBe(Text);
-    expect(title?.props.children).toBe('Network');
-    expect(left?.props.style).toEqual(styles.headerSide);
-    expect(styles.headerSide).toMatchObject({ flexShrink: 0, alignItems: 'flex-start' });
-    expect(styles.title).toMatchObject({ flex: 1, minWidth: 0 });
-    expect(styles.header).not.toHaveProperty('justifyContent', 'space-between');
-    expect(styles.header.minHeight).toBe(58);
-    expect(
-      React.Children.toArray(left?.props.children).some(
-        child => React.isValidElement(child) && child.type === NativeButton,
-      ),
-    ).toBe(true);
   });
 
   it('preserves Testnet/Mainnet read-only states and exact network/Horizon projections', () => {
@@ -160,7 +122,7 @@ describe('Network Settings native Back and read-only contract', () => {
         ['Horizon', network.horizonUrl],
       ]);
       expect(infoRows[1]?.props.value).toBe(network.horizonUrl);
-      expect(findAll(root, element => element.type === NativeButton)).toHaveLength(1);
+      expect(findAll(root, element => element.type === CenteredPageHeader)).toHaveLength(1);
       expect(findAll(root, element => element.type === Pressable)).toHaveLength(0);
     }
   });

@@ -1,3 +1,4 @@
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { PassphrasePrompt } from '../../../ui/components/PassphrasePrompt/PassphrasePrompt';
 import React from 'react';
 import { Pressable, TextInput, View } from 'react-native';
@@ -154,6 +155,14 @@ function find(
   return found;
 }
 function button(root: React.ReactNode, label: string) {
+  if (label === 'common.back') {
+    const header = find(root, node => node.type === CenteredPageHeader);
+    if (!React.isValidElement<React.ComponentProps<typeof CenteredPageHeader>>(header) || !header.props.onBack)
+      throw new Error('missing-button:' + label);
+    return React.createElement(NativeButton, {
+      label, onPress: header.props.onBack, disabled: header.props.backDisabled,
+    }) as React.ReactElement<NodeProps>;
+  }
   const found = find(root, node => node.type === NativeButton && node.props.label === label);
   if (!found) throw new Error('missing-button:' + label);
   return found;

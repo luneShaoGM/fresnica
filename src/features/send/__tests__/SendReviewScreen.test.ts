@@ -115,7 +115,7 @@ describe('SendReviewScreen authorization stages', () => {
     const root = renderReview({ review: { ...review, memo: { type: 'return', value: memo } } });
     let memoRow: React.ReactElement<NodeProps> | undefined;
     visit(root, element => {
-      if (element.props.label === 'Memo') memoRow = element;
+      if (element.props.label === 'send.review.memo') memoRow = element;
     });
     expect(memoRow?.props.value).toBe('send.memo.type.return · ' + memo);
     expect(memoRow?.props.value).not.toBe('send.memo.type.hash · ' + memo);

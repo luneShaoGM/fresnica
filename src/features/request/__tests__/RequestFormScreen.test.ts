@@ -1,14 +1,13 @@
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import React from 'react';
-import { ScrollView, Text, TextInput, View } from 'react-native';
+import { ScrollView, Text, TextInput } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 
 import { Screen } from '@ui/components';
-import { NativeButton } from '@ui/components/NativeButton';
 import { SelectField } from '@ui/components/SelectField';
 import { defaultTheme } from '@ui/theme';
 
 import { RequestFormScreen } from '../RequestFormScreen';
-import { createRequestStyles } from '../styles';
 
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null }));
 
@@ -73,8 +72,6 @@ function selectField(root: React.ReactNode, label: string) {
 function renderForm(overrides: Partial<React.ComponentProps<typeof RequestFormScreen>> = {}) {
   const onCopy = jest.fn();
   const onShare = jest.fn();
-  const onPasteRequest = jest.fn();
-  const onScanRequest = jest.fn();
   const canonicalUri = 'web+stellar:pay?destination=GDESTINATION&amount=1';
   const layout = RequestFormScreen({
     accountLabel: 'Primary',
@@ -96,18 +93,15 @@ function renderForm(overrides: Partial<React.ComponentProps<typeof RequestFormSc
     onChangeMessage: jest.fn(),
     onCopy,
     onShare,
-    onPasteRequest,
-    onScanRequest,
     onCancel: jest.fn(),
     ...overrides,
   });
   const root = layout.props.children as React.ReactElement<React.ComponentProps<typeof Screen>>;
-  return { root, onCopy, onShare, onPasteRequest, onScanRequest, canonicalUri };
+  return { root, onCopy, onShare, canonicalUri };
 }
 
 describe('RequestFormScreen', () => {
   it('keeps the localized Back callback available during idle/busy and preserves the Request title', () => {
-    const styles = createRequestStyles(defaultTheme);
 
     for (const busy of [false, true]) {
       const onCancel = jest.fn();
@@ -116,36 +110,12 @@ describe('RequestFormScreen', () => {
       expect(root.props).toMatchObject({ scrollable: false, contentInset: 'none' });
 
       const header = React.Children.toArray(root.props.children).find(
-        (child): child is React.ReactElement<NodeProps> =>
-          React.isValidElement<NodeProps>(child) && child.type === View,
+        (child): child is React.ReactElement<React.ComponentProps<typeof CenteredPageHeader>> =>
+          React.isValidElement(child) && child.type === CenteredPageHeader,
       );
-      expect(header?.props.style).toEqual(styles.header);
-
-      const parts = React.Children.toArray(header?.props.children).filter(
-        (child): child is React.ReactElement<NodeProps> => React.isValidElement<NodeProps>(child),
-      );
-      expect(parts).toHaveLength(2);
-      const [left, title] = parts;
-      expect(left?.type).toBe(View);
-      expect(title?.type).toBe(Text);
-      expect(title?.props.children).toBe('request.title');
-      expect(left?.props.style).toEqual(styles.headerSide);
-      expect(styles.header).not.toHaveProperty('justifyContent', 'space-between');
-      expect(styles.header.minHeight).toBe(58);
-
-      const backControls = React.Children.toArray(left?.props.children).filter(
-        (child): child is React.ReactElement<NodeProps> =>
-          React.isValidElement<NodeProps>(child) && child.type === NativeButton,
-      );
-      expect(backControls).toHaveLength(1);
-      expect(backControls[0]?.props).toMatchObject({
-        label: 'request.back',
-        onPress: onCancel,
-        size: 'sm',
-        variant: 'quiet',
-      });
-      expect(backControls[0]?.props.disabled).toBeUndefined();
-      backControls[0]?.props.onPress?.();
+      expect(header?.props).toMatchObject({ title: 'request.title', backLabel: 'request.back', onBack: onCancel });
+      expect(header?.props.backDisabled).not.toBe(true);
+      header?.props.onBack?.();
       expect(onCancel).toHaveBeenCalledTimes(1);
 
       const scrollers: React.ReactElement<NodeProps>[] = [];
@@ -237,24 +207,15 @@ describe('RequestFormScreen', () => {
     expect(onShare).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps paste and scan as explicit user actions', () => {
-    const { root, onPasteRequest, onScanRequest } = renderForm();
-    const actions = new Map<string, React.ReactElement<NodeProps>>();
-    visit(root, element => {
-      if (['request.ingress.paste', 'request.ingress.scan'].includes(element.props.label ?? '')) {
-        actions.set(element.props.label ?? '', element);
-      }
-    });
-
-    expect(onPasteRequest).not.toHaveBeenCalled();
-    expect(onScanRequest).not.toHaveBeenCalled();
-    actions.get('request.ingress.paste')?.props.onPress?.();
-    actions.get('request.ingress.scan')?.props.onPress?.();
-    expect(onPasteRequest).toHaveBeenCalledTimes(1);
-    expect(onScanRequest).toHaveBeenCalledTimes(1);
+  it('does not mix inbound payment actions into the receive form', () => {
+    const { root } = renderForm();
+    const labels: string[] = [];
+    visit(root, node => { if (node.props.label) labels.push(node.props.label); });
+    expect(labels).not.toContain('request.ingress.paste');
+    expect(labels).not.toContain('request.ingress.scan');
   });
 
-  it('displays the current canonical URI automatically and replaces the code as the draft changes', () => {
+  it('keeps the canonical URI in QR without rendering the long raw link by default', () => {
     for (const canonicalUri of [
       'web+stellar:pay?destination=GDESTINATION',
       'web+stellar:pay?destination=GDESTINATION&amount=4&memo=7&memo_type=MEMO_ID&msg=Invoice',
@@ -268,6 +229,9 @@ describe('RequestFormScreen', () => {
       });
       expect(qr?.props.value).toBe(canonicalUri);
       expect(label).toBe(`qr:GDESTINATION:${canonicalUri}`);
+      let rawVisible = false;
+      visit(root, element => { if (element.type === Text && element.props.children === canonicalUri) rawVisible = true; });
+      expect(rawVisible).toBe(false);
     }
   });
 
@@ -294,7 +258,7 @@ describe('RequestFormScreen', () => {
         expect(element.props.disabled).toBe(false);
       }
     });
-    expect(labels).toContain(canonicalUri);
+    expect(labels).not.toContain(canonicalUri);
     expect(labels).toContain('request.qr.tooLong');
   });
 });

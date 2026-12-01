@@ -5,7 +5,7 @@ import type { NetworkSettings } from '@capabilities/network/createNetworkSetting
 import { NetworkManagement } from './NetworkManagement';
 import type { NodeHealthMonitor } from '@capabilities/network/NodeHealthMonitor';
 import { Screen } from '@ui/components';
-import { NativeButton } from '@ui/components/NativeButton';
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 
 import { useThemedStyles } from '../../ui/theme';
 
@@ -27,15 +27,7 @@ export function NetworkSettingsScreen({ onBack, network, monitor, settings, show
 
   return (
     <Screen scrollable={false} contentInset="none">
-      <View style={styles.header}>
-        <View style={styles.headerSide}>
-          {showBack ? <NativeButton label={t('common.back')} onPress={onBack} size="sm" variant="quiet" /> : null}
-        </View>
-        <Text accessibilityRole="header" style={styles.title}>
-          {t('settings.network')}
-        </Text>
-      </View>
-
+      <CenteredPageHeader title={t('settings.network')} backLabel={t('common.back')} onBack={showBack ? onBack : undefined} />
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}

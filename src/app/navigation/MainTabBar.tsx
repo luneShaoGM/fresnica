@@ -193,6 +193,20 @@ export function MainTabBar({
       dismiss();
       navigation.navigate('home', { screen: 'swap', params: { accountId: selectedAccountId, selectSource: true } });
     };
+    const openIngress = (mode: 'scan' | 'paste') => {
+      const current = recentSession.current;
+      if (
+        !currentPresentation || !selectedAccountId ||
+        current?.accountId !== selectedAccountId || !current.foreground ||
+        !current.actionsOpen || current.routeKey !== activeRoute.key
+      ) return;
+      recentSession.current = { ...current, actionsOpen: false };
+      dismiss();
+      navigation.navigate('home', {
+        screen: 'request',
+        params: { accountId: selectedAccountId, ...(mode === 'scan' ? { initialScan: true } : { initialPaste: true }) },
+      });
+    };
     present(
       ACTIONS_OVERLAY_ID,
       <ActionsScrollView bounces={false} style={styles.actionsScroll} contentContainerStyle={styles.actionsContent}>
@@ -336,19 +350,20 @@ export function MainTabBar({
           <Pressable
             accessibilityLabel={t('actions.scan')}
             accessibilityRole="button"
-            onPress={() => {
-              if (!selectedAccountId) return;
-              dismiss();
-              navigation.navigate('home', {
-                screen: 'request',
-                params: { accountId: selectedAccountId, initialScan: true },
-              });
-            }}
+            onPress={() => openIngress('scan')}
             style={({ pressed }) => [styles.scanAction, pressed ? styles.pressed : undefined]}
           >
             <Text style={styles.actionLabel}>{t('actions.scan')}</Text>
           </Pressable>
         </View>
+        <Pressable
+          accessibilityLabel={t('request.ingress.paste')}
+          accessibilityRole="button"
+          onPress={() => openIngress('paste')}
+          style={({ pressed }) => [styles.actionItem, { flex: 0 }, pressed ? styles.pressed : undefined]}
+        >
+          <Text style={styles.actionLabel}>{t('request.ingress.paste')}</Text>
+        </Pressable>
       </ActionsScrollView>,
       {
         statusBarContent: 'light',
@@ -375,6 +390,7 @@ export function MainTabBar({
     foreground,
     online,
     showFex,
+    activeRoute.key,
   ]);
 
   useEffect(() => {

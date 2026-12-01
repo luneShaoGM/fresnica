@@ -535,12 +535,12 @@ export function DAppsScreen({
           <View style={styles.header}>
             <Text style={styles.title}>{t('nav.dapps')}</Text>
             <View style={styles.headerActions}>
-              {canRefreshCatalog ? (
+              {canRefreshCatalog && state.kind === 'error' ? (
                 <Pressable
                   accessibilityLabel={t('dapps.catalog.refresh')}
                   accessibilityRole="button"
-                  accessibilityState={{ disabled: refreshingCatalog || state.kind === 'loading' }}
-                  disabled={refreshingCatalog || state.kind === 'loading'}
+                  accessibilityState={{ disabled: refreshingCatalog }}
+                  disabled={refreshingCatalog}
                   focusable
                   onPress={refreshCatalog}
                   style={styles.headerIcon}
@@ -607,7 +607,7 @@ export function DAppsScreen({
                   <NativeButton label={t('dapps.catalog.retry')} onPress={recentHistory?.retry} variant="secondary" />
                 </>
               ) : null}
-              {recentOrigins.length === 0 ? (
+              {!recent.unavailable && recentOrigins.length === 0 ? (
                 <EmptyCatalog message={t('dapps.website.recentEmpty')} styles={styles} />
               ) : (
                 <>

@@ -57,14 +57,12 @@ it('General opens Language/Theme and exposes real persisted preference controls'
   expect(mockUpdate).toHaveBeenCalledWith({ currency: 'EUR' });
   expect(DEFAULT_GENERAL_PREFERENCES.reserveDisplay).toBe(true);
 });
-it('Advanced always exposes Network and About, and shows no fictitious mode switch if management is unavailable', () => {
-  const onOpenNetwork = jest.fn(),
-    onOpenAbout = jest.fn();
-  const all = nodes(AdvancedSettingsScreen({ onBack: jest.fn(), onOpenNetwork, onOpenAbout }));
+it('Advanced exposes Network and version without duplicate About, and shows no fictitious mode switch if management is unavailable', () => {
+  const onOpenNetwork = jest.fn();
+  const all = nodes(AdvancedSettingsScreen({ onBack: jest.fn(), onOpenNetwork }));
   all.find(n => n.type === ListRow && n.props.title === 'Network')?.props.onPress?.();
-  all.find(n => n.type === ListRow && n.props.title === 'About')?.props.onPress?.();
   expect(onOpenNetwork).toHaveBeenCalledTimes(1);
-  expect(onOpenAbout).toHaveBeenCalledTimes(1);
+  expect(all.some(n => n.type === ListRow && n.props.title === 'About')).toBe(false);
   expect(all.some(n => n.type === NetworkManagement)).toBe(false);
   for (const title of ['App version', 'Change log', 'Device identifier', 'Session logs'])
     expect(all.find(n => n.type === ListRow && n.props.title === title)?.props.onPress).toBeUndefined();

@@ -3,6 +3,7 @@ import React, {useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 
 import {AppModal, Button, Field, Screen} from '@ui/components';
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 
 import type {AccountRecord} from '../../capabilities/account/types';
 import {useLocalization} from '../../locale';
@@ -110,47 +111,44 @@ export function AccountDetailsScreen({
 
   return (
     <Screen scrollable={false} contentInset="none">
-      <View style={styles.header}>
-        <Pressable
-          accessibilityLabel={t('common.back')}
-          accessibilityRole="button"
-          onPress={onBack}
-          style={styles.backButton}>
-          <Text allowFontScaling={false} style={styles.backGlyph}>‹</Text>
-        </Pressable>
-        <Text style={styles.title}>Account</Text>
-        <View style={styles.headerSpacer} />
-      </View>
+      <CenteredPageHeader title={t('accounts.details.title')} backLabel={t('common.back')} onBack={onBack} />
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.identityBlock}>
           <AccountAvatar address={account.address} active={active} size={68} />
-          <Text style={styles.accountLabel}>{account.label || 'Stellar account'}</Text>
+          <Text style={styles.accountLabel}>{account.label || t('accounts.defaultLabel')}</Text>
           <Button label={t('accounts.rename.open')} onPress={openRename} variant="ghost" />
           <CopyAddressButton key={account.address} address={account.address} copyPublicText={copyPublicText} numberOfLines={0} addressStyle={styles.address} />
         </View>
 
         <View style={styles.section}>
-          <DetailRow label="Identity" value={account.identityKind} styles={styles} />
-          <DetailRow label="Network" value={account.networkId} styles={styles} />
-          <DetailRow label="Visibility" value={account.hidden ? 'Hidden' : 'Visible'} styles={styles} />
+          <DetailRow label={t('accounts.details.identity')} value={t(`accounts.select.kind.${account.identityKind}`)} styles={styles} />
+          <DetailRow label={t('accounts.details.network')} value={account.networkId} styles={styles} />
+          <DetailRow label={t('accounts.details.visibility')} value={t(account.hidden ? 'accounts.hidden' : 'accounts.visible')} styles={styles} />
         </View>
 
         {!account.hidden ? (
           <>
-            <Text style={styles.sectionLabel}>Wallet actions</Text>
+            <Text style={styles.sectionLabel}>{t('accounts.details.walletActions')}</Text>
             <View style={styles.actionRow}>
-              <Pressable onPress={onSend} style={({pressed}) => [styles.primaryAction, pressed ? styles.pressed : undefined]}>
-                <Text style={styles.primaryActionText}>Send</Text>
+              <Pressable accessibilityRole="button" onPress={onSend} style={({pressed}) => [styles.primaryAction, pressed ? styles.pressed : undefined]}>
+                <Text style={styles.primaryActionText}>{t('nav.send')}</Text>
               </Pressable>
-              <Pressable onPress={onManageAssets} style={({pressed}) => [styles.secondaryAction, pressed ? styles.pressed : undefined]}>
-                <Text style={styles.secondaryActionText}>Manage assets</Text>
+              <Pressable accessibilityRole="button" onPress={onManageAssets} style={({pressed}) => [styles.secondaryAction, pressed ? styles.pressed : undefined]}>
+                <Text style={styles.secondaryActionText}>{t('accounts.details.manageAssets')}</Text>
               </Pressable>
             </View>
           </>
         ) : null}
 
-        {onOpenRecovery ? <View style={styles.actionRow}><Button label={t('recovery.title')} onPress={onOpenRecovery} variant="secondary" /></View> : null}
+        {onOpenRecovery ? (
+          <>
+            <Text style={styles.sectionLabel}>{t('settings.security')}</Text>
+            <View style={styles.actionRow}>
+              <Button label={t('recovery.title')} onPress={onOpenRecovery} variant="secondary" />
+            </View>
+          </>
+        ) : null}
         <Text style={styles.sectionLabel}>{t('accounts.localActions')}</Text>
         <View style={styles.actionRow}>
           <Button

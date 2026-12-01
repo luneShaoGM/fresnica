@@ -1,6 +1,6 @@
-import {StyleSheet} from 'react-native';
+import { StyleSheet } from 'react-native';
 
-import type {AppTheme} from '@ui/theme';
+import type { AppTheme } from '@ui/theme';
 
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
@@ -35,6 +35,7 @@ export function createStyles(theme: AppTheme) {
       alignItems: 'flex-end',
       justifyContent: 'center',
     },
+    chevron: { fontSize: 24, color: theme.colors.textSecondary },
     selected: {
       backgroundColor: theme.colors.actionPrimarySubtle,
     },

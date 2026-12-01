@@ -44,12 +44,14 @@ export function GeneralSettingsScreen({
   return (
     <SettingsSubpage title={t('settings.general')} onBack={onBack}>
       <ListRow
+        navigation
         title={t('settings.theme')}
         subtitle={t(`preferences.theme.${preferences.theme}`)}
         onPress={onOpenTheme}
         disabled={!controller}
       />
       <ListRow
+        navigation
         title={t('settings.language')}
         subtitle={locales.find(option => option.code === locale)?.localName ?? locale}
         onPress={onOpenLanguage}

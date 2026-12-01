@@ -12,8 +12,10 @@ export function createStyles(theme: AppTheme) {
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: theme.colors.border,
     },
-    // Reserve the localized Back control's natural width before laying out the title.
-    side: { flexShrink: 0, alignItems: 'flex-start' },
+    side: { width: 72, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+    backGlyph: { fontSize: 36, lineHeight: 40, color: theme.colors.textPrimary },
+    action: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+    actionText: { ...theme.typography.caption, color: theme.colors.textPrimary, textAlign: 'center' },
     title: {
       flex: 1,
       minWidth: 0,

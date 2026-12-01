@@ -1,10 +1,10 @@
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import React from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView } from 'react-native';
 
 import { NativeButton } from '@ui/components/NativeButton';
 import { defaultTheme } from '@ui/theme';
 
-import { createRequestIngressStyles } from '../ingressStyles';
 import { parseRequestIngress } from '../requestIngressFlow';
 import { RequestIngressScreen, type RequestScannerViewComponent } from '../RequestIngressScreen';
 
@@ -119,41 +119,19 @@ describe('RequestIngressScreen', () => {
     const onClose = jest.fn();
     const onContinue = jest.fn();
     const onRetry = jest.fn();
-    const styles = createRequestIngressStyles(defaultTheme);
     const root = RequestIngressScreen({ ...baseProps, ...state, onClose, onContinue, onRetry });
 
     expect(root.props).toMatchObject({ scrollable: false, contentInset: 'none' });
     const [header, scroller] = React.Children.toArray(root.props.children).filter(
       (child): child is React.ReactElement<NodeProps> => React.isValidElement<NodeProps>(child),
     );
-    expect(header?.type).toBe(View);
-    expect(header?.props.style).toEqual(styles.header);
+    expect(header?.type).toBe(CenteredPageHeader);
     expect(scroller?.type).toBe(ScrollView);
     expect(scroller?.props.showsVerticalScrollIndicator).toBe(false);
-
-    const [left, title] = React.Children.toArray(header?.props.children).filter(
-      (child): child is React.ReactElement<NodeProps> => React.isValidElement<NodeProps>(child),
-    );
-    expect(left?.type).toBe(View);
-    expect(title?.type).toBe(Text);
-    expect(title?.props.children).toBe(state.title);
-    expect(left?.props.style).toEqual(styles.headerSide);
-    expect(styles.header).not.toHaveProperty('justifyContent', 'space-between');
-    expect(styles.header.minHeight).toBe(58);
-
-    const close = React.Children.toArray(left?.props.children).filter(
-      (child): child is React.ReactElement<NodeProps> =>
-        React.isValidElement<NodeProps>(child) && child.type === NativeButton,
-    );
-    expect(close).toHaveLength(1);
-    expect(close[0]?.props).toMatchObject({
-      label: 'request.ingress.close',
-      onPress: onClose,
-      size: 'sm',
-      variant: 'quiet',
-    });
-    expect(close[0]?.props.disabled).toBeUndefined();
-    close[0]?.props.onPress?.();
+    expect(header?.props).toMatchObject({ title: state.title, backLabel: 'request.ingress.close', onBack: onClose, close: true });
+    if (!React.isValidElement<React.ComponentProps<typeof CenteredPageHeader>>(header)) throw new Error('Missing header');
+    expect(header.props.backDisabled).not.toBe(true);
+    header.props.onBack?.();
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onContinue).not.toHaveBeenCalled();
     expect(onRetry).not.toHaveBeenCalled();

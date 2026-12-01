@@ -5,6 +5,7 @@ import { AccessibilityInfo, Pressable, ScrollView, Text, View } from 'react-nati
 import type { AccountMoveDirection } from '@capabilities/account/accountOrder';
 import { Screen } from '@ui/components';
 import { NativeButton } from '@ui/components/NativeButton';
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 
 import type { AccountRecord } from '../../capabilities/account/types';
 import { useLocalization } from '../../locale';
@@ -35,6 +36,7 @@ export function AccountsScreen({
   const styles = useThemedStyles(createStyles);
   const [movingAccountId, setMovingAccountId] = useState<string | undefined>();
   const [moveError, setMoveError] = useState(false);
+  const [sorting, setSorting] = useState(false);
 
   const reorder = async (accountId: string, direction: AccountMoveDirection) => {
     if (movingAccountId !== undefined) return;
@@ -51,17 +53,20 @@ export function AccountsScreen({
   };
   return (
     <Screen scrollable={false} contentInset="none">
-      <View style={styles.header}>
-        <View style={styles.headerSide}>
-          <NativeButton label={t('common.back')} onPress={onBack} size="sm" variant="quiet" />
-        </View>
-        <Text accessibilityRole="header" style={styles.title}>
-          {t('settings.accounts')}
-        </Text>
-      </View>
+      <CenteredPageHeader title={t('settings.accounts')} backLabel={t('common.back')} onBack={onBack} />
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {moveError ? <Text style={styles.sortError}>{t('accounts.sort.error')}</Text> : null}
+        {accounts.length > 1 ? (
+          <NativeButton
+            label={t(sorting ? 'accounts.sort.done' : 'accounts.sort.open')}
+            onPress={() => {
+              setSorting(value => !value);
+              setMoveError(false);
+            }}
+            variant="quiet"
+          />
+        ) : null}
         {accounts.map((account, index) => (
           <View key={account.id} style={styles.accountGroup}>
             <View style={[styles.accountCard, account.hidden ? styles.accountCardHidden : undefined]}>
@@ -74,15 +79,15 @@ export function AccountsScreen({
                   <AccountAvatar address={account.address} active={active} />
                   <View style={styles.accountIdentity}>
                     <Text numberOfLines={1} style={styles.accountLabel}>
-                      {account.label || 'Stellar account'}
+                      {account.label || t('accounts.defaultLabel')}
                     </Text>
                     <View style={styles.badges}>
                       <View style={styles.accessBadge}>
-                        <Text style={styles.accessBadgeText}>{account.identityKind}</Text>
+                        <Text style={styles.accessBadgeText}>{t(`accounts.select.kind.${account.identityKind}`)}</Text>
                       </View>
                       {account.hidden ? (
                         <View style={styles.hiddenBadge}>
-                          <Text style={styles.hiddenBadgeText}>Hidden</Text>
+                          <Text style={styles.hiddenBadgeText}>{t('accounts.hidden')}</Text>
                         </View>
                       ) : null}
                     </View>
@@ -93,54 +98,56 @@ export function AccountsScreen({
               </Pressable>
               <CopyAddressButton key={account.address} address={account.address} copyPublicText={copyPublicText} />
             </View>
-            <View style={styles.sortControls}>
-              <Pressable
-                accessibilityLabel={t('accounts.sort.moveUp')}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: movingAccountId !== undefined || index === 0 }}
-                disabled={movingAccountId !== undefined || index === 0}
-                onPress={() => reorder(account.id, 'up')}
-                style={({ pressed }) => [
-                  styles.sortButton,
-                  movingAccountId !== undefined || index === 0 ? styles.sortButtonDisabled : undefined,
-                  pressed ? styles.pressed : undefined,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.sortButtonText,
-                    movingAccountId !== undefined || index === 0 ? styles.sortButtonTextDisabled : undefined,
+            {sorting ? (
+              <View style={styles.sortControls}>
+                <Pressable
+                  accessibilityLabel={t('accounts.sort.moveUp')}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: movingAccountId !== undefined || index === 0 }}
+                  disabled={movingAccountId !== undefined || index === 0}
+                  onPress={() => reorder(account.id, 'up')}
+                  style={({ pressed }) => [
+                    styles.sortButton,
+                    movingAccountId !== undefined || index === 0 ? styles.sortButtonDisabled : undefined,
+                    pressed ? styles.pressed : undefined,
                   ]}
                 >
-                  {t('accounts.sort.moveUp')}
-                </Text>
-              </Pressable>
-              <Pressable
-                accessibilityLabel={t('accounts.sort.moveDown')}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: movingAccountId !== undefined || index === accounts.length - 1 }}
-                disabled={movingAccountId !== undefined || index === accounts.length - 1}
-                onPress={() => reorder(account.id, 'down')}
-                style={({ pressed }) => [
-                  styles.sortButton,
-                  movingAccountId !== undefined || index === accounts.length - 1
-                    ? styles.sortButtonDisabled
-                    : undefined,
-                  pressed ? styles.pressed : undefined,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.sortButtonText,
+                  <Text
+                    style={[
+                      styles.sortButtonText,
+                      movingAccountId !== undefined || index === 0 ? styles.sortButtonTextDisabled : undefined,
+                    ]}
+                  >
+                    {t('accounts.sort.moveUp')}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityLabel={t('accounts.sort.moveDown')}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: movingAccountId !== undefined || index === accounts.length - 1 }}
+                  disabled={movingAccountId !== undefined || index === accounts.length - 1}
+                  onPress={() => reorder(account.id, 'down')}
+                  style={({ pressed }) => [
+                    styles.sortButton,
                     movingAccountId !== undefined || index === accounts.length - 1
-                      ? styles.sortButtonTextDisabled
+                      ? styles.sortButtonDisabled
                       : undefined,
+                    pressed ? styles.pressed : undefined,
                   ]}
                 >
-                  {t('accounts.sort.moveDown')}
-                </Text>
-              </Pressable>
-            </View>
+                  <Text
+                    style={[
+                      styles.sortButtonText,
+                      movingAccountId !== undefined || index === accounts.length - 1
+                        ? styles.sortButtonTextDisabled
+                        : undefined,
+                    ]}
+                  >
+                    {t('accounts.sort.moveDown')}
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
           </View>
         ))}
 
@@ -151,7 +158,7 @@ export function AccountsScreen({
                 ＋
               </Text>
             }
-            label="Add account"
+            label={t('accounts.add.title')}
             onPress={onAddAccount}
             size="lg"
             variant="primary"

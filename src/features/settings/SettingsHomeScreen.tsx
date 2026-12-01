@@ -48,25 +48,27 @@ export function SettingsHomeScreen({
 
           <SettingsGroup>
             <ListRow
+              navigation
               onPress={onOpenAccounts}
               subtitle={tPlural('settings.accountCount', accountCount)}
               title={t('settings.accounts')}
             />
-            <ListRow onPress={onOpenAddressBook} title={t('settings.addressBook')} />
+            <ListRow navigation onPress={onOpenAddressBook} title={t('settings.addressBook')} />
           </SettingsGroup>
 
           <SettingsGroup>
-            <ListRow onPress={onOpenGeneral} subtitle={t('settings.generalDetail')} title={t('settings.general')} />
-            <ListRow onPress={onOpenAdvanced} subtitle={t('settings.advancedDetail')} title={t('settings.advanced')} />
+            <ListRow navigation onPress={onOpenGeneral} subtitle={t('settings.generalDetail')} title={t('settings.general')} />
+            <ListRow navigation onPress={onOpenAdvanced} subtitle={t('settings.advancedDetail')} title={t('settings.advanced')} />
           </SettingsGroup>
 
           <SettingsGroup>
             <SessionControlsContext.Consumer>
               {session => (session?.canLock ? <ListRow onPress={session.lock} title={t('session.lockNow')} /> : null)}
             </SessionControlsContext.Consumer>
-            <ListRow onPress={onOpenSecurity} title={t('settings.security')} />
-            <ListRow onPress={onOpenPrivacy} title={t('settings.privacy')} />
+            <ListRow navigation onPress={onOpenSecurity} title={t('settings.security')} />
+            <ListRow navigation onPress={onOpenPrivacy} title={t('settings.privacy')} />
             <ListRow
+              navigation
               onPress={onOpenConnectedDapps}
               title={t('settings.connectedDapps')}
               subtitle={t('dapps.connected.summary')}
@@ -74,9 +76,9 @@ export function SettingsHomeScreen({
           </SettingsGroup>
 
           <SettingsGroup>
-            <ListRow onPress={onOpenSupport} title={t('settings.support')} />
-            <ListRow onPress={onOpenTerms} title={t('settings.terms')} />
-            <ListRow onPress={onOpenAbout} title={t('settings.about')} />
+            <ListRow navigation onPress={onOpenSupport} title={t('settings.support')} />
+            <ListRow navigation onPress={onOpenTerms} title={t('settings.terms')} />
+            <ListRow navigation onPress={onOpenAbout} title={t('settings.about')} />
           </SettingsGroup>
 
           <Text style={styles.footer}>{t('settings.footer')}</Text>

@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
-import { AccessibilityInfo, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, StyleSheet } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 
 import { defaultTheme } from '@ui/theme';
 import { NativeButton } from '@ui/components/NativeButton';
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 
 import type { AccountRecord } from '../../../capabilities/account/types';
 import { CopyAddressButton } from '../CopyAddressButton';
 import { AccountsScreen } from '../AccountsScreen';
-import { createStyles } from '../styles';
 
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null }));
 
@@ -34,6 +34,8 @@ jest.mock('../../../locale', () => ({
         'accounts.sort.moveUp': 'Move up',
         'accounts.sort.moveDown': 'Move down',
         'accounts.sort.error': 'Unable to reorder accounts.',
+        'accounts.sort.open': 'Reorder accounts',
+        'accounts.add.title': 'Add account',
       })[key] ?? key,
   }),
 }));
@@ -96,65 +98,24 @@ describe('AccountsScreen sort controls', () => {
     jest.restoreAllMocks();
   });
 
-  it('keeps Accounts Back wired to onBack with its natural width and a flexible title', () => {
+  it('uses the shared centered header and keeps Back wired', () => {
     const onBack = jest.fn();
-    const onOpenAccount = jest.fn();
-    const onAddAccount = jest.fn();
-    const onMoveAccount = jest.fn();
-    const styles = createStyles(defaultTheme);
-
-    for (const accounts of [[], [account('visible'), { ...account('hidden'), hidden: true }]]) {
-      const root = AccountsScreen({
-        copyPublicText: jest.fn(async () => undefined),
-        accounts,
-        onBack,
-        onOpenAccount,
-        onAddAccount,
-        onMoveAccount,
-      });
-      const header = React.Children.toArray(root.props.children).find(
-        (child): child is React.ReactElement<TestElementProps> =>
-          React.isValidElement<TestElementProps>(child) && child.type === View,
-      );
-      expect(header?.props.style).toEqual(styles.header);
-
-      const columns = React.Children.toArray(header?.props.children).filter(
-        (child): child is React.ReactElement<TestElementProps> => React.isValidElement<TestElementProps>(child),
-      );
-      expect(columns).toHaveLength(2);
-      const [left, title] = columns;
-      expect(left?.type).toBe(View);
-      expect(title?.type).toBe(Text);
-      expect(title?.props.children).toBe('账户');
-      expect(left?.props.style).toEqual(styles.headerSide);
-      expect(styles.headerSide).toMatchObject({ flexShrink: 0, alignItems: 'flex-start' });
-      expect(styles.title).toMatchObject({ flex: 1, minWidth: 0 });
-      expect(styles.header).not.toHaveProperty('justifyContent', 'space-between');
-      expect(styles.header.minHeight).toBe(58);
-
-      const nativeBack = React.Children.toArray(left?.props.children).filter(
-        (child): child is React.ReactElement<TestElementProps> =>
-          React.isValidElement<TestElementProps>(child) && child.type === NativeButton,
-      );
-      expect(nativeBack).toHaveLength(1);
-      expect(nativeBack[0]?.props).toMatchObject({ label: '返回', size: 'sm', variant: 'quiet', onPress: onBack });
-      expect(elementsWithLabel(root, '返回')).toHaveLength(0);
-
-      const nativeButtons: string[] = [];
-      let accountsScroller: React.ReactElement<TestElementProps> | undefined;
-      visit(root, element => {
-        if (element.type === NativeButton && element.props.label) nativeButtons.push(element.props.label);
-        if (element.type === ScrollView) accountsScroller = element;
-      });
-      expect(nativeButtons).toEqual(['返回', 'Add account']);
-      expect(accountsScroller?.props.showsVerticalScrollIndicator).toBe(false);
-      (nativeBack[0]?.props.onPress as () => void)();
-    }
-
-    expect(onBack).toHaveBeenCalledTimes(2);
-    expect(onOpenAccount).not.toHaveBeenCalled();
-    expect(onAddAccount).not.toHaveBeenCalled();
-    expect(onMoveAccount).not.toHaveBeenCalled();
+    const root = AccountsScreen({
+      copyPublicText: jest.fn(async () => undefined),
+      accounts: [account('a'), account('b')],
+      onBack,
+      onOpenAccount: jest.fn(),
+      onAddAccount: jest.fn(),
+      onMoveAccount: jest.fn(),
+    });
+    let header: React.ReactElement<React.ComponentProps<typeof CenteredPageHeader>> | undefined;
+    visit(root, element => {
+      if (element.type === CenteredPageHeader) header = element as typeof header;
+    });
+    expect(header?.props).toMatchObject({ title: '账户', backLabel: '返回', onBack });
+    header?.props.onBack?.();
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(elementsWithLabel(root, 'Move up')).toHaveLength(0);
   });
 
   it('keeps Add account available as a large native primary button for empty and hidden account lists', () => {
@@ -217,6 +178,7 @@ describe('AccountsScreen sort controls', () => {
   });
 
   it('exposes disabled move boundaries to assistive technology and visually dims them', () => {
+    mockedUseState.mockReturnValueOnce([undefined, jest.fn()]).mockReturnValueOnce([false, jest.fn()]).mockReturnValueOnce([true, jest.fn()]);
     const root = AccountsScreen({
       copyPublicText: jest.fn(async () => undefined),
       accounts: [account('a'), account('b')],
@@ -241,7 +203,7 @@ describe('AccountsScreen sort controls', () => {
 
   it('keeps the rendered reorder error passive to avoid a second TalkBack announcement', () => {
     mockedUseState.mockReset();
-    mockedUseState.mockReturnValueOnce([undefined, jest.fn()]).mockReturnValueOnce([true, jest.fn()]);
+    mockedUseState.mockReturnValueOnce([undefined, jest.fn()]).mockReturnValueOnce([true, jest.fn()]).mockReturnValueOnce([false, jest.fn()]);
 
     const root = AccountsScreen({
       copyPublicText: jest.fn(async () => undefined),
@@ -289,6 +251,7 @@ describe('AccountsScreen sort controls', () => {
   });
 
   it('announces an asynchronous reorder failure', async () => {
+    mockedUseState.mockReturnValueOnce([undefined, jest.fn()]).mockReturnValueOnce([false, jest.fn()]).mockReturnValueOnce([true, jest.fn()]);
     const onMoveAccount = jest.fn().mockRejectedValue(new Error('write-failed'));
     const root = AccountsScreen({
       copyPublicText: jest.fn(async () => undefined),

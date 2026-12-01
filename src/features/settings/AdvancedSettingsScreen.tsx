@@ -12,20 +12,18 @@ export function AdvancedSettingsScreen({
   settings,
   onBack,
   onOpenNetwork,
-  onOpenAbout,
   onOpenLogs,
   appVersion,
   sessionId,
-}: Readonly<{ settings?: NetworkSettings; onBack: () => void; onOpenNetwork: () => void; onOpenAbout: () => void; onOpenLogs?: () => void; appVersion?: string; sessionId?: string }>) {
+}: Readonly<{ settings?: NetworkSettings; onBack: () => void; onOpenNetwork: () => void; onOpenLogs?: () => void; appVersion?: string; sessionId?: string }>) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   return (
     <SettingsSubpage title={t('settings.advanced')} onBack={onBack}>
-      <ListRow title={t('settings.network')} subtitle={t('settings.networkDetail')} onPress={onOpenNetwork} />
+      <ListRow title={t('settings.network')} subtitle={t('settings.networkDetail')} onPress={onOpenNetwork} navigation />
       <View style={styles.section}>
         <Text style={styles.label}>{t('settings.releaseInformation')}</Text>
       </View>
-      <ListRow title={t('settings.about')} onPress={onOpenAbout} />
       <ListRow title={t('settings.version')} subtitle={appVersion ?? t('settings.unavailable')} />
       <View style={styles.section}>
         <Text style={styles.label}>{t('settings.debug')}</Text>
@@ -48,7 +46,7 @@ function DeveloperSection({ settings, onOpenLogs, sessionId }: Readonly<{ settin
       {snapshot.preferences.developerMode ? (
         <>
           <ListRow title={t('preferences.sessionId')} subtitle={sessionId ?? t('settings.unavailable')} />
-          <ListRow title={t('settings.sessionLogs')} onPress={onOpenLogs} />
+          <ListRow title={t('settings.sessionLogs')} onPress={onOpenLogs} navigation />
         </>
       ) : null}
     </>
