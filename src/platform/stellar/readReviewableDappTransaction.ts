@@ -145,11 +145,15 @@ export function readReviewableDappTransaction(
       if (operation.type === 'manageBuyOffer' || operation.type === 'manageSellOffer') {
         const buy = operation.type === 'manageBuyOffer';
         const amount = buy ? operation.buyAmount : operation.amount;
+        const offerId = operation.offerId;
+        const newOffer = offerId === '0';
+        const cancellation = /^0(?:[.]0{1,7})?$/.test(amount);
         if (
           envelope.type !== 'envelopeTypeTx' ||
           (transaction.operations.length !== 1 && !opensOfferTrustline) ||
-          operation.offerId !== '0' ||
-          !positiveAmount(amount) ||
+          (!newOffer && !/^[1-9]\d{0,18}$/.test(offerId)) ||
+          (opensOfferTrustline && !newOffer) ||
+          (cancellation ? newOffer : !positiveAmount(amount)) ||
           operation.buying.equals(operation.selling)
         )
           return undefined;
@@ -163,7 +167,8 @@ export function readReviewableDappTransaction(
         if (!price || price.n <= 0 || price.d <= 0) return undefined;
         operations.push(
           Object.freeze({
-            type: 'create-offer',
+            type: newOffer ? 'create-offer' : cancellation ? 'cancel-offer' : 'update-offer',
+            ...(newOffer ? {} : { offerId }),
             side: buy ? 'buy' : 'sell',
             amount,
             buying: describeAsset(operation.buying),

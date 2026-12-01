@@ -307,9 +307,10 @@ function MainTabsWithSelection({
         sdk: services.send.sdk,
         loadMemoAccount: address => services.send.gateway.loadAccountState(address),
         loadLedgerParameters: () => services.send.gateway.loadLedgerParameters(),
+        loadOwnedOffer: services.markets?.readOwnedOffer,
         repository: services.onboarding.repository,
       }),
-    [services.send, services.onboarding.repository],
+    [services.send, services.markets, services.onboarding.repository],
   );
   const dappAuthorizationSigner = useMemo(
     () => createDappAuthorizationSigner(services.send.sdk, services.onboarding.repository),

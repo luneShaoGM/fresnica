@@ -7,10 +7,12 @@ import type { DappTransactionSigner } from '../../capabilities/dapp-interaction/
 import { signPreparedDappTransaction } from '../../capabilities/dapp-interaction/signPreparedDappTransaction';
 import {
   dappTransactionReviewExpiryMs,
+  isDappOfferIntent,
   type DappPathAsset,
 } from '../../capabilities/dapp-interaction/dappTransactionIntent';
 import type { StellarLedgerParameters } from '../../capabilities/stellar/types';
-import type { Asset } from '../../capabilities/markets/types';
+import type { Asset, Offer } from '../../capabilities/markets/types';
+import { assetKey } from '../../capabilities/stellar/classicAmounts';
 import { preflightOffer } from '../../capabilities/sdex/offerPolicy';
 import { NETWORKS } from '../../capabilities/network/networkPreferences';
 import type { FresnicaSdkPort } from '../../capabilities/ports/FresnicaSdkPort';
@@ -20,6 +22,7 @@ export function createDappTransactionSigner(dependencies: {
   sdk: FresnicaSdkPort;
   loadMemoAccount: LoadDappMemoAccount;
   loadLedgerParameters?: () => Promise<StellarLedgerParameters>;
+  loadOwnedOffer?: (accountId: string, offerId: string) => Promise<Offer>;
   repository: AccountSignerRepository;
 }): DappTransactionSigner {
   return async input => {
@@ -42,7 +45,8 @@ export function createDappTransactionSigner(dependencies: {
     const expiresAt = dappTransactionReviewExpiryMs(intent);
     const notExpired = () => expiresAt === undefined || Date.now() < expiresAt;
     if (!notExpired()) return { status: 'invalid' };
-    const offer = intent.operations.find(operation => operation.type === 'create-offer');
+    const offer = intent.operations.find(isDappOfferIntent);
+    let reviewedOffer: Offer | undefined;
     if (offer) {
       if (input.phase === 'sign' && (input.reviewedHash !== intent.hash || !current(input.isCurrent))) {
         return { status: 'invalid' };
@@ -78,7 +82,9 @@ export function createDappTransactionSigner(dependencies: {
         let sourceState = source.account;
         if (trustline) {
           const { assetCode: code, assetIssuer: issuer, limit } = trustline;
-          if (sourceState.balances.some(line => line.kind === 'credit' && line.code === code && line.issuer === issuer)) {
+          if (
+            sourceState.balances.some(line => line.kind === 'credit' && line.code === code && line.issuer === issuer)
+          ) {
             return { status: 'offer-preflight-failed' };
           }
           // Model only the preceding new trustline for the existing SDEX preflight.
@@ -103,6 +109,19 @@ export function createDappTransactionSigner(dependencies: {
             ],
           };
         }
+        // Re-read existing offers after other network preflight reads: they can fill during those lookups.
+        if (offer.type !== 'create-offer') {
+          if (!offer.offerId || !dependencies.loadOwnedOffer) return { status: 'offer-preflight-failed' };
+          reviewedOffer = await dependencies.loadOwnedOffer(account.id, offer.offerId);
+          if (
+            reviewedOffer.id !== offer.offerId ||
+            reviewedOffer.seller !== account.address ||
+            assetKey(reviewedOffer.selling) !== assetKey(marketAsset(offer.selling)) ||
+            assetKey(reviewedOffer.buying) !== assetKey(marketAsset(offer.buying)) ||
+            (input.phase === 'sign' && JSON.stringify(reviewedOffer) !== JSON.stringify(input.reviewedOffer))
+          )
+            return { status: 'offer-preflight-failed' };
+        }
         preflightOffer(
           sourceState,
           {
@@ -111,10 +130,10 @@ export function createDappTransactionSigner(dependencies: {
             buying: marketAsset(offer.buying),
             amount: offer.amount,
             price: offer.price,
-            offerId: '0',
+            offerId: offer.offerId ?? '0',
           },
           ledger,
-          undefined,
+          reviewedOffer,
           BigInt(intent.fee),
         );
       } catch {
@@ -124,7 +143,14 @@ export function createDappTransactionSigner(dependencies: {
     if (input.phase === 'inspect') {
       const memoCheck = await checkDappPaymentMemo(intent, dependencies.loadMemoAccount);
       if (!notExpired()) return { status: 'invalid' };
-      return { status: 'ready', intent: memoCheck ? { ...intent, memoCheck } : intent };
+      return {
+        status: 'ready',
+        intent: {
+          ...intent,
+          ...(memoCheck ? { memoCheck } : {}),
+          ...(reviewedOffer ? { reviewedOffer } : {}),
+        },
+      };
     }
     const isCurrent = () => current(input.isCurrent) && notExpired();
     if (input.reviewedHash !== intent.hash || !isCurrent()) return { status: 'invalid' };

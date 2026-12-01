@@ -1,3 +1,4 @@
+import type { Offer } from '../markets/types';
 import type { DappMemoCheck, DappTransactionIntent } from './dappTransactionIntent';
 
 export type DappTransactionSignResult =
@@ -25,6 +26,7 @@ export type DappTransactionSigner = (
           phase: 'sign';
           reviewedHash: string;
           reviewedMemoCheck?: DappMemoCheck;
+          reviewedOffer?: Offer;
           isCurrent: () => boolean;
           appPassphrase?: string;
         }>

@@ -4,9 +4,10 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { BottomSheet } from '@ui/components';
 import { useThemedStyles } from '@ui/theme';
 
-import type {
-  DappPathAsset,
-  DappTransactionIntent,
+import {
+  isDappOfferIntent,
+  type DappPathAsset,
+  type DappTransactionIntent,
 } from '../../../../capabilities/dapp-interaction/dappTransactionIntent';
 import { SwapPassphraseInput, type SwapPassphraseInputHandle } from '../../../swap/SwapPassphraseInput';
 import { useLocalization } from '../../../../locale';
@@ -257,26 +258,52 @@ export function DappSignSheet(props: Props) {
                   </Text>
                 </View>
                 {intent.operations.map((operation, index) => {
-                  if (operation.type === 'create-offer') {
+                  if (isDappOfferIntent(operation)) {
                     const buy = operation.side === 'buy';
                     const unit = buy ? operation.buying : operation.selling;
                     const quote = buy ? operation.selling : operation.buying;
+                    const old = intent.reviewedOffer;
+                    const cancelling = operation.type === 'cancel-offer';
+                    const heading = cancelling
+                      ? 'dapps.sign.offerCancel'
+                      : operation.type === 'update-offer'
+                        ? buy
+                          ? 'dapps.sign.offerUpdateBuy'
+                          : 'dapps.sign.offerUpdateSell'
+                        : buy
+                          ? 'dapps.sign.offerBuy'
+                          : 'dapps.sign.offerSell';
                     return (
                       <View key={index} style={styles.sheet}>
-                        <Text style={styles.title}>{t(buy ? 'dapps.sign.offerBuy' : 'dapps.sign.offerSell')}</Text>
+                        <Text style={styles.title}>{t(heading)}</Text>
+                        {operation.offerId ? (
+                          <Text selectable style={styles.cardValue}>
+                            {t('dapps.sign.offerId')}: {operation.offerId}
+                          </Text>
+                        ) : null}
                         <Text selectable style={styles.cardValue}>
                           {t('dapps.sign.offerSelling')}: {assetName(operation.selling)}
                         </Text>
                         <Text selectable style={styles.cardValue}>
                           {t('dapps.sign.offerBuying')}: {assetName(operation.buying)}
                         </Text>
-                        <Text selectable style={styles.cardValue}>
-                          {t('dapps.sign.amount')}: {operation.amount} {assetName(unit)}
-                        </Text>
-                        <Text selectable style={styles.cardValue}>
-                          {t('dapps.sign.offerPrice')}: {operation.price.n}/{operation.price.d} {assetName(quote)} /{' '}
-                          {assetName(unit)}
-                        </Text>
+                        {old ? (
+                          <Text selectable style={styles.cardValue}>
+                            {t('dapps.sign.offerCurrent')}: {old.amount} {assetName(operation.selling)} · {old.price.n}/
+                            {old.price.d} {assetName(operation.buying)} / {assetName(operation.selling)}
+                          </Text>
+                        ) : null}
+                        {!cancelling ? (
+                          <>
+                            <Text selectable style={styles.cardValue}>
+                              {t('dapps.sign.amount')}: {operation.amount} {assetName(unit)}
+                            </Text>
+                            <Text selectable style={styles.cardValue}>
+                              {t('dapps.sign.offerPrice')}: {operation.price.n}/{operation.price.d} {assetName(quote)} /{' '}
+                              {assetName(unit)}
+                            </Text>
+                          </>
+                        ) : null}
                       </View>
                     );
                   }

@@ -27,7 +27,13 @@ Mainnet and Testnet accept one unsigned V1 Classic ManageBuyOffer or ManageSellO
 
 The deployed FEX builder may prepend ChangeTrust if the receiving trustline is absent. Accept exactly ChangeTrust followed by a new offer whose buying asset matches both code and issuer. Show both operations, the trustline limit and the order's exact price, asset identities and fee. Preflight verifies the line is absent, the issuer exists and does not require separate authorization, the trustline can receive the full order amount, and XLM covers the fee and both reserve entries. Repeat at signing. A finite nonzero envelope maxTime caps the review independently of the native reply handle. Refuse to start signing once expired, including after ledger reads, and suppress a signature that returns after expiry. Read the source account after the issuer and ledger parameter lookups. A matching trustline in that final account read blocks signing. The dApp can submit the signed envelope later, when ledger state may have changed since the wallet’s preflight.
 
-Other mixed envelopes, fee bumps, order edits and cancellation remain unsupported. The bridge distinguishes failed offer preflight from an invalid or unsupported transaction; the site may still display its own generic error. No submission, Soroban or standing authorization expansion.
+Other mixed envelopes and fee bumps remain unsupported. The bridge distinguishes failed offer preflight from an invalid or unsupported transaction; the site may still display its own generic error. No submission, Soroban or standing authorization expansion.
+
+## Existing Classic SDEX orders
+
+A single unsigned V1 ManageBuyOffer or ManageSellOffer with a nonzero offer ID may edit or cancel that offer (zero amount cancels). The wallet reads the current order from the active network, requires the exact seller and asset pair and shows the order ID, current amount and price, and the proposed changes or explicit cancellation. It re-reads the order after the account and ledger preflight reads, before signing, and rejects changed or missing orders, including a fill during those reads. Reuse SDEX reserve/liability preflight against the actual envelope fee and keep the exact original envelope, account, network, expiry and original-document reply safeguards. No wallet submission. Mixed envelopes are not accepted for edits or cancellation.
+
+This is a targeted compatibility step, not generic Stellar transaction signing. Remaining parity requires per-operation review support; real mainnet contract intents, liquidity pools and special envelopes are separate.
 
 ## Typed Classic payment memos
 
