@@ -1,3 +1,4 @@
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { NewPassphraseGuidance } from '../security/NewPassphraseGuidance/NewPassphraseGuidance';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -220,16 +221,16 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
 
   if (generatedBackup) {
     return (
-      <FlowShell title="Recovery phrase">
+      <FlowShell title={t('accounts.add.import.mnemonic')}>
         <View style={styles.backupHero}>
           <View style={styles.shieldMark}>
             <Text allowFontScaling={false} accessible={false} style={styles.shieldGlyph}>
               ✓
             </Text>
           </View>
-          <Text style={styles.heroTitle}>Back up your recovery phrase</Text>
+          <Text style={styles.heroTitle}>{t('accounts.add.backup.title')}</Text>
           <Text style={styles.heroBody}>
-            Write these words down in order and store them offline. Fresnica does not persist this plaintext phrase.
+            {t('accounts.add.backup.body')}
           </Text>
         </View>
         <MnemonicBackupVerification ref={attachVerifier} disabled={busy} onVerified={confirmGeneratedBackup} />
@@ -252,7 +253,7 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
               onPress={() => { lifetime.retire(); onCancel(); }}
               style={({ pressed }) => [styles.cancelButton, pressed ? styles.pressed : undefined]}
             >
-              <Text style={styles.cancelText}>Cancel</Text>
+              <Text style={styles.cancelText}>{t('common.cancel')}</Text>
             </Pressable>
           ) : null}
         </View>
@@ -260,34 +261,34 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
           <View style={styles.introPanel}>
             <View style={styles.decorCircleLarge} />
             <View style={styles.decorCircleSmall} />
-            <Text style={styles.introEyebrow}>STELLAR WALLET</Text>
-            <Text style={styles.introTitle}>Set up Fresnica</Text>
+            <Text style={styles.introEyebrow}>{t('onboarding.stellarWallet')}</Text>
+            <Text style={styles.introTitle}>{t('onboarding.setupTitle')}</Text>
             <Text style={styles.introBody}>{t('onboarding.chooseMethod')}</Text>
           </View>
 
           <View style={styles.methodSection}>
             <ChoiceButton
               glyph="+"
-              title="Create new wallet"
+              title={t('accounts.add.create.title')}
               subtitle={t('accounts.add.create.subtitle')}
               primary
               onPress={() => chooseMethod('generate-mnemonic')}
             />
             <ChoiceButton
               glyph="↘"
-              title="Import recovery phrase"
+              title={t('accounts.add.importMnemonic.title')}
               subtitle={t('accounts.add.importMnemonic.subtitle')}
               onPress={() => chooseMethod('import-mnemonic')}
             />
             <ChoiceButton
               glyph="K"
-              title="Import Stellar secret"
+              title={t('accounts.add.importSecret.title')}
               subtitle={t('accounts.add.importSecret.subtitle')}
               onPress={() => chooseMethod('import-secret')}
             />
             <ChoiceButton
               glyph="◎"
-              title="Watch-only account"
+              title={t('accounts.add.watchOnly.title')}
               subtitle={t('accounts.add.watchOnly.subtitle')}
               onPress={() => chooseMethod('watch-only')}
             />
@@ -298,27 +299,27 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
   }
 
   return (
-    <FlowShell title={methodTitle(method)} onBack={returnToMethodSelection}>
+    <FlowShell title={methodTitle(method, t)} onBack={returnToMethodSelection}>
       <View style={styles.formContent}>
         <Text style={styles.formIntro}>{methodDescription(method, t)}</Text>
-        <Field label="Account label" value={label} onChangeText={setLabel} placeholder="Primary account" />
+        <Field label={t('accounts.add.label')} value={label} onChangeText={setLabel} placeholder={t('onboarding.primaryAccount')} />
 
         {method === 'watch-only' ? (
           <Field
-            label="Stellar address"
+            label={t('accounts.add.watchOnly.address')}
             value={address}
             onChangeText={setAddress}
-            placeholder="G... or C..."
+            placeholder={t('accounts.add.watchOnly.addressPlaceholder')}
             autoCapitalize="characters"
           />
         ) : null}
 
         {method === 'import-secret' ? (
           <SensitiveField
-            label="Stellar secret"
+            label={t('accounts.add.import.secret')}
             inputRef={secretInput}
             editable={!busy}
-            placeholder="S..."
+            placeholder={t('accounts.add.import.secretPlaceholder')}
             secureTextEntry
             autoCapitalize="characters"
           />
@@ -326,10 +327,10 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
 
         {method === 'import-mnemonic' ? (
           <SensitiveField
-            label="Recovery phrase"
+            label={t('accounts.add.import.mnemonic')}
             inputRef={mnemonicInput}
             editable={!busy}
-            placeholder="Enter words in order"
+            placeholder={t('accounts.add.import.mnemonicPlaceholder')}
             multiline
             autoCapitalize="none"
           />
@@ -338,7 +339,7 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
         {method !== 'watch-only' ? (
           <>
             <SensitiveField
-              label="App passphrase"
+              label={t('onboarding.appPassphrase')}
               inputRef={passphraseInput}
               editable={!busy}
               onTextChange={value => {
@@ -346,16 +347,16 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
                 setPassphraseConfirmationMatches(!!value && value === confirmationInput.current?.read());
                 setShortRiskAccepted(false);
               }}
-              placeholder="15 or more characters recommended"
+              placeholder={t('accounts.add.newPassphrasePlaceholder')}
               secureTextEntry
               autoCapitalize="none"
             />
             <SensitiveField
-              label="Confirm app passphrase"
+              label={t('accounts.add.confirmPassphrase')}
               inputRef={confirmationInput}
               editable={!busy}
               onTextChange={value => setPassphraseConfirmationMatches(!!value && value === passphraseInput.current?.read())}
-              placeholder="Enter it again"
+              placeholder={t('accounts.add.confirmPassphrasePlaceholder')}
               secureTextEntry
               autoCapitalize="none"
             />
@@ -397,26 +398,7 @@ function FlowShell({
 
   return (
     <Screen scrollable={false} contentInset="none">
-      <View style={styles.flowHeader}>
-        <View style={styles.headerSide}>
-          {onBack ? (
-            <Pressable
-              accessibilityLabel={t('common.back')}
-              accessibilityRole="button"
-              onPress={onBack}
-              style={({ pressed }) => [styles.backButton, pressed ? styles.pressed : undefined]}
-            >
-              <Text allowFontScaling={false} style={styles.backGlyph}>
-                ‹
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
-        <Text numberOfLines={1} style={styles.flowTitle}>
-          {title}
-        </Text>
-        <View style={styles.headerSide} />
-      </View>
+      <CenteredPageHeader title={title} backLabel={t('common.back')} onBack={onBack} />
       <ScrollView
         contentContainerStyle={styles.flowScroll}
         keyboardShouldPersistTaps="handled"
@@ -572,16 +554,16 @@ function ErrorText({ message }: Readonly<{ message: string }>) {
   );
 }
 
-function methodTitle(method: OnboardingMethod): string {
+function methodTitle(method: OnboardingMethod, t: ReturnType<typeof useLocalization>['t']): string {
   switch (method) {
     case 'generate-mnemonic':
-      return 'Create new wallet';
+      return t('accounts.add.create.title');
     case 'import-mnemonic':
-      return 'Import recovery phrase';
+      return t('accounts.add.importMnemonic.title');
     case 'import-secret':
-      return 'Import Stellar secret';
+      return t('accounts.add.importSecret.title');
     case 'watch-only':
-      return 'Watch-only account';
+      return t('accounts.add.watchOnly.title');
   }
 }
 

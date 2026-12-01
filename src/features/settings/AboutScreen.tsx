@@ -2,7 +2,7 @@ import React from 'react';
 import { ScrollView, Text, View } from 'react-native';
 
 import { Screen } from '@ui/components';
-import { NativeButton } from '@ui/components/NativeButton';
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 
 import { useThemedStyles } from '../../ui/theme';
 
@@ -22,14 +22,7 @@ export function AboutScreen({ onBack, appName, projectName, isMainnet }: Props) 
 
   return (
     <Screen scrollable={false} contentInset="none">
-      <View style={styles.header}>
-        <View style={styles.headerSide}>
-          <NativeButton label={t('common.back')} onPress={onBack} size="sm" variant="quiet" />
-        </View>
-        <Text accessibilityRole="header" style={styles.title}>
-          {t('settings.about')}
-        </Text>
-      </View>
+      <CenteredPageHeader title={t('settings.about')} backLabel={t('common.back')} onBack={onBack} />
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.hero}>

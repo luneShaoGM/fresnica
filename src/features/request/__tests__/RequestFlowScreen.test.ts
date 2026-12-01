@@ -4,7 +4,6 @@ import type { AccountRecord } from '../../../capabilities/account/types';
 import type { RequestPhotoQrPick } from '../../../capabilities/request/RequestIngressPort';
 import type { RequestProductDependencies } from '../requestProductFlow';
 import { RequestFlowScreen } from '../RequestFlowScreen';
-import { RequestFormScreen } from '../RequestFormScreen';
 import { RequestIngressScreen } from '../RequestIngressScreen';
 import { createLedgerReadRuntime } from '../../../app/readModels/LedgerReadRuntime';
 import { createRequestScanLifetime } from '../../../app/navigation/requestScanLifetime';
@@ -117,6 +116,8 @@ describe('RequestFlowScreen photo retry', () => {
     const props: React.ComponentProps<typeof RequestFlowScreen> = {
       account,
       activeAccountId: account.id,
+      initialScan: true,
+      captureScanSession: () => () => true,
       dependencies,
       ScannerView: () => null,
       onDone: jest.fn(),
@@ -130,9 +131,8 @@ describe('RequestFlowScreen photo retry', () => {
     };
     const scan = () => render().props as React.ComponentProps<typeof RequestIngressScreen>;
 
-    const form = render();
-    expect(form.type).toBe(RequestFormScreen);
-    await (form.props as React.ComponentProps<typeof RequestFormScreen>).onScanRequest();
+    render();
+    for (let i = 0; i < 8; i++) await Promise.resolve();
     expect(scan().permissionState).toBe('blocked');
     expect(checkCameraPermission).toHaveBeenCalledTimes(1);
 
@@ -178,6 +178,8 @@ describe('RequestFlowScreen photo retry', () => {
     let props: React.ComponentProps<typeof RequestFlowScreen> = {
       account,
       activeAccountId: account.id,
+      initialScan: true,
+      captureScanSession: () => () => true,
       dependencies,
       ScannerView: () => null,
       onDone: jest.fn(),
@@ -191,8 +193,8 @@ describe('RequestFlowScreen photo retry', () => {
     };
     const scan = () => render().props as React.ComponentProps<typeof RequestIngressScreen>;
 
-    const form = render();
-    await (form.props as React.ComponentProps<typeof RequestFormScreen>).onScanRequest();
+    render();
+    for (let i = 0; i < 8; i++) await Promise.resolve();
     const picking = (scan().onPickPhoto as unknown as () => Promise<void>)();
     expect(scan().photoBusy).toBe(true);
 
@@ -205,7 +207,7 @@ describe('RequestFlowScreen photo retry', () => {
     expect(pickPaymentQrFromPhotos).toHaveBeenCalledTimes(1);
     expect(checkCameraPermission).toHaveBeenCalledTimes(1);
 
-    resolvePhoto({ status: 'found', value: 'web+stellar:pay?destination=GDESTINATION&amount=1' });
+    resolvePhoto({ status: 'found', value: 'web+stellar:pay?destination=GDESTINATION&amount=1&network_passphrase=Test%20SDF%20Network%20%3B%20September%202015' });
     await picking;
     expect(scan().result).toBeUndefined();
     expect(scan().photoBusy).toBe(false);
@@ -213,7 +215,7 @@ describe('RequestFlowScreen photo retry', () => {
     expect(checkCameraPermission).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps photo selection disabled when the scan page reopens before the native read settles', async () => {
+  it('drops a delayed photo result after the Actions scanner closes', async () => {
     let resolvePhoto!: (picked: RequestPhotoQrPick) => void;
     const pendingPhoto = new Promise<RequestPhotoQrPick>(resolve => {
       resolvePhoto = resolve;
@@ -240,6 +242,8 @@ describe('RequestFlowScreen photo retry', () => {
     const props: React.ComponentProps<typeof RequestFlowScreen> = {
       account,
       activeAccountId: account.id,
+      initialScan: true,
+      captureScanSession: () => () => true,
       dependencies,
       ScannerView: () => null,
       onDone: jest.fn(),
@@ -253,20 +257,17 @@ describe('RequestFlowScreen photo retry', () => {
     };
     const scan = () => render().props as React.ComponentProps<typeof RequestIngressScreen>;
 
-    const form = render();
-    await (form.props as React.ComponentProps<typeof RequestFormScreen>).onScanRequest();
+    render();
+    for (let i = 0; i < 8; i++) await Promise.resolve();
     const picking = (scan().onPickPhoto as unknown as () => Promise<void>)();
     expect(scan().photoBusy).toBe(true);
 
     scan().onClose();
-    expect(render().type).toBe(RequestFormScreen);
-    await (render().props as React.ComponentProps<typeof RequestFormScreen>).onScanRequest();
+    expect(props.onDone).toHaveBeenCalledTimes(1);
     expect(scan().photoBusy).toBe(true);
-    expect(scan().platformError).toBeUndefined();
-    (scan().onPickPhoto as unknown as () => Promise<void>)();
     expect(pickPaymentQrFromPhotos).toHaveBeenCalledTimes(1);
 
-    resolvePhoto({ status: 'found', value: 'web+stellar:pay?destination=GDESTINATION&amount=1' });
+    resolvePhoto({ status: 'found', value: 'web+stellar:pay?destination=GDESTINATION&amount=1&network_passphrase=Test%20SDF%20Network%20%3B%20September%202015' });
     await picking;
     expect(scan().result).toBeUndefined();
     expect(scan().platformError).toBeUndefined();
@@ -284,7 +285,7 @@ describe('Actions-origin general QR scan', () => {
     mockHooks.effects = [];
   });
 
-  function setup(activeAccountId = account.id) {
+  function setup(activeAccountId = account.id, paste = false) {
     const checkCameraPermission = jest.fn().mockResolvedValue('granted');
     const dependencies: RequestProductDependencies = {
       gateway: {
@@ -317,7 +318,8 @@ describe('Actions-origin general QR scan', () => {
     let props: React.ComponentProps<typeof RequestFlowScreen> = {
       account,
       activeAccountId,
-      initialScan: true,
+      initialScan: !paste,
+      initialPaste: paste,
       captureScanSession: source => lifetime.capture(source, focus.capture()),
       onScannedWebsite: (url, isCurrent) =>
         lifetime.deliverWhenForeground(isCurrent, () => onScannedWebsite(url, isCurrent)),
@@ -352,6 +354,31 @@ describe('Actions-origin general QR scan', () => {
       },
     };
   }
+
+  it('reads clipboard once after the explicit paste entry and never opens the camera', async () => {
+    const h = setup(account.id, true);
+    jest.mocked(h.dependencies.ingress.readClipboardText).mockResolvedValue('web+stellar:pay?destination=GDESTINATION&amount=1&network_passphrase=Test%20SDF%20Network%20%3B%20September%202015');
+    h.render();
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    expect(h.scan().carrier).toBe('paste');
+    expect(h.scan().result?.result.status).toBe('accepted');
+    expect(h.dependencies.ingress.readClipboardText).toHaveBeenCalledTimes(1);
+    expect(h.checkCameraPermission).not.toHaveBeenCalled();
+    h.scan().onClose();
+    expect(h.onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not accept a clipboard response after background retirement', async () => {
+    const h = setup(account.id, true);
+    let resolve!: (value: string) => void;
+    jest.mocked(h.dependencies.ingress.readClipboardText).mockReturnValue(new Promise<string>(r => { resolve = r; }));
+    h.render();
+    h.background();
+    resolve('web+stellar:pay?destination=GDESTINATION&amount=1&network_passphrase=Test%20SDF%20Network%20%3B%20September%202015');
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    expect(h.scan().result).toBeUndefined();
+    expect(h.scan().platformError).toBe('clipboard');
+  });
 
   it('starts camera once, routes safe HTTPS through confirmation and closes on cancel', async () => {
     const { scan, render, onScannedWebsite, onDone, checkCameraPermission } = setup();

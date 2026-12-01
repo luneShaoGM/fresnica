@@ -1,13 +1,12 @@
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import React from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView } from 'react-native';
 
 import { Screen } from '@ui/components';
-import { NativeButton } from '@ui/components/NativeButton';
 import { defaultTheme } from '@ui/theme';
 
 import type { RequestPaymentIntent } from '../../../capabilities/request/requestUri';
 import { RequestDeepLinkScreen, type RequestDeepLinkViewState } from '../RequestDeepLinkScreen';
-import { createRequestIngressStyles } from '../ingressStyles';
 
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null }));
 jest.mock('react-native-qrcode-svg', () => ({
@@ -57,7 +56,6 @@ describe('RequestDeepLinkScreen Native Close', () => {
   ])('keeps localized Close on the original onClose and preserves the %p title', ({ state }) => {
     const onClose = jest.fn();
     const onContinue = jest.fn();
-    const styles = createRequestIngressStyles(defaultTheme);
     const root = RequestDeepLinkScreen({ state, onClose, onContinue });
     expect(root.type).toBe(Screen);
     expect(root.props).toMatchObject({ scrollable: false, contentInset: 'none' });
@@ -65,40 +63,13 @@ describe('RequestDeepLinkScreen Native Close', () => {
     const [header, scroller] = React.Children.toArray(root.props.children).filter(
       (child): child is React.ReactElement<NodeProps> => React.isValidElement<NodeProps>(child),
     );
-    expect(header?.type).toBe(View);
-    expect(header?.props.style).toEqual(styles.deepLinkHeader);
+    expect(header?.type).toBe(CenteredPageHeader);
     expect(scroller?.type).toBe(ScrollView);
     expect(scroller?.props.showsVerticalScrollIndicator).toBe(false);
-
-    const [left, title] = React.Children.toArray(header?.props.children).filter(
-      (child): child is React.ReactElement<NodeProps> => React.isValidElement<NodeProps>(child),
-    );
-    expect(left?.type).toBe(View);
-    expect(title?.type).toBe(Text);
-    expect(title?.props.children).toBe('request.deepLink.title');
-    expect(left?.props.style).toEqual(styles.deepLinkHeaderSide);
-    expect(styles.deepLinkHeader).not.toHaveProperty('justifyContent', 'space-between');
-    expect(styles.deepLinkHeader.minHeight).toBe(58);
-
-    const close = React.Children.toArray(left?.props.children).filter(
-      (child): child is React.ReactElement<NodeProps> =>
-        React.isValidElement<NodeProps>(child) && child.type === NativeButton,
-    );
-    expect(close).toHaveLength(1);
-    expect(close[0]?.props).toMatchObject({
-      label: 'request.deepLink.close',
-      size: 'sm',
-      variant: 'quiet',
-      onPress: onClose,
-    });
-    expect(close[0]?.props.disabled).toBeUndefined();
-    expect(
-      React.Children.toArray(header?.props.children).some(
-        child => React.isValidElement(child) && child.type === Pressable,
-      ),
-    ).toBe(false);
-
-    close[0]?.props.onPress?.();
+    expect(header?.props).toMatchObject({ title: 'request.deepLink.title', backLabel: 'request.deepLink.close', onBack: onClose, close: true });
+    if (!React.isValidElement<React.ComponentProps<typeof CenteredPageHeader>>(header)) throw new Error('Missing header');
+    expect(header.props.backDisabled).not.toBe(true);
+    header.props.onBack?.();
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onContinue).not.toHaveBeenCalled();
 
@@ -112,8 +83,5 @@ describe('RequestDeepLinkScreen Native Close', () => {
       expect(content?.props.onContinue).toBeUndefined();
     }
 
-    // UI-05c migrates Ingress independently; both screens now use the same header tokens.
-    expect(styles.header).toEqual(styles.deepLinkHeader);
-    expect(styles.headerSide).toEqual(styles.deepLinkHeaderSide);
   });
 });

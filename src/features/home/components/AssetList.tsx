@@ -42,7 +42,7 @@ export function AssetList({
   if (issued.length === 0) {
     return (
       <View style={styles.stateBox}>
-        <Text style={styles.stateText}>No other assets.</Text>
+        <Text style={styles.stateText}>{t('home.assets.emptyIssued')}</Text>
         {hiddenPoolNotice}
       </View>
     );

@@ -323,12 +323,21 @@ describe('dApp catalog pull to refresh', () => {
     const catalog: DappCatalogPort = { load };
     const selectRefresh = (tree: React.ReactNode) =>
       elements(tree).find(node => node.props.refreshControl)?.props.refreshControl;
-    const first = selectRefresh(await renderCatalog(catalog));
+    const initial = await renderCatalog(catalog);
+    const first = selectRefresh(initial);
+    const selectAction = (tree: React.ReactNode) =>
+      elements(tree).find(node => node.props.accessibilityLabel === 'dapps.catalog.refresh');
     expect(first?.props.refreshing).toBe(false);
+    expect(selectAction(initial)?.props).toMatchObject({
+      accessibilityRole: 'button',
+      focusable: true,
+      disabled: false,
+    });
     first?.props.onRefresh();
-    first?.props.onRefresh();
+    selectAction(initial)?.props.onPress?.();
     const waiting = await renderCatalog(catalog);
     expect(selectRefresh(waiting)?.props.refreshing).toBe(true);
+    expect(selectAction(waiting)?.props).toMatchObject({ disabled: true, accessibilityState: { disabled: true } });
     expect(
       elements(waiting).some(node => node.props.accessibilityLabel === 'dapps.website.openInApp: Demo Exchange'),
     ).toBe(true);
@@ -369,7 +378,8 @@ describe('dApp catalog pull to refresh', () => {
     const catalog = { load };
     const initial = elements(await renderCatalog(catalog));
     const refresh = initial.find(node => node.props.accessibilityLabel === 'dapps.catalog.refresh');
-    expect(refresh).toBeDefined();
+    expect(refresh?.props).toMatchObject({ accessibilityRole: 'button', focusable: true, disabled: false });
+    expect(initial.some(node => node.props.label === 'dapps.catalog.retry')).toBe(false);
     refresh?.props.onPress?.();
     const updated = elements(await renderCatalog(catalog));
     expect(load).toHaveBeenCalledTimes(2);

@@ -607,7 +607,7 @@ export function DAppsScreen({
                   <NativeButton label={t('dapps.catalog.retry')} onPress={recentHistory?.retry} variant="secondary" />
                 </>
               ) : null}
-              {recentOrigins.length === 0 ? (
+              {!recent.unavailable && recentOrigins.length === 0 ? (
                 <EmptyCatalog message={t('dapps.website.recentEmpty')} styles={styles} />
               ) : (
                 <>

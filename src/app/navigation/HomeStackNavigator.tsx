@@ -285,6 +285,10 @@ export function HomeStackNavigator({
           return (
             <SendRoute
               foreground={readRuntime.foreground}
+              isForeground={() => services.ledgerReadRuntime.getSnapshot().foreground}
+              getCurrentSelection={getCurrentSwapSelection}
+              copyPublicText={services.copyPublicText}
+              openExternalUrl={services.externalUrl.open}
               account={account}
               key={JSON.stringify([account.id, account.networkId])}
               contacts={services.contacts}
@@ -345,15 +349,21 @@ export function HomeStackNavigator({
         )}
       </Stack.Screen>
       <Stack.Screen name="request">
-        {({ navigation, route }) => (
-          <RequestRoute
-            account={resolveVisibleAccount(accounts, route.params.accountId)}
+        {({ navigation, route }) => {
+          const account = accounts.find(candidate => candidate.id === route.params.accountId && !candidate.hidden);
+          if (!account || account.networkId !== services.request.network.id || account.id !== selectedAccountId) {
+            return <AssetAccountUnavailable onBack={() => navigation.popToTop()} />;
+          }
+          return <RequestRoute
+            key={JSON.stringify([account.id, account.networkId, route.params.initialScan, route.params.initialPaste])}
+            account={account}
             activeAccountId={selectedAccountId}
             canSign={canSign}
             services={services}
             navigation={navigation}
             getCurrentSelection={() => selectionRef.current}
             initialScan={route.params.initialScan === true}
+            initialPaste={route.params.initialPaste === true}
             getCurrentScanSelection={getCurrentSwapSelection}
             onScannedWebsite={url => {
               if (!navigation.isFocused() || selectionRef.current.selectedAccountId !== route.params.accountId) return;
@@ -364,8 +374,8 @@ export function HomeStackNavigator({
                 params: { scannedUrl: url },
               });
             }}
-          />
-        )}
+          />;
+        }}
       </Stack.Screen>
       <Stack.Screen name="manage-assets">
         {({ navigation, route }) => {
@@ -512,6 +522,7 @@ type RequestRouteProps = Readonly<{
   navigation: NativeStackNavigationProp<HomeStackParamList, 'request'>;
   getCurrentSelection: () => Readonly<{ selectedAccountId: string; accounts: readonly AccountRecord[] }>;
   initialScan?: boolean;
+  initialPaste?: boolean;
   onScannedWebsite?: (url: string) => void;
   getCurrentScanSelection: () => SwapCurrentSelection | undefined;
 }>;
@@ -524,6 +535,7 @@ function RequestRoute({
   navigation,
   getCurrentSelection,
   initialScan,
+  initialPaste,
   onScannedWebsite,
   getCurrentScanSelection,
 }: RequestRouteProps) {
@@ -561,7 +573,7 @@ function RequestRoute({
     }, [focusLifetime, services.ledgerReadRuntime]),
   );
   const captureScanSession = useCallback(
-    (source: 'camera' | 'photo') => {
+    (source: 'camera' | 'photo' | 'paste') => {
       const currentFocus = focusLifetime.capture();
       const isCurrentRoute = captureAccountSelectionSession({
         account,
@@ -582,6 +594,7 @@ function RequestRoute({
       account={account}
       activeAccountId={activeAccountId}
       initialScan={initialScan}
+      initialPaste={initialPaste}
       foreground={foreground && focused}
       captureScanSession={captureScanSession}
       onScannedWebsite={(url, isCurrent) => {
@@ -874,10 +887,27 @@ function HomeWithAssetSheets({
 
 function SendRoute({
   foreground,
+  isForeground,
+  getCurrentSelection,
   ...props
-}: Omit<React.ComponentProps<typeof SendFlowScreen>, 'active'> & { foreground: boolean }) {
+}: Omit<React.ComponentProps<typeof SendFlowScreen>, 'active' | 'captureSession'> & { foreground: boolean; isForeground: () => boolean; getCurrentSelection: () => SwapCurrentSelection | undefined }) {
   const focused = useIsFocused();
-  return <SendFlowScreen {...props} active={focused && foreground} />;
+  const focusLifetimeRef = useRef<ReturnType<typeof createRequestRouteFocusLifetime> | undefined>(undefined);
+  if (!focusLifetimeRef.current) focusLifetimeRef.current = createRequestRouteFocusLifetime();
+  const focusLifetime = focusLifetimeRef.current;
+  useFocusEffect(useCallback(() => {
+    focusLifetime.focus();
+    return () => focusLifetime.blur();
+  }, [focusLifetime]));
+  return <SendFlowScreen {...props} active={focused && foreground} captureSession={() => {
+    const currentFocus = focusLifetime.capture();
+    return captureAccountRouteSession({
+      account: props.account,
+      network: props.dependencies.network,
+      getCurrentSelection,
+      isCurrentFocusEpoch: () => currentFocus() && isForeground(),
+    });
+  }} />;
 }
 
 function AssetDetailsRoute({

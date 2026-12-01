@@ -249,14 +249,14 @@ describe('Home native balance-state presentation', () => {
     });
     const state = findElement(root, element => element.type === NativeStateView);
     expect(state?.props).toMatchObject({
-      title: 'Balances unavailable',
+      title: 'home.balancesUnavailable',
       tone: 'error',
       description: 'Timeout reading Horizon for account A',
     });
 
     const retry = React.isValidElement<NodeProps>(state?.props.action) ? state.props.action : undefined;
     expect(retry?.type).toBe(NativeButton);
-    expect(retry?.props).toMatchObject({ label: 'Try again', size: 'sm', variant: 'secondary' });
+    expect(retry?.props).toMatchObject({ label: 'home.tryAgain', size: 'sm', variant: 'secondary' });
     retry?.props.onPress?.();
     await Promise.resolve();
     await Promise.resolve();
@@ -286,8 +286,8 @@ describe('Home native balance-state presentation', () => {
     const state = findElement(root, element => element.type === NativeStateView);
 
     expect(state?.props).toMatchObject({
-      title: 'Assets unavailable',
-      description: 'Classic Horizon balance semantics are not applied to contract accounts.',
+      title: 'home.assetsUnavailable',
+      description: 'home.contractAssetsUnavailableDescription',
     });
     expect(state?.props.action).toBeUndefined();
     expect(mockedLoadBalanceSnapshot).not.toHaveBeenCalled();

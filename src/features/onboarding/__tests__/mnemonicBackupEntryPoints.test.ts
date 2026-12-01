@@ -26,7 +26,19 @@ jest.mock('../../../ui/theme', () => {
     useThemedStyles: (factory: (theme: unknown) => unknown) => factory(actual.defaultTheme) };
 });
 jest.mock('../../../locale', () => ({ useLocalization: () => ({
-  t: (key: string, params?: { position: number }) => params?.position ? `${key}:${params.position}` : key,
+  t: (key: string, params?: { position: number }) => params?.position ? `${key}:${params.position}` : ({
+    'accounts.add.create.title': 'Create new wallet',
+    'accounts.add.importMnemonic.title': 'Import recovery phrase',
+    'accounts.add.importSecret.title': 'Import Stellar secret',
+    'accounts.add.watchOnly.title': 'Watch-only account',
+    'accounts.add.label': 'Account label',
+    'accounts.add.watchOnly.address': 'Stellar address',
+    'accounts.add.import.secret': 'Stellar secret',
+    'accounts.add.import.mnemonic': 'Recovery phrase',
+    'onboarding.appPassphrase': 'App passphrase',
+    'accounts.add.confirmPassphrase': 'Confirm app passphrase',
+    'onboarding.revealPhrase': 'Reveal recovery phrase',
+  } as Record<string, string>)[key] ?? key,
 }) }));
 jest.mock('../runOnboardingProvisioning', () => ({
   ...jest.requireActual('../runOnboardingProvisioning'),
@@ -141,8 +153,9 @@ function screenHarness(renderScreen: () => React.ReactElement) {
     return root;
   };
   const callback = (label: string) => {
-    const action = nodes(root).find(node => (node.props.label === label || node.props.title === label
-      || (typeof node.props.onPress === 'function' && nodes(node).some(child => child.props.children === label)))
+    const actualLabel = ({ 'accounts.add.create.title': 'Create new wallet', 'accounts.add.importSecret.title': 'Import Stellar secret', 'accounts.add.importMnemonic.title': 'Import recovery phrase' } as Record<string, string>)[label] ?? label;
+    const action = nodes(root).find(node => (node.props.label === actualLabel || node.props.title === actualLabel
+      || (typeof node.props.onPress === 'function' && nodes(node).some(child => child.props.children === actualLabel)))
       && typeof node.props.onPress === 'function');
     if (!action) throw new Error(`missing-action:${label}`);
     return action.props.onPress as () => void | Promise<void>;
@@ -152,7 +165,8 @@ function screenHarness(renderScreen: () => React.ReactElement) {
   return {
     h, render, press, callback, root: () => root,
     field: (label: string) => {
-      const found = fields.get(label);
+      const actualLabel = ({ 'accounts.add.import.secret': 'Stellar secret', 'accounts.add.import.mnemonic': 'Recovery phrase', 'accounts.add.confirmPassphrase': 'Confirm app passphrase', 'accounts.add.label': 'Account label' } as Record<string, string>)[label] ?? label;
+      const found = fields.get(actualLabel);
       if (!found) throw new Error(`missing-field:${label}`);
       return found;
     },

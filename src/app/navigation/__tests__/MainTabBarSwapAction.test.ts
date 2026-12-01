@@ -285,6 +285,18 @@ describe('Swap action uses the current account route', () => {
     });
   });
 
+  it('opens payment paste from Actions and ignores a retained overlay callback', () => {
+    const { navigate, overlay } = renderSwap(false, undefined, {}, 'inactive');
+    const paste = findPressable(overlay, 'request.ingress.paste');
+    expect(paste).toBeDefined();
+    paste?.props.onPress?.();
+    paste?.props.onPress?.();
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith('home', {
+      screen: 'request', params: { accountId: 'wallet-1', initialPaste: true },
+    });
+  });
+
   it('exposes Swap as the only fixed shortcut and gives explicit read-only feedback', () => {
     const { overlay } = renderSwap(false, undefined, {}, 'read-only');
     expect(findPressable(overlay, 'nav.send')).toBeUndefined();

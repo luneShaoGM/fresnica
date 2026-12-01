@@ -7,6 +7,7 @@ import {
 } from '@capabilities/application-security/recoveryManagement';
 import type { RevealedSigningMaterial } from '@capabilities/ports/fresnicaTypes';
 import { Button, Screen } from '@ui/components';
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { PassphraseInput, type PassphraseInputHandle } from '@ui/components/PassphraseInput';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../../locale';
@@ -27,12 +28,14 @@ export function recoveryExportText(material: RevealedSigningMaterial): string {
 export function RecoveryMaterialScreen({
   dependencies,
   accountId,
+  accountIdentity,
   clipboard,
   active,
   onBack,
 }: Readonly<{
   dependencies: RecoveryManagementDependencies;
   accountId: string;
+  accountIdentity: string;
   clipboard: Clipboard;
   active: boolean;
   onBack: () => void;
@@ -119,10 +122,9 @@ export function RecoveryMaterialScreen({
   };
   return (
     <Screen>
+      <CenteredPageHeader title={t('recovery.title')} backLabel={t('common.back')} onBack={() => { clear(); onBack(); }} />
       <View style={styles.content}>
-        <Text accessibilityRole="header" style={styles.title}>
-          {t('recovery.title')}
-        </Text>
+        <Text style={styles.body}>{accountIdentity}</Text>
         <Text style={styles.body}>{t('recovery.warning')}</Text>
         {signers.length === 0 ? (
           <Text style={styles.body}>{t('recovery.unavailable')}</Text>
@@ -181,22 +183,14 @@ export function RecoveryMaterialScreen({
             {t('recovery.error')}
           </Text>
         ) : null}
-        <Button
+        {status === 'visible' || status === 'copied' ? <Button
           label={t('recovery.hide')}
           onPress={() => {
             clear();
             setStatus('idle');
           }}
           variant="secondary"
-        />
-        <Button
-          label={t('common.back')}
-          onPress={() => {
-            clear();
-            onBack();
-          }}
-          variant="ghost"
-        />
+        /> : null}
       </View>
     </Screen>
   );

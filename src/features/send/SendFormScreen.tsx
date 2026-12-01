@@ -1,3 +1,4 @@
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import React from 'react';
 import { AssetPicker } from '../assets/AssetPicker';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
@@ -43,26 +44,16 @@ export function SendEntryScreen({
   onCancel,
 }: React.PropsWithChildren<Readonly<{ onBack?: () => void; onCancel: () => void }>>) {
   const { t } = useLocalization();
-  const styles = useThemedStyles(createSendFormStyles);
 
   return (
     <Screen scrollable={false} contentInset="none">
-      <View style={styles.header}>
-        <View style={styles.headerSide}>
-          <NativeButton
-            label={t(onBack ? 'common.back' : 'common.cancel')}
-            onPress={onBack ?? onCancel}
-            size="sm"
-            variant="quiet"
-          />
-        </View>
-        <Text accessibilityRole="header" style={styles.headerTitle}>
-          {t(onBack ? 'send.step.recipient' : 'nav.send')}
-        </Text>
-        <View style={[styles.headerSide, styles.headerTrailing]}>
-          {onBack ? <NativeButton label={t('common.cancel')} onPress={onCancel} size="sm" variant="quiet" /> : null}
-        </View>
-      </View>
+      <CenteredPageHeader
+        title={t(onBack ? 'send.step.recipient' : 'nav.send')}
+        backLabel={t(onBack ? 'common.back' : 'common.cancel')}
+        onBack={onBack ?? onCancel}
+        close={!onBack}
+        action={onBack ? { label: t('common.cancel'), onPress: onCancel } : undefined}
+      />
       {children}
     </Screen>
   );

@@ -48,6 +48,9 @@ type Props = Readonly<{
   contacts?: ContactBook;
   scanner?: ContactScanner;
   destinationAccounts?: readonly AccountRecord[];
+  copyPublicText?: (value: string) => Promise<void>;
+  openExternalUrl?: (url: string) => Promise<void>;
+  captureSession?: () => () => boolean;
 }>;
 
 export function SendFlowScreen({
@@ -60,6 +63,9 @@ export function SendFlowScreen({
   scanner,
   active = true,
   destinationAccounts = [],
+  copyPublicText,
+  openExternalUrl,
+  captureSession,
 }: Props) {
   const [loadState, setLoadState] = useState<LoadState>({ kind: 'loading' });
   const [flow, setFlow] = useState<FlowState>({ kind: 'form' });
@@ -125,16 +131,16 @@ export function SendFlowScreen({
         if (snapshot.status === 'inactive') {
           setLoadState({
             kind: 'blocked',
-            title: 'Account not activated',
-            description: 'This Stellar account must exist on Testnet before it can send a payment.',
+            title: t('send.blocked.inactiveTitle'),
+            description: t('send.blocked.inactiveDescription'),
           });
           return;
         }
         if (snapshot.status === 'unsupported-account') {
           setLoadState({
             kind: 'blocked',
-            title: 'Send unavailable',
-            description: 'Classic payment Send is not applied to contract accounts.',
+            title: t('send.blocked.unsupportedTitle'),
+            description: t('send.blocked.unsupportedDescription'),
           });
           return;
         }
@@ -142,8 +148,8 @@ export function SendFlowScreen({
         if (selectable.length === 0) {
           setLoadState({
             kind: 'blocked',
-            title: 'No assets available',
-            description: 'No displayable balance is available for this account.',
+            title: t('send.blocked.noAssetsTitle'),
+            description: t('send.blocked.noAssetsDescription'),
           });
           return;
         }
@@ -203,7 +209,7 @@ export function SendFlowScreen({
         if (loadVersion.current === version) {
           setLoadState({
             kind: 'blocked',
-            title: 'Unable to load account balances',
+            title: t('send.blocked.loadErrorTitle'),
             description: readableError(caught, t),
           });
         }
@@ -391,6 +397,16 @@ export function SendFlowScreen({
   if (loadState.kind === 'ready' && flow.kind === 'result') {
     return (
       <SendResultScreen
+        account={account}
+        copyPublicText={copyPublicText}
+        openExternalUrl={openExternalUrl}
+        captureSession={captureSession ? () => {
+          const generation = buildGeneration.current;
+          const version = loadVersion.current;
+          const currentRoute = captureSession();
+          return () => activeRef.current && generation === buildGeneration.current &&
+            version === loadVersion.current && currentRoute();
+        } : undefined}
         result={flow.result}
         onDone={onDone}
         recipientCard={

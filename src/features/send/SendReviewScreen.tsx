@@ -1,7 +1,8 @@
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { type PassphraseInputHandle } from '@ui/components/PassphraseInput';
 import React, { useState } from 'react';
 import { PassphrasePrompt } from '../../ui/components/PassphrasePrompt/PassphrasePrompt';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 
 import { Screen } from '@ui/components';
 
@@ -51,21 +52,7 @@ export function SendReviewScreen({
 
   return (
     <Screen scrollable={false} contentInset="none">
-      <View style={styles.header}>
-        <Pressable
-          accessibilityLabel={t('common.back')}
-          accessibilityRole="button"
-          disabled={submitting}
-          onPress={onBack}
-          style={styles.backButton}
-        >
-          <Text allowFontScaling={false} accessible={false} style={styles.backGlyph}>
-            ‹
-          </Text>
-        </Pressable>
-        <Text style={styles.headerTitle}>{t('send.step.summary')}</Text>
-        <View style={styles.headerSpacer} />
-      </View>
+      <CenteredPageHeader title={t('send.step.summary')} backLabel={t('common.back')} onBack={onBack} backDisabled={submitting} />
 
       <ScrollView
         contentContainerStyle={styles.content}
@@ -73,24 +60,24 @@ export function SendReviewScreen({
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.summaryHero}>
-          <Text style={styles.summaryEyebrow}>{review.operation === 'create-account' ? 'CREATE ACCOUNT' : 'SEND'}</Text>
+          <Text style={styles.summaryEyebrow}>{review.operation === 'create-account' ? t('send.review.createAccount') : t('nav.send')}</Text>
           <Text style={styles.summaryAmount}>{review.amount}</Text>
           <Text style={styles.summaryAsset}>{assetLabel}</Text>
         </View>
 
         {recipientCard}
         <View style={styles.rows}>
-          <ReviewRow label="Operation" value={review.operation === 'create-account' ? 'CreateAccount' : 'Payment'} />
-          <ReviewRow label="From" value={review.source} mono />
-          <ReviewRow label="To" value={review.destination} mono />
+          <ReviewRow label={t('send.review.operation')} value={review.operation === 'create-account' ? t('send.review.createAccount') : t('send.review.payment')} />
+          <ReviewRow label={t('send.review.from')} value={review.source} mono />
+          <ReviewRow label={t('send.review.to')} value={review.destination} mono />
           <ReviewRow
-            label="Memo"
+            label={t('send.review.memo')}
             value={memoLabel}
             mono={review.memo?.type === 'hash' || review.memo?.type === 'return'}
           />
-          <ReviewRow label="Fee" value={`${review.fee} stroops`} />
+          <ReviewRow label={t('send.review.fee')} value={`${review.fee} stroops`} />
           {review.expiresAtUnixSeconds === undefined ? null : (
-            <ReviewRow label="Expires" value={new Date(review.expiresAtUnixSeconds * 1000).toLocaleString()} />
+            <ReviewRow label={t('send.review.expires')} value={new Date(review.expiresAtUnixSeconds * 1000).toLocaleString()} />
           )}
         </View>
         {error && !authorizing ? (

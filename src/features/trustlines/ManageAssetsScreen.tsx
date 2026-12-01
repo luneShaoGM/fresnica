@@ -1,3 +1,4 @@
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { PassphraseInput, type PassphraseInputHandle } from '@ui/components/PassphraseInput';
 import { TokenAssetIcon } from '../assets/TokenAssetIcon';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -688,32 +689,8 @@ export function ManageAssetsScreen({
   );
 }
 
-function Header({
-  title,
-  onBack,
-  backLabel,
-  disabled = false,
-}: Readonly<{ title: string; onBack: () => void; backLabel: string; disabled?: boolean }>) {
-  const styles = useThemedStyles(createManageAssetsStyles);
-
-  return (
-    <View style={styles.header}>
-      <Pressable
-        accessibilityLabel={backLabel}
-        accessibilityRole="button"
-        accessibilityState={{ disabled }}
-        disabled={disabled}
-        onPress={onBack}
-        style={styles.backButton}
-      >
-        <Text style={styles.backGlyph}>‹</Text>
-      </Pressable>
-      <Text accessibilityRole="header" style={styles.headerTitle}>
-        {title}
-      </Text>
-      <View style={styles.headerSpacer} />
-    </View>
-  );
+function Header({ title, onBack, backLabel, disabled = false }: Readonly<{ title: string; onBack: () => void; backLabel: string; disabled?: boolean }>) {
+  return <CenteredPageHeader title={title} backLabel={backLabel} onBack={onBack} backDisabled={disabled} />;
 }
 
 function MessageScreen({

@@ -18,7 +18,7 @@ export function createRequestScanLifetime(
   });
 
   return {
-    capture(source: 'camera' | 'photo', isCurrentRoute: () => boolean): () => boolean {
+    capture(source: 'camera' | 'photo' | 'paste', isCurrentRoute: () => boolean): () => boolean {
       const epoch = foregroundEpoch;
       const startedInForeground = runtime.getSnapshot().foreground;
       return () =>

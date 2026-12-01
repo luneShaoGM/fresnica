@@ -1,3 +1,4 @@
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
@@ -6,7 +7,6 @@ import type { RequestScannerViewProps } from '../../capabilities/request/Request
 import type { RequestPaymentIntent, RequestParseResult } from '../../capabilities/request/requestUri';
 import { useLocalization } from '../../locale';
 import { Screen } from '../../ui/components';
-import { NativeButton } from '@ui/components/NativeButton';
 import { useThemedStyles } from '../../ui/theme';
 import type { RequestIngressCarrier, RequestIngressResult } from './requestIngressFlow';
 import { maskRequestIssuer } from './RequestFormScreen';
@@ -50,12 +50,7 @@ export function RequestIngressScreen(props: Props) {
 
   return (
     <Screen scrollable={false} contentInset="none">
-      <View style={styles.header}>
-        <View style={styles.headerSide}>
-          <NativeButton label={t('request.ingress.close')} onPress={props.onClose} size="sm" variant="quiet" />
-        </View>
-        <Text style={styles.title}>{title}</Text>
-      </View>
+      <CenteredPageHeader title={title} backLabel={t('request.ingress.close')} onBack={props.onClose} close />
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {props.result ? (

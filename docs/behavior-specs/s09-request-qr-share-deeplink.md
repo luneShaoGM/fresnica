@@ -185,6 +185,8 @@ Onboarding/no-account state cannot execute the intent. The product may keep the 
 
 ## Scan, paste and permission boundary
 
+UI placement (2026-12-01): the Request receive form owns QR, Copy and Share; Actions owns the explicit general Scan and Paste request entries. Paste remains payment-only, uses the same typed parser, and does not expose clipboard input through route parameters. Entry and retry require current account/network and foreground route lifetime. Cancel closes the inbound route; a late clipboard result cannot be delivered after retirement.
+
 The Stage 5 scanner is purpose-limited to public Stellar payment input. It does not become the Stage 7 dApp/browser scanner.
 
 Camera permission follows the normal OS request/deny/retry/settings path. Denial leaves the user on a stable scanner state with Close and permission-recovery actions; it never falls back to an unrelated browser or hidden camera access.

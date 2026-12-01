@@ -37,9 +37,10 @@ type Props = Readonly<{
   ScannerView: RequestScannerViewComponent;
   onDone: () => void;
   initialScan?: boolean;
+  initialPaste?: boolean;
   foreground?: boolean;
   onScannedWebsite?: (url: string, isCurrent: () => boolean) => void;
-  captureScanSession?: (source: 'camera' | 'photo') => () => boolean;
+  captureScanSession?: (source: 'camera' | 'photo' | 'paste') => () => boolean;
   onContinueSend: (intent: RequestPaymentIntent, isCurrent: () => boolean) => Promise<void>;
 }>;
 
@@ -51,6 +52,7 @@ export function RequestFlowScreen({
   onDone,
   onContinueSend,
   initialScan = false,
+  initialPaste = false,
   foreground = true,
   onScannedWebsite,
   captureScanSession,
@@ -67,7 +69,7 @@ export function RequestFlowScreen({
   const [busy, setBusy] = useState(false);
   const [outputError, setOutputError] = useState<string>();
   const [status, setStatus] = useState<string>();
-  const [ingressCarrier, setIngressCarrier] = useState<RequestIngressCarrier>();
+  const [ingressCarrier, setIngressCarrier] = useState<RequestIngressCarrier | undefined>(initialScan ? 'scan' : initialPaste ? 'paste' : undefined);
   const [ingressResult, setIngressResult] = useState<RequestIngressResult>();
   const [ingressPermission, setIngressPermission] = useState<RequestIngressPermissionViewState>();
   const [ingressPlatformError, setIngressPlatformError] = useState<RequestIngressPlatformError>();
@@ -80,7 +82,7 @@ export function RequestFlowScreen({
   const photoPickGate = useRef(false);
   const photoPickTicket = useRef(0);
   const ingressSession = useRef(0);
-  const initialScanStarted = useRef(false);
+  const initialIngressStarted = useRef(false);
   const cameraSession = useRef<() => boolean>(() => false);
 
   useEffect(() => {
@@ -159,18 +161,21 @@ export function RequestFlowScreen({
     }
   };
 
-  const parseIngress = (carrier: RequestIngressCarrier, rawInput: string) =>
-    parseRequestIngress(
-      {
-        currentNetwork: dependencies.network,
-        isClassicAccountAddress: address => dependencies.gateway.isClassicAccountAddress(address),
-      },
-      carrier,
-      rawInput,
-    );
+  const parseIngress = useCallback(
+    (carrier: RequestIngressCarrier, rawInput: string) =>
+      parseRequestIngress(
+        {
+          currentNetwork: dependencies.network,
+          isClassicAccountAddress: address => dependencies.gateway.isClassicAccountAddress(address),
+        },
+        carrier,
+        rawInput,
+      ),
+    [dependencies.network, dependencies.gateway],
+  );
 
   const closeIngress = () => {
-    if (initialScan) {
+    if (initialScan || initialPaste) {
       ingressSession.current += 1;
       onDone();
       return;
@@ -187,7 +192,13 @@ export function RequestFlowScreen({
     setTorchEnabled(false);
   };
 
-  const runPasteIngress = async () => {
+  const runPasteIngress = useCallback(async () => {
+    if (!foreground || account.id !== activeAccountId) return;
+    const current = captureScanSession?.('paste') ?? (() => false);
+    if (!current()) {
+      setIngressPlatformError('clipboard');
+      return;
+    }
     const session = ingressSession.current + 1;
     ingressSession.current = session;
     setIngressCarrier('paste');
@@ -201,12 +212,16 @@ export function RequestFlowScreen({
     try {
       const rawInput = await dependencies.ingress.readClipboardText();
       if (ingressSession.current !== session) return;
+      if (!current()) {
+        setIngressPlatformError('clipboard');
+        return;
+      }
       setIngressResult(parseIngress('paste', rawInput));
     } catch {
       if (ingressSession.current !== session) return;
       setIngressPlatformError('clipboard');
     }
-  };
+  }, [foreground, account.id, activeAccountId, captureScanSession, dependencies.ingress, parseIngress]);
 
   const beginScanIngress = useCallback(async () => {
     cameraSession.current = captureScanSession?.('camera') ?? (() => !initialScan);
@@ -362,13 +377,14 @@ export function RequestFlowScreen({
     }
   };
 
-  // Launch camera only once for an Actions-origin scan. A canceled camera does
-  // not restart simply because this component renders again.
+  // Actions explicitly starts one inbound operation. A later render must never
+  // re-read the clipboard or reopen the camera without a user retry.
   useEffect(() => {
-    if (!initialScan || initialScanStarted.current) return;
-    initialScanStarted.current = true;
-    beginScanIngress();
-  }, [initialScan, beginScanIngress]);
+    if ((!initialScan && !initialPaste) || initialIngressStarted.current || !foreground) return;
+    initialIngressStarted.current = true;
+    if (initialScan) beginScanIngress();
+    else runPasteIngress();
+  }, [initialScan, initialPaste, foreground, beginScanIngress, runPasteIngress]);
 
   if (ingressCarrier !== undefined) {
     return (
@@ -432,8 +448,6 @@ export function RequestFlowScreen({
         clearOutputFeedback();
       }}
       onCopy={() => runOutput('copy')}
-      onPasteRequest={() => runPasteIngress()}
-      onScanRequest={() => beginScanIngress()}
       onSelectAsset={asset => {
         setSelectedAsset(asset);
         clearOutputFeedback();

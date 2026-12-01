@@ -143,7 +143,7 @@ export function PendingMnemonicBackupScreen({ dependencies, signerId, securityDe
               ⌁
             </Text>
           </View>
-          <Text style={styles.title}>Finish recovery phrase backup</Text>
+          <Text style={styles.title}>{t('onboarding.finishBackup')}</Text>
           <Text style={styles.body}>
             {t(backupVisible ? 'onboarding.backupStoreOffline' : 'onboarding.resumeBackup')}
           </Text>
@@ -153,15 +153,15 @@ export function PendingMnemonicBackupScreen({ dependencies, signerId, securityDe
           <MnemonicBackupVerification ref={attachVerifier} disabled={busy} onVerified={confirm} />
         ) : (
           <View style={styles.formCard}>
-            <Text style={styles.label}>App passphrase</Text>
+            <Text style={styles.label}>{t('onboarding.appPassphrase')}</Text>
             <SensitiveTextInput
               ref={passphraseInput}
-              accessibilityLabel="App passphrase"
+              accessibilityLabel={t('onboarding.appPassphrase')}
               editable={!busy}
               autoCapitalize="none"
               secureTextEntry
               onTextChange={value => setPresent(value.length > 0)}
-              placeholder="Enter your app passphrase"
+              placeholder={t('onboarding.enterPassphrase')}
               placeholderTextColor={theme.colors.textTertiary}
               selectionColor={theme.colors.actionPrimary}
               style={styles.input}
@@ -195,7 +195,7 @@ export function PendingMnemonicBackupScreen({ dependencies, signerId, securityDe
               {busy ? (
                 <ActivityIndicator color={theme.colors.onActionPrimary} />
               ) : (
-                <Text style={styles.primaryButtonText}>Reveal recovery phrase</Text>
+                <Text style={styles.primaryButtonText}>{t('onboarding.revealPhrase')}</Text>
               )}
             </Pressable>
           </View>

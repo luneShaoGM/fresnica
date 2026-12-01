@@ -1,3 +1,4 @@
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { PassphrasePrompt } from '../../../ui/components/PassphrasePrompt/PassphrasePrompt';
 import React from 'react';
 import { Text } from 'react-native';
@@ -443,11 +444,12 @@ describe('Swap Preview user-visible scope', () => {
     refSlots[4].current = { clear, consume: jest.fn() };
     stateSlots[1].current = false;
     stateSlots[8].current = { kind: 'review', review };
-    let back: React.ReactElement<NodeProps> | undefined;
+    let back: React.ReactElement<React.ComponentProps<typeof CenteredPageHeader>> | undefined;
     visit(render({ onDone }), node => {
-      if (node.type === NativeButton && node.props.label === 'common.back') back ??= node;
+      if (React.isValidElement<React.ComponentProps<typeof CenteredPageHeader>>(node) && node.type === CenteredPageHeader) back ??= node;
     });
-    back?.props.onPress?.();
+    expect(back?.props.backLabel).toBe('common.back');
+    back?.props.onBack?.();
     expect(clear).toHaveBeenCalledTimes(1);
     expect(onDone).toHaveBeenCalledTimes(1);
     expect(stateSlots[12].current).toBe(false);
@@ -458,6 +460,10 @@ describe('Swap Preview user-visible scope', () => {
     const buttons: string[] = [];
     visit(root, node => {
       if (node.type === NativeButton) buttons.push(node.props.label ?? '');
+      if (node.type === CenteredPageHeader) {
+        const props = node.props as React.ComponentProps<typeof CenteredPageHeader>;
+        if (props.onBack) buttons.push(props.backLabel);
+      }
     });
     expect(buttons).toEqual(['common.back']);
   });

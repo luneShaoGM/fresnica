@@ -1,13 +1,12 @@
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import React from 'react';
-import { ScrollView, Text, TextInput, View } from 'react-native';
+import { ScrollView, Text, TextInput } from 'react-native';
 
 import { Screen } from '@ui/components';
-import { NativeButton } from '@ui/components/NativeButton';
 import { SelectField } from '@ui/components/SelectField';
 import { defaultTheme } from '@ui/theme';
 
 import { SendEntryScreen, SendFormScreen } from '../SendFormScreen';
-import { createSendFormStyles } from '../styles';
 import { AssetPicker } from '../../assets/AssetPicker';
 
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null }));
@@ -99,39 +98,16 @@ describe('SendFormScreen memo families', () => {
     const { root: form } = renderForm(jest.fn(), building, 'details');
     const onCancel = jest.fn();
     const root = SendEntryScreen({ onCancel, children: form });
-    const styles = createSendFormStyles(defaultTheme);
     expect(root.type).toBe(Screen);
     expect(root.props).toMatchObject({ scrollable: false, contentInset: 'none' });
 
     const header = React.Children.toArray(root.props.children).find(
-      (child): child is React.ReactElement<NodeProps> => React.isValidElement<NodeProps>(child) && child.type === View,
+      (child): child is React.ReactElement<React.ComponentProps<typeof CenteredPageHeader>> =>
+        React.isValidElement(child) && child.type === CenteredPageHeader,
     );
-    expect(header?.props.style).toEqual(styles.header);
-
-    const [left, title, right] = React.Children.toArray(header?.props.children).filter(
-      (child): child is React.ReactElement<NodeProps> => React.isValidElement<NodeProps>(child),
-    );
-    expect(left?.type).toBe(View);
-    expect(title?.type).toBe(Text);
-    expect(title?.props.children).toBe('nav.send');
-    expect(right?.type).toBe(View);
-    expect(left?.props.style).toEqual(styles.headerSide);
-    expect(right?.props.style).toEqual([styles.headerSide, styles.headerTrailing]);
-    expect(styles.header).not.toHaveProperty('justifyContent', 'space-between');
-
-    const close = React.Children.toArray(left?.props.children).filter(
-      (child): child is React.ReactElement<NodeProps> =>
-        React.isValidElement<NodeProps>(child) && child.type === NativeButton,
-    );
-    expect(close).toHaveLength(1);
-    expect(close[0]?.props).toMatchObject({
-      label: 'localized:cancel',
-      size: 'sm',
-      variant: 'quiet',
-      onPress: onCancel,
-    });
-    expect(close[0]?.props.disabled).toBeUndefined();
-    close[0]?.props.onPress?.();
+    expect(header?.props).toMatchObject({ title: 'nav.send', backLabel: 'localized:cancel', onBack: onCancel, close: true });
+    expect(header?.props.backDisabled).not.toBe(true);
+    header?.props.onBack?.();
     expect(onCancel).toHaveBeenCalledTimes(1);
 
     const scrolls: React.ReactElement<NodeProps>[] = [];
@@ -162,9 +138,17 @@ describe('SendFormScreen memo families', () => {
     expect(strings(recipient)).not.toContain('send.form.amount');
     expect(strings(recipient)).toContain('send.step.recipient');
     expect(memoSelector(recipient)?.props.label).toBe('send.form.memo');
-    expect(strings(SendEntryScreen({ children: recipient, onBack: jest.fn(), onCancel: jest.fn() }))).toContain(
-      'send.step.recipient',
+    const back = jest.fn();
+    const cancel = jest.fn();
+    const header = React.Children.toArray(SendEntryScreen({ children: recipient, onBack: back, onCancel: cancel }).props.children).find(
+      (child): child is React.ReactElement<React.ComponentProps<typeof CenteredPageHeader>> =>
+        React.isValidElement(child) && child.type === CenteredPageHeader,
     );
+    expect(header?.props).toMatchObject({ title: 'send.step.recipient', onBack: back, action: { onPress: cancel } });
+    header?.props.onBack?.();
+    header?.props.action?.onPress();
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(cancel).toHaveBeenCalledTimes(1);
   });
 
   it('keeps all five memo families in the selected-value field and a numeric ID input', () => {

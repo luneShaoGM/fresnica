@@ -126,6 +126,22 @@ function renderRootScreen(
             <SendFlowScreen
               account={source}
               dependencies={runtime.services.send}
+              copyPublicText={runtime.services.copyPublicText}
+              openExternalUrl={runtime.services.externalUrl.open}
+              captureSession={() => {
+                const accountId = source.id;
+                const networkId = runtime.services.send.network.id;
+                return () => {
+                  if (!runtime.services.ledgerReadRuntime.getSnapshot().foreground) return false;
+                  try {
+                    const account = runtime.services.send.repository.getAccount(accountId);
+                    return !!account && !account.hidden && account.address === source.address &&
+                      account.identityKind === source.identityKind && account.networkId === networkId;
+                  } catch {
+                    return false;
+                  }
+                };
+              }}
               contacts={runtime.services.contacts}
               destinationAccounts={bootstrap.accounts}
               scanner={{ ScannerView: ReactNativeRequestQrScannerView, ingress: reactNativeRequestIngress }}

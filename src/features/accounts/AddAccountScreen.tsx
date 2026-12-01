@@ -1,3 +1,4 @@
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { NewPassphraseGuidance } from '../security/NewPassphraseGuidance/NewPassphraseGuidance';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -618,34 +619,9 @@ export function AddAccountScreen({
   );
 }
 
-function Header({
-  title,
-  onBack,
-  disabled = false,
-}: Readonly<{
-  title: string;
-  onBack: () => void;
-  disabled?: boolean;
-}>) {
-  const styles = useThemedStyles(createStyles);
+function Header({ title, onBack, disabled = false }: Readonly<{ title: string; onBack: () => void; disabled?: boolean }>) {
   const { t } = useLocalization();
-  return (
-    <View style={styles.header}>
-      <Pressable
-        accessibilityLabel={t('common.back')}
-        accessibilityRole="button"
-        disabled={disabled}
-        onPress={onBack}
-        style={styles.backButton}
-      >
-        <Text allowFontScaling={false} style={styles.backGlyph}>
-          ‹
-        </Text>
-      </Pressable>
-      <Text style={styles.headerTitle}>{title}</Text>
-      <View style={styles.headerSpacer} />
-    </View>
-  );
+  return <CenteredPageHeader title={title} backLabel={t('common.back')} onBack={onBack} backDisabled={disabled} />;
 }
 
 function FlowShell({
@@ -666,11 +642,7 @@ function FlowShell({
       {onBack ? (
         <Header title={title} onBack={onBack} disabled={backDisabled} />
       ) : (
-        <View style={styles.header}>
-          <View style={styles.headerSpacer} />
-          <Text style={styles.headerTitle}>{title}</Text>
-          <View style={styles.headerSpacer} />
-        </View>
+        <CenteredPageHeader title={title} backLabel="" />
       )}
       <ScrollView
         contentContainerStyle={styles.flowScroll}
