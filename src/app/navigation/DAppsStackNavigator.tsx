@@ -199,10 +199,27 @@ function DAppsRoute({
       openInApp={
         canOpenInApp
           ? (url, fromShortcut, resumed) => {
-              if (!hasClassicSelection()) return false;
-              // Even a manual URL identical to a curated entry has no proof.
-              trustedLaunch.clear();
+              let selected: DappPublicSelection | undefined;
+              try {
+                selected = currentSelection();
+              } catch {
+                // No readable selection means no wallet browser or proof.
+              }
+              // Only the explicit built-in FEX entry can mint this read-only
+              // proof here. Identical manual/Recent URLs remain untrusted.
+              trustedLaunch.prepare(
+                url,
+                selected,
+                fromShortcut === true &&
+                  shortcutUrl === FEX_WEBSITE &&
+                  url === FEX_WEBSITE + '/' &&
+                  !resumed &&
+                  focused &&
+                  foreground &&
+                  online,
+              );
               catalogDisplay.current = undefined;
+              if (!selected) return false;
               navigation.navigate('dapp-browser', {
                 url,
                 ...(fromShortcut ? { fromFexShortcut: true } : {}),

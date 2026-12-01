@@ -120,14 +120,17 @@ function catalogRoute(
       route: { params },
       navigation: { setParams: clearConfirmation },
     }) as React.ReactElement<{ scannedUrl?: string; shortcutUrl?: string; clearScannedUrl: () => void }>;
-  const listingRoute = readListing();
-  const listingSurface = (
-    listingRoute.type as (props: Record<string, unknown>) => React.ReactElement<{
-      openCatalogInApp?: (entry: DappCatalogEntry, fresh: boolean, resumed?: true) => void;
-      openInApp?: (url: string, fromShortcut?: true) => void;
-      recentHistory?: DappRecentHistory;
-    }>
-  )(listingRoute.props as Record<string, unknown>);
+  const renderListing = (params?: DAppsStackParamList['dapps']) => {
+    const listingRoute = readListing(params);
+    return (
+      listingRoute.type as (props: Record<string, unknown>) => React.ReactElement<{
+        openCatalogInApp?: (entry: DappCatalogEntry, fresh: boolean, resumed?: true) => void;
+        openInApp?: (url: string, fromShortcut?: true, resumed?: true) => void;
+        recentHistory?: DappRecentHistory;
+      }>
+    )(listingRoute.props as Record<string, unknown>);
+  };
+  const listingSurface = renderListing();
   const closeBrowser = jest.fn();
   const popTo = jest.fn();
   const browserRoute = browser.props.children({
@@ -161,7 +164,16 @@ function catalogRoute(
     if (!child) throw new Error('browser-surface-unavailable');
     return child;
   };
-  return { listingSurface, browserSurface, browserChildren, closeBrowser, popTo, readListing, clearConfirmation };
+  return {
+    listingSurface,
+    renderListing,
+    browserSurface,
+    browserChildren,
+    closeBrowser,
+    popTo,
+    readListing,
+    clearConfirmation,
+  };
 }
 
 const originalOS = Platform.OS;
@@ -235,11 +247,11 @@ describe('dApps navigation availability by platform', () => {
     NativeModules.DappNetworkGuard = original;
   });
 
-  it('returns a failed FEX shortcut to one-time website confirmation', () => {
+  it('auto-connects the fixed FEX shortcut and returns failed transport to ordinary confirmation', () => {
     Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
     const url = 'https://fex.fresnica.com/';
     const params = { url, fromFexShortcut: true } as const;
-    const { listingSurface, browserSurface, popTo, readListing, clearConfirmation } = catalogRoute(
+    const { renderListing, browserSurface, popTo, readListing, clearConfirmation } = catalogRoute(
       true,
       undefined,
       undefined,
@@ -247,10 +259,11 @@ describe('dApps navigation availability by platform', () => {
       undefined,
       params,
     );
-    listingSurface.props.openInApp?.(url, true);
+    renderListing({ openFex: true }).props.openInApp?.(url, true);
     expect(mockNavigate).toHaveBeenLastCalledWith('dapp-browser', params);
     const browser = browserSurface();
-    expect(browser.props.trustedCatalogOrigin).toBeUndefined();
+    expect(browser.props.trustedCatalogOrigin).toBe('https://fex.fresnica.com');
+    expect(browser.props.catalogEntry).toBeUndefined();
     browser.props.onTransportUnavailable?.();
     expect(popTo).toHaveBeenCalledWith('dapps', { confirmFex: true }, { merge: true });
     const confirmation = readListing({ confirmFex: true });
@@ -260,9 +273,46 @@ describe('dApps navigation availability by platform', () => {
     expect(clearConfirmation).toHaveBeenCalledWith({ scannedUrl: undefined, confirmFex: undefined });
 
     const manual = catalogRoute(true, undefined, undefined, undefined, undefined, { url });
-    manual.listingSurface.props.openInApp?.(url);
+    manual.renderListing({ confirmFex: true }).props.openInApp?.(url);
     expect(mockNavigate).toHaveBeenLastCalledWith('dapp-browser', { url });
     expect(manual.browserSurface().props.onTransportUnavailable).toBeUndefined();
+    expect(manual.browserSurface().props.trustedCatalogOrigin).toBeUndefined();
+  });
+
+  it('requires the actual fixed FEX entry, not route flags, identical manual URLs or lookalikes', () => {
+    Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
+    const url = 'https://fex.fresnica.com/';
+    const params = { url, fromFexShortcut: true } as const;
+    const bare = catalogRoute(false, undefined, undefined, undefined, undefined, params);
+    expect(bare.browserSurface().props.trustedCatalogOrigin).toBeUndefined();
+
+    const noShortcut = catalogRoute(false, undefined, undefined, undefined, undefined, params);
+    noShortcut.listingSurface.props.openInApp?.(url, true);
+    expect(noShortcut.browserSurface().props.trustedCatalogOrigin).toBeUndefined();
+
+    const manual = catalogRoute(false, undefined, undefined, undefined, undefined, { url });
+    manual.listingSurface.props.openInApp?.(url);
+    expect(manual.browserSurface().props.trustedCatalogOrigin).toBeUndefined();
+
+    for (const otherUrl of ['https://fex.fresnica.com/other', 'https://fex.fresnica.com.evil.example/']) {
+      const other = catalogRoute(false, undefined, undefined, undefined, undefined, { url: otherUrl });
+      other.renderListing({ openFex: true }).props.openInApp?.(otherUrl, true);
+      expect(other.browserSurface().props.trustedCatalogOrigin).toBeUndefined();
+    }
+
+    const resumed = catalogRoute(false, undefined, undefined, undefined, undefined, { ...params, resumed: true });
+    resumed.renderListing({ openFex: true }).props.openInApp?.(url, true, true);
+    expect(resumed.browserSurface().props.trustedCatalogOrigin).toBeUndefined();
+  });
+
+  it('retires the FEX launch proof if the selected account or network revision changes', () => {
+    Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
+    const url = 'https://fex.fresnica.com/';
+    let selected = selectedWallet;
+    const route = catalogRoute(false, () => selected, undefined, undefined, undefined, { url, fromFexShortcut: true });
+    route.renderListing({ openFex: true }).props.openInApp?.(url, true);
+    selected = { ...selectedWallet, revision: selectedWallet.revision + 1 };
+    expect(route.browserSurface().props.trustedCatalogOrigin).toBeUndefined();
   });
 
   it('converts only an explicitly tapped fresh API directory row into a one-use browser proof', () => {

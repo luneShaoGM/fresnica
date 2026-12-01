@@ -18,7 +18,7 @@ Actions A1–A5 are merged. #228 Android foreground dApp local notifications is 
 
 ## 2026-11-26 Activity / FEX shortcut — implementation candidate
 
-Owner-approved clean-room Adapt: Phase 2b, S05/S13/S15/S23; [behavior specification](behavior-specs/activity-fex-shortcut.md). No maturity/native acceptance promotion. Existing untrusted website confirmation, Activity and preferences remain authoritative.
+Owner-approved clean-room Adapt: Phase 2b, S05/S13/S15/S23; [behavior specification](behavior-specs/activity-fex-shortcut.md). No maturity/native acceptance promotion. Owner follow-up (2026-12-01, S15/S17/S18): only the fixed built-in FEX shortcut may mint the existing bounded public-read launch proof; ordinary website confirmation, Activity, preferences and signing authorization remain authoritative. No new dependency, schema or donor source.
 
 ## 2026-11-20 Actions alignment — A1–A5 merged; native acceptance pending
 
