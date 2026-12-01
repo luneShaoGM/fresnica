@@ -133,6 +133,37 @@ describe('content-sized Actions sheet', () => {
     }
   });
 
+  it.each([
+    [9, 110, 0, false],
+    [9, 111, 0, true],
+    [80, 110, 0, false],
+    [80, 111, 0, true],
+    [10, 16, 1300, false],
+    [10, 17, 1300, true],
+  ])(
+    'uses full physical distance after activation at %s dp: total=%s velocity=%s',
+    (activation, total, velocity, dismissed) => {
+      const createPan = jest.spyOn(Gesture, 'Pan');
+      jest
+        .spyOn(Animated, 'spring')
+        .mockReturnValue({ start: jest.fn() } as unknown as ReturnType<typeof Animated.spring>);
+      const { close } = renderSheet();
+      const gesture = createPan.mock.results[createPan.mock.results.length - 1]!.value;
+      gesture.handlers.onBegin?.({ absoluteX: 100, absoluteY: 200 } as never);
+      gesture.handlers.onStart?.({ absoluteX: 100, absoluteY: 200 + activation, translationY: 0 } as never);
+      gesture.handlers.onUpdate?.({
+        absoluteX: 100,
+        absoluteY: 200 + total,
+        translationY: total - activation,
+      } as never);
+      gesture.handlers.onEnd?.(
+        { absoluteX: 100, absoluteY: 200 + total, translationY: total - activation, velocityY: velocity } as never,
+        true,
+      );
+      expect(close).toHaveBeenCalledTimes(dismissed ? 1 : 0);
+    },
+  );
+
   it('keeps short, upward and horizontal handle movement from dismissing; resets before reopen', () => {
     const createPan = jest.spyOn(Gesture, 'Pan');
     const springStart = jest.fn();
@@ -160,22 +191,22 @@ describe('content-sized Actions sheet', () => {
     // Native activation resets translation; both axes can cross 8dp in the same move.
     const move = jest.spyOn(mockOffset, 'setValue');
     activate(24, 10);
-    gesture.handlers.onUpdate?.({ translationY: 140 } as never);
-    gesture.handlers.onEnd?.({ translationY: 140, velocityY: 1500 } as never, true);
+    gesture.handlers.onUpdate?.({ absoluteY: 350, translationY: 140 } as never);
+    gesture.handlers.onEnd?.({ absoluteY: 350, translationY: 140, velocityY: 1500 } as never, true);
     expect(move).not.toHaveBeenCalled();
     expect(close).not.toHaveBeenCalled();
     expect(springStart).not.toHaveBeenCalled();
 
     activate(10, 24);
-    gesture.handlers.onUpdate?.({ translationY: 40 } as never);
-    expect(move).toHaveBeenCalledWith(40);
-    gesture.handlers.onEnd?.({ translationY: 40, velocityY: 200 } as never, true);
+    gesture.handlers.onUpdate?.({ absoluteY: 264, translationY: 40 } as never);
+    expect(move).toHaveBeenCalledWith(64);
+    gesture.handlers.onEnd?.({ absoluteY: 264, translationY: 40, velocityY: 200 } as never, true);
     activate(0, 12);
-    gesture.handlers.onEnd?.({ translationY: 120, velocityY: 200 } as never, false);
+    gesture.handlers.onEnd?.({ absoluteY: 332, translationY: 120, velocityY: 200 } as never, false);
     expect(springStart).toHaveBeenCalledTimes(2);
     expect(close).not.toHaveBeenCalled();
     activate(10, 24);
-    gesture.handlers.onEnd?.({ translationY: 120, velocityY: 200 } as never, true);
+    gesture.handlers.onEnd?.({ absoluteY: 344, translationY: 120, velocityY: 200 } as never, true);
     expect(close).toHaveBeenCalledTimes(1);
     expect(springStart).toHaveBeenCalledTimes(3);
 
@@ -208,7 +239,7 @@ describe('AppModal sheet-to-dialog drag handoff', () => {
     const gesture = createPan.mock.results[createPan.mock.results.length - 1]!.value;
     gesture.handlers.onBegin?.({ absoluteX: 100, absoluteY: 200 } as never);
     gesture.handlers.onStart?.({ absoluteX: 100, absoluteY: 212 } as never);
-    gesture.handlers.onEnd?.({ translationY: 40, velocityY: 250 } as never, true);
+    gesture.handlers.onEnd?.({ absoluteY: 252, translationY: 40, velocityY: 250 } as never, true);
     expect(animationStart).toHaveBeenCalledTimes(1);
 
     const dialogStyle = surfaceStyle('dialog', false);
@@ -248,7 +279,7 @@ describe('AppModal sheet-to-dialog drag handoff', () => {
     expect(dragRegion?.props.gesture).toBe(gesture);
     gesture.handlers.onBegin?.({ absoluteX: 100, absoluteY: 200 } as never);
     gesture.handlers.onStart?.({ absoluteX: 100, absoluteY: 212 } as never);
-    gesture.handlers.onEnd?.({ translationY: 124, velocityY: 250 } as never, true);
+    gesture.handlers.onEnd?.({ absoluteY: 336, translationY: 124, velocityY: 250 } as never, true);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
