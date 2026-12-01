@@ -13,7 +13,7 @@ The referenced Stellar surfaces are secondary-page chrome, account and security 
 | UI-12/13/15 | Accounts reorder controls only in explicit mode; account list/details labels localized. Existing account lifecycle callbacks retained. |
 | UI-16/17 | Send result uses TransactionResult, original hash copy and safe network explorer with captured session check. Submitted/rejected/uncertain evidence and recipient card retained. |
 | UI-18/19 | Long raw Request URI omitted by default; canonical copy/share/QR remain in Request. Actions owns the explicit payment paste and general scanner entries; the same typed parser, account/network/focus and foreground guards apply. Clipboard is read only after explicit entry or retry. |
-| UI-20/21 | Catalog pull-to-refresh remains; glyph shown on error for retry. Recent error and empty are exclusive. |
+| UI-20/21 | Catalog keeps both pull-to-refresh and a compact, focusable refresh button in populated, empty and error states when online and active. Both use the same guarded refresh action. No Retry banner. Recent error and empty are exclusive. |
 | UI-23 | Reachable Accounts, Home, Onboarding, Pending Backup, Send loading/errors and Send Review labels localized in all three existing dictionaries (`en`, `zh`, `zh-TW`). Issued-asset empty state localized. Unreachable legacy AssetDetailsScreen/WalletReadyScreen are outside this slice; protocol names remain unchanged. |
 
 Source and Jest checks do not establish native layout, real-device privacy, TalkBack/VoiceOver, exact-HEAD independent Work review, or product acceptance. No maturity or release promotion is implied.

@@ -535,12 +535,12 @@ export function DAppsScreen({
           <View style={styles.header}>
             <Text style={styles.title}>{t('nav.dapps')}</Text>
             <View style={styles.headerActions}>
-              {canRefreshCatalog && state.kind === 'error' ? (
+              {canRefreshCatalog ? (
                 <Pressable
                   accessibilityLabel={t('dapps.catalog.refresh')}
                   accessibilityRole="button"
-                  accessibilityState={{ disabled: refreshingCatalog }}
-                  disabled={refreshingCatalog}
+                  accessibilityState={{ disabled: refreshingCatalog || state.kind === 'loading' }}
+                  disabled={refreshingCatalog || state.kind === 'loading'}
                   focusable
                   onPress={refreshCatalog}
                   style={styles.headerIcon}
