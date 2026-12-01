@@ -8,7 +8,9 @@ import type {
   DappPathAsset,
   DappTransactionIntent,
 } from '../../../../capabilities/dapp-interaction/dappTransactionIntent';
-import { SwapPassphraseInput, type SwapPassphraseInputHandle } from '../../../swap/SwapPassphraseInput';
+import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
+import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
+import { NativeButton } from '@ui/components/NativeButton';
 import { useLocalization } from '../../../../locale';
 import { createConnectSheetStyles } from './connectStyles';
 
@@ -57,7 +59,7 @@ export function DappSignSheet(props: Props) {
   } = props;
   const { t } = useLocalization();
   const styles = useThemedStyles(createConnectSheetStyles);
-  const secureInput = useRef<SwapPassphraseInputHandle>(null);
+  const secureInput = useRef<PassphraseInputHandle>(null);
   type Prompt = Readonly<{ revision: number }>;
   const [step, setStep] = useState<Prompt>();
   const [hasPassphrase, setHasPassphrase] = useState(false);
@@ -130,50 +132,29 @@ export function DappSignSheet(props: Props) {
         automaticallyAdjustKeyboardInsets
       >
         {prompt ? (
-          <>
-            <Text accessibilityRole="header" style={styles.title}>
-              {t('dapps.sign.passphrase')}
-            </Text>
-            <Text style={styles.message}>{t('dapps.sign.passphraseRequired')}</Text>
-            <SwapPassphraseInput
-              key={reviewRevision}
-              ref={secureInput}
-              autoFocus
-              disabled={busy === true || expired}
-              hint={t('dapps.sign.passphraseRequired')}
-              label={t('dapps.sign.passphrase')}
-              onPresenceChange={present => {
-                if (activePrompt.current === prompt) setHasPassphrase(present);
-              }}
-              style={styles.passphraseInput}
-            />
-            {attempted && failed ? (
-              <Text accessibilityRole="alert" style={styles.hint}>
-                {t('dapps.sign.retryError')}
-              </Text>
-            ) : null}
-            <View style={styles.actions}>
-              <Pressable
-                accessibilityRole="button"
-                disabled={busy === true}
-                onPress={backToReview}
-                style={[styles.action, styles.secondary]}
-              >
-                <Text style={[styles.actionText, styles.secondaryText]}>{t('dapps.sign.backToReview')}</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ busy: busy === true, disabled: busy === true || expired || !hasPassphrase }}
-                disabled={busy === true || expired || !hasPassphrase}
-                onPress={submitPassphrase}
-                style={styles.action}
-              >
-                <Text accessibilityLiveRegion="polite" style={styles.actionText}>
-                  {t(busy ? 'dapps.sign.signing' : 'dapps.sign.confirm')}
-                </Text>
-              </Pressable>
-            </View>
-          </>
+          <PassphrasePrompt
+            key={reviewRevision}
+            visible
+            embedded
+            busy={busy === true}
+            title={t('passphrase.prompt.title')}
+            label={t('dapps.sign.passphrase')}
+            hint={t('dapps.sign.passphraseRequired')}
+            confirmLabel={t(busy ? 'dapps.sign.signing' : 'passphrase.prompt.sign')}
+            cancelLabel={t('common.cancel')}
+            inputRef={secureInput}
+            hasValue={hasPassphrase && !expired}
+            error={attempted && failed ? t('dapps.sign.retryError') : undefined}
+            expiresAtUnixMs={expiresAt}
+            onPresenceChange={present => {
+              if (activePrompt.current === prompt) setHasPassphrase(present);
+            }}
+            onConfirm={submitPassphrase}
+            onCancel={backToReview}
+            onExpire={() => {
+              if (activePrompt.current === prompt) onExpired?.();
+            }}
+          />
         ) : (
           <>
             <Text style={styles.title}>
@@ -415,14 +396,13 @@ export function DappSignSheet(props: Props) {
                 <Text style={[styles.actionText, styles.secondaryText]}>{t('dapps.sign.reject')}</Text>
               </Pressable>
               {!memoRequired ? (
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={busy === true || expired || needsMemoAcknowledgement}
-                  onPress={openPassphrase}
-                  style={styles.action}
-                >
-                  <Text style={styles.actionText}>{t('dapps.sign.confirm')}</Text>
-                </Pressable>
+                <View style={styles.continueAction}>
+                  <NativeButton
+                    label={t('passphrase.review.continue')}
+                    disabled={busy === true || expired || needsMemoAcknowledgement}
+                    onPress={openPassphrase}
+                  />
+                </View>
               ) : null}
             </View>
           </>

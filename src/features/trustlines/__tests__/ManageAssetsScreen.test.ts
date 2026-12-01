@@ -1,4 +1,5 @@
-import { PassphraseInput } from '@ui/components/PassphraseInput';
+import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
+import { NativeButton } from '@ui/components/NativeButton';
 import React, { useState } from 'react';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, TextInput, type ViewStyle } from 'react-native';
 
@@ -6,7 +7,6 @@ import type { AccountRecord } from '../../../capabilities/account/types';
 import type { BalanceProductDependencies } from '@capabilities/balance/BalanceCacheHydration';
 import { loadBalanceSnapshot } from '../../../capabilities/balance/loadBalanceSnapshot';
 import type { TrustlineReview } from '../../../capabilities/trustline/buildTrustlineReview';
-import { SlideToConfirm } from '../../../ui/SlideToConfirm';
 import { defaultTheme } from '../../../ui/theme';
 import { ManageAssetsScreen } from '../ManageAssetsScreen';
 import { createManageAssetsStyles } from '../styles';
@@ -150,7 +150,7 @@ type NodeProps = Readonly<{
 }>;
 
 function renderWithState(overrides: StateOverrides = {}) {
-  const setters = Array.from({ length: 10 }, () => jest.fn());
+  const setters = Array.from({ length: 12 }, () => jest.fn());
   const values = [
     overrides.loadState ?? readyLoadState,
     overrides.flow ? { isCurrent: () => true, ...overrides.flow } : { kind: 'manage' },
@@ -284,38 +284,28 @@ describe('ManageAssetsScreen Stage 4 hardening', () => {
     expect(limitInput?.props.placeholder).toBe('New positive limit');
   });
 
-  it('renders the localized App Passphrase fallback with focus, hint and a disabled second slide', () => {
-    const { root } = renderWithState({
+  it('shows Continue and a hidden shared password prompt before authorization', () => {
+    const { root, setters } = renderWithState({
       flow: { kind: 'review', review },
       passphraseRequired: true,
       appPassphrase: '',
     });
-    let passphraseInput: React.ReactElement<NodeProps> | undefined;
-    let slider: React.ReactElement<NodeProps> | undefined;
-
+    let prompt: React.ReactElement<React.ComponentProps<typeof PassphrasePrompt>> | undefined;
+    let next: React.ReactElement<NodeProps> | undefined;
     visit(root, element => {
-      if (element.type === PassphraseInput && element.props.label === 'App Passphrase') {
-        passphraseInput = element;
-      }
-      if (element.type === SlideToConfirm) slider = element;
+      if (element.type === PassphrasePrompt) prompt = element as unknown as typeof prompt;
+      if (element.type === NativeButton && element.props.label === 'Continue') next = element;
     });
-
-    expect(passphraseInput?.props).toMatchObject({
+    expect(prompt?.props).toMatchObject({
       hint: 'Enter the current App Passphrase to authorize this asset change.',
       label: 'App Passphrase',
-      autoFocus: true,
-      disabled: false,
+      visible: false,
+      hasValue: false,
     });
-    expect(passphraseInput?.props.value).toBeUndefined();
-    expect(slider?.props).toMatchObject({
-      label: 'Slide to authorize change',
-      loadingLabel: 'Submitting…',
-      disabled: true,
-      loading: false,
-    });
-    expect(renderedText(root)).toContain(
-      'App Passphrase required. Enter it below, then slide again to authorize this asset change.',
-    );
+    expect(next?.props).toMatchObject({ label: 'Continue', loadingLabel: 'Submitting…', disabled: false, loading: false });
+    next?.props.onPress?.();
+    expect(typeof setters[10].mock.calls[0][0]).toBe('symbol');
+    expect(mockedSubmitTrustlineProductReview).not.toHaveBeenCalled();
   });
 
   it('localizes the authorization value and Native System Auth reason', async () => {
@@ -326,12 +316,12 @@ describe('ManageAssetsScreen Stage 4 hardening', () => {
 
     visit(root, element => {
       if (element.props.label === 'Expected authorization') authorizationRow = element;
-      if (element.type === SlideToConfirm) slider = element;
+      if (element.type === NativeButton && element.props.label === 'Continue') slider = element;
     });
 
     expect(authorizationRow?.props.value).toBe('Authorized');
 
-    slider?.props.onComplete?.();
+    slider?.props.onPress?.();
     await Promise.resolve();
 
     expect(mockedSubmitTrustlineProductReview).toHaveBeenCalledWith(

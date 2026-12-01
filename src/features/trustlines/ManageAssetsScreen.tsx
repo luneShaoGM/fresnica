@@ -1,5 +1,8 @@
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
-import { PassphraseInput, type PassphraseInputHandle } from '@ui/components/PassphraseInput';
+import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
+import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
+import { useReviewAuthorization } from '@ui/components/PassphrasePrompt/useReviewAuthorization';
+import { NativeButton } from '@ui/components/NativeButton';
 import { TokenAssetIcon } from '../assets/TokenAssetIcon';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -25,7 +28,6 @@ import type { TrustlineReview } from '../../capabilities/trustline/buildTrustlin
 import type { TrustlineAction } from '../../capabilities/trustline/prepareTrustline';
 import { useLocalization, type LocalizationRuntime } from '../../locale';
 import { useAppTheme, useThemedStyles } from '../../ui/theme';
-import { SlideToConfirm } from '../../ui/SlideToConfirm';
 import { projectFeatureError } from '../featureError';
 import { AddAssetSheet, type AddAssetSelection } from './AddAssetSheet';
 import {
@@ -110,13 +112,13 @@ export function ManageAssetsScreen({
   const loadVersion = useRef(0);
   const consumedAddRef = useRef<AddAssetSelection | undefined>(undefined);
   const passphraseInput = useRef<PassphraseInputHandle>(null);
+  const { ticket, open: openAuthorization, clear: clearAuthorization, owns: ownsAuthorization } = useReviewAuthorization(passphraseInput, setHasPassphrase);
 
   const retire = useCallback(() => {
     currentActive.current = false;
     prepareVersion.current += 1;
     running.current = false;
-    passphraseInput.current?.clear();
-    setHasPassphrase(false);
+    clearAuthorization();
     setPassphraseRequired(true);
     setBuilding(false);
     setSubmitting(false);
@@ -126,7 +128,7 @@ export function ManageAssetsScreen({
     setFlow(current =>
       current.kind === 'result' ? current : { kind: openedForReviewRef.current ? 'preparing' : 'manage' },
     );
-  }, []);
+  }, [clearAuthorization]);
 
   // Retire synchronously on navigation blur, before a render can catch up.
   // Refocusing must not revive the review or a delayed Slide callback.
@@ -212,8 +214,7 @@ export function ManageAssetsScreen({
           ...(limit === undefined ? {} : { limit }),
         });
         if (!isCurrent()) return;
-        passphraseInput.current?.clear();
-        setHasPassphrase(false);
+        clearAuthorization();
         setPassphraseRequired(true);
         setFlow({ kind: 'review', review, isCurrent });
       } catch (caught) {
@@ -229,7 +230,7 @@ export function ManageAssetsScreen({
         }
       }
     },
-    [account, captureSession, dependencies, t],
+    [account, captureSession, clearAuthorization, dependencies, t],
   );
 
   useEffect(() => {
@@ -238,11 +239,17 @@ export function ManageAssetsScreen({
     void prepare(requestedAdd.action ?? 'add', requestedAdd.code, requestedAdd.issuer);
   }, [active, prepare, requestedAdd]);
 
-  const submit = useCallback(async () => {
+  const submit = useCallback(async (authorization?: symbol) => {
     if (!currentActive.current || running.current || flow.kind !== 'review' || !flow.isCurrent()) {
       return;
     }
 
+    if (passphraseRequired && !ownsAuthorization(authorization)) return;
+    if (flow.review.expiresAtUnixSeconds !== undefined && Date.now() >= flow.review.expiresAtUnixSeconds * 1000) {
+      clearAuthorization();
+      setError(t('trustlines.error.reviewExpired'));
+      return;
+    }
     const passphrase = passphraseRequired ? passphraseInput.current?.consume() : undefined;
     if (passphraseRequired && !passphrase) return;
     if (passphraseRequired) {
@@ -273,6 +280,7 @@ export function ManageAssetsScreen({
       prepareVersion.current += 1;
       running.current = false;
       setSubmitting(false);
+      clearAuthorization();
       setFlow({ kind: 'result', result });
     } catch (caught) {
       if (!flow.isCurrent()) return;
@@ -285,14 +293,13 @@ export function ManageAssetsScreen({
         setSubmitting(false);
       }
     }
-  }, [account, dependencies, flow, passphraseRequired, t]);
+  }, [account, clearAuthorization, dependencies, flow, ownsAuthorization, passphraseRequired, t]);
 
   const leaveReview = () => {
     prepareVersion.current += 1;
     running.current = false;
     setBuilding(false);
-    passphraseInput.current?.clear();
-    setHasPassphrase(false);
+    clearAuthorization();
     setPassphraseRequired(true);
     setError(undefined);
     if (openedForReviewRef.current) {
@@ -374,39 +381,52 @@ export function ManageAssetsScreen({
             )}
           </View>
 
-          <View style={styles.authNote}>
-            <Text style={styles.authTitle}>{t('trustlines.authorization.title')}</Text>
-            <Text style={styles.authText}>{t('trustlines.authorization.description')}</Text>
-          </View>
-
-          {passphraseRequired ? (
-            <View style={styles.passphraseBlock}>
-              <Text style={styles.passphrasePrompt}>{t('trustlines.authorization.passphraseRequired')}</Text>
-              <Text style={styles.fieldLabel}>{t('trustlines.authorization.appPassphrase')}</Text>
-              <PassphraseInput
-                ref={passphraseInput}
-                autoFocus
-                label={t('trustlines.authorization.appPassphrase')}
-                hint={t('trustlines.authorization.passphraseHint')}
-                disabled={submitting}
-                onPresenceChange={setHasPassphrase}
-                style={styles.input}
-              />
-            </View>
-          ) : null}
-          {error ? <Text style={styles.error}>{error}</Text> : null}
+          {error && ticket === undefined ? <Text style={styles.error}>{error}</Text> : null}
         </ScrollView>
+        <PassphrasePrompt
+          visible={ticket !== undefined}
+          active={active}
+          busy={submitting}
+          title={t('passphrase.prompt.title')}
+          label={t('trustlines.authorization.appPassphrase')}
+          hint={t('trustlines.authorization.passphraseHint')}
+          confirmLabel={t('passphrase.prompt.sign')}
+          cancelLabel={t('common.cancel')}
+          inputRef={passphraseInput}
+          hasValue={hasPassphrase}
+          error={error}
+          expiresAtUnixMs={review.expiresAtUnixSeconds === undefined ? undefined : review.expiresAtUnixSeconds * 1000}
+          onPresenceChange={value => {
+                  if (ownsAuthorization(ticket)) setHasPassphrase(value);
+                }}
+          onConfirm={() => void submit(ticket)}
+          onCancel={() => {
+            if (!ownsAuthorization(ticket) || running.current) return;
+            clearAuthorization();
+            setError(undefined);
+          }}
+          onExpire={() => {
+            if (!ownsAuthorization(ticket) || running.current) return;
+            clearAuthorization();
+            setError(t('trustlines.error.reviewExpired'));
+          }}
+        />
         <View style={styles.bottomBar}>
-          <SlideToConfirm
-            disabled={submitting || (passphraseRequired && !hasPassphrase)}
-            label={t(
-              passphraseRequired
-                ? 'trustlines.authorization.slideToAuthorize'
-                : 'trustlines.authorization.slideToConfirm',
-            )}
+          <NativeButton
+            disabled={submitting || !active || ticket !== undefined}
+            label={t('passphrase.review.continue')}
             loading={submitting}
-            loadingLabel={t('trustlines.authorization.submitting')}
-            onComplete={() => void submit()}
+            loadingLabel={t('passphrase.review.submitting')}
+            onPress={() => {
+              if (!currentActive.current || running.current || !flow.isCurrent()) return;
+              if (review.expiresAtUnixSeconds !== undefined && Date.now() >= review.expiresAtUnixSeconds * 1000) {
+                setError(t('trustlines.error.reviewExpired'));
+                return;
+              }
+              setError(undefined);
+              if (passphraseRequired) openAuthorization();
+              else void submit();
+            }}
           />
         </View>
       </Screen>

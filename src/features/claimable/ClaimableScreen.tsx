@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, AppState, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { AppModal, Screen } from '@ui/components';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { NativeButton } from '@ui/components/NativeButton';
 import { useAppTheme, useThemedStyles } from '@ui/theme';
-import { SlideToConfirm } from '../../ui/SlideToConfirm';
+import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
+import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
+import { useReviewAuthorization } from '@ui/components/PassphrasePrompt/useReviewAuthorization';
 import { SmallChevron } from '../../ui/components/SmallIcons';
 import { TokenAssetIcon } from '../assets/TokenAssetIcon';
 import type { AccountRecord } from '../../capabilities/account/types';
@@ -73,7 +75,12 @@ export function ClaimableScreen({
   onSnapshotUpdated,
 }: Props) {
   const focused = useIsFocused();
-  const active = foreground && focused && isCurrentAccount();
+  const active =
+    foreground &&
+    focused &&
+    isCurrentAccount() &&
+    AppState.currentState !== 'background' &&
+    AppState.currentState !== 'inactive';
   const activeRef = useRef(active);
   activeRef.current = active;
   const { t } = useLocalization();
@@ -91,9 +98,9 @@ export function ClaimableScreen({
   const [flow, setFlow] = useState<Flow>({ kind: 'list' });
   const [operationError, setOperationError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [passphrasePrompt, setPassphrasePrompt] = useState(true);
-  const passphraseRef = useRef('');
-  const [passphraseAttempt, setPassphraseAttempt] = useState(0);
+  const [hasPassphrase, setHasPassphrase] = useState(false);
+  const passphraseInput = useRef<PassphraseInputHandle>(null);
+  const { ticket, open: openAuthorization, clear: clearAuthorization, owns: ownsAuthorization } = useReviewAuthorization(passphraseInput, setHasPassphrase);
   const [technicalOpen, setTechnicalOpen] = useState(false);
   const running = useRef(false);
   const generation = useRef(0);
@@ -108,11 +115,28 @@ export function ClaimableScreen({
       () => () => {
         activeRef.current = false;
         operationGeneration.current += 1;
-        passphraseRef.current = '';
+        clearAuthorization();
       },
-      [],
+      [clearAuthorization],
     ),
   );
+
+  // A native background event retires the review before React commits a
+  // foreground prop update; a short inactive/active round trip cannot revive it.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') return;
+      activeRef.current = false;
+      generation.current += 1;
+      operationGeneration.current += 1;
+      lastLoad.current = 0;
+      running.current = false;
+      clearAuthorization();
+      setSubmitting(false);
+      setFlow(current => (current.kind === 'review' || current.kind === 'preparing' ? { kind: 'list' } : current));
+    });
+    return () => subscription.remove();
+  }, [clearAuthorization]);
 
   const refresh = useCallback(
     (force: boolean) => {
@@ -152,7 +176,7 @@ export function ClaimableScreen({
       generation.current += 1;
       operationGeneration.current += 1;
       lastLoad.current = 0;
-      passphraseRef.current = '';
+      clearAuthorization();
       return;
     }
     if (lastLoad.current === 0) {
@@ -160,7 +184,7 @@ export function ClaimableScreen({
       // controls without changing any already-durable transaction recovery.
       running.current = false;
       setSubmitting(false);
-      setPassphrasePrompt(true);
+      clearAuthorization();
       setSelectedId(undefined);
       setFlow(current => (current.kind === 'review' || current.kind === 'preparing' ? { kind: 'list' } : current));
     }
@@ -175,7 +199,7 @@ export function ClaimableScreen({
       // A cache invalidation or parent rerender is not a route blur:
       // do not cancel active authorization merely because refresh changed.
     };
-  }, [active, invalidationRevision, refresh]);
+  }, [active, clearAuthorization, invalidationRevision, refresh]);
 
   // The selected item is always resolved from the current account snapshot.
   // A stale modal callback never transfers its item across accounts.
@@ -220,7 +244,7 @@ export function ClaimableScreen({
     try {
       const review = await prepareClaimableReview(transaction, account, row);
       if (!activeRef.current || !isCurrentAccount() || operationGeneration.current !== requestVersion) return;
-      setPassphrasePrompt(true);
+      clearAuthorization();
       setFlow({ kind: 'review', review });
     } catch {
       if (activeRef.current && operationGeneration.current === requestVersion) {
@@ -232,18 +256,35 @@ export function ClaimableScreen({
     }
   };
 
-  const submit = async (review: ClaimableReview, reviewedEpoch: number) => {
-    if (!activeRef.current || !isCurrentAccount() || running.current || operationGeneration.current !== reviewedEpoch)
+  const reviewExpired = (review: ClaimableReview) =>
+    review.expiresAtUnixSeconds !== undefined && Date.now() >= review.expiresAtUnixSeconds * 1000;
+  const beginAuthorization = (review: ClaimableReview, reviewedEpoch: number) => {
+    if (!activeRef.current || !isCurrentAccount() || !canSign || running.current || operationGeneration.current !== reviewedEpoch)
       return;
+    if (reviewExpired(review)) {
+      setOperationError(t('passphrase.review.expired'));
+      return;
+    }
+    setOperationError('');
+    openAuthorization();
+  };
+  const submit = async (review: ClaimableReview, reviewedEpoch: number, authorization: symbol | undefined) => {
+    if (!activeRef.current || !isCurrentAccount() || !canSign || running.current ||
+        operationGeneration.current !== reviewedEpoch || !ownsAuthorization(authorization)) return;
     const requestVersion = reviewedEpoch;
     const isCurrent = () => activeRef.current && isCurrentAccount() && operationGeneration.current === requestVersion;
     if (!isCurrent()) return;
+    if (reviewExpired(review)) {
+      clearAuthorization();
+      setOperationError(t('passphrase.review.expired'));
+      return;
+    }
+    const passphrase = passphraseInput.current?.consume();
+    if (!passphrase) return;
+    setHasPassphrase(false);
     running.current = true;
     setSubmitting(true);
     setOperationError('');
-    const passphrase = passphrasePrompt ? passphraseRef.current : undefined;
-    passphraseRef.current = '';
-    setPassphraseAttempt(value => value + 1);
     try {
       const result = await submitClaimableReview(
         transaction,
@@ -255,8 +296,12 @@ export function ClaimableScreen({
       );
       if (!isCurrent()) return;
       if (result.status === 'passphrase-required') {
-        setPassphrasePrompt(true);
+        setOperationError(t('claimable.submitError'));
       } else {
+        operationGeneration.current += 1;
+        running.current = false;
+        setSubmitting(false);
+        clearAuthorization();
         setFlow({ kind: 'result', result });
         if (result.status === 'submitted') refresh(true);
       }
@@ -270,10 +315,9 @@ export function ClaimableScreen({
 
   const leave = () => {
     operationGeneration.current += 1;
-    passphraseRef.current = '';
+    clearAuthorization();
     running.current = false;
     setSubmitting(false);
-    setPassphrasePrompt(true);
     setFlow({ kind: 'list' });
     refresh(true);
   };
@@ -281,15 +325,20 @@ export function ClaimableScreen({
   const closeReview = () => {
     operationGeneration.current += 1;
     running.current = false;
-    passphraseRef.current = '';
-    setPassphrasePrompt(true);
+    clearAuthorization();
     setSubmitting(false);
     setOperationError('');
     setFlow({ kind: 'list' });
   };
 
   const wrapFlow = (node: React.ReactElement) => (
-    <Modal visible animationType="slide" onRequestClose={closeReview}>
+    <Modal
+      visible
+      animationType="slide"
+      onRequestClose={() => {
+        if (flow.kind !== 'review' || (!running.current && ticket === undefined)) closeReview();
+      }}
+    >
       {node}
     </Modal>
   );
@@ -308,7 +357,7 @@ export function ClaimableScreen({
   if (flow.kind === 'review')
     return wrapFlow(
       <Screen scrollable={false} contentInset="none">
-        <CenteredPageHeader title={t('claimable.review')} backLabel={t('common.back')} onBack={closeReview} />
+        <CenteredPageHeader title={t('claimable.review')} backLabel={t('common.back')} onBack={closeReview} backDisabled={submitting || ticket !== undefined} />
         <ScrollView contentContainerStyle={styles.content} style={styles.reviewScroll}>
           <Text style={styles.helper}>{t('claimable.reviewWarning')}</Text>
           <View style={styles.detailCard}>
@@ -323,29 +372,43 @@ export function ClaimableScreen({
             <ClaimablePair styles={styles} label={t('claimable.risk')} value={flow.review.risk} />
           </View>
           {flow.review.risk !== 'SAFE' ? <Text style={styles.error}>{t('claimable.caution')}</Text> : null}
-          {passphrasePrompt ? (
-            <>
-              <Text style={styles.helper}>{t('claimable.passphrase')}</Text>
-              <TextInput
-                key={passphraseAttempt}
-                secureTextEntry
-                autoComplete="off"
-                style={styles.passphrase}
-                accessibilityLabel={t('claimable.passphrase')}
-                onChangeText={value => {
-                  passphraseRef.current = value;
-                }}
-              />
-            </>
-          ) : null}
-          {operationError ? <Text style={styles.error}>{operationError}</Text> : null}
+          {operationError && ticket === undefined ? <Text style={styles.error}>{operationError}</Text> : null}
         </ScrollView>
+        <PassphrasePrompt
+          visible={ticket !== undefined}
+          active={active && canSign}
+          busy={submitting}
+          title={t('passphrase.prompt.title')}
+          label={t('claimable.passphrase')}
+          hint={t('market.passphraseHint')}
+          confirmLabel={t('passphrase.prompt.sign')}
+          cancelLabel={t('common.cancel')}
+          inputRef={passphraseInput}
+          hasValue={hasPassphrase}
+          error={operationError || undefined}
+          expiresAtUnixMs={flow.review.expiresAtUnixSeconds === undefined ? undefined : flow.review.expiresAtUnixSeconds * 1000}
+          onPresenceChange={value => {
+                  if (ownsAuthorization(ticket)) setHasPassphrase(value);
+                }}
+          onConfirm={() => void submit(flow.review, presentedReviewEpoch, ticket)}
+          onCancel={() => {
+            if (!ownsAuthorization(ticket) || running.current) return;
+            clearAuthorization();
+            setOperationError('');
+          }}
+          onExpire={() => {
+            if (!ownsAuthorization(ticket) || running.current) return;
+            clearAuthorization();
+            setOperationError(t('passphrase.review.expired'));
+          }}
+        />
         <View style={styles.reviewFooter}>
-          <SlideToConfirm
-            label={t('claimable.slideToClaim')}
-            disabled={!active || submitting}
+          <NativeButton
+            label={t('passphrase.review.continue')}
+            disabled={!active || !canSign || submitting || ticket !== undefined}
             loading={submitting}
-            onComplete={() => void submit(flow.review, presentedReviewEpoch)}
+            loadingLabel={t('passphrase.review.submitting')}
+            onPress={() => beginAuthorization(flow.review, presentedReviewEpoch)}
           />
         </View>
       </Screen>,

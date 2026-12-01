@@ -9,7 +9,7 @@ import { Screen } from '@ui/components';
 import type { PaymentReview } from '../../capabilities/payment/buildPaymentReview';
 import { useLocalization } from '../../locale';
 import { useThemedStyles } from '../../ui/theme';
-import { SlideToConfirm } from '../../ui/SlideToConfirm';
+import { NativeButton } from '@ui/components/NativeButton';
 import { createSendReviewStyles } from './styles';
 
 type Props = Readonly<{
@@ -115,11 +115,13 @@ export function SendReviewScreen({
       />
 
       <View style={styles.bottomBar}>
-        <SlideToConfirm
+        <NativeButton
           disabled={submitting || authorizing || !active}
-          label={t('send.authorization.slideToAuthorize')}
+          label={t('passphrase.review.continue')}
           loading={submitting}
-          onComplete={() => {
+          loadingLabel={t('passphrase.review.submitting')}
+          onPress={() => {
+            if (submitting || authorizing || !active) return;
             if (passphraseRequired) setAuthorizing(true);
             else onConfirm();
           }}

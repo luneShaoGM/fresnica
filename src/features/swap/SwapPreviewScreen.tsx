@@ -8,7 +8,6 @@ import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 
 
 import { AccountIdentityCard, Screen } from '@ui/components';
 import { NativeButton } from '@ui/components/NativeButton';
-import { SlideToConfirm } from '../../ui/SlideToConfirm';
 import { useThemedStyles } from '../../ui/theme';
 import { useLocalization } from '../../locale';
 import type { AccountRecord } from '../../capabilities/account/types';
@@ -1011,11 +1010,13 @@ export function SwapPreviewScreen({
           </>
         ) : view.kind === 'review' ? (
           <>
-            <SlideToConfirm
-              label={t('swap.execution.slide')}
+            <NativeButton
+              label={t('passphrase.review.continue')}
               loading={submitting}
-              disabled={busy || submitting || unresolved || authorizing}
-              onComplete={() => {
+              loadingLabel={t('passphrase.review.submitting')}
+              disabled={busy || submitting || unresolved || authorizing || !foreground || !active}
+              onPress={() => {
+                if (busy || submitting || unresolved || authorizing || !foregroundRef.current || !active) return;
                 setError(undefined);
                 if (passphraseRequired) setAuthorizing(true);
                 else void confirmSwap();

@@ -52,16 +52,9 @@ export function createConnectSheetStyles(theme: AppTheme) {
       padding: theme.spacing.sm,
     },
     memoWarningText: { ...theme.typography.label, color: theme.colors.negativeStrong },
-    passphraseInput: {
-      minHeight: 48,
-      borderColor: theme.colors.border,
-      borderWidth: 1,
-      borderRadius: theme.radii.md,
-      color: theme.colors.textPrimary,
-      paddingHorizontal: theme.spacing.md,
-    },
     hint: { ...theme.typography.caption, color: theme.colors.textTertiary, textAlign: 'center' },
     actions: { flexDirection: 'row', gap: theme.spacing.sm },
+    continueAction: { flex: 1, minWidth: 0 },
     action: {
       flex: 1,
       minWidth: 0,

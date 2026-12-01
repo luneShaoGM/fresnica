@@ -2,7 +2,6 @@ import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPa
 import { PassphrasePrompt } from '../../../ui/components/PassphrasePrompt/PassphrasePrompt';
 import React from 'react';
 import { Pressable, TextInput, View } from 'react-native';
-import { SlideToConfirm } from '../../../ui/SlideToConfirm';
 import { listSwapHistory, reconcileSwapPending, submitSwapReview } from '../swapSubmissionProductFlow';
 import type { PendingSubmissionRecord } from '@capabilities/transaction/pendingSubmission';
 import type { AccountRecord } from '@capabilities/account/types';
@@ -137,7 +136,6 @@ type NodeProps = {
   disabled?: boolean;
   onChangeAmount?: (value: string) => void;
   onPress?: () => void;
-  onComplete?: () => void;
   selected?: boolean;
   asset?: StellarPaymentAsset;
   style?: unknown;
@@ -629,9 +627,9 @@ it('retires a passphrase-authorized submission on real background without revivi
   secure.inputRef.current = { consume: () => 'test app passphrase', clear: jest.fn() };
   secure.onPresenceChange(true);
   root = h.draw();
-  const slide = find(root, node => node.type === SlideToConfirm);
+  const slide = find(root, node => node.type === NativeButton && node.props.label === 'passphrase.review.continue');
   expect(slide).toBeDefined();
-  slide?.props.onComplete?.();
+  slide?.props.onPress?.();
   secure.onConfirm();
   expect(submitSwapReview).toHaveBeenCalledTimes(1);
   const current = jest.mocked(submitSwapReview).mock.calls[0][3];

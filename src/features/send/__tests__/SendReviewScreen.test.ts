@@ -15,7 +15,7 @@ beforeEach(() => {
 });
 
 import type { PaymentReview } from '../../../capabilities/payment/buildPaymentReview';
-import { SlideToConfirm } from '../../../ui/SlideToConfirm';
+import { NativeButton } from '@ui/components/NativeButton';
 import { SendReviewScreen } from '../SendReviewScreen';
 
 jest.mock('../../../ui/theme', () => {
@@ -35,7 +35,7 @@ jest.mock('../../../locale', () => ({
         'send.memo.type.text': 'Text',
         'send.authorization.passphraseRequired': 'localized:passphrase-required',
         'send.authorization.passphraseHint': 'localized:passphrase-hint',
-        'send.authorization.slideToAuthorize': 'localized:slide-to-authorize',
+        'passphrase.review.continue': 'localized:continue',
         'send.authorization.appPassphrase': 'localized:app-passphrase',
       })[key] ?? key,
   }),
@@ -87,17 +87,17 @@ function renderReview(overrides: Partial<Parameters<typeof SendReviewScreen>[0]>
   return SendReviewScreen({ ...baseProps, ...overrides });
 }
 describe('SendReviewScreen authorization stages', () => {
-  it('opens the password prompt only after the slide, and cancellation returns to review', () => {
+  it('opens the password prompt only after Continue, and cancellation returns to review', () => {
     const inputRef = { current: { clear: jest.fn(), consume: jest.fn() } };
     let root = renderReview({ passphraseRequired: true, passphraseInput: inputRef });
-    let slide: React.ReactElement<{ onComplete(): void }> | undefined;
+    let slide: React.ReactElement<{ onPress(): void }> | undefined;
     let prompt: React.ReactElement<Parameters<typeof PassphrasePrompt>[0]> | undefined;
     visit(root, e => {
-      if (e.type === SlideToConfirm) slide = e as typeof slide;
+      if (e.type === NativeButton) slide = e as typeof slide;
       if (e.type === PassphrasePrompt) prompt = e as typeof prompt;
     });
     expect(prompt?.props.visible).toBe(false);
-    slide?.props.onComplete();
+    slide?.props.onPress();
     root = renderReview({ passphraseRequired: true, passphraseInput: inputRef });
     visit(root, e => {
       if (e.type === PassphrasePrompt) prompt = e as typeof prompt;
@@ -122,17 +122,17 @@ describe('SendReviewScreen authorization stages', () => {
     expect(memoRow?.props.mono).toBe(true);
   });
 
-  it('keeps the normal Send slide before passphrase fallback is required', () => {
+  it('keeps Continue available without an inline passphrase', () => {
     const root = renderReview();
     let input: React.ReactElement<NodeProps> | undefined;
     let slider: React.ReactElement<NodeProps> | undefined;
 
     visit(root, element => {
-      if (element.type === SlideToConfirm) slider = element;
+      if (element.type === NativeButton) slider = element;
     });
 
     expect(input).toBeUndefined();
-    expect(slider?.props.label).toBe('localized:slide-to-authorize');
+    expect(slider?.props.label).toBe('localized:continue');
     expect(slider?.props.disabled).toBe(false);
   });
 });
