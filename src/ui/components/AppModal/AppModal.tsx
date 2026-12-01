@@ -3,7 +3,6 @@ import {
   Animated,
   KeyboardAvoidingView,
   Modal,
-  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -11,6 +10,7 @@ import {
   View,
   type ModalProps,
 } from 'react-native';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useThemedStyles } from '@ui/theme';
@@ -18,7 +18,7 @@ import { useThemedStyles } from '@ui/theme';
 import { createStyles } from './styles';
 
 const DISMISS_DISTANCE = 110;
-const DISMISS_VELOCITY = 1.2;
+const DISMISS_VELOCITY = 1200;
 
 export function shouldDismissSheetSwipe(distanceY: number, velocityY: number): boolean {
   return distanceY > DISMISS_DISTANCE || (distanceY > 16 && velocityY > DISMISS_VELOCITY);
@@ -66,29 +66,50 @@ export function AppModal({
 }: AppModalProps) {
   const styles = useThemedStyles(createStyles);
   const offsetY = useRef(new Animated.Value(0)).current;
+  const dragState = useRef<{ origin?: { x: number; y: number }; accepted: boolean }>({ accepted: false });
   const draggable = visible && presentation === 'sheet' && swipeToDismiss;
   useEffect(() => {
     if (!draggable) {
+      dragState.current = { accepted: false };
       offsetY.stopAnimation();
       offsetY.setValue(0);
     }
   }, [draggable, offsetY]);
-  const responder = useMemo(
+  const drag = useMemo(
     () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_, gesture) => draggable && shouldStartSheetSwipe(gesture.dy, gesture.dx),
-        onPanResponderMove: (_, gesture) => offsetY.setValue(Math.max(0, gesture.dy)),
-        onPanResponderRelease: (_, gesture) => {
-          // The caller can keep the sheet open while an action is pending.
+      Gesture.Pan()
+        .enabled(draggable)
+        .runOnJS(true)
+        .maxPointers(1)
+        .activeOffsetY(8)
+        .failOffsetY(-8)
+        .onBegin(event => {
+          dragState.current = { origin: { x: event.absoluteX, y: event.absoluteY }, accepted: false };
+        })
+        .onStart(event => {
+          // RNGH resets translation on activation. Compare window positions across BEGAN and ACTIVE
+          // instead of letting a fixed horizontal fail offset reject a vertical-dominant diagonal pull.
+          const origin = dragState.current.origin;
+          const accepted =
+            origin !== undefined && shouldStartSheetSwipe(event.absoluteY - origin.y, event.absoluteX - origin.x);
+          dragState.current.accepted = accepted;
+          if (accepted) offsetY.stopAnimation();
+        })
+        .onUpdate(event => {
+          if (dragState.current.accepted) offsetY.setValue(Math.max(0, event.translationY));
+        })
+        .onEnd((event, success) => {
+          if (!dragState.current.accepted) return;
+          dragState.current = { accepted: false };
+          // The close callback may keep the sheet open while a caller action is pending.
           Animated.spring(offsetY, { toValue: 0, useNativeDriver: true }).start();
-          if (shouldDismissSheetSwipe(gesture.dy, gesture.vy)) {
+          if (success && shouldDismissSheetSwipe(event.translationY, event.velocityY)) {
             onRequestClose();
           }
-        },
-        onPanResponderTerminate: () => {
-          Animated.spring(offsetY, { toValue: 0, useNativeDriver: true }).start();
-        },
-      }),
+        })
+        .onFinalize(() => {
+          dragState.current = { accepted: false };
+        }),
     [draggable, offsetY, onRequestClose],
   );
   const scrollableDialog = presentation === 'dialog' && scrollable;
@@ -110,6 +131,63 @@ export function AppModal({
       {children}
     </>
   );
+  const overlay = (
+    <Overlay {...overlayProps} style={[styles.overlay, presentation === 'sheet' ? styles.sheetOverlay : undefined]}>
+      <Pressable
+        accessibilityLabel={closeLabel}
+        accessibilityRole="button"
+        onPress={onRequestClose}
+        style={styles.backdrop}
+      />
+      <Animated.View
+        style={[
+          styles.dialog,
+          presentation === 'sheet' ? styles.sheet : undefined,
+          presentation === 'sheet' && sheetBackground === 'background' ? styles.sheetBackground : undefined,
+          presentation === 'sheet' && contentSized ? styles.contentSizedSheet : undefined,
+          draggable ? { transform: [{ translateY: offsetY }] } : undefined,
+        ]}
+      >
+        <Container
+          {...containerProps}
+          accessibilityViewIsModal
+          onAccessibilityEscape={onRequestClose}
+          style={[
+            presentation === 'sheet'
+              ? styles.sheetContent
+              : scrollableDialog
+                ? styles.dialogScroll
+                : styles.dialogContent,
+            presentation === 'sheet' && contentSized ? styles.contentSizedSheetContent : undefined,
+          ]}
+        >
+          {draggable ? (
+            <GestureDetector gesture={drag}>
+              <View collapsable={false}>
+                <View accessibilityLabel={dragDismissLabel} style={styles.dragTarget}>
+                  <View style={styles.dragHandle} />
+                </View>
+                {swipeHeader}
+              </View>
+            </GestureDetector>
+          ) : presentation === 'sheet' ? (
+            swipeHeader
+          ) : null}
+          {scrollableDialog ? (
+            <ScrollView
+              style={styles.dialogScroll}
+              contentContainerStyle={styles.dialogScrollContent}
+              keyboardShouldPersistTaps="handled"
+            >
+              {content}
+            </ScrollView>
+          ) : (
+            content
+          )}
+        </Container>
+      </Animated.View>
+    </Overlay>
+  );
   return (
     <Modal
       animationType={animationType}
@@ -118,59 +196,11 @@ export function AppModal({
       transparent
       visible={visible}
     >
-      <Overlay {...overlayProps} style={[styles.overlay, presentation === 'sheet' ? styles.sheetOverlay : undefined]}>
-        <Pressable
-          accessibilityLabel={closeLabel}
-          accessibilityRole="button"
-          onPress={onRequestClose}
-          style={styles.backdrop}
-        />
-        <Animated.View
-          style={[
-            styles.dialog,
-            presentation === 'sheet' ? styles.sheet : undefined,
-            presentation === 'sheet' && sheetBackground === 'background' ? styles.sheetBackground : undefined,
-            presentation === 'sheet' && contentSized ? styles.contentSizedSheet : undefined,
-            draggable ? { transform: [{ translateY: offsetY }] } : undefined,
-          ]}
-        >
-          <Container
-            {...containerProps}
-            accessibilityViewIsModal
-            onAccessibilityEscape={onRequestClose}
-            style={[
-              presentation === 'sheet'
-                ? styles.sheetContent
-                : scrollableDialog
-                  ? styles.dialogScroll
-                  : styles.dialogContent,
-              presentation === 'sheet' && contentSized ? styles.contentSizedSheetContent : undefined,
-            ]}
-          >
-            {draggable ? (
-              <View {...responder.panHandlers}>
-                <View accessibilityLabel={dragDismissLabel} style={styles.dragTarget}>
-                  <View style={styles.dragHandle} />
-                </View>
-                {swipeHeader}
-              </View>
-            ) : presentation === 'sheet' ? (
-              swipeHeader
-            ) : null}
-            {scrollableDialog ? (
-              <ScrollView
-                style={styles.dialogScroll}
-                contentContainerStyle={styles.dialogScrollContent}
-                keyboardShouldPersistTaps="handled"
-              >
-                {content}
-              </ScrollView>
-            ) : (
-              content
-            )}
-          </Container>
-        </Animated.View>
-      </Overlay>
+      {presentation === 'sheet' && swipeToDismiss ? (
+        <GestureHandlerRootView>{overlay}</GestureHandlerRootView>
+      ) : (
+        overlay
+      )}
     </Modal>
   );
 }

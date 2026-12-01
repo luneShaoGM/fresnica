@@ -4,15 +4,14 @@ import {
   Modal,
   KeyboardAvoidingView,
   Text,
-  PanResponder,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
-  View,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppModal } from '../AppModal';
 import { createAppearanceTheme } from '../../../theme/appearanceTheme';
@@ -23,7 +22,9 @@ const mockEffects: Array<() => void> = [];
 
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
-  useRef: () => ({ current: mockOffset }),
+  useRef: (initial: unknown) => ({
+    current: initial instanceof jest.requireActual('react-native').Animated.Value ? mockOffset : initial,
+  }),
   useMemo: (factory: () => unknown) => factory(),
   useEffect: (effect: () => void) => {
     mockEffects.push(effect);
@@ -133,21 +134,48 @@ describe('content-sized Actions sheet', () => {
   });
 
   it('keeps short, upward and horizontal handle movement from dismissing; resets before reopen', () => {
-    const createResponder = jest.spyOn(PanResponder, 'create');
+    const createPan = jest.spyOn(Gesture, 'Pan');
     const springStart = jest.fn();
     jest
       .spyOn(Animated, 'spring')
       .mockReturnValue({ start: springStart } as unknown as ReturnType<typeof Animated.spring>);
     const { close } = renderSheet();
-    const gesture = createResponder.mock.lastCall![0];
-    expect(gesture.onMoveShouldSetPanResponder?.({} as never, { dy: -30, dx: 0 } as never)).toBe(false);
-    expect(gesture.onMoveShouldSetPanResponder?.({} as never, { dy: 10, dx: 40 } as never)).toBe(false);
-    expect(gesture.onMoveShouldSetPanResponder?.({} as never, { dy: 40, dx: 0 } as never)).toBe(true);
-    gesture.onPanResponderRelease?.({} as never, { dy: 40, vy: 0.2 } as never);
-    gesture.onPanResponderTerminate?.({} as never, {} as never);
+    const gesture = createPan.mock.results[createPan.mock.results.length - 1]!.value;
+    expect(gesture.config).toMatchObject({
+      activeOffsetYEnd: 8,
+      failOffsetYStart: -8,
+    });
+    expect(gesture.config.failOffsetXStart).toBeUndefined();
+    expect(gesture.config.failOffsetXEnd).toBeUndefined();
+    const activate = (dx: number, dy: number) => {
+      gesture.handlers.onBegin?.({ absoluteX: 100, absoluteY: 200 } as never);
+      gesture.handlers.onStart?.({
+        absoluteX: 100 + dx,
+        absoluteY: 200 + dy,
+        translationX: 0,
+        translationY: 0,
+      } as never);
+    };
+
+    // Native activation resets translation; both axes can cross 8dp in the same move.
+    const move = jest.spyOn(mockOffset, 'setValue');
+    activate(24, 10);
+    gesture.handlers.onUpdate?.({ translationY: 140 } as never);
+    gesture.handlers.onEnd?.({ translationY: 140, velocityY: 1500 } as never, true);
+    expect(move).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    expect(springStart).not.toHaveBeenCalled();
+
+    activate(10, 24);
+    gesture.handlers.onUpdate?.({ translationY: 40 } as never);
+    expect(move).toHaveBeenCalledWith(40);
+    gesture.handlers.onEnd?.({ translationY: 40, velocityY: 200 } as never, true);
+    activate(0, 12);
+    gesture.handlers.onEnd?.({ translationY: 120, velocityY: 200 } as never, false);
     expect(springStart).toHaveBeenCalledTimes(2);
     expect(close).not.toHaveBeenCalled();
-    gesture.onPanResponderRelease?.({} as never, { dy: 120, vy: 0.2 } as never);
+    activate(10, 24);
+    gesture.handlers.onEnd?.({ translationY: 120, velocityY: 200 } as never, true);
     expect(close).toHaveBeenCalledTimes(1);
     expect(springStart).toHaveBeenCalledTimes(3);
 
@@ -157,15 +185,14 @@ describe('content-sized Actions sheet', () => {
     mockEffects.splice(0).forEach(run => run());
     expect(reset).toHaveBeenCalledWith(0);
     renderSheet(true);
-    const reopened = createResponder.mock.lastCall![0];
-    expect(reopened.onMoveShouldSetPanResponder?.({} as never, { dy: 40, dx: 0 } as never)).toBe(true);
+    expect(createPan.mock.results[createPan.mock.results.length - 1]!.value.config.enabled).toBe(true);
   });
 });
 afterEach(() => jest.restoreAllMocks());
 
 describe('AppModal sheet-to-dialog drag handoff', () => {
   it('does not move the dialog while a short sheet-drag rebound is still pending', () => {
-    const createResponder = jest.spyOn(PanResponder, 'create');
+    const createPan = jest.spyOn(Gesture, 'Pan');
     const animationStart = jest.fn();
     jest
       .spyOn(Animated, 'spring')
@@ -178,8 +205,10 @@ describe('AppModal sheet-to-dialog drag handoff', () => {
     mockEffects.splice(0).forEach(run => run());
 
     mockOffset.setValue(40);
-    const responder = createResponder.mock.lastCall?.[0];
-    responder?.onPanResponderRelease?.({} as never, { dy: 40, vy: 0.25 } as never);
+    const gesture = createPan.mock.results[createPan.mock.results.length - 1]!.value;
+    gesture.handlers.onBegin?.({ absoluteX: 100, absoluteY: 200 } as never);
+    gesture.handlers.onStart?.({ absoluteX: 100, absoluteY: 212 } as never);
+    gesture.handlers.onEnd?.({ translationY: 40, velocityY: 250 } as never, true);
     expect(animationStart).toHaveBeenCalledTimes(1);
 
     const dialogStyle = surfaceStyle('dialog', false);
@@ -195,7 +224,7 @@ describe('AppModal sheet-to-dialog drag handoff', () => {
     const onClose = jest.fn();
     const header = React.createElement(Pressable, { accessibilityRole: 'button', onPress: onClose });
     const body = React.createElement(ScrollView);
-    const createResponder = jest.spyOn(PanResponder, 'create');
+    const createPan = jest.spyOn(Gesture, 'Pan');
     const modal = AppModal({
       visible: true,
       presentation: 'sheet',
@@ -207,21 +236,19 @@ describe('AppModal sheet-to-dialog drag handoff', () => {
       children: body,
     });
 
-    const dragRegion = elements(modal).find(item => item.type === View && 'onResponderMove' in item.props);
+    const modalRoot = elements(modal).find(item => item.type === GestureHandlerRootView);
+    const dragRegion = elements(modalRoot).find(item => item.type === GestureDetector);
     expect(dragRegion).toBeDefined();
     expect(elements(dragRegion).some(item => item.type === Pressable)).toBe(true);
     expect(elements(dragRegion).some(item => item.type === ScrollView)).toBe(false);
     expect(elements(dragRegion).some(item => item.props.accessibilityLabel === '向下拖动关闭')).toBe(true);
     expect(elements(modal).some(item => item.type === ScrollView)).toBe(true);
-    expect(
-      createResponder.mock.lastCall?.[0]?.onMoveShouldSetPanResponder?.({} as never, { dy: 40, dx: 1 } as never),
-    ).toBe(true);
-    expect(
-      createResponder.mock.lastCall?.[0]?.onMoveShouldSetPanResponder?.({} as never, { dy: -40, dx: 1 } as never),
-    ).toBe(false);
     expect(header.props.onPress).toBe(onClose);
-
-    createResponder.mock.lastCall?.[0]?.onPanResponderRelease?.({} as never, { dy: 124, vy: 0.25 } as never);
+    const gesture = createPan.mock.results[createPan.mock.results.length - 1]!.value;
+    expect(dragRegion?.props.gesture).toBe(gesture);
+    gesture.handlers.onBegin?.({ absoluteX: 100, absoluteY: 200 } as never);
+    gesture.handlers.onStart?.({ absoluteX: 100, absoluteY: 212 } as never);
+    gesture.handlers.onEnd?.({ translationY: 124, velocityY: 250 } as never, true);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
