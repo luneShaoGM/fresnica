@@ -486,6 +486,7 @@ describe('dApp Classic order signing', () => {
     let balance = options.balance ?? '100';
     let beforeLedger = () => {};
     let hasLine = !options.missingLine;
+    let beforeIssuer: (() => Promise<void>) | undefined;
     const loadMemoAccount: LoadDappMemoAccount = async key => ({
       status: 'active',
       account: {
@@ -521,7 +522,10 @@ describe('dApp Classic order signing', () => {
         getAccount: () => ({ ...account, networkId }),
         listSignersForAccount: () => [signer],
       } as unknown as AccountSignerRepository,
-      loadMemoAccount,
+      loadMemoAccount: async key => {
+        if (key === destination) await beforeIssuer?.();
+        return loadMemoAccount(key);
+      },
       loadLedgerParameters: async () => {
         beforeLedger();
         return { baseFeeStroops: 100, baseReserveStroops: 5_000_000 };
@@ -533,6 +537,9 @@ describe('dApp Classic order signing', () => {
       signWithPassphrase,
       onLedger: (hook: () => void) => {
         beforeLedger = hook;
+      },
+      onIssuer: (hook: () => Promise<void>) => {
+        beforeIssuer = hook;
       },
       expiresAt: Number(envelope.timeBounds?.maxTime) * 1000,
       addLine: () => {
@@ -676,6 +683,43 @@ describe('dApp Classic order signing', () => {
     ).resolves.toEqual({ status: 'offer-preflight-failed' });
     expect(signWithPassphrase).not.toHaveBeenCalled();
   });
+  it('rejects a trustline that appears while issuer preflight is pending', async () => {
+    const { sign, input, signWithPassphrase, addLine, onIssuer } = setup(
+      'stellar-mainnet',
+      [Operation.changeTrust({ asset }), buy],
+      '100',
+      { missingLine: true },
+    );
+    const result = await sign({ ...input, phase: 'inspect' });
+    if (result.status !== 'ready') throw new Error('missing review');
+    let issuerStarted!: () => void;
+    let issuerFinished!: () => void;
+    const started = new Promise<void>(resolve => {
+      issuerStarted = resolve;
+    });
+    const pendingIssuer = new Promise<void>(resolve => {
+      issuerFinished = resolve;
+    });
+    onIssuer(() => {
+      issuerStarted();
+      return pendingIssuer;
+    });
+
+    const signing = sign({
+      ...input,
+      phase: 'sign',
+      reviewedHash: result.intent.hash,
+      isCurrent: () => true,
+      appPassphrase: 'test',
+    });
+    await started;
+    addLine();
+    issuerFinished();
+
+    await expect(signing).resolves.toEqual({ status: 'offer-preflight-failed' });
+    expect(signWithPassphrase).not.toHaveBeenCalled();
+  });
+
   it.each(['single order', 'trustline bundle'] as const)('never signs a %s at or after its own maxTime', async kind => {
     const bundled = kind === 'trustline bundle';
     const { sign, input, signWithPassphrase, onLedger, expiresAt } = setup(

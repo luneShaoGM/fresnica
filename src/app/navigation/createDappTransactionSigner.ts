@@ -49,31 +49,38 @@ export function createDappTransactionSigner(dependencies: {
       }
       try {
         if (!dependencies.loadLedgerParameters) return { status: 'offer-preflight-failed' };
-        const [state, ledger] = await Promise.all([
-          dependencies.loadMemoAccount(account.address),
+        const trustline = intent.operations.find(operation => operation.type === 'change-trust');
+        const lookupAddress = trustline?.assetIssuer ?? account.address;
+        if (
+          trustline &&
+          (offer.buying.code !== trustline.assetCode ||
+            offer.buying.issuer !== trustline.assetIssuer ||
+            lookupAddress === account.address)
+        )
+          return { status: 'offer-preflight-failed' };
+
+        const [firstRead, ledger] = await Promise.all([
+          dependencies.loadMemoAccount(lookupAddress),
           dependencies.loadLedgerParameters(),
         ]);
-        if (state.status !== 'active' || state.account.address !== account.address) {
+        if (
+          firstRead.status !== 'active' ||
+          firstRead.account.address !== lookupAddress ||
+          (trustline && firstRead.account.flags.authRequired)
+        )
+          return { status: 'offer-preflight-failed' };
+
+        // Read the source account last so a line created during the issuer lookup blocks signing.
+        const source = trustline ? await dependencies.loadMemoAccount(account.address) : firstRead;
+        if (source.status !== 'active' || source.account.address !== account.address) {
           return { status: 'offer-preflight-failed' };
         }
-        let sourceState = state.account;
-        const trustline = intent.operations.find(operation => operation.type === 'change-trust');
+        let sourceState = source.account;
         if (trustline) {
           const { assetCode: code, assetIssuer: issuer, limit } = trustline;
-          if (
-            offer.buying.code !== code ||
-            offer.buying.issuer !== issuer ||
-            issuer === account.address ||
-            sourceState.balances.some(line => line.kind === 'credit' && line.code === code && line.issuer === issuer)
-          )
+          if (sourceState.balances.some(line => line.kind === 'credit' && line.code === code && line.issuer === issuer)) {
             return { status: 'offer-preflight-failed' };
-          const issuerState = await dependencies.loadMemoAccount(issuer);
-          if (
-            issuerState.status !== 'active' ||
-            issuerState.account.address !== issuer ||
-            issuerState.account.flags.authRequired
-          )
-            return { status: 'offer-preflight-failed' };
+          }
           // Model only the preceding new trustline for the existing SDEX preflight.
           // The offer itself accounts for the second new reserve entry.
           sourceState = {
@@ -91,7 +98,7 @@ export function createDappTransactionSigner(dependencies: {
                 buyingLiabilities: '0',
                 isAuthorized: true,
                 isAuthorizedToMaintainLiabilities: true,
-                isClawbackEnabled: issuerState.account.flags.authClawbackEnabled,
+                isClawbackEnabled: firstRead.account.flags.authClawbackEnabled,
               },
             ],
           };
