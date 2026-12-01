@@ -284,7 +284,7 @@ export function DAppsScreen({
       } catch {
         // Use the existing invalid URL handling below.
       }
-      // The fixed shortcut uses the manual browser, never directory permission.
+      // App navigation verifies the exact fixed shortcut before minting any read proof.
       if (normalized && openInApp(normalized.url, true) !== false) return;
     }
     prepareWebsite(shortcutUrl);
