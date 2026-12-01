@@ -47,9 +47,51 @@ export function createDappTransactionSigner(dependencies: {
           dependencies.loadMemoAccount(account.address),
           dependencies.loadLedgerParameters(),
         ]);
-        if (state.status !== 'active' || state.account.address !== account.address) return { status: 'offer-preflight-failed' };
+        if (state.status !== 'active' || state.account.address !== account.address) {
+          return { status: 'offer-preflight-failed' };
+        }
+        let sourceState = state.account;
+        const trustline = intent.operations.find(operation => operation.type === 'change-trust');
+        if (trustline) {
+          const { assetCode: code, assetIssuer: issuer, limit } = trustline;
+          if (
+            offer.buying.code !== code ||
+            offer.buying.issuer !== issuer ||
+            issuer === account.address ||
+            sourceState.balances.some(line => line.kind === 'credit' && line.code === code && line.issuer === issuer)
+          )
+            return { status: 'offer-preflight-failed' };
+          const issuerState = await dependencies.loadMemoAccount(issuer);
+          if (
+            issuerState.status !== 'active' ||
+            issuerState.account.address !== issuer ||
+            issuerState.account.flags.authRequired
+          )
+            return { status: 'offer-preflight-failed' };
+          // Model only the preceding new trustline for the existing SDEX preflight.
+          // The offer itself accounts for the second new reserve entry.
+          sourceState = {
+            ...sourceState,
+            subentryCount: sourceState.subentryCount + 1,
+            balances: [
+              ...sourceState.balances,
+              {
+                kind: 'credit',
+                code,
+                issuer,
+                limit,
+                balance: '0',
+                sellingLiabilities: '0',
+                buyingLiabilities: '0',
+                isAuthorized: true,
+                isAuthorizedToMaintainLiabilities: true,
+                isClawbackEnabled: issuerState.account.flags.authClawbackEnabled,
+              },
+            ],
+          };
+        }
         preflightOffer(
-          state.account,
+          sourceState,
           {
             type: offer.side,
             selling: marketAsset(offer.selling),

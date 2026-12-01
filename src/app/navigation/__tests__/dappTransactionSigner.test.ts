@@ -465,7 +465,12 @@ describe('dApp Classic order signing', () => {
     price: { n: 5, d: 2 },
   });
 
-  function setup(networkId: 'stellar-mainnet' | 'stellar-testnet', operations: Array<typeof buy>, fee = '100') {
+  function setup(
+    networkId: 'stellar-mainnet' | 'stellar-testnet',
+    operations: Array<typeof buy>,
+    fee = '100',
+    options: { missingLine?: boolean; issuerRequiresAuth?: boolean; balance?: string } = {},
+  ) {
     const networkPassphrase = networkId === 'stellar-mainnet' ? Networks.PUBLIC : Networks.TESTNET;
     const builder = new TransactionBuilder(new Account(address, '7'), { fee, networkPassphrase });
     for (const operation of operations) builder.addOperation(operation);
@@ -478,7 +483,8 @@ describe('dApp Classic order signing', () => {
       transactionXdrBase64: envelope.toXDR(),
     };
     const signWithPassphrase = jest.fn().mockResolvedValue('signed-envelope');
-    let balance = '100';
+    let balance = options.balance ?? '100';
+    let hasLine = !options.missingLine;
     const loadMemoAccount: LoadDappMemoAccount = async key => ({
       status: 'active',
       account: {
@@ -486,21 +492,25 @@ describe('dApp Classic order signing', () => {
         subentryCount: 1,
         numSponsoring: 0,
         numSponsored: 0,
-        flags: { authRequired: false, authClawbackEnabled: false },
+        flags: { authRequired: key === destination && options.issuerRequiresAuth === true, authClawbackEnabled: false },
         balances: [
           { kind: 'native', balance, sellingLiabilities: '0', buyingLiabilities: '0' },
-          {
-            kind: 'credit',
-            code: 'USDC',
-            issuer: destination,
-            balance: '10',
-            limit: '100',
-            sellingLiabilities: '0',
-            buyingLiabilities: '0',
-            isAuthorized: true,
-            isAuthorizedToMaintainLiabilities: true,
-            isClawbackEnabled: false,
-          },
+          ...(key === address && hasLine
+            ? [
+                {
+                  kind: 'credit' as const,
+                  code: 'USDC',
+                  issuer: destination,
+                  balance: '10',
+                  limit: '100',
+                  sellingLiabilities: '0',
+                  buyingLiabilities: '0',
+                  isAuthorized: true,
+                  isAuthorizedToMaintainLiabilities: true,
+                  isClawbackEnabled: false,
+                },
+              ]
+            : []),
         ],
       },
     });
@@ -517,6 +527,9 @@ describe('dApp Classic order signing', () => {
       sign,
       input,
       signWithPassphrase,
+      addLine: () => {
+        hasLine = true;
+      },
       exhaust: () => {
         balance = '1.6';
       },
@@ -569,9 +582,13 @@ describe('dApp Classic order signing', () => {
     });
   });
 
-  it('rejects a bundled trustline plus order and edits to existing offers', async () => {
+  it('rejects mismatched or reversed trustline bundles and edits to existing offers', async () => {
     for (const operations of [
-      [Operation.changeTrust({ asset }), buy],
+      [
+        Operation.changeTrust({ asset: new Asset('USDC', StrKey.encodeEd25519PublicKey(new Uint8Array(32).fill(8))) }),
+        buy,
+      ],
+      [buy, Operation.changeTrust({ asset })],
       [
         Operation.manageBuyOffer({
           selling: Asset.native(),
@@ -586,5 +603,69 @@ describe('dApp Classic order signing', () => {
       await expect(sign({ ...input, phase: 'inspect' })).resolves.toEqual({ status: 'invalid' });
       expect(signWithPassphrase).not.toHaveBeenCalled();
     }
+  });
+  it.each(['stellar-mainnet', 'stellar-testnet'] as const)(
+    'reviews both operations and signs the original bundle on %s',
+    async network => {
+      const operations = [Operation.changeTrust({ asset }), buy];
+      const { sign, input, signWithPassphrase } = setup(network, operations, '100', { missingLine: true });
+      const result = await sign({ ...input, phase: 'inspect' });
+      expect(result).toMatchObject({
+        status: 'ready',
+        intent: {
+          fee: '200',
+          operations: [
+            { type: 'change-trust', assetCode: 'USDC', assetIssuer: destination, limit: '922337203685.4775807' },
+            { type: 'create-offer', side: 'buy', buying: { code: 'USDC', issuer: destination }, price: { n: 5, d: 2 } },
+          ],
+        },
+      });
+      if (result.status !== 'ready') throw new Error('missing review');
+      await expect(
+        sign({
+          ...input,
+          phase: 'sign',
+          reviewedHash: result.intent.hash,
+          isCurrent: () => true,
+          appPassphrase: 'test',
+        }),
+      ).resolves.toMatchObject({ status: 'signed' });
+      expect(signWithPassphrase).toHaveBeenCalledWith(
+        expect.objectContaining({ transactionXdrBase64: input.transactionXdrBase64 }),
+      );
+    },
+  );
+
+  it('rejects an undersized new line, an issuer requiring authorization, or insufficient two-entry reserve', async () => {
+    for (const [limit, options] of [
+      ['2', { missingLine: true }],
+      ['10', { missingLine: true, issuerRequiresAuth: true }],
+      ['10', { missingLine: true, balance: '9.75' }],
+    ] as const) {
+      const { sign, input, signWithPassphrase } = setup(
+        'stellar-mainnet',
+        [Operation.changeTrust({ asset, limit }), buy],
+        '100',
+        options,
+      );
+      await expect(sign({ ...input, phase: 'inspect' })).resolves.toEqual({ status: 'offer-preflight-failed' });
+      expect(signWithPassphrase).not.toHaveBeenCalled();
+    }
+  });
+
+  it('does not silently change an existing trustline if it appears after review', async () => {
+    const { sign, input, signWithPassphrase, addLine } = setup(
+      'stellar-mainnet',
+      [Operation.changeTrust({ asset }), buy],
+      '100',
+      { missingLine: true },
+    );
+    const result = await sign({ ...input, phase: 'inspect' });
+    if (result.status !== 'ready') throw new Error('missing review');
+    addLine();
+    await expect(
+      sign({ ...input, phase: 'sign', reviewedHash: result.intent.hash, isCurrent: () => true, appPassphrase: 'test' }),
+    ).resolves.toEqual({ status: 'offer-preflight-failed' });
+    expect(signWithPassphrase).not.toHaveBeenCalled();
   });
 });

@@ -49,6 +49,16 @@ export function readReviewableDappTransaction(
     const memo = transaction.memo;
     const memoValue = memo.value;
     if (memo.type !== 'none' && memo.type !== 'text') return undefined;
+    const [first, second] = transaction.operations;
+    const opensOfferTrustline =
+      envelope.type === 'envelopeTypeTx' &&
+      !soroban &&
+      transaction.operations.length === 2 &&
+      first?.type === 'changeTrust' &&
+      second !== undefined &&
+      (second.type === 'manageBuyOffer' || second.type === 'manageSellOffer') &&
+      first.line instanceof Asset &&
+      first.line.equals(second.buying);
     const operations: DappOperationIntent[] = [];
     for (const operation of transaction.operations) {
       if (soroban) {
@@ -93,7 +103,7 @@ export function readReviewableDappTransaction(
       }
       if (operation.type === 'changeTrust') {
         if (
-          transaction.operations.length !== 1 ||
+          (transaction.operations.length !== 1 && !opensOfferTrustline) ||
           !(operation.line instanceof Asset) ||
           operation.line.isNative() ||
           !/^(?!0(?:\.0+)?$)\d+(?:\.\d{1,7})?$/.test(operation.limit)
@@ -140,13 +150,13 @@ export function readReviewableDappTransaction(
         const amount = buy ? operation.buyAmount : operation.amount;
         if (
           envelope.type !== 'envelopeTypeTx' ||
-          transaction.operations.length !== 1 ||
+          (transaction.operations.length !== 1 && !opensOfferTrustline) ||
           operation.offerId !== '0' ||
           !positiveAmount(amount) ||
           operation.buying.equals(operation.selling)
         )
           return undefined;
-        const body = envelope.v1.tx.operations[0].body;
+        const body = envelope.v1.tx.operations[opensOfferTrustline ? 1 : 0].body;
         const price =
           body.type === 'manageBuyOffer'
             ? body.manageBuyOfferOp.price
