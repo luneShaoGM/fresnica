@@ -28,9 +28,19 @@ export type DappPathPaymentIntent = Readonly<{
   path: readonly DappPathAsset[];
 }>;
 
+export type DappOfferIntent = Readonly<{
+  type: 'create-offer';
+  side: 'buy' | 'sell';
+  buying: DappPathAsset;
+  selling: DappPathAsset;
+  amount: string;
+  price: Readonly<{ n: number; d: number }>;
+}>;
+
 export type DappOperationIntent =
   | DappPaymentIntent
   | DappPathPaymentIntent
+  | DappOfferIntent
   | DappSorobanIntent
   | Readonly<{ type: 'create-account'; destination: string; amount: string; assetCode: 'XLM'; assetIssuer?: never }>
   | Readonly<{ type: 'change-trust'; assetCode: string; assetIssuer: string; limit: string }>;
@@ -50,3 +60,12 @@ export type DappTransactionIntent = Readonly<{
   timeBounds?: Readonly<{ minTime: string; maxTime: string }>;
   operations: readonly DappOperationIntent[];
 }>;
+
+export function dappTransactionReviewExpiryMs(intent: DappTransactionIntent): number | undefined {
+  if (!intent.operations.some(op => op.type === 'create-offer' || 'contract' in op)) return undefined;
+  const maxTime = Number(intent.timeBounds?.maxTime);
+  const deadline = maxTime * 1000;
+  // Stellar uses zero for no upper bound. Values outside the safe millisecond
+  // range are farther in the future than a device wall clock can represent.
+  return maxTime > 0 && Number.isSafeInteger(deadline) ? deadline : undefined;
+}

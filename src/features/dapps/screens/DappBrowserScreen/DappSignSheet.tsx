@@ -254,6 +254,29 @@ export function DappSignSheet(props: Props) {
                   </Text>
                 </View>
                 {intent.operations.map((operation, index) => {
+                  if (operation.type === 'create-offer') {
+                    const buy = operation.side === 'buy';
+                    const unit = buy ? operation.buying : operation.selling;
+                    const quote = buy ? operation.selling : operation.buying;
+                    return (
+                      <View key={index} style={styles.sheet}>
+                        <Text style={styles.title}>{t(buy ? 'dapps.sign.offerBuy' : 'dapps.sign.offerSell')}</Text>
+                        <Text selectable style={styles.cardValue}>
+                          {t('dapps.sign.offerSelling')}: {assetName(operation.selling)}
+                        </Text>
+                        <Text selectable style={styles.cardValue}>
+                          {t('dapps.sign.offerBuying')}: {assetName(operation.buying)}
+                        </Text>
+                        <Text selectable style={styles.cardValue}>
+                          {t('dapps.sign.amount')}: {operation.amount} {assetName(unit)}
+                        </Text>
+                        <Text selectable style={styles.cardValue}>
+                          {t('dapps.sign.offerPrice')}: {operation.price.n}/{operation.price.d} {assetName(quote)} /{' '}
+                          {assetName(unit)}
+                        </Text>
+                      </View>
+                    );
+                  }
                   if ('sendAsset' in operation) {
                     const strictSend = operation.type === 'path-payment-strict-send';
                     return (

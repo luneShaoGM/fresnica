@@ -5,6 +5,13 @@ import {
 import type { AccountSignerRepository } from '../../capabilities/account/AccountSignerRepository';
 import type { DappTransactionSigner } from '../../capabilities/dapp-interaction/dappTransactionSigner';
 import { signPreparedDappTransaction } from '../../capabilities/dapp-interaction/signPreparedDappTransaction';
+import {
+  dappTransactionReviewExpiryMs,
+  type DappPathAsset,
+} from '../../capabilities/dapp-interaction/dappTransactionIntent';
+import type { StellarLedgerParameters } from '../../capabilities/stellar/types';
+import type { Asset } from '../../capabilities/markets/types';
+import { preflightOffer } from '../../capabilities/sdex/offerPolicy';
 import { NETWORKS } from '../../capabilities/network/networkPreferences';
 import type { FresnicaSdkPort } from '../../capabilities/ports/FresnicaSdkPort';
 import { readReviewableDappTransaction } from '../../platform/stellar/readReviewableDappTransaction';
@@ -12,6 +19,7 @@ import { readReviewableDappTransaction } from '../../platform/stellar/readReview
 export function createDappTransactionSigner(dependencies: {
   sdk: FresnicaSdkPort;
   loadMemoAccount: LoadDappMemoAccount;
+  loadLedgerParameters?: () => Promise<StellarLedgerParameters>;
   repository: AccountSignerRepository;
 }): DappTransactionSigner {
   return async input => {
@@ -31,14 +39,94 @@ export function createDappTransactionSigner(dependencies: {
 
     const intent = readReviewableDappTransaction(input.transactionXdrBase64, input.networkPassphrase, account.address);
     if (!intent) return { status: 'invalid' };
+    const expiresAt = dappTransactionReviewExpiryMs(intent);
+    const notExpired = () => expiresAt === undefined || Date.now() < expiresAt;
+    if (!notExpired()) return { status: 'invalid' };
+    const offer = intent.operations.find(operation => operation.type === 'create-offer');
+    if (offer) {
+      if (input.phase === 'sign' && (input.reviewedHash !== intent.hash || !current(input.isCurrent))) {
+        return { status: 'invalid' };
+      }
+      try {
+        if (!dependencies.loadLedgerParameters) return { status: 'offer-preflight-failed' };
+        const trustline = intent.operations.find(operation => operation.type === 'change-trust');
+        const lookupAddress = trustline?.assetIssuer ?? account.address;
+        if (
+          trustline &&
+          (offer.buying.code !== trustline.assetCode ||
+            offer.buying.issuer !== trustline.assetIssuer ||
+            lookupAddress === account.address)
+        )
+          return { status: 'offer-preflight-failed' };
+
+        const [firstRead, ledger] = await Promise.all([
+          dependencies.loadMemoAccount(lookupAddress),
+          dependencies.loadLedgerParameters(),
+        ]);
+        if (
+          firstRead.status !== 'active' ||
+          firstRead.account.address !== lookupAddress ||
+          (trustline && firstRead.account.flags.authRequired)
+        )
+          return { status: 'offer-preflight-failed' };
+
+        // Read the source account last so a line created during the issuer lookup blocks signing.
+        const source = trustline ? await dependencies.loadMemoAccount(account.address) : firstRead;
+        if (source.status !== 'active' || source.account.address !== account.address) {
+          return { status: 'offer-preflight-failed' };
+        }
+        let sourceState = source.account;
+        if (trustline) {
+          const { assetCode: code, assetIssuer: issuer, limit } = trustline;
+          if (sourceState.balances.some(line => line.kind === 'credit' && line.code === code && line.issuer === issuer)) {
+            return { status: 'offer-preflight-failed' };
+          }
+          // Model only the preceding new trustline for the existing SDEX preflight.
+          // The offer itself accounts for the second new reserve entry.
+          sourceState = {
+            ...sourceState,
+            subentryCount: sourceState.subentryCount + 1,
+            balances: [
+              ...sourceState.balances,
+              {
+                kind: 'credit',
+                code,
+                issuer,
+                limit,
+                balance: '0',
+                sellingLiabilities: '0',
+                buyingLiabilities: '0',
+                isAuthorized: true,
+                isAuthorizedToMaintainLiabilities: true,
+                isClawbackEnabled: firstRead.account.flags.authClawbackEnabled,
+              },
+            ],
+          };
+        }
+        preflightOffer(
+          sourceState,
+          {
+            type: offer.side,
+            selling: marketAsset(offer.selling),
+            buying: marketAsset(offer.buying),
+            amount: offer.amount,
+            price: offer.price,
+            offerId: '0',
+          },
+          ledger,
+          undefined,
+          BigInt(intent.fee),
+        );
+      } catch {
+        return { status: 'offer-preflight-failed' };
+      }
+    }
     if (input.phase === 'inspect') {
       const memoCheck = await checkDappPaymentMemo(intent, dependencies.loadMemoAccount);
+      if (!notExpired()) return { status: 'invalid' };
       return { status: 'ready', intent: memoCheck ? { ...intent, memoCheck } : intent };
     }
-    const expiresAt = intent.operations.some(operation => 'contract' in operation)
-      ? Number(intent.timeBounds?.maxTime) * 1000
-      : undefined;
-    const isCurrent = () => current(input.isCurrent) && (expiresAt === undefined || Date.now() < expiresAt);
+    const isCurrent = () => current(input.isCurrent) && notExpired();
     if (input.reviewedHash !== intent.hash || !isCurrent()) return { status: 'invalid' };
     if (input.reviewedMemoCheck?.required.length) {
       return { status: 'memo-review-required', memoCheck: input.reviewedMemoCheck };
@@ -80,6 +168,10 @@ export function createDappTransactionSigner(dependencies: {
     }
     return signed;
   };
+}
+
+function marketAsset(asset: DappPathAsset): Asset {
+  return asset.issuer ? { kind: 'credit', code: asset.code, issuer: asset.issuer } : { kind: 'native' };
 }
 
 function current(check: () => boolean): boolean {
