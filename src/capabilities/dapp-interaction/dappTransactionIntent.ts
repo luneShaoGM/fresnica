@@ -56,6 +56,7 @@ export type DappTransactionIntent = Readonly<{
   sequence: string;
   fee: string;
   memo: string | null;
+  memoType?: 'id' | 'hash' | 'return';
   memoCheck?: DappMemoCheck;
   timeBounds?: Readonly<{ minTime: string; maxTime: string }>;
   operations: readonly DappOperationIntent[];

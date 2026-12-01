@@ -44,11 +44,8 @@ export function readReviewableDappTransaction(
       return undefined;
     }
 
-    // Other memo types are unsupported until their exact semantics are
-    // displayed; never silently omit transaction-level intent.
     const memo = transaction.memo;
     const memoValue = memo.value;
-    if (memo.type !== 'none' && memo.type !== 'text') return undefined;
     const [first, second] = transaction.operations;
     const opensOfferTrustline =
       envelope.type === 'envelopeTypeTx' &&
@@ -192,18 +189,46 @@ export function readReviewableDappTransaction(
       );
     }
 
+    const memoType = memo.type === 'id' || memo.type === 'hash' || memo.type === 'return' ? memo.type : undefined;
+    let reviewedMemo: string | null = null;
+    if (memoType) {
+      // Expand the existing payment surface, not the allowable combinations.
+      if (
+        !operations.every(
+          op =>
+            op.type === 'payment' ||
+            op.type === 'path-payment-strict-send' ||
+            op.type === 'path-payment-strict-receive',
+        )
+      )
+        return undefined;
+      if (memoType === 'id') {
+        if (
+          typeof memoValue !== 'string' ||
+          !/^(?:0|[1-9]\d{0,19})$/.test(memoValue) ||
+          BigInt(memoValue) > 18446744073709551615n
+        )
+          return undefined;
+        reviewedMemo = memoValue;
+      } else {
+        if (!(memoValue instanceof Uint8Array) || memoValue.length !== 32) return undefined;
+        reviewedMemo = Array.from(memoValue, byte => byte.toString(16).padStart(2, '0')).join('');
+      }
+    } else if (memo.type === 'text') {
+      reviewedMemo =
+        typeof memoValue === 'string'
+          ? memoValue
+          : new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(memoValue as Uint8Array);
+    } else if (memo.type !== 'none') return undefined;
+
     return Object.freeze({
       // Hash is network-passphrase-bound to the original exact XDR.
       hash: Array.from(transaction.hash(), byte => byte.toString(16).padStart(2, '0')).join(''),
       source: transaction.source,
       sequence: transaction.sequence,
       fee: transaction.fee,
-      memo:
-        memo.type !== 'text'
-          ? null
-          : typeof memoValue === 'string'
-            ? memoValue
-            : new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(memoValue as Uint8Array),
+      memo: reviewedMemo,
+      ...(memoType ? { memoType } : {}),
       ...(transaction.timeBounds === undefined
         ? {}
         : {
