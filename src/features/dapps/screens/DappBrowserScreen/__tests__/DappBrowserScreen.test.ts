@@ -580,65 +580,57 @@ describe('S15 browser product bridge is real but explicitly consent-gated', () =
     });
   });
 
-  it.each(['back', 'forward'] as const)(
-    'reopens manual consent only after confirmed same-document toolbar %s',
-    action => {
-      render();
-      refs[1].current = { reply: replies, goBack, goForward, reload };
-      const webview = find(render(), node => node.type === BrowserSurface);
-      const origin = 'https://demo.example.org';
-      const navigation = { url: origin + '/next', canGoBack: true, canGoForward: true };
-      webview?.props.onDocumentStart?.(origin + '/start');
-      webview?.props.onNavigation?.(navigation);
-      webview?.props.onMessage?.(request('REQUEST_ACCESS', 80), origin);
-      const oldApprove = find(render(), node => node.type === DappConnectSheet)?.props.onAllowAlways;
-      expect(oldApprove).toBeDefined();
+  it.each(['back', 'forward'] as const)('reopens manual consent only after confirmed same-document toolbar %s', action => {
+    render();
+    refs[1].current = { reply: replies, goBack, goForward, reload };
+    const webview = find(render(), node => node.type === BrowserSurface);
+    const origin = 'https://demo.example.org';
+    const navigation = { url: origin + '/next', canGoBack: true, canGoForward: true };
+    webview?.props.onDocumentStart?.(origin + '/start');
+    webview?.props.onNavigation?.(navigation);
+    webview?.props.onMessage?.(request('REQUEST_ACCESS', 80), origin);
+    const oldApprove = find(render(), node => node.type === DappConnectSheet)?.props.onAllowAlways;
+    expect(oldApprove).toBeDefined();
 
-      find(render(), node => node.props.label === `dapps.browser.${action}`)?.props.onPress?.();
-      expect(action === 'back' ? goBack : goForward).toHaveBeenCalledTimes(1);
-      oldApprove?.();
-      webview?.props.onNavigation?.(navigation);
-      webview?.props.onMessage?.(request('REQUEST_ACCESS', 81), origin);
-      expect(find(render(), node => node.type === DappConnectSheet)).toBeUndefined();
-      expect(hasDappReadGrant(origin, selection.accountId, selection.networkId)).toBe(false);
+    find(render(), node => node.props.label === `dapps.browser.${action}`)?.props.onPress?.();
+    expect(action === 'back' ? goBack : goForward).toHaveBeenCalledTimes(1);
+    oldApprove?.();
+    webview?.props.onNavigation?.(navigation);
+    webview?.props.onMessage?.(request('REQUEST_ACCESS', 81), origin);
+    expect(find(render(), node => node.type === DappConnectSheet)).toBeUndefined();
+    expect(hasDappReadGrant(origin, selection.accountId, selection.networkId)).toBe(false);
 
-      webview?.props.onNavigation?.({ ...navigation, sameDocumentHistory: true });
-      const replyId = '74f3db5b-10b8-4abd-8198-cfc869980745';
-      webview?.props.onMessage?.(request('REQUEST_ACCESS', 82), origin, replyId);
-      const newApprove = find(render(), node => node.type === DappConnectSheet)?.props.onAllowAlways;
-      expect(newApprove).toBeDefined();
-      oldApprove?.();
-      expect(hasDappReadGrant(origin, selection.accountId, selection.networkId)).toBe(false);
-      newApprove?.();
-      expect(hasDappReadGrant(origin, selection.accountId, selection.networkId)).toBe(true);
-      expect(replies).toHaveBeenCalledWith(expect.objectContaining({ messagedId: 82, publicKey: 'GSOURCE' }), {
-        replyId,
-      });
-    },
-  );
+    webview?.props.onNavigation?.({ ...navigation, sameDocumentHistory: true });
+    const replyId = '74f3db5b-10b8-4abd-8198-cfc869980745';
+    webview?.props.onMessage?.(request('REQUEST_ACCESS', 82), origin, replyId);
+    const newApprove = find(render(), node => node.type === DappConnectSheet)?.props.onAllowAlways;
+    expect(newApprove).toBeDefined();
+    oldApprove?.();
+    expect(hasDappReadGrant(origin, selection.accountId, selection.networkId)).toBe(false);
+    newApprove?.();
+    expect(hasDappReadGrant(origin, selection.accountId, selection.networkId)).toBe(true);
+    expect(replies).toHaveBeenCalledWith(expect.objectContaining({ messagedId: 82, publicKey: 'GSOURCE' }), { replyId });
+  });
 
-  it.each(['reload', 'cross-origin'] as const)(
-    'does not reopen retired consent from a history event after %s',
-    action => {
-      render();
-      refs[1].current = { reply: replies, goBack, goForward, reload };
-      const webview = find(render(), node => node.type === BrowserSurface);
-      const origin = 'https://demo.example.org';
-      const navigation = { url: origin + '/next', canGoBack: true, canGoForward: true };
-      webview?.props.onDocumentStart?.(origin + '/start');
-      webview?.props.onNavigation?.(navigation);
-      find(render(), node => node.props.label === 'dapps.browser.back')?.props.onPress?.();
-      if (action === 'reload') find(render(), node => node.props.label === 'dapps.browser.reload')?.props.onPress?.();
-      else webview?.props.onNavigation?.({ ...navigation, url: 'https://next.example.org/' });
-      webview?.props.onNavigation?.({ ...navigation, sameDocumentHistory: true });
-      webview?.props.onMessage?.(request('REQUEST_ACCESS', 83), origin);
-      expect(find(render(), node => node.type === DappConnectSheet)).toBeUndefined();
-      expect(hasDappReadGrant(origin, selection.accountId, selection.networkId)).toBe(false);
-      webview?.props.onDocumentStart?.(origin + '/new');
-      webview?.props.onMessage?.(request('REQUEST_ACCESS', 84), origin);
-      expect(find(render(), node => node.type === DappConnectSheet)).toBeDefined();
-    },
-  );
+  it.each(['reload', 'cross-origin'] as const)('does not reopen retired consent from a history event after %s', action => {
+    render();
+    refs[1].current = { reply: replies, goBack, goForward, reload };
+    const webview = find(render(), node => node.type === BrowserSurface);
+    const origin = 'https://demo.example.org';
+    const navigation = { url: origin + '/next', canGoBack: true, canGoForward: true };
+    webview?.props.onDocumentStart?.(origin + '/start');
+    webview?.props.onNavigation?.(navigation);
+    find(render(), node => node.props.label === 'dapps.browser.back')?.props.onPress?.();
+    if (action === 'reload') find(render(), node => node.props.label === 'dapps.browser.reload')?.props.onPress?.();
+    else webview?.props.onNavigation?.({ ...navigation, url: 'https://next.example.org/' });
+    webview?.props.onNavigation?.({ ...navigation, sameDocumentHistory: true });
+    webview?.props.onMessage?.(request('REQUEST_ACCESS', 83), origin);
+    expect(find(render(), node => node.type === DappConnectSheet)).toBeUndefined();
+    expect(hasDappReadGrant(origin, selection.accountId, selection.networkId)).toBe(false);
+    webview?.props.onDocumentStart?.(origin + '/new');
+    webview?.props.onMessage?.(request('REQUEST_ACCESS', 84), origin);
+    expect(find(render(), node => node.type === DappConnectSheet)).toBeDefined();
+  });
 
   it('invalidates the old consent prompt when the user reloads the same URL', () => {
     render();
@@ -2347,19 +2339,15 @@ it('puts catalog details behind the browser menu and removes identity on an orig
   expect(find(render(), node => node.props.children === 'Catalog identity')).toBeUndefined();
 });
 
+
 describe('AddressV2 authorization in the embedded browser', () => {
   const replyId = '74f3db5b-10b8-4abd-8198-cfc869980742';
   const origin = 'https://demo.example.org';
-  const payload = (id: number) =>
-    JSON.stringify({
-      source: 'FREIGHTER_EXTERNAL_MSG_REQUEST',
-      messageId: id,
-      type: 'SUBMIT_AUTH_ENTRY',
-      apiVersion: '6.0.1',
-      entryXdr: 'AAAA',
-      accountToSign: selection.address,
-      networkPassphrase: selection.networkPassphrase,
-    });
+  const payload = (id: number) => JSON.stringify({
+    source: 'FREIGHTER_EXTERNAL_MSG_REQUEST', messageId: id,
+    type: 'SUBMIT_AUTH_ENTRY', apiVersion: '6.0.1', entryXdr: 'AAAA',
+    accountToSign: selection.address, networkPassphrase: selection.networkPassphrase,
+  });
   const signature = 'A'.repeat(86) + '==';
   const intent = {
     contract: 'CAUTH',
@@ -2372,16 +2360,11 @@ describe('AddressV2 authorization in the embedded browser', () => {
     expiresAtLedger: 120,
     preimageHash: 'reviewed-preimage',
   };
-  const settle = async () => {
-    for (let n = 0; n < 6; n += 1) await Promise.resolve();
-  };
+  const settle = async () => { for (let n = 0; n < 6; n += 1) await Promise.resolve(); };
 
   function setup() {
-    const inspect = jest
-      .fn<ReturnType<DappAuthorizationSigner['inspect']>, Parameters<DappAuthorizationSigner['inspect']>>()
-      .mockResolvedValue(intent);
-    const sign = jest
-      .fn<ReturnType<DappAuthorizationSigner['sign']>, Parameters<DappAuthorizationSigner['sign']>>()
+    const inspect = jest.fn<ReturnType<DappAuthorizationSigner['inspect']>, Parameters<DappAuthorizationSigner['inspect']>>().mockResolvedValue(intent);
+    const sign = jest.fn<ReturnType<DappAuthorizationSigner['sign']>, Parameters<DappAuthorizationSigner['sign']>>()
       .mockResolvedValue({ status: 'signed', signature, signerAddress: selection.address });
     const mount = () => render(true, undefined, undefined, undefined, undefined, undefined, { inspect, sign });
     mount();
@@ -2415,19 +2398,10 @@ describe('AddressV2 authorization in the embedded browser', () => {
     expect(t.sign).not.toHaveBeenCalled();
     sheet?.props.onConfirm?.('test-only');
     await settle();
-    expect(t.sign).toHaveBeenLastCalledWith(
-      expect.objectContaining({ reviewedHash: intent.preimageHash, preimage: 'AAAA', appPassphrase: 'test-only' }),
-    );
-    expect(replies).toHaveBeenCalledWith(
-      {
-        source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE',
-        messagedId: 5,
-        signedAuthEntry: signature,
-        signature,
-        signerAddress: selection.address,
-      },
-      { replyId },
-    );
+    expect(t.sign).toHaveBeenLastCalledWith(expect.objectContaining({ reviewedHash: intent.preimageHash, preimage: 'AAAA', appPassphrase: 'test-only' }));
+    expect(replies).toHaveBeenCalledWith({
+      source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE', messagedId: 5, signedAuthEntry: signature, signature, signerAddress: selection.address,
+    }, { replyId });
     expect(t.sheet()).toBeUndefined();
   });
 
@@ -2470,9 +2444,7 @@ describe('AddressV2 authorization in the embedded browser', () => {
     let finish: (() => void) | undefined;
     t.inspect.mockImplementationOnce(({ isCurrent }) => {
       stillCurrent = isCurrent;
-      return new Promise(resolve => {
-        finish = () => resolve(intent);
-      });
+      return new Promise(resolve => { finish = () => resolve(intent); });
     });
 
     t.send(13, replyId);
@@ -2516,9 +2488,7 @@ describe('AddressV2 authorization in the embedded browser', () => {
     let stillCurrent: (() => boolean) | undefined;
     t.sign.mockImplementationOnce(({ isCurrent }) => {
       stillCurrent = isCurrent;
-      return new Promise(resolve => {
-        complete = () => resolve({ status: 'signed', signature, signerAddress: selection.address });
-      });
+      return new Promise(resolve => { complete = () => resolve({ status: 'signed', signature, signerAddress: selection.address }); });
     });
     t.send(5, replyId);
     await settle();
@@ -2536,20 +2506,13 @@ describe('AddressV2 authorization in the embedded browser', () => {
     const t = setup();
     t.connect();
     let finish: (() => void) | undefined;
-    t.inspect.mockImplementationOnce(
-      () =>
-        new Promise(resolve => {
-          finish = () => resolve(intent);
-        }),
-    );
+    t.inspect.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(intent); }));
     t.send(5, replyId);
     t.browser?.props.onReplyExpired?.(replyId, origin);
     finish?.();
     await settle();
     expect(t.sheet()).toBeUndefined();
     expect(t.sign).not.toHaveBeenCalled();
-    expect(replies).toHaveBeenCalledWith(expect.objectContaining({ error: 'request-expired', messagedId: 5 }), {
-      replyId,
-    });
+    expect(replies).toHaveBeenCalledWith(expect.objectContaining({ error: 'request-expired', messagedId: 5 }), { replyId });
   });
 });
