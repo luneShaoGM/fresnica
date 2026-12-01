@@ -86,7 +86,7 @@ export function useBalanceDisplay(
             fallbackRetryable: true,
           }).message;
           setState(current =>
-            silent && current.kind === 'ready' && current.refreshFailed
+            silent && current.kind === 'ready' && current.refreshFailed && !current.refreshing
               ? current
               : failBalanceRefresh(current, message),
           );

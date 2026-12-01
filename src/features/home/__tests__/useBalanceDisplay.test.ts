@@ -256,6 +256,42 @@ describe('Balance display product lifecycle', () => {
     expect(current.render().state).toMatchObject({ kind: 'ready', refreshing: false, stale: false });
   });
 
+  it('clears manual refresh progress when a superseding background read fails', async () => {
+    const current = setup();
+    current.render();
+    current.effects();
+    await settle();
+
+    current.gateway.loadAccountBalances.mockRejectedValueOnce(new Error('first failure'));
+    await current.render().refresh();
+    const failed = current.render().state;
+    expect(failed).toMatchObject({ kind: 'ready', stale: true, refreshing: false, refreshFailed: true });
+
+    const retired = deferred<StellarAccountBalanceResult>();
+    current.gateway.loadAccountBalances
+      .mockReturnValueOnce(retired.promise)
+      .mockRejectedValueOnce(new Error('background failure'));
+    const manual = current.render().refresh(undefined, true);
+    await settle();
+    expect(current.render().state).toMatchObject({ refreshing: true, refreshFailed: true });
+    expect(current.gateway.loadAccountBalances).toHaveBeenCalledTimes(3);
+
+    current.render(accountA, true, 1);
+    current.effects();
+    await settle();
+    expect(current.gateway.loadAccountBalances).toHaveBeenCalledTimes(4);
+    expect(current.render(accountA, true, 1).state).toEqual(failed);
+
+    retired.resolve({ status: 'inactive', address: accountA.address });
+    await manual;
+    expect(current.render(accountA, true, 1).state).toEqual(failed);
+
+    await current.render(accountA, true, 1).refresh(undefined, true);
+    expect(current.render(accountA, true, 1).state).toMatchObject({
+      kind: 'ready', stale: false, refreshing: false, refreshFailed: false,
+    });
+  });
+
   it('keeps a successful display steady when invalidated and rejects the older pending refresh', async () => {
     const current = setup();
     current.render();
