@@ -5,6 +5,7 @@ export type DappTransactionSignResult =
   | Readonly<{ status: 'signed'; signedTransaction: string; signerAddress: string }>
   | Readonly<{ status: 'passphrase-required' }>
   | Readonly<{ status: 'memo-review-required'; memoCheck: DappMemoCheck }>
+  | Readonly<{ status: 'offer-preflight-failed' }>
   | Readonly<{ status: 'invalid' }>
   | Readonly<{ status: 'unsupported-signer' }>;
 

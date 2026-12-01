@@ -28,9 +28,19 @@ export type DappPathPaymentIntent = Readonly<{
   path: readonly DappPathAsset[];
 }>;
 
+export type DappOfferIntent = Readonly<{
+  type: 'create-offer';
+  side: 'buy' | 'sell';
+  buying: DappPathAsset;
+  selling: DappPathAsset;
+  amount: string;
+  price: Readonly<{ n: number; d: number }>;
+}>;
+
 export type DappOperationIntent =
   | DappPaymentIntent
   | DappPathPaymentIntent
+  | DappOfferIntent
   | DappSorobanIntent
   | Readonly<{ type: 'create-account'; destination: string; amount: string; assetCode: 'XLM'; assetIssuer?: never }>
   | Readonly<{ type: 'change-trust'; assetCode: string; assetIssuer: string; limit: string }>;

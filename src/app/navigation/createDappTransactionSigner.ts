@@ -5,6 +5,10 @@ import {
 import type { AccountSignerRepository } from '../../capabilities/account/AccountSignerRepository';
 import type { DappTransactionSigner } from '../../capabilities/dapp-interaction/dappTransactionSigner';
 import { signPreparedDappTransaction } from '../../capabilities/dapp-interaction/signPreparedDappTransaction';
+import type { DappPathAsset } from '../../capabilities/dapp-interaction/dappTransactionIntent';
+import type { StellarLedgerParameters } from '../../capabilities/stellar/types';
+import type { Asset } from '../../capabilities/markets/types';
+import { preflightOffer } from '../../capabilities/sdex/offerPolicy';
 import { NETWORKS } from '../../capabilities/network/networkPreferences';
 import type { FresnicaSdkPort } from '../../capabilities/ports/FresnicaSdkPort';
 import { readReviewableDappTransaction } from '../../platform/stellar/readReviewableDappTransaction';
@@ -12,6 +16,7 @@ import { readReviewableDappTransaction } from '../../platform/stellar/readReview
 export function createDappTransactionSigner(dependencies: {
   sdk: FresnicaSdkPort;
   loadMemoAccount: LoadDappMemoAccount;
+  loadLedgerParameters?: () => Promise<StellarLedgerParameters>;
   repository: AccountSignerRepository;
 }): DappTransactionSigner {
   return async input => {
@@ -31,6 +36,36 @@ export function createDappTransactionSigner(dependencies: {
 
     const intent = readReviewableDappTransaction(input.transactionXdrBase64, input.networkPassphrase, account.address);
     if (!intent) return { status: 'invalid' };
+    const offer = intent.operations.find(operation => operation.type === 'create-offer');
+    if (offer) {
+      if (input.phase === 'sign' && (input.reviewedHash !== intent.hash || !current(input.isCurrent))) {
+        return { status: 'invalid' };
+      }
+      try {
+        if (!dependencies.loadLedgerParameters) return { status: 'offer-preflight-failed' };
+        const [state, ledger] = await Promise.all([
+          dependencies.loadMemoAccount(account.address),
+          dependencies.loadLedgerParameters(),
+        ]);
+        if (state.status !== 'active' || state.account.address !== account.address) return { status: 'offer-preflight-failed' };
+        preflightOffer(
+          state.account,
+          {
+            type: offer.side,
+            selling: marketAsset(offer.selling),
+            buying: marketAsset(offer.buying),
+            amount: offer.amount,
+            price: offer.price,
+            offerId: '0',
+          },
+          ledger,
+          undefined,
+          BigInt(intent.fee),
+        );
+      } catch {
+        return { status: 'offer-preflight-failed' };
+      }
+    }
     if (input.phase === 'inspect') {
       const memoCheck = await checkDappPaymentMemo(intent, dependencies.loadMemoAccount);
       return { status: 'ready', intent: memoCheck ? { ...intent, memoCheck } : intent };
@@ -80,6 +115,10 @@ export function createDappTransactionSigner(dependencies: {
     }
     return signed;
   };
+}
+
+function marketAsset(asset: DappPathAsset): Asset {
+  return asset.issuer ? { kind: 'credit', code: asset.code, issuer: asset.issuer } : { kind: 'native' };
 }
 
 function current(check: () => boolean): boolean {

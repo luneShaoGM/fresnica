@@ -90,6 +90,7 @@ export type DappSignCompletion =
       status: 'failed';
       error:
         | 'invalid-transaction'
+        | 'offer-preflight-failed'
         | 'invalid-message'
         | 'invalid-authorization'
         | 'unsupported-signer'

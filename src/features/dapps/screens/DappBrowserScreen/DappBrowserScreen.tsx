@@ -662,7 +662,12 @@ export function DappBrowserScreen({
       transactionTarget.current = undefined;
       const failed = current.session.finishSign({
         status: 'failed',
-        error: inspected.status === 'unsupported-signer' ? 'unsupported-signer' : 'invalid-transaction',
+        error:
+          inspected.status === 'unsupported-signer'
+            ? 'unsupported-signer'
+            : inspected.status === 'offer-preflight-failed'
+              ? 'offer-preflight-failed'
+              : 'invalid-transaction',
       });
       if (failed) reply(failed, target);
       return;
@@ -885,7 +890,12 @@ export function DappBrowserScreen({
           ? { status: 'signed', signedTransaction: signed.signedTransaction, signerAddress: signed.signerAddress }
           : {
               status: 'failed',
-              error: signed.status === 'unsupported-signer' ? 'unsupported-signer' : 'invalid-transaction',
+              error:
+                signed.status === 'unsupported-signer'
+                  ? 'unsupported-signer'
+                  : signed.status === 'offer-preflight-failed'
+                    ? 'offer-preflight-failed'
+                    : 'invalid-transaction',
             },
       );
       transactionTarget.current = undefined;

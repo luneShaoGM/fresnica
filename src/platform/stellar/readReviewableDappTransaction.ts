@@ -135,6 +135,37 @@ export function readReviewableDappTransaction(
         );
         continue;
       }
+      if (operation.type === 'manageBuyOffer' || operation.type === 'manageSellOffer') {
+        const buy = operation.type === 'manageBuyOffer';
+        const amount = buy ? operation.buyAmount : operation.amount;
+        if (
+          envelope.type !== 'envelopeTypeTx' ||
+          transaction.operations.length !== 1 ||
+          operation.offerId !== '0' ||
+          !positiveAmount(amount) ||
+          operation.buying.equals(operation.selling)
+        )
+          return undefined;
+        const body = envelope.v1.tx.operations[0].body;
+        const price =
+          body.type === 'manageBuyOffer'
+            ? body.manageBuyOfferOp.price
+            : body.type === 'manageSellOffer'
+              ? body.manageSellOfferOp.price
+              : undefined;
+        if (!price || price.n <= 0 || price.d <= 0) return undefined;
+        operations.push(
+          Object.freeze({
+            type: 'create-offer',
+            side: buy ? 'buy' : 'sell',
+            amount,
+            buying: describeAsset(operation.buying),
+            selling: describeAsset(operation.selling),
+            price: Object.freeze({ n: price.n, d: price.d }),
+          }),
+        );
+        continue;
+      }
       if (operation.type !== 'payment') return undefined;
       const assetCode = operation.asset.isNative() ? 'XLM' : operation.asset.getCode();
       const assetIssuer = operation.asset.isNative() ? undefined : operation.asset.getIssuer();
