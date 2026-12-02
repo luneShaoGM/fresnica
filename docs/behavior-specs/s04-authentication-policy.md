@@ -33,9 +33,11 @@ No new credential, stored setting, SDK call, native bridge or donor code.
   to protection (rotation or signer registration/domain cleanup) cannot
   overlap. A conflicting attempt returns busy rather than queuing an old
   approval. The signing lease lasts until native settles, independent of route
-  retirement. Only the exact persisted signer envelope is accepted before and
-  after signing. These JS-layer checks do not replace the required native
-  envelope-bound enrollment and do not enable System Auth signing.
+  retirement. A second biometric request is rejected as busy until the first
+  native request settles; it is not queued or converted to a password attempt.
+  Only the exact persisted signer envelope is accepted before and after signing.
+  These JS-layer checks do not replace the required native envelope-bound
+  enrollment and do not enable System Auth signing.
 - Standalone `signAuthEntry` still uses the password method. It must not accept
   unexplained invocations; the currently reviewable subset remains a single
   XLM transfer with no subcalls. Broadening it requires verified effects shown

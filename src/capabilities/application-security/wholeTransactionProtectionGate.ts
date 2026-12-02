@@ -10,6 +10,7 @@ export type WalletProtectionUpdateGate = Readonly<{
 export function createWholeTransactionProtectionGate() {
   let rotating = false;
   let signing = 0;
+  let authenticating = false;
 
   async function sign<T>(work: () => Promise<T>): Promise<T> {
     if (rotating) throw new Error('protection-busy');
@@ -18,6 +19,16 @@ export function createWholeTransactionProtectionGate() {
       return await work();
     } finally {
       signing -= 1;
+    }
+  }
+
+  async function authenticate<T>(work: () => Promise<T>): Promise<T> {
+    if (authenticating) throw new Error('authentication-in-progress');
+    authenticating = true;
+    try {
+      return await work();
+    } finally {
+      authenticating = false;
     }
   }
 
@@ -63,7 +74,7 @@ export function createWholeTransactionProtectionGate() {
           }
           if (key === 'signWithSystemAuth') {
             return (input: Parameters<FresnicaSdkPort['signWithSystemAuth']>[0]) =>
-              guarded(input, target.signWithSystemAuth);
+              authenticate(() => guarded(input, target.signWithSystemAuth));
           }
           const value: unknown = Reflect.get(target, key);
           return typeof value === 'function' ? value.bind(target) : value;

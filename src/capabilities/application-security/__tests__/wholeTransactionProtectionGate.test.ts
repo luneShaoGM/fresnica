@@ -84,3 +84,26 @@ it('releases the lease on cancellation and never falls through to password', asy
   expect(native.signWithPassphrase).not.toHaveBeenCalled();
   await expect(gate.runExclusive(async () => 'ready')).resolves.toBe('ready');
 });
+
+it('rejects a second biometric request until the old native prompt finishes and requires a fresh retry', async () => {
+  const { sdk, gate, native, listSigners } = fixture();
+  let settle!: (error: Error) => void;
+  native.signWithSystemAuth.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        settle = reject;
+      }),
+  );
+  const retired = sdk.signWithSystemAuth(requests.biometric);
+  const other = gate.bind(native as unknown as FresnicaSdkPort, { listSigners });
+  const newer = { ...requests.biometric, transactionXdrBase64: 'BBBB' };
+  await expect(other.signWithSystemAuth(newer)).rejects.toThrow('authentication-in-progress');
+  expect(native.signWithSystemAuth).toHaveBeenCalledTimes(1);
+  expect(native.signWithPassphrase).not.toHaveBeenCalled();
+  const retirement = expect(retired).rejects.toThrow('system-auth-cancelled');
+  settle(new Error('system-auth-cancelled'));
+  await retirement;
+  expect(native.signWithSystemAuth).toHaveBeenCalledTimes(1);
+  await expect(other.signWithSystemAuth(newer)).resolves.toBe('signed');
+  expect(native.signWithSystemAuth).toHaveBeenLastCalledWith(newer);
+});
