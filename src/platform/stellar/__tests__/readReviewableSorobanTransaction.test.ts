@@ -8,9 +8,12 @@ const captured = readFileSync(join(__dirname, 'fixtures/blend-testnet-v21-supply
 const source = 'GDPIXLPFTX6RXCFZIVNLSP6BVMOUC6XIFZQQH55UPEE7ZLB6ZXIEGLDK';
 const pool = 'CB3447A446DY3USGWPIDXTNQHF5EX24XDQA2EN6TAZP62JTPBTNOA52Q';
 const token = Asset.native().contractId(Networks.TESTNET);
+const mainnetCaptured = readFileSync(join(__dirname, 'fixtures/blend-mainnet-v21-supply.xdr'), 'utf8').trim();
+const mainnetSource = 'GDQJZPULLFBXAXHVXU3YEVSU3J2DVAHY6CNRH2QRSNHF7XTQBMQWCTP7';
+const mainnetPool = 'CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO';
 
-function fixture() {
-  const envelope = xdr.TransactionEnvelope.fromXDR(captured, 'base64');
+function fixture(raw = captured) {
+  const envelope = xdr.TransactionEnvelope.fromXDR(raw, 'base64');
   if (envelope.type !== 'envelopeTypeTx') throw new Error('Expected a V1 envelope');
   const operation = envelope.v1.tx.operations[0];
   if (operation.body.type !== 'invokeHostFunction') throw new Error('Expected a contract invocation');
@@ -69,6 +72,45 @@ describe('reviewed Soroban DApp transaction envelopes', () => {
         { type: 'soroban-supply-collateral', contract: pool, destination: pool, amount: '1.0000000', assetCode: 'XLM' },
       ],
     });
+  });
+
+  it('reviews the exact unsigned Mainnet Fixed v2.1 simulation on its original network only', () => {
+    jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-02T02:09:38Z'));
+    expect(readReviewableDappTransaction(mainnetCaptured, Networks.PUBLIC, mainnetSource)).toMatchObject({
+      hash: 'c0ec2d71d9a87537940f4fac3c71a80224bf23ded53fdf5975f3d6711aceacaa',
+      source: mainnetSource,
+      fee: '1044607',
+      operations: [
+        {
+          type: 'soroban-supply-collateral',
+          contract: mainnetPool,
+          destination: mainnetPool,
+          amount: '1.0000000',
+          assetCode: 'XLM',
+        },
+      ],
+    });
+    expect(readReviewableDappTransaction(mainnetCaptured, Networks.TESTNET, mainnetSource)).toBeUndefined();
+    expect(readReviewableDappTransaction(mainnetCaptured, Networks.PUBLIC, source)).toBeUndefined();
+  });
+
+  it('rejects the same Mainnet request when it names a different pool throughout the envelope', () => {
+    jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-02T02:09:38Z'));
+    const { envelope, invocation } = fixture(mainnetCaptured);
+    const host = invocation.hostFunction;
+    const root = invocation.auth[0].rootInvocation;
+    if (
+      host.type !== 'hostFunctionTypeInvokeContract' ||
+      root.function.type !== 'sorobanAuthorizedFunctionTypeContractFn'
+    )
+      throw new Error('Expected Blend calls');
+    const child = root.subInvocations[0].function;
+    if (child.type !== 'sorobanAuthorizedFunctionTypeContractFn') throw new Error('Expected XLM transfer');
+    const different = Address.fromString(pool);
+    Object.assign(host.invokeContract, { contractAddress: different.toScAddress() });
+    Object.assign(root.function.contractFn, { contractAddress: different.toScAddress() });
+    child.contractFn.args[1] = different.toScVal();
+    expect(readReviewableDappTransaction(envelope.toXdr('base64'), Networks.PUBLIC, mainnetSource)).toBeUndefined();
   });
 
   it('reviews a standard token transfer independently of any Blend pool or page', () => {
@@ -161,7 +203,7 @@ describe('reviewed Soroban DApp transaction envelopes', () => {
     expect(readReviewableDappTransaction(envelope.toXdr('base64'), Networks.TESTNET, source)).toBeUndefined();
   });
 
-  it('keeps Blend Testnet-only and rejects expired envelopes before presenting a review', () => {
+  it('rejects cross-network and expired Testnet envelopes before presenting a review', () => {
     expect(readReviewableDappTransaction(captured, Networks.PUBLIC, source)).toBeUndefined();
     jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-29T00:00:00Z'));
     expect(readReviewableDappTransaction(captured, Networks.TESTNET, source)).toBeUndefined();

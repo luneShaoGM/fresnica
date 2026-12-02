@@ -2,7 +2,10 @@ import { Address, Asset, Networks, StrKey, xdr } from '@stellar/stellar-sdk';
 
 import type { DappSorobanIntent } from '../../capabilities/dapp-interaction/dappTransactionIntent';
 
-const BLEND_TESTNET_V21_POOL = 'CB3447A446DY3USGWPIDXTNQHF5EX24XDQA2EN6TAZP62JTPBTNOA52Q';
+const BLEND_V21_POOL_BY_NETWORK = new Map<string, string>([
+  [Networks.TESTNET, 'CB3447A446DY3USGWPIDXTNQHF5EX24XDQA2EN6TAZP62JTPBTNOA52Q'],
+  [Networks.PUBLIC, 'CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO'],
+]);
 
 function address(value: xdr.ScVal | undefined): string | undefined {
   return value?.type === 'scvAddress' ? Address.fromScAddress(value.address).toString() : undefined;
@@ -99,8 +102,7 @@ export function readReviewableSorobanOperation(
   }
 
   if (
-    networkPassphrase !== Networks.TESTNET ||
-    contract !== BLEND_TESTNET_V21_POOL ||
+    contract !== BLEND_V21_POOL_BY_NETWORK.get(networkPassphrase) ||
     method !== 'submit' ||
     root.subInvocations.length !== 1
   ) {
