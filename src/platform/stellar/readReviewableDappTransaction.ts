@@ -1,11 +1,12 @@
 import { TextDecoder } from '@exodus/bytes/encoding-lite.js';
-import { Asset, Networks, Transaction, xdr } from '@stellar/stellar-sdk';
+import { Asset, LiquidityPoolAsset, Networks, StrKey, Transaction, xdr } from '@stellar/stellar-sdk';
 
 import type {
   DappOperationIntent,
   DappPathAsset,
   DappTransactionIntent,
 } from '../../capabilities/dapp-interaction/dappTransactionIntent';
+import { liquidityPoolId, readPoolTrade } from './readDappPool';
 import { readReviewableSorobanOperation } from './readReviewableSorobanOperation';
 
 function describeAsset(asset: Asset): DappPathAsset {
@@ -16,6 +17,14 @@ function describeAsset(asset: Asset): DappPathAsset {
 
 function positiveAmount(amount: string): boolean {
   return /^(?!0(?:\.0+)?$)\d+(?:\.\d{1,7})?$/.test(amount);
+}
+
+function nonnegativeAmount(amount: string): boolean {
+  return /^\d+(?:\.\d{1,7})?$/.test(amount);
+}
+
+function hex(bytes: Uint8Array): string {
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 export function readReviewableDappTransaction(
@@ -53,9 +62,14 @@ export function readReviewableDappTransaction(
       transaction.operations.length === 2 &&
       first?.type === 'changeTrust' &&
       second !== undefined &&
-      (second.type === 'manageBuyOffer' || second.type === 'manageSellOffer') &&
+      (second.type === 'manageBuyOffer' ||
+        second.type === 'manageSellOffer' ||
+        second.type === 'createPassiveSellOffer') &&
       first.line instanceof Asset &&
       first.line.equals(second.buying);
+    const onlyPayments = transaction.operations.every(
+      op => op.type === 'payment' || op.type === 'pathPaymentStrictSend' || op.type === 'pathPaymentStrictReceive',
+    );
     const operations: DappOperationIntent[] = [];
     for (const operation of transaction.operations) {
       if (soroban) {
@@ -99,18 +113,33 @@ export function readReviewableDappTransaction(
         continue;
       }
       if (operation.type === 'changeTrust') {
+        if (operation.line instanceof LiquidityPoolAsset) {
+          if (transaction.operations.length !== 1 || !nonnegativeAmount(operation.limit)) return undefined;
+          const { assetA, assetB } = operation.line.getLiquidityPoolParameters();
+          operations.push(
+            Object.freeze({
+              type: 'pool-trustline',
+              poolId: liquidityPoolId(operation.line),
+              assets: Object.freeze([describeAsset(assetA), describeAsset(assetB)] as const),
+              removing: !positiveAmount(operation.limit),
+              limit: operation.limit,
+            }),
+          );
+          continue;
+        }
         if (
           (transaction.operations.length !== 1 && !opensOfferTrustline) ||
           !(operation.line instanceof Asset) ||
           operation.line.isNative() ||
-          !/^(?!0(?:\.0+)?$)\d+(?:\.\d{1,7})?$/.test(operation.limit)
+          !nonnegativeAmount(operation.limit) ||
+          (opensOfferTrustline && !positiveAmount(operation.limit))
         )
           return undefined;
         const assetIssuer = operation.line.getIssuer();
         if (!assetIssuer || assetIssuer === expectedSource) return undefined;
         operations.push(
           Object.freeze({
-            type: 'change-trust',
+            type: positiveAmount(operation.limit) ? 'change-trust' : 'remove-trust',
             assetCode: operation.line.getCode(),
             assetIssuer,
             limit: operation.limit,
@@ -123,7 +152,7 @@ export function readReviewableDappTransaction(
         const sendAmount = strictSend ? operation.sendAmount : operation.sendMax;
         const destinationAmount = strictSend ? operation.destMin : operation.destAmount;
         if (
-          transaction.operations.length !== 1 ||
+          !onlyPayments ||
           operation.path.length > 5 ||
           !positiveAmount(sendAmount) ||
           !positiveAmount(destinationAmount)
@@ -142,10 +171,15 @@ export function readReviewableDappTransaction(
         );
         continue;
       }
-      if (operation.type === 'manageBuyOffer' || operation.type === 'manageSellOffer') {
+      if (
+        operation.type === 'manageBuyOffer' ||
+        operation.type === 'manageSellOffer' ||
+        operation.type === 'createPassiveSellOffer'
+      ) {
         const buy = operation.type === 'manageBuyOffer';
         const amount = buy ? operation.buyAmount : operation.amount;
-        const offerId = operation.offerId;
+        const passive = operation.type === 'createPassiveSellOffer';
+        const offerId = passive ? '0' : operation.offerId;
         const newOffer = offerId === '0';
         const cancellation = /^0(?:[.]0{1,7})?$/.test(amount);
         if (
@@ -163,13 +197,16 @@ export function readReviewableDappTransaction(
             ? body.manageBuyOfferOp.price
             : body.type === 'manageSellOffer'
               ? body.manageSellOfferOp.price
-              : undefined;
+              : body.type === 'createPassiveSellOffer'
+                ? body.createPassiveSellOfferOp.price
+                : undefined;
         if (!price || price.n <= 0 || price.d <= 0) return undefined;
         operations.push(
           Object.freeze({
             type: newOffer ? 'create-offer' : cancellation ? 'cancel-offer' : 'update-offer',
             ...(newOffer ? {} : { offerId }),
             side: buy ? 'buy' : 'sell',
+            ...(passive ? { passive: true as const } : {}),
             amount,
             buying: describeAsset(operation.buying),
             selling: describeAsset(operation.selling),
@@ -178,7 +215,64 @@ export function readReviewableDappTransaction(
         );
         continue;
       }
-      if (operation.type !== 'payment') return undefined;
+      if (operation.type === 'liquidityPoolDeposit' || operation.type === 'liquidityPoolWithdraw') {
+        if (transaction.operations.length !== 1 || envelope.type !== 'envelopeTypeTx') return undefined;
+        const pool = readPoolTrade(operation, envelope.v1.tx.operations[0].body);
+        if (!pool) return undefined;
+        operations.push(pool);
+        continue;
+      }
+      if (operation.type === 'claimClaimableBalance') {
+        if (transaction.operations.length !== 1 || !/^00000000[0-9a-f]{64}$/.test(operation.balanceId))
+          return undefined;
+        operations.push(Object.freeze({ type: 'claim-balance', balanceId: operation.balanceId }));
+        continue;
+      }
+      if (operation.type === 'createClaimableBalance') {
+        if (
+          transaction.operations.length !== 1 ||
+          !positiveAmount(operation.amount) ||
+          operation.claimants.length === 0 ||
+          operation.claimants.length > 10 ||
+          operation.claimants.some(
+            c => c.predicate.type !== 'claimPredicateUnconditional' || !StrKey.isValidEd25519PublicKey(c.destination),
+          ) ||
+          new Set(operation.claimants.map(c => c.destination)).size !== operation.claimants.length
+        )
+          return undefined;
+        operations.push(
+          Object.freeze({
+            type: 'create-claimable-balance',
+            amount: operation.amount,
+            asset: describeAsset(operation.asset),
+            claimants: Object.freeze(operation.claimants.map(c => c.destination)),
+          }),
+        );
+        continue;
+      }
+      if (operation.type === 'manageData') {
+        // Keep data keys display-safe; show the complete value as bytes, not arbitrary text.
+        if (transaction.operations.length !== 1 || !/^[!-~]{1,64}$/.test(operation.name)) return undefined;
+        operations.push(
+          Object.freeze({
+            type: 'manage-data',
+            name: operation.name,
+            valueHex: operation.value === undefined ? null : hex(operation.value),
+          }),
+        );
+        continue;
+      }
+      if (operation.type === 'bumpSequence') {
+        if (
+          transaction.operations.length !== 1 ||
+          !/^[1-9]\d*$/.test(operation.bumpTo) ||
+          BigInt(operation.bumpTo) <= BigInt(transaction.sequence)
+        )
+          return undefined;
+        operations.push(Object.freeze({ type: 'bump-sequence', nextSequence: operation.bumpTo }));
+        continue;
+      }
+      if (operation.type !== 'payment' || !onlyPayments || !positiveAmount(operation.amount)) return undefined;
       const assetCode = operation.asset.isNative() ? 'XLM' : operation.asset.getCode();
       const assetIssuer = operation.asset.isNative() ? undefined : operation.asset.getIssuer();
       if (!assetCode || (!operation.asset.isNative() && !assetIssuer)) return undefined;
@@ -217,7 +311,7 @@ export function readReviewableDappTransaction(
         reviewedMemo = memoValue;
       } else {
         if (!(memoValue instanceof Uint8Array) || memoValue.length !== 32) return undefined;
-        reviewedMemo = Array.from(memoValue, byte => byte.toString(16).padStart(2, '0')).join('');
+        reviewedMemo = hex(memoValue);
       }
     } else if (memo.type === 'text') {
       reviewedMemo =
@@ -228,7 +322,7 @@ export function readReviewableDappTransaction(
 
     return Object.freeze({
       // Hash is network-passphrase-bound to the original exact XDR.
-      hash: Array.from(transaction.hash(), byte => byte.toString(16).padStart(2, '0')).join(''),
+      hash: hex(transaction.hash()),
       source: transaction.source,
       sequence: transaction.sequence,
       fee: transaction.fee,
