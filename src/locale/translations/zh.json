@@ -752,6 +752,8 @@
   "dapps.permission.manageHint": "始终允许会按账户和网络保存，直到你在设置中断开连接。",
   "dapps.signAuth.title": "审阅合约授权",
   "dapps.signAuth.notice": "这会单独授权下列合约操作，不会签署或提交交易。",
+  "dapps.signAuth.authorizedTransfer": "授权子调用：向资金池转出 XLM",
+  "dapps.signAuth.callTree": "完整授权调用树",
   "dapps.signAuth.function": "合约方法",
   "dapps.signAuth.nonce": "授权随机数（Nonce）",
   "dapps.signAuth.expires": "到期账本",

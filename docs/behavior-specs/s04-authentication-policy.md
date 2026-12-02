@@ -36,6 +36,10 @@ No new credential, stored setting, SDK call, native bridge or donor code.
   Canonical legacy requests for the selected network receive an AddressV2
   regeneration hint in the originating dApp's error response, before Review or
   password entry. The existing error code and reject decision are preserved.
+  Already-supported Blend whole transactions disclose the verified XLM-debit
+  child by default on supply/collateral supply/repay and expose the full
+  reviewed authorization tree separately. No transaction parsing acceptance,
+  detached-auth scope, native signing or broadcast policy changed.
 - Mocked two-signer rotation coverage models the first enrollment being revoked
   before the second staging call fails: neither stored envelope is replaced, the
   old passphrase flow still uses both originals, and existing enrollment may

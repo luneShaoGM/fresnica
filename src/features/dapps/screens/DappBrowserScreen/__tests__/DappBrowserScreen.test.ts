@@ -2085,6 +2085,48 @@ describe('Classic dApp transaction review', () => {
     expect(onConfirm).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['soroban-supply-collateral', 2, true],
+    ['soroban-borrow', 4, false],
+  ] as const)('shows the verified authorization effects and collapsible tree for %s', (type, requestType, intoPool) => {
+    const operation = {
+      type,
+      contract: 'CPOOL',
+      destination: intoPool ? 'CPOOL' : 'GSOURCE',
+      amount: '1.2345678',
+      assetCode: 'XLM',
+      blendAuthorization: {
+        account: 'GSOURCE',
+        assetContract: 'CTOKEN',
+        requestType,
+        transfersXlmToPool: intoPool,
+      },
+    };
+    const tree = DappSignSheet({
+      intent: { hash: 'hash', source: 'GSOURCE', sequence: '7', fee: '100', memo: null, operations: [operation] },
+      origin: 'https://demo.example.org',
+      network: 'Testnet',
+      visible: true,
+      passphraseRequired: true,
+      failed: false,
+      onConfirm: jest.fn(),
+      onReject: jest.fn(),
+    });
+    const section = find(tree, node => (node.props as { operation?: unknown }).operation === operation);
+    expect(section).toBeDefined();
+    if (!section) throw new Error('missing authorization section');
+    const renderSection = section.type as (props: { operation: typeof operation }) => React.ReactElement;
+    const authorization = renderSection({ operation });
+    const treeSection = find(authorization, node => node.props.label === 'dapps.signAuth.callTree');
+    expect(treeSection).toBeDefined();
+    const debit = (node: React.ReactElement<{ children?: React.ReactNode }>) =>
+      node.props.children === 'dapps.signAuth.authorizedTransfer';
+    expect(Boolean(find(authorization, debit))).toBe(intoPool);
+    expect(find(treeSection, debit)).toBeUndefined();
+    const hasTransfer = find(treeSection, node => React.Children.toArray(node.props.children).includes(' · transfer'));
+    expect(Boolean(hasTransfer)).toBe(intoPool);
+  });
+
   it.each([true, false])('warns before signing and blocks only known missing Memo (%s)', known => {
     const tree = DappSignSheet({
       intent: {

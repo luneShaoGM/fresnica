@@ -752,6 +752,8 @@
   "dapps.permission.manageHint": "始終允許會依帳戶和網路儲存，直到你在設定中中斷連線。",
   "dapps.signAuth.title": "審閱合約授權",
   "dapps.signAuth.notice": "這會單獨授權下列合約操作，不會簽署或提交交易。",
+  "dapps.signAuth.authorizedTransfer": "授權子呼叫：向資金池轉出 XLM",
+  "dapps.signAuth.callTree": "完整授權呼叫樹",
   "dapps.signAuth.function": "合約方法",
   "dapps.signAuth.nonce": "授權隨機數（Nonce）",
   "dapps.signAuth.expires": "到期帳本",

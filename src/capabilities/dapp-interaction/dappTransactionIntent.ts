@@ -23,6 +23,12 @@ export type DappSorobanIntent = Readonly<{
   amount: string;
   assetCode: string;
   assetIssuer?: string;
+  blendAuthorization?: Readonly<{
+    account: string;
+    assetContract: string;
+    requestType: number;
+    transfersXlmToPool: boolean;
+  }>;
 }>;
 
 export type DappPathAsset = Readonly<{ code: string; issuer?: string }>;

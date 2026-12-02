@@ -752,6 +752,8 @@
   "dapps.permission.manageHint": "Always allow persists for this account and network until you disconnect it in Settings.",
   "dapps.signAuth.title": "Review contract authorization",
   "dapps.signAuth.notice": "This separately authorizes the contract action below. It does not sign or submit a transaction.",
+  "dapps.signAuth.authorizedTransfer": "Authorized subcall: transfer XLM to the pool",
+  "dapps.signAuth.callTree": "Full authorization call tree",
   "dapps.signAuth.function": "Contract function",
   "dapps.signAuth.nonce": "Authorization nonce",
   "dapps.signAuth.expires": "Expiry ledger",
