@@ -6,6 +6,9 @@ import { InMemoryAccountSignerRepository } from '../../../platform/persistence/m
 import {
   Account,
   Asset,
+  Claimant,
+  LiquidityPoolAsset,
+  LiquidityPoolFeeV18,
   Memo,
   MuxedAccount,
   Networks,
@@ -19,6 +22,8 @@ import type { AccountSignerRepository } from '../../../capabilities/account/Acco
 import type { FresnicaSdkPort } from '../../../capabilities/ports/FresnicaSdkPort';
 import type { LoadDappMemoAccount } from '../../../capabilities/dapp-interaction/checkDappPaymentMemo';
 import type { SignerRecord } from '../../../capabilities/signer/types';
+import type { DappClaimIntent } from '../../../capabilities/dapp-interaction/dappTransactionIntent';
+import { liquidityPoolId } from '../../../platform/stellar/readDappPool';
 import { createDappTransactionSigner } from '../createDappTransactionSigner';
 
 const address = StrKey.encodeEd25519PublicKey(new Uint8Array(32).fill(4));
@@ -288,7 +293,7 @@ describe('createDappTransactionSigner', () => {
       };
       await expect(
         sign({ ...input, phase: 'inspect', transactionXdrBase64: build([payment, payment]) }),
-      ).resolves.toEqual({ status: 'invalid' });
+      ).resolves.toMatchObject({ status: 'ready', intent: { operations: [{ destination }, { destination }] } });
       const result = await sign({ ...input, phase: 'inspect' });
       expect(result).toMatchObject({
         status: 'ready',
@@ -499,8 +504,9 @@ describe('createDappTransactionSigner', () => {
       status: 'ready',
       intent: { operations: [{ type: 'change-trust', assetIssuer: destination, limit: '4.0000000' }] },
     });
-    await expect(inspection(builder().addOperation(line('0')).setTimeout(30).build().toXDR())).resolves.toEqual({
-      status: 'invalid',
+    await expect(inspection(builder().addOperation(line('0')).setTimeout(30).build().toXDR())).resolves.toMatchObject({
+      status: 'ready',
+      intent: { operations: [{ type: 'remove-trust', assetIssuer: destination, limit: '0.0000000' }] },
     });
     await expect(
       inspection(builder().addOperation(line('4')).addOperation(create).setTimeout(30).build().toXDR()),
@@ -643,6 +649,34 @@ describe('dApp Classic order signing', () => {
     expect(signWithPassphrase).not.toHaveBeenCalled();
     await expect(
       sign({ ...input, phase: 'sign', reviewedHash: result.intent.hash, isCurrent: () => true, appPassphrase: 'test' }),
+    ).resolves.toMatchObject({ status: 'signed' });
+    expect(signWithPassphrase).toHaveBeenCalledWith(
+      expect.objectContaining({ transactionXdrBase64: input.transactionXdrBase64 }),
+    );
+  });
+
+  it('reviews a passive sell with the exact price and reuses the new-offer preflight', async () => {
+    const operation = Operation.createPassiveSellOffer({
+      selling: asset,
+      buying: Asset.native(),
+      amount: '3',
+      price: { n: 11, d: 7 },
+    });
+    const { sign, input, signWithPassphrase } = setup('stellar-mainnet', [operation]);
+    const result = await sign({ ...input, phase: 'inspect' });
+    expect(result).toMatchObject({
+      status: 'ready',
+      intent: { operations: [{ type: 'create-offer', passive: true, side: 'sell', price: { n: 11, d: 7 } }] },
+    });
+    if (result.status !== 'ready') throw new Error('Missing passive offer review');
+    await expect(
+      sign({
+        ...input,
+        phase: 'sign',
+        reviewedHash: result.intent.hash,
+        isCurrent: () => true,
+        appPassphrase: 'test',
+      }),
     ).resolves.toMatchObject({ status: 'signed' });
     expect(signWithPassphrase).toHaveBeenCalledWith(
       expect.objectContaining({ transactionXdrBase64: input.transactionXdrBase64 }),
@@ -1052,5 +1086,208 @@ describe('reviewed Classic dApp payment Memo types', () => {
     });
     const create = setup(Memo.id('123'), Operation.createAccount({ destination, startingBalance: '2' }));
     await expect(create.sign({ ...create.input, phase: 'inspect' })).resolves.toEqual({ status: 'invalid' });
+  });
+});
+
+describe('expanded dApp transaction review', () => {
+  const credit = new Asset('USD', destination);
+  const line = new LiquidityPoolAsset(Asset.native(), credit, LiquidityPoolFeeV18);
+  const poolId = liquidityPoolId(line);
+  const claimId = '00000000' + 'ae'.repeat(32);
+  const payment = Operation.payment({ destination, asset: Asset.native(), amount: '1' });
+  const pathPayment = Operation.pathPaymentStrictSend({
+    sendAsset: Asset.native(),
+    sendAmount: '3',
+    destination,
+    destAsset: credit,
+    destMin: '1',
+    path: [],
+  });
+  const deposit = Operation.liquidityPoolDeposit({
+    liquidityPoolId: poolId,
+    maxAmountA: '10',
+    maxAmountB: '6',
+    minPrice: { n: 1, d: 3 },
+    maxPrice: { n: 2, d: 3 },
+  });
+  const withdraw = Operation.liquidityPoolWithdraw({
+    liquidityPoolId: poolId,
+    amount: '2',
+    minAmountA: '1',
+    minAmountB: '0',
+  });
+
+  function setup(
+    operations: readonly ReturnType<typeof Operation.payment>[],
+    loads: Partial<Parameters<typeof createDappTransactionSigner>[0]> = {},
+  ) {
+    const builder = new TransactionBuilder(new Account(address, '7'), { fee: '100', networkPassphrase });
+    operations.forEach(op => builder.addOperation(op));
+    const tx = builder.setTimeout(180).build();
+    const input = {
+      transactionXdrBase64: tx.toXDR(),
+      networkId: account.networkId,
+      networkPassphrase,
+      accountAddress: address,
+      accountId: account.id,
+    };
+    const signWithPassphrase = jest.fn().mockResolvedValue('signed-envelope');
+    const sign = createDappTransactionSigner({
+      sdk: { signWithPassphrase } as unknown as FresnicaSdkPort,
+      repository: {
+        getAccount: () => account,
+        listSignersForAccount: () => [signer],
+      } as unknown as AccountSignerRepository,
+      loadMemoAccount: loadNoMemoAccount,
+      ...loads,
+    });
+    return {
+      input,
+      tx,
+      signWithPassphrase,
+      inspect: () => sign({ ...input, phase: 'inspect' }),
+      approve: (reviewedHash: string, reviewedClaim?: DappClaimIntent) =>
+        sign({ ...input, phase: 'sign', reviewedHash, reviewedClaim, isCurrent: () => true, appPassphrase: 'test' }),
+    };
+  }
+
+  it.each([
+    [deposit, { type: 'pool-deposit', maxA: '10.0000000', maxB: '6.0000000', minPrice: '1/3', maxPrice: '2/3' }],
+    [withdraw, { type: 'pool-withdraw', shares: '2.0000000', minA: '1.0000000', minB: '0.0000000' }],
+  ] as const)('reviews the pool assets and exact limits before signing', async (op, fields) => {
+    const loadLiquidityPool = jest
+      .fn()
+      .mockResolvedValue({ id: poolId, reserveAssets: ['native', 'USD:' + destination] });
+    const { tx, inspect, approve, signWithPassphrase, input } = setup([op], { loadLiquidityPool });
+    const review = await inspect();
+    expect(review).toMatchObject({
+      status: 'ready',
+      intent: {
+        operations: [
+          {
+            ...fields,
+            poolId,
+            assets: [{ code: 'XLM' }, { code: 'USD', issuer: destination }],
+          },
+        ],
+      },
+    });
+    expect(signWithPassphrase).not.toHaveBeenCalled();
+    await expect(approve('different review')).resolves.toEqual({ status: 'invalid' });
+    await expect(approve(Buffer.from(tx.hash()).toString('hex'))).resolves.toMatchObject({ status: 'signed' });
+    expect(loadLiquidityPool).toHaveBeenCalledTimes(2);
+    expect(signWithPassphrase).toHaveBeenCalledWith(
+      expect.objectContaining({
+        transactionXdrBase64: input.transactionXdrBase64,
+        networkPassphrase,
+      }),
+    );
+  });
+
+  it('rejects reversed/substituted or missing pool metadata and mixed pool operations', async () => {
+    for (const reserveAssets of [['USD:' + destination, 'native'], ['native', 'USD:' + address], ['native']]) {
+      const loadLiquidityPool = jest.fn().mockResolvedValue({ id: poolId, reserveAssets });
+      const x = setup([deposit], { loadLiquidityPool });
+      await expect(x.inspect()).resolves.toEqual({ status: 'invalid' });
+      await expect(x.approve(Buffer.from(x.tx.hash()).toString('hex'))).resolves.toEqual({ status: 'invalid' });
+      expect(x.signWithPassphrase).not.toHaveBeenCalled();
+    }
+    await expect(setup([deposit, payment]).inspect()).resolves.toEqual({ status: 'invalid' });
+  });
+
+  it.each([
+    [
+      Operation.changeTrust({ asset: line, limit: '10' }),
+      { type: 'pool-trustline', limit: '10.0000000', removing: false },
+    ],
+    [
+      Operation.changeTrust({ asset: line, limit: '0' }),
+      { type: 'pool-trustline', limit: '0.0000000', removing: true },
+    ],
+    [Operation.manageData({ name: 'test', value: '¡' }), { type: 'manage-data', name: 'test', valueHex: 'c2a1' }],
+    [Operation.manageData({ name: 'test', value: null }), { type: 'manage-data', valueHex: null }],
+    [
+      Operation.bumpSequence({ bumpTo: '9223372036854775807' }),
+      { type: 'bump-sequence', nextSequence: '9223372036854775807' },
+    ],
+    [
+      Operation.createClaimableBalance({ asset: credit, amount: '1', claimants: [new Claimant(destination)] }),
+      { type: 'create-claimable-balance', amount: '1.0000000', claimants: [destination] },
+    ],
+  ] as const)('reviews the complete standalone effect', async (op, fields) => {
+    const { inspect } = setup([op]);
+    await expect(inspect()).resolves.toMatchObject({ status: 'ready', intent: { operations: [fields] } });
+  });
+
+  it('rechecks the exact network claim and will not sign a changed receipt or timed predicate', async () => {
+    const record = {
+      id: claimId,
+      asset: { kind: 'native', code: 'XLM' },
+      amount: '2',
+      sponsor: destination,
+      claimant: address,
+      predicate: { unconditional: true },
+      risk: 'SAFE',
+      riskFlags: [],
+    };
+    const loadClaimable = jest.fn().mockResolvedValue(record);
+    const { tx, inspect, approve, signWithPassphrase } = setup(
+      [Operation.claimClaimableBalance({ balanceId: claimId })],
+      { loadClaimable },
+    );
+    const review = await inspect();
+    expect(review).toMatchObject({
+      status: 'ready',
+      intent: {
+        operations: [{ type: 'claim-balance', balanceId: claimId, credit: { amount: '2', asset: { code: 'XLM' } } }],
+      },
+    });
+    if (review.status !== 'ready') throw new Error('Missing claim review');
+    const reviewed = review.intent.operations.find(op => op.type === 'claim-balance');
+    const hash = Buffer.from(tx.hash()).toString('hex');
+    for (const fresh of [
+      undefined,
+      { ...record, amount: '5' },
+      { ...record, predicate: { abs_before: '9999999999' } },
+    ]) {
+      loadClaimable.mockResolvedValueOnce(fresh);
+      await expect(approve(hash, reviewed)).resolves.toEqual({ status: 'invalid' });
+    }
+    expect(signWithPassphrase).not.toHaveBeenCalled();
+    await expect(approve(hash, reviewed)).resolves.toMatchObject({ status: 'signed' });
+  });
+
+  it('reviews an ordered payment/path batch and keeps the recipient deduplicated for Memo checks', async () => {
+    const loadMemoAccount = jest.fn(loadNoMemoAccount);
+    const { inspect } = setup([payment, pathPayment, payment], { loadMemoAccount });
+    await expect(inspect()).resolves.toMatchObject({
+      status: 'ready',
+      intent: {
+        operations: [
+          { type: 'payment' },
+          { type: 'path-payment-strict-send', sendAmount: '3.0000000' },
+          { type: 'payment' },
+        ],
+      },
+    });
+    expect(loadMemoAccount).toHaveBeenCalledTimes(1);
+    expect(loadMemoAccount).toHaveBeenCalledWith(destination);
+  });
+
+  it('still rejects account permission changes, conditional claim creation, and ambiguous mixtures', async () => {
+    for (const operations of [
+      [Operation.setOptions({ masterWeight: 0 })],
+      [
+        Operation.createClaimableBalance({
+          asset: credit,
+          amount: '1',
+          claimants: [new Claimant(destination, Claimant.predicateBeforeRelativeTime('3600'))],
+        }),
+      ],
+      [payment, Operation.manageData({ name: 'test', value: 'x' })],
+      [Operation.bumpSequence({ bumpTo: '8' })],
+    ]) {
+      await expect(setup(operations).inspect()).resolves.toEqual({ status: 'invalid' });
+    }
   });
 });

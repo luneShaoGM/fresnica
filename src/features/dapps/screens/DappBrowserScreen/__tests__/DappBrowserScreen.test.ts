@@ -1959,6 +1959,51 @@ describe('Classic dApp transaction review', () => {
     expect(find(acknowledged, leaves('passphrase.review.continue'))?.props.disabled).toBe(false);
   });
 
+  it('displays both full reserve identities and blocks approval if a pool review is incomplete', () => {
+    const op = {
+      type: 'pool-deposit' as const,
+      poolId: '1234',
+      maxA: '3.0000000',
+      maxB: '6.0000000',
+      minPrice: '1/2',
+      maxPrice: '2/3',
+    };
+    const onConfirm = jest.fn();
+    const props = {
+      origin: 'https://demo.example.org',
+      network: 'Mainnet',
+      visible: true,
+      passphraseRequired: false,
+      failed: false,
+      onConfirm,
+      onReject: jest.fn(),
+      intent: { hash: 'abc', source: 'GSOURCE', sequence: '7', fee: '100', memo: null, operations: [op] },
+    };
+    const incomplete = DappSignSheet(props);
+    const continueButton = (tree: React.ReactNode) =>
+      find(tree, node => node.props.label === 'passphrase.review.continue');
+    expect(continueButton(incomplete)?.props.disabled).toBe(true);
+    continueButton(incomplete)?.props.onPress?.();
+    expect(onConfirm).not.toHaveBeenCalled();
+    si = 0;
+    ri = 0;
+    const complete = DappSignSheet({
+      ...props,
+      intent: {
+        ...props.intent,
+        operations: [{ ...op, assets: [{ code: 'XLM' }, { code: 'USD', issuer: 'FULL-ISSUER' }] }],
+      },
+    });
+    expect(
+      find(
+        complete,
+        node => Array.isArray(node.props.children) && node.props.children.includes(': 6.0000000 USD · FULL-ISSUER'),
+      ),
+    ).toBeDefined();
+    expect(find(complete, node => node.props.children === 'dapps.sign.poolDepositWarning')).toBeDefined();
+    expect(continueButton(complete)?.props.disabled).toBe(false);
+  });
+
   it.each([true, false])('warns before signing and blocks only known missing Memo (%s)', known => {
     const tree = DappSignSheet({
       intent: {

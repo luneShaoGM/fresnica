@@ -94,6 +94,23 @@ describe('reviewed Soroban DApp transaction envelopes', () => {
     expect(readReviewableDappTransaction(mainnetCaptured, Networks.PUBLIC, source)).toBeUndefined();
   });
 
+  it('reviews the recorded unsigned Mainnet Blend supply without changing its hash', () => {
+    jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-02T02:44:08Z'));
+    const lend = readFileSync(join(__dirname, 'fixtures/blend-mainnet-v21-lend.xdr'), 'utf8').trim();
+    expect(readReviewableDappTransaction(lend, Networks.PUBLIC, mainnetSource)).toMatchObject({
+      hash: 'c4ee7b81e84f39811ed9c70b418ac259f6684ad41ad8a86ec60e726d9f39048f',
+      operations: [
+        {
+          type: 'soroban-supply',
+          contract: mainnetPool,
+          destination: mainnetPool,
+          amount: '1.0000000',
+          assetCode: 'XLM',
+        },
+      ],
+    });
+  });
+
   it('rejects the same Mainnet request when it names a different pool throughout the envelope', () => {
     jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-02T02:09:38Z'));
     const { envelope, invocation } = fixture(mainnetCaptured);
@@ -174,6 +191,60 @@ describe('reviewed Soroban DApp transaction envelopes', () => {
     expect(
       readReviewableDappTransaction(wrongNetwork.envelope.toXdr('base64'), Networks.TESTNET, source),
     ).toBeUndefined();
+  });
+
+  it.each([
+    [0, 'soroban-supply', true],
+    [1, 'soroban-withdraw', false],
+    [2, 'soroban-supply-collateral', true],
+    [3, 'soroban-withdraw-collateral', false],
+    [4, 'soroban-borrow', false],
+    [5, 'soroban-repay', true],
+  ] as const)('reviews pinned Blend request %i on both networks with the correct direction', (code, type, intoPool) => {
+    jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-02T02:09:38Z'));
+    for (const [raw, network, signer, poolAddress] of [
+      [captured, Networks.TESTNET, source, pool],
+      [mainnetCaptured, Networks.PUBLIC, mainnetSource, mainnetPool],
+    ] as const) {
+      // Testnet sample has a historical envelope deadline; freeze within each sample's review period.
+      jest
+        .spyOn(Date, 'now')
+        .mockReturnValue(Date.parse(network === Networks.TESTNET ? '2026-11-27T08:00:00Z' : '2026-12-02T02:09:38Z'));
+      const { envelope, invocation } = fixture(raw);
+      const host = invocation.hostFunction;
+      const root = invocation.auth[0].rootInvocation;
+      if (
+        host.type !== 'hostFunctionTypeInvokeContract' ||
+        root.function.type !== 'sorobanAuthorizedFunctionTypeContractFn'
+      )
+        throw new Error('Expected a Blend submit');
+      const setType = (call: xdr.InvokeContractArgs) => {
+        const request = call.args[3];
+        if (request.type !== 'scvVec' || !request.vec || request.vec[0].type !== 'scvMap') {
+          throw new Error('Missing request');
+        }
+        const requestType = request.vec[0].map?.[2];
+        if (!requestType) throw new Error('Missing request type');
+        Object.assign(requestType, { val: xdr.ScVal.scvU32(code) });
+      };
+      setType(host.invokeContract);
+      setType(root.function.contractFn);
+      const child = root.subInvocations[0];
+      if (!intoPool) root.subInvocations.pop();
+      const review = () => readReviewableDappTransaction(envelope.toXdr('base64'), network, signer);
+      expect(review()?.operations).toEqual([
+        {
+          type,
+          contract: poolAddress,
+          destination: intoPool ? poolAddress : signer,
+          amount: '1.0000000',
+          assetCode: 'XLM',
+        },
+      ]);
+      if (intoPool) root.subInvocations.pop();
+      else root.subInvocations.push(child);
+      expect(review()).toBeUndefined();
+    }
   });
 
   it('rejects extra authorization entries and a nested transfer of a different amount', () => {

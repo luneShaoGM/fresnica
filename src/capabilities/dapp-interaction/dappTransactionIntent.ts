@@ -10,7 +10,14 @@ export type DappPaymentIntent = Readonly<{
 }>;
 
 export type DappSorobanIntent = Readonly<{
-  type: 'soroban-transfer' | 'soroban-supply-collateral';
+  type:
+    | 'soroban-transfer'
+    | 'soroban-supply-collateral'
+    | 'soroban-withdraw-collateral'
+    | 'soroban-borrow'
+    | 'soroban-repay'
+    | 'soroban-supply'
+    | 'soroban-withdraw';
   contract: string;
   destination: string;
   amount: string;
@@ -34,10 +41,32 @@ export type DappOfferIntent = Readonly<{
   type: 'create-offer' | 'update-offer' | 'cancel-offer';
   offerId?: string;
   side: 'buy' | 'sell';
+  passive?: true;
   buying: DappPathAsset;
   selling: DappPathAsset;
   amount: string;
   price: Readonly<{ n: number; d: number }>;
+}>;
+
+export type DappPoolIntent = Readonly<{
+  poolId: string;
+  assets?: readonly [DappPathAsset, DappPathAsset];
+}> &
+  (
+    | Readonly<{ type: 'pool-deposit'; maxA: string; maxB: string; minPrice: string; maxPrice: string }>
+    | Readonly<{ type: 'pool-withdraw'; shares: string; minA: string; minB: string }>
+    | Readonly<{
+        type: 'pool-trustline';
+        removing: boolean;
+        limit: string;
+        assets: readonly [DappPathAsset, DappPathAsset];
+      }>
+  );
+
+export type DappClaimIntent = Readonly<{
+  type: 'claim-balance';
+  balanceId: string;
+  credit?: Readonly<{ amount: string; asset: DappPathAsset }>;
 }>;
 
 export type DappOperationIntent =
@@ -45,8 +74,14 @@ export type DappOperationIntent =
   | DappPathPaymentIntent
   | DappOfferIntent
   | DappSorobanIntent
+  | DappPoolIntent
+  | DappClaimIntent
+  | Readonly<{ type: 'create-claimable-balance'; amount: string; asset: DappPathAsset; claimants: readonly string[] }>
+  | Readonly<{ type: 'manage-data'; name: string; valueHex: string | null }>
+  | Readonly<{ type: 'bump-sequence'; nextSequence: string }>
   | Readonly<{ type: 'create-account'; destination: string; amount: string; assetCode: 'XLM'; assetIssuer?: never }>
-  | Readonly<{ type: 'change-trust'; assetCode: string; assetIssuer: string; limit: string }>;
+  | Readonly<{ type: 'change-trust'; assetCode: string; assetIssuer: string; limit: string }>
+  | Readonly<{ type: 'remove-trust'; assetCode: string; assetIssuer: string; limit: string }>;
 
 export type DappMemoCheck = Readonly<{
   required: readonly string[];
@@ -71,7 +106,6 @@ export function isDappOfferIntent(op: DappOperationIntent): op is DappOfferInten
 }
 
 export function dappTransactionReviewExpiryMs(intent: DappTransactionIntent): number | undefined {
-  if (!intent.operations.some(op => isDappOfferIntent(op) || 'contract' in op)) return undefined;
   const maxTime = Number(intent.timeBounds?.maxTime);
   const deadline = maxTime * 1000;
   // Stellar uses zero for no upper bound. Values outside the safe millisecond

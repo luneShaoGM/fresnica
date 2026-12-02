@@ -308,9 +308,11 @@ function MainTabsWithSelection({
         loadMemoAccount: address => services.send.gateway.loadAccountState(address),
         loadLedgerParameters: () => services.send.gateway.loadLedgerParameters(),
         loadOwnedOffer: services.markets?.readOwnedOffer,
+        loadClaimable: services.claimables?.current,
+        loadLiquidityPool: id => services.trustline.gateway.loadLiquidityPool(id),
         repository: services.onboarding.repository,
       }),
-    [services.send, services.markets, services.onboarding.repository],
+    [services.send, services.markets, services.onboarding.repository, services.claimables, services.trustline.gateway],
   );
   const dappAuthorizationSigner = useMemo(
     () => createDappAuthorizationSigner(services.send.sdk, services.onboarding.repository),
