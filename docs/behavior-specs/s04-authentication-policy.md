@@ -28,6 +28,14 @@ No new credential, stored setting, SDK call, native bridge or donor code.
   failed reprotect and re-enrollment. Enable only operations with their own native
   signing method and fresh request-bound authentication. Do not substitute an
   App-access prompt result or store a fallback credential.
+- **Whole-transaction prerequisite:** Mobile shares one protection gate across
+  network runtime instances. A whole-transaction signing SDK call and changes
+  to protection (rotation or signer registration/domain cleanup) cannot
+  overlap. A conflicting attempt returns busy rather than queuing an old
+  approval. The signing lease lasts until native settles, independent of route
+  retirement. Only the exact persisted signer envelope is accepted before and
+  after signing. These JS-layer checks do not replace the required native
+  envelope-bound enrollment and do not enable System Auth signing.
 - Standalone `signAuthEntry` still uses the password method. It must not accept
   unexplained invocations; the currently reviewable subset remains a single
   XLM transfer with no subcalls. Broadening it requires verified effects shown

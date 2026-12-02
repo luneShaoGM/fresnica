@@ -1,10 +1,12 @@
 import type { AccountSignerRepository } from '../account/AccountSignerRepository';
 import type { SignerRecord } from '../signer/types';
 import type { FresnicaSdkPort } from '../ports/FresnicaSdkPort';
+import type { WalletProtectionUpdateGate } from './wholeTransactionProtectionGate';
 
 export type ApplicationSecurityDependencies = Readonly<{
   sdk: FresnicaSdkPort;
   repository: AccountSignerRepository;
+  wholeTransactionProtection?: WalletProtectionUpdateGate;
 }>;
 
 export type SystemAuthStatus = Readonly<{
@@ -45,9 +47,19 @@ export async function getSystemAuthStatus(dependencies: ApplicationSecurityDepen
   };
 }
 
-export async function enableSystemAuth(
+type EnableSystemAuthInput = Readonly<{ appPassphrase: string; reason: string }>;
+
+export function enableSystemAuth(
   dependencies: ApplicationSecurityDependencies,
-  input: Readonly<{ appPassphrase: string; reason: string }>,
+  input: EnableSystemAuthInput,
+): Promise<EnableSystemAuthResult> {
+  const work = () => enrollSystemAuth(dependencies, input);
+  return dependencies.wholeTransactionProtection ? dependencies.wholeTransactionProtection.runExclusive(work) : work();
+}
+
+async function enrollSystemAuth(
+  dependencies: ApplicationSecurityDependencies,
+  input: EnableSystemAuthInput,
 ): Promise<EnableSystemAuthResult> {
   const protectedSigners = protectedSoftwareSigners(dependencies.repository.listSigners());
   if (protectedSigners.length === 0) {
@@ -94,11 +106,14 @@ export async function enableSystemAuth(
   };
 }
 
-export async function disableSystemAuth(dependencies: ApplicationSecurityDependencies): Promise<SystemAuthStatus> {
-  if (await dependencies.sdk.hasSystemAuthDomain()) {
-    await dependencies.sdk.removeSystemAuthDomain();
-  }
-  return getSystemAuthStatus(dependencies);
+export function disableSystemAuth(dependencies: ApplicationSecurityDependencies): Promise<SystemAuthStatus> {
+  const work = async () => {
+    if (await dependencies.sdk.hasSystemAuthDomain()) {
+      await dependencies.sdk.removeSystemAuthDomain();
+    }
+    return getSystemAuthStatus(dependencies);
+  };
+  return dependencies.wholeTransactionProtection ? dependencies.wholeTransactionProtection.runExclusive(work) : work();
 }
 
 function protectedSoftwareSigners(signers: readonly SignerRecord[]): SignerRecord[] {

@@ -45,7 +45,10 @@ const mockCatalogRead = jest.fn((networkId: string) => {
 const mockSave = jest.fn((next: NetworkPreferences) => {
   mockPreferences = next;
 });
-const mockSdk = { verifyProtectedSignerPassphrase: jest.fn(async () => true) };
+const mockSdk = {
+  verifyProtectedSignerPassphrase: jest.fn(async () => true),
+  signWithPassphrase: jest.fn<Promise<string>, [unknown]>().mockResolvedValue('signed-fixture'),
+};
 const mockGateway = {
   isClassicAccountAddress: jest.fn(() => true),
   loadAccountBalances: jest.fn(async () => ({ status: 'inactive', address: 'G' })),
@@ -729,6 +732,39 @@ it('leases every product SDK before work so an old screen cannot reuse a later u
   const fresh = leaseSessionServices(services, access.getSnapshot().revision);
   await expect(fresh.send.sdk.verifyProtectedSignerPassphrase(input)).resolves.toBe(true);
   services.close();
+});
+
+it('holds native whole-transaction signing across retirement and blocks another runtime from changing protection', async () => {
+  const first = await createAppServices();
+  const second = await createAppServices();
+  let finish!: (value: string) => void;
+  mockSdk.signWithPassphrase.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  try {
+    for (const runtime of [first, second]) {
+      runtime.applicationSession?.setForeground(true);
+      await runtime.applicationSession?.unlock('fixture phrase');
+    }
+    const sign = first.send.sdk.signWithPassphrase({
+      envelopeJson: '{encrypted}',
+      appPassphrase: 'fixture phrase',
+      expectedSignerPublicKey: 'GS',
+      transactionXdrBase64: 'AAAA',
+      networkPassphrase: NETWORKS['stellar-mainnet'].networkPassphrase,
+    });
+    first.applicationSession?.setForeground(false);
+    const work = jest.fn(async () => undefined);
+    const protection = second.recoveryManagement?.wholeTransactionProtection;
+    expect(protection).toBeDefined();
+    await expect(protection!.runExclusive(work)).rejects.toThrow('protection-busy');
+    expect(work).not.toHaveBeenCalled();
+    finish('signed-fixture');
+    await expect(sign).rejects.toThrow('session-retired');
+    await expect(protection!.runExclusive(work)).resolves.toBeUndefined();
+  } finally {
+    finish?.('signed-fixture');
+    first.close();
+    second.close();
+  }
 });
 
 it('confirmed network selection preserves App browsing access, retires old services and cold relaunch still locks', async () => {
