@@ -36,6 +36,9 @@ export function createStyles(theme: AppTheme) {
       gap: 10,
     },
     field: { gap: 6 },
+    reviewRow: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm },
+    reviewLabel: { ...theme.typography.caption, color: theme.colors.textSecondary, maxWidth: '45%', flexShrink: 1 },
+    reviewValue: { ...theme.typography.label, color: theme.colors.textPrimary, flex: 1, textAlign: 'right' },
     selected: { borderColor: theme.colors.actionPrimary },
   });
 }

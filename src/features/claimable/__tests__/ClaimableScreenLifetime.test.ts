@@ -1,3 +1,5 @@
+import { ReviewAssetSummary } from '@features/assets/ReviewAssetSummary';
+import { ReviewDetails } from '@ui/components/ReviewDetails/ReviewDetails';
 import React from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
@@ -233,28 +235,18 @@ describe('S11 Claimable final review and captured route lifetime', () => {
     ).toBe(true);
   });
 
-  it('renders full issuer identity next to the credit asset before Continue', () => {
+  it('passes the exact credit identity and amount to the compact asset summary', () => {
     const elements = renderReview();
-    expect(
-      elements.some(
-        element =>
-          (element.props as { label?: string; value?: string }).label === 'claimable.asset' &&
-          (element.props as { value?: string }).value === 'USD',
-      ),
-    ).toBe(true);
-    expect(
-      elements.some(
-        element =>
-          (element.props as { label?: string; value?: string }).label === 'claimable.issuer' &&
-          (element.props as { value?: string }).value === issuer,
-      ),
-    ).toBe(true);
+    const summary = elements.find(element => element.type === ReviewAssetSummary);
+    expect(summary?.props).toMatchObject({ asset: creditReview.asset, amount: creditReview.amount });
+    expect(elements.find(element => element.type === ReviewDetails)).toBeDefined();
   });
 
   it('does not invent an issuer for native XLM', () => {
     mockFlow = { kind: 'review', review: { ...creditReview, asset: { kind: 'native', code: 'XLM' } } };
-    const elements = renderReview();
-    expect(elements.some(element => (element.props as { label?: string }).label === 'claimable.issuer')).toBe(false);
+    const summary = renderReview().find(element => element.type === ReviewAssetSummary);
+    expect(summary?.props).toMatchObject({ asset: { kind: 'native', code: 'XLM' } });
+    expect((summary?.props as React.ComponentProps<typeof ReviewAssetSummary>).asset).not.toHaveProperty('issuer');
   });
 
   it('shows only Continue on review and clears a cancelled prompt before a retry', () => {

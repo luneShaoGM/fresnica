@@ -4,6 +4,8 @@ import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { AppModal, Screen } from '@ui/components';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { NativeButton } from '@ui/components/NativeButton';
+import { ReviewDetails, ReviewPublicValue, reviewNetworkLabel } from '@ui/components/ReviewDetails/ReviewDetails';
+import { ReviewAssetSummary } from '../assets/ReviewAssetSummary';
 import { useAppTheme, useThemedStyles } from '@ui/theme';
 import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
@@ -360,18 +362,17 @@ export function ClaimableScreen({
         <CenteredPageHeader title={t('claimable.review')} backLabel={t('common.back')} onBack={closeReview} backDisabled={submitting || ticket !== undefined} />
         <ScrollView contentContainerStyle={styles.content} style={styles.reviewScroll}>
           <Text style={styles.helper}>{t('claimable.reviewWarning')}</Text>
-          <View style={styles.detailCard}>
-            <ClaimablePair styles={styles} label={t('claimable.asset')} value={flow.review.asset.code} />
-            {flow.review.asset.kind === 'credit' ? (
-              <ClaimablePair styles={styles} label={t('claimable.issuer')} value={flow.review.asset.issuer} />
-            ) : null}
-            <ClaimablePair styles={styles} label={t('claimable.amount')} value={flow.review.amount} />
-            <ClaimablePair styles={styles} label={t('claimable.source')} value={flow.review.source} />
-            <ClaimablePair styles={styles} label={t('claimable.balanceId')} value={flow.review.id} />
-            <ClaimablePair styles={styles} label={t('claimable.fee')} value={flow.review.fee} />
-            <ClaimablePair styles={styles} label={t('claimable.risk')} value={flow.review.risk} />
-          </View>
+          <ReviewAssetSummary label={t('claimable.claim')} asset={flow.review.asset} amount={flow.review.amount} active={active && !submitting} />
           {flow.review.risk !== 'SAFE' ? <Text style={styles.error}>{t('claimable.caution')}</Text> : null}
+          <View style={styles.detailCard}>
+            <ClaimablePair styles={styles} label={t('claimable.source')} value={flow.review.source} publicIdentity />
+            <ClaimablePair styles={styles} label={t('review.network')} value={reviewNetworkLabel(flow.review.networkId)} />
+            <ClaimablePair styles={styles} label={t('claimable.fee')} value={flow.review.fee} />
+            <ClaimablePair styles={styles} label={t('claimable.risk')} value={t('claimable.risk.' + flow.review.risk)} />
+          </View>
+          <ReviewDetails>
+            <ClaimablePair styles={styles} label={t('claimable.balanceId')} value={flow.review.id} publicIdentity />
+          </ReviewDetails>
           {operationError && ticket === undefined ? <Text style={styles.error}>{operationError}</Text> : null}
         </ScrollView>
         <PassphrasePrompt
@@ -661,13 +662,14 @@ function ClaimablePair({
   label,
   value,
   styles,
-}: Readonly<{ label: string; value: string; styles: ReturnType<typeof createClaimableStyles> }>) {
+  publicIdentity = false,
+}: Readonly<{ label: string; value: string; styles: ReturnType<typeof createClaimableStyles>; publicIdentity?: boolean }>) {
   return (
     <View style={styles.pair}>
       <Text style={styles.label}>{label}</Text>
-      <Text selectable style={styles.value}>
-        {value}
-      </Text>
+      {publicIdentity ? <ReviewPublicValue value={value} style={styles.value} inRow /> : (
+        <Text selectable style={styles.value}>{value}</Text>
+      )}
     </View>
   );
 }

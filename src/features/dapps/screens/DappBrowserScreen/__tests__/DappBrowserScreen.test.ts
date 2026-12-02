@@ -1,3 +1,4 @@
+import { ReviewPublicValue } from '@ui/components/ReviewDetails/ReviewDetails';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { AccountPickerSheet } from '@features/accounts/AccountPickerSheet';
 import type { DappAuthorizationSigner } from '@capabilities/dapp-interaction/dappAuthorizationSigner';
@@ -2000,14 +2001,14 @@ describe('Classic dApp transaction review', () => {
         operations: [
           {
             type,
-            destination: 'GDEST',
+            destination: 'G' + 'D'.repeat(55),
             sendAsset: { code: 'XLM' },
-            destinationAsset: { code: 'USD', issuer: 'GDESTISSUER' },
+            destinationAsset: { code: 'USD', issuer: 'G' + 'E'.repeat(55) },
             sendAmount: '3.0000000',
             destinationAmount: '2.0000000',
             path: [
-              { code: 'USD', issuer: 'GROUTEISSUER' },
-              { code: 'EUR', issuer: 'GOTHERISSUER' },
+              { code: 'USD', issuer: 'G' + 'F'.repeat(55) },
+              { code: 'EUR', issuer: 'G' + 'H'.repeat(55) },
             ],
           },
         ],
@@ -2022,13 +2023,14 @@ describe('Classic dApp transaction review', () => {
     });
     const displayed = (parts: string[]) =>
       find(tree, node => {
-        const text = React.Children.toArray(node.props.children).join('');
-        return node.props.selectable === true && parts.every(part => text.includes(part));
+        if (node.type !== ReviewPublicValue) return false;
+        const { value } = node.props as React.ComponentProps<typeof ReviewPublicValue>;
+        return parts.every(part => value.includes(part));
       });
-    expect(displayed(['dapps.sign.destination', 'GDEST'])).toBeDefined();
+    expect(displayed(['dapps.sign.destination', 'G' + 'D'.repeat(55)])).toBeDefined();
     expect(displayed(['dapps.sign.' + sendLabel, '3.0000000 XLM'])).toBeDefined();
-    expect(displayed(['dapps.sign.' + receiveLabel, '2.0000000 USD · GDESTISSUER'])).toBeDefined();
-    expect(displayed(['dapps.sign.intermediateAssets', 'USD · GROUTEISSUER → EUR · GOTHERISSUER'])).toBeDefined();
+    expect(displayed(['dapps.sign.' + receiveLabel, '2.0000000 USD · G' + 'E'.repeat(55)])).toBeDefined();
+    expect(displayed(['dapps.sign.intermediateAssets', 'USD · G' + 'F'.repeat(55) + ' → EUR · G' + 'H'.repeat(55)])).toBeDefined();
   });
 
   it.each([

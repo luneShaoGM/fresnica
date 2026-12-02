@@ -1,4 +1,5 @@
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
+import { ReviewPublicValue, reviewNetworkLabel } from '@ui/components/ReviewDetails/ReviewDetails';
 import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { useReviewAuthorization } from '@ui/components/PassphrasePrompt/useReviewAuthorization';
@@ -352,13 +353,12 @@ export function ManageAssetsScreen({
             </View>
             <Text style={styles.reviewAction}>{reviewActionLabel(review.operation, t)}</Text>
             <Text style={styles.reviewAsset}>{review.asset.code}</Text>
-            <Text selectable style={styles.reviewIssuer}>
-              {review.asset.issuer}
-            </Text>
+            <ReviewPublicValue value={review.asset.issuer} style={styles.reviewIssuer} />
           </View>
 
           <View style={styles.rows}>
-            <ReviewRow label={t('trustlines.review.source')} value={review.source} mono />
+            <ReviewRow label={t('trustlines.review.source')} value={review.source} publicIdentity />
+            <ReviewRow label={t('review.network')} value={reviewNetworkLabel(review.networkId)} />
             <ReviewRow
               label={t('trustlines.review.resultingLimit')}
               value={review.limit ?? t('trustlines.review.removeLimit')}
@@ -769,15 +769,15 @@ function MessageScreen({
   );
 }
 
-function ReviewRow({ label, value, mono = false }: Readonly<{ label: string; value: string; mono?: boolean }>) {
+function ReviewRow({ label, value, mono = false, publicIdentity = false }: Readonly<{ label: string; value: string; mono?: boolean; publicIdentity?: boolean }>) {
   const styles = useThemedStyles(createManageAssetsStyles);
 
   return (
     <View style={styles.reviewRow}>
       <Text style={styles.reviewLabel}>{label}</Text>
-      <Text selectable style={[styles.reviewValue, mono ? styles.mono : undefined]}>
-        {value}
-      </Text>
+      {publicIdentity ? <ReviewPublicValue value={value} style={styles.reviewValue} inRow /> : (
+        <Text selectable style={[styles.reviewValue, mono ? styles.mono : undefined]}>{value}</Text>
+      )}
     </View>
   );
 }

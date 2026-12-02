@@ -9,6 +9,7 @@ import { assetKey } from '@capabilities/stellar/classicAmounts';
 import { Screen } from '@ui/components';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { NativeButton } from '@ui/components/NativeButton';
+import { compactReviewValue, ReviewDetails, ReviewPublicValue, reviewNetworkLabel } from '@ui/components/ReviewDetails/ReviewDetails';
 import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { useReviewAuthorization } from '@ui/components/PassphrasePrompt/useReviewAuthorization';
@@ -39,6 +40,9 @@ type Props = Readonly<{
   onRecover: () => Promise<unknown>;
   onBack?: () => void;
 }>;
+const technicalReviewFacts = new Set(['poolId', 'snapshot', 'ledger']);
+const publicReviewFacts = new Set(['poolId', 'sponsor', 'base', 'counter', 'selling', 'buying', 'assetA', 'assetB']);
+const summaryReviewFacts = new Set(['action', 'side', 'mode', 'amount', 'shares', 'selling', 'buying', 'assetA', 'assetB']);
 const knownErrors = new Set([
   'invalid_request',
   'slippage_out_of_range',
@@ -289,6 +293,32 @@ export function MarketsScreen({
       </Text>
     </View>
   );
+  const reviewFact = (fact: MarketReview['facts'][number]) => {
+    const text = fact.key === 'operations'
+      ? t('market.op.' + fact.value)
+      : fact.value === 'keep' || fact.value === 'close' || fact.value === 'all' ||
+          fact.value === 'exact_shares' || fact.key === 'action' || fact.key === 'side'
+        ? t('market.' + fact.value)
+        : fact.value;
+    return (
+      <View key={fact.key} style={styles.reviewRow}>
+        <Text style={styles.reviewLabel}>{t('market.' + fact.key)}</Text>
+        {publicReviewFacts.has(fact.key) ? (
+          <ReviewPublicValue
+            value={text}
+            style={styles.reviewValue}
+            inRow
+            forceFull={flow.kind === 'review' && flow.review.facts.some(other =>
+              publicReviewFacts.has(other.key) && other.value !== fact.value &&
+              compactReviewValue(other.value) === compactReviewValue(fact.value)
+            )}
+          />
+        ) : (
+          <Text selectable style={styles.reviewValue}>{text}</Text>
+        )}
+      </View>
+    );
+  };
   const decimal = (label: string, text: string, change: (value: string) => void) => (
     <View style={styles.field}>
       <Text style={styles.label}>{t('market.' + label)}</Text>
@@ -558,23 +588,38 @@ export function MarketsScreen({
               {flow.kind === 'review' ? (
                 <>
                   <Text style={styles.label}>{t('market.reviewWarning')}</Text>
-                  {value('network', account.networkId)}
-                  {value('source', account.address)}
-                  {flow.review.facts.map(fact =>
-                    value(
-                      fact.key,
-                      fact.key === 'operations'
-                        ? t('market.op.' + fact.value)
-                        : fact.value === 'keep' ||
-                            fact.value === 'close' ||
-                            fact.value === 'all' ||
-                            fact.value === 'exact_shares' ||
-                            fact.key === 'action' ||
-                            fact.key === 'side'
-                          ? t('market.' + fact.value)
-                          : fact.value,
-                    ),
-                  )}
+                  <View style={styles.card}>
+                    {flow.review.facts.filter(fact => fact.key === 'action' || fact.key === 'side' || fact.key === 'mode').map(fact => (
+                      <View key={fact.key}>
+                        <Text style={styles.label}>{t('market.' + fact.key)}</Text>
+                        <Text style={styles.heading}>{t('market.' + fact.value)}</Text>
+                      </View>
+                    ))}
+                    {flow.review.facts.filter(fact => fact.key === 'amount' || fact.key === 'shares').map(fact => (
+                      <View key={fact.key}>
+                        <Text style={styles.label}>{t('market.' + fact.key)}</Text>
+                        <Text selectable style={styles.heading}>{fact.value}</Text>
+                      </View>
+                    ))}
+                    {flow.review.facts.filter(fact => ['selling', 'buying', 'assetA', 'assetB'].includes(fact.key)).map(reviewFact)}
+                  </View>
+                  <View style={styles.card}>
+                    <View style={styles.reviewRow}>
+                      <Text style={styles.reviewLabel}>{t('market.network')}</Text>
+                      <Text style={styles.reviewValue}>{reviewNetworkLabel(flow.review.networkId)}</Text>
+                    </View>
+                    <View style={styles.reviewRow}>
+                      <Text style={styles.reviewLabel}>{t('market.source')}</Text>
+                      <ReviewPublicValue value={flow.review.source} style={styles.reviewValue} inRow />
+                    </View>
+                    {flow.review.facts.filter(fact => !technicalReviewFacts.has(fact.key) &&
+                      !summaryReviewFacts.has(fact.key)).map(reviewFact)}
+                  </View>
+                  {flow.review.facts.some(fact => technicalReviewFacts.has(fact.key)) ? (
+                    <ReviewDetails>
+                      {flow.review.facts.filter(fact => technicalReviewFacts.has(fact.key)).map(reviewFact)}
+                    </ReviewDetails>
+                  ) : null}
                 </>
               ) : null}
               {flow.kind === 'result' ? (
