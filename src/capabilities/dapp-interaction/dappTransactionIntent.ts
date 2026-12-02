@@ -76,7 +76,13 @@ export type DappOperationIntent =
   | DappSorobanIntent
   | DappPoolIntent
   | DappClaimIntent
-  | Readonly<{ type: 'create-claimable-balance'; amount: string; asset: DappPathAsset; claimants: readonly string[] }>
+  | Readonly<{
+      type: 'create-claimable-balance';
+      amount: string;
+      asset: DappPathAsset;
+      claimants: readonly string[];
+      reserveXlm?: string;
+    }>
   | Readonly<{ type: 'manage-data'; name: string; valueHex: string | null }>
   | Readonly<{ type: 'bump-sequence'; nextSequence: string }>
   | Readonly<{ type: 'create-account'; destination: string; amount: string; assetCode: 'XLM'; assetIssuer?: never }>

@@ -863,6 +863,8 @@ export function DappBrowserScreen({
         reviewedMemoCheck: request.acknowledgedMemoCheck,
         reviewedOffer: request.intent.reviewedOffer,
         reviewedClaim: request.intent.operations.find(op => op.type === 'claim-balance'),
+        reviewedClaimableReserveXlm: request.intent.operations.find(op => op.type === 'create-claimable-balance')
+          ?.reserveXlm,
         isCurrent,
         appPassphrase,
       });

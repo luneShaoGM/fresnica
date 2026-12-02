@@ -1139,6 +1139,7 @@ describe('expanded dApp transaction review', () => {
         listSignersForAccount: () => [signer],
       } as unknown as AccountSignerRepository,
       loadMemoAccount: loadNoMemoAccount,
+      loadLedgerParameters: async () => ({ baseFeeStroops: 100, baseReserveStroops: 5_000_000 }),
       ...loads,
     });
     return {
@@ -1146,8 +1147,16 @@ describe('expanded dApp transaction review', () => {
       tx,
       signWithPassphrase,
       inspect: () => sign({ ...input, phase: 'inspect' }),
-      approve: (reviewedHash: string, reviewedClaim?: DappClaimIntent) =>
-        sign({ ...input, phase: 'sign', reviewedHash, reviewedClaim, isCurrent: () => true, appPassphrase: 'test' }),
+      approve: (reviewedHash: string, reviewedClaim?: DappClaimIntent, reviewedClaimableReserveXlm?: string) =>
+        sign({
+          ...input,
+          phase: 'sign',
+          reviewedHash,
+          reviewedClaim,
+          reviewedClaimableReserveXlm,
+          isCurrent: () => true,
+          appPassphrase: 'test',
+        }),
     };
   }
 
@@ -1217,6 +1226,46 @@ describe('expanded dApp transaction review', () => {
   ] as const)('reviews the complete standalone effect', async (op, fields) => {
     const { inspect } = setup([op]);
     await expect(inspect()).resolves.toMatchObject({ status: 'ready', intent: { operations: [fields] } });
+  });
+
+  it('reviews 10 base reserves separately from a one-stroop debit and rechecks the approved reserve', async () => {
+    const claimants = Array.from(
+      { length: 10 },
+      (_, i) => new Claimant(StrKey.encodeEd25519PublicKey(new Uint8Array(32).fill(i + 30))),
+    );
+    const creation = Operation.createClaimableBalance({ asset: Asset.native(), amount: '0.0000001', claimants });
+    let baseReserveStroops = 5_000_000;
+    const x = setup([creation], {
+      loadLedgerParameters: async () => ({ baseFeeStroops: 100, baseReserveStroops }),
+    });
+    const review = await x.inspect();
+    expect(review).toMatchObject({
+      status: 'ready',
+      intent: {
+        fee: '100',
+        operations: [
+          {
+            type: 'create-claimable-balance',
+            amount: '0.0000001',
+            reserveXlm: '5.0000000',
+            claimants: claimants.map(claimant => claimant.destination),
+          },
+        ],
+      },
+    });
+    if (review.status !== 'ready') throw new Error('Missing claimable balance review');
+    const hash = review.intent.hash;
+    await expect(x.approve(hash)).resolves.toEqual({ status: 'invalid' });
+    baseReserveStroops = 6_000_000;
+    await expect(x.approve(hash, undefined, '5.0000000')).resolves.toEqual({ status: 'invalid' });
+    expect(x.signWithPassphrase).not.toHaveBeenCalled();
+    baseReserveStroops = 0;
+    await expect(x.inspect()).resolves.toEqual({ status: 'invalid' });
+    baseReserveStroops = 5_000_000;
+    await expect(x.approve(hash, undefined, '5.0000000')).resolves.toMatchObject({ status: 'signed' });
+    expect(x.signWithPassphrase).toHaveBeenCalledWith(
+      expect.objectContaining({ transactionXdrBase64: x.input.transactionXdrBase64 }),
+    );
   });
 
   it('rechecks the exact network claim and will not sign a changed receipt or timed predicate', async () => {

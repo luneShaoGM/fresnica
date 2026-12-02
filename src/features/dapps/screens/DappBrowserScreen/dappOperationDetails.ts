@@ -41,12 +41,14 @@ export function dappOperationDetails(op: DappOperationIntent):
       ],
     };
   }
-  if (op.type === 'create-claimable-balance') {
+  if (op.type === 'create-claimable-balance' && op.reserveXlm) {
     return {
       title: 'dapps.sign.createClaimableBalance',
       warning: 'dapps.sign.claimableWarning',
       rows: [
         ['dapps.sign.amount', `${op.amount} ${assetName(op.asset)}`],
+        ['dapps.sign.claimableReserve', `${op.reserveXlm} XLM`],
+        ['dapps.sign.claimableReserveRelease', ''],
         ...op.claimants.map(claimant => ['dapps.sign.claimant', claimant] as const),
       ],
     };

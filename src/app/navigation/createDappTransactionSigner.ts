@@ -14,7 +14,7 @@ import {
 } from '../../capabilities/dapp-interaction/dappTransactionIntent';
 import type { StellarLedgerParameters, StellarLiquidityPoolState } from '../../capabilities/stellar/types';
 import type { Asset, Offer } from '../../capabilities/markets/types';
-import { assetKey } from '../../capabilities/stellar/classicAmounts';
+import { amount, assetKey } from '../../capabilities/stellar/classicAmounts';
 import { preflightOffer } from '../../capabilities/sdex/offerPolicy';
 import { NETWORKS } from '../../capabilities/network/networkPreferences';
 import type { FresnicaSdkPort } from '../../capabilities/ports/FresnicaSdkPort';
@@ -61,6 +61,23 @@ export function createDappTransactionSigner(dependencies: {
         const assets = state && readDappPoolAssets(state, pool.poolId);
         if (!assets || !notExpired()) return { status: 'invalid' };
         operations = Object.freeze([Object.freeze({ ...pool, assets })]);
+      } catch {
+        return { status: 'invalid' };
+      }
+    }
+    const createClaim = operations.find(op => op.type === 'create-claimable-balance');
+    if (createClaim) {
+      try {
+        const ledger = await dependencies.loadLedgerParameters?.();
+        if (!ledger || !Number.isSafeInteger(ledger.baseReserveStroops) || ledger.baseReserveStroops <= 0) {
+          return { status: 'invalid' };
+        }
+        // Standalone creation has no sponsorship operation: the selected source covers each claimant.
+        const reserveXlm = amount(BigInt(ledger.baseReserveStroops) * BigInt(createClaim.claimants.length));
+        if (!notExpired() || (input.phase === 'sign' && input.reviewedClaimableReserveXlm !== reserveXlm)) {
+          return { status: 'invalid' };
+        }
+        operations = Object.freeze([Object.freeze({ ...createClaim, reserveXlm })]);
       } catch {
         return { status: 'invalid' };
       }

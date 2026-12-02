@@ -805,6 +805,8 @@
   "dapps.sign.dataBytes": "值（十六進位）",
   "dapps.sign.emptyBytes": "空值（0 位元組）",
   "dapps.sign.createClaimableBalance": "建立可立即領取的餘額",
+  "dapps.sign.claimableReserve": "額外鎖定的 XLM（按目前儲備計算）",
+  "dapps.sign.claimableReserveRelease": "每位領取人占用一份基礎儲備。這不是手續費；只有可領取餘額項目被移除後，這筆儲備才會恢復為可用餘額。",
   "dapps.sign.claimableWarning": "資金將從你的餘額扣除，任一列出的帳戶均可領取全部金額。",
   "dapps.sign.claimBalance": "領取餘額",
   "dapps.sign.balanceId": "可領取餘額 ID",

@@ -67,7 +67,9 @@ export function DappSignSheet(props: Props) {
   const prompt = step && activePrompt.current === step ? step : undefined;
   const incompleteReview = intent?.operations.some(
     operation =>
-      ('poolId' in operation && !operation.assets) || (operation.type === 'claim-balance' && !operation.credit),
+      ('poolId' in operation && !operation.assets) ||
+      (operation.type === 'claim-balance' && !operation.credit) ||
+      (operation.type === 'create-claimable-balance' && !operation.reserveXlm),
   );
   const memoCheck = intent?.memoCheck;
   const memoRequired = Boolean(memoCheck?.required.length);

@@ -805,6 +805,8 @@
   "dapps.sign.dataBytes": "Value (hexadecimal)",
   "dapps.sign.emptyBytes": "Empty value (0 bytes)",
   "dapps.sign.createClaimableBalance": "Create immediately claimable balance",
+  "dapps.sign.claimableReserve": "Additional XLM locked (current reserve)",
+  "dapps.sign.claimableReserveRelease": "One base reserve per claimant. This is separate from the fee and becomes spendable again only when the claimable balance entry is removed.",
   "dapps.sign.claimableWarning": "These funds leave your balance. Any one of the listed accounts can claim the entire amount.",
   "dapps.sign.claimBalance": "Claim balance",
   "dapps.sign.balanceId": "Claimable balance ID",

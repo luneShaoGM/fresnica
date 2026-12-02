@@ -28,6 +28,7 @@ export type DappTransactionSigner = (
           reviewedMemoCheck?: DappMemoCheck;
           reviewedOffer?: Offer;
           reviewedClaim?: DappClaimIntent;
+          reviewedClaimableReserveXlm?: string;
           isCurrent: () => boolean;
           appPassphrase?: string;
         }>
