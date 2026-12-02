@@ -87,7 +87,7 @@ export function readReviewableSorobanOperation(
 
   const contract = Address.fromScAddress(call.contractAddress).toString();
   const method = call.functionName.toString();
-  if (root.subInvocations.length === 0) {
+  if (method === 'transfer' && root.subInvocations.length === 0) {
     const movement = transfer(call, source);
     if (!movement) return undefined;
     const asset = readAsset(contract, networkPassphrase, writeKeys, source, movement.destination);
@@ -101,13 +101,7 @@ export function readReviewableSorobanOperation(
     });
   }
 
-  if (
-    contract !== BLEND_V21_POOL_BY_NETWORK.get(networkPassphrase) ||
-    method !== 'submit' ||
-    root.subInvocations.length !== 1
-  ) {
-    return undefined;
-  }
+  if (contract !== BLEND_V21_POOL_BY_NETWORK.get(networkPassphrase) || method !== 'submit') return undefined;
   const [from, spender, to, requests] = call.args;
   if (
     call.args.length !== 4 ||
@@ -129,28 +123,42 @@ export function readReviewableSorobanOperation(
     requestedAmount.key.sym.toString() !== 'amount' ||
     requestedType.key.type !== 'scvSymbol' ||
     requestedType.key.sym.toString() !== 'request_type' ||
-    requestedType.val.type !== 'scvU32' ||
-    requestedType.val.u32 !== 2 // Blend SupplyCollateral.
+    requestedType.val.type !== 'scvU32'
   ) {
     return undefined;
   }
-  const nested = root.subInvocations[0];
-  if (
-    nested.function.type !== 'sorobanAuthorizedFunctionTypeContractFn' ||
-    nested.subInvocations.length !== 0 ||
-    Address.fromScAddress(nested.function.contractFn.contractAddress).toString() !== nativeToken
-  ) {
-    return undefined;
-  }
-  const movement = transfer(nested.function.contractFn, source);
-  if (!movement || movement.destination !== contract || movement.units !== amount(requestedAmount.val)) {
-    return undefined;
+  const requestTypes = [
+    'soroban-supply',
+    'soroban-withdraw',
+    'soroban-supply-collateral',
+    'soroban-withdraw-collateral',
+    'soroban-borrow',
+    'soroban-repay',
+  ] as const;
+  const type = requestTypes[requestedType.val.u32];
+  const requestedUnits = amount(requestedAmount.val);
+  if (!type || requestedUnits === undefined) return undefined;
+  const intoPool = type === 'soroban-supply' || type === 'soroban-supply-collateral' || type === 'soroban-repay';
+  if (root.subInvocations.length !== (intoPool ? 1 : 0)) return undefined;
+  if (intoPool) {
+    // Only transfers authorized by the user appear under their auth root.
+    // The pool authorizes its own outbound transfers; they are not user subcalls.
+    const nested = root.subInvocations[0];
+    if (
+      nested.function.type !== 'sorobanAuthorizedFunctionTypeContractFn' ||
+      nested.subInvocations.length !== 0 ||
+      Address.fromScAddress(nested.function.contractFn.contractAddress).toString() !== nativeToken
+    )
+      return undefined;
+    const movement = transfer(nested.function.contractFn, source);
+    if (!movement || movement.destination !== contract || movement.units !== requestedUnits) return undefined;
   }
   return Object.freeze({
-    type: 'soroban-supply-collateral',
+    type,
     contract,
-    destination: movement.destination,
-    amount: formatAmount(movement.units),
+    destination: intoPool ? contract : source,
+    // For withdrawals the requested amount is a cap, not a quote.
+    amount: formatAmount(requestedUnits),
     assetCode: 'XLM',
   });
 }

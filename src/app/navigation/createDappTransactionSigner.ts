@@ -2,6 +2,8 @@ import {
   checkDappPaymentMemo,
   type LoadDappMemoAccount,
 } from '../../capabilities/dapp-interaction/checkDappPaymentMemo';
+import { parseClaimPredicate } from '../../capabilities/claimable/predicate';
+import type { ClaimableProduct } from '../../capabilities/claimable/createClaimableProduct';
 import type { AccountSignerRepository } from '../../capabilities/account/AccountSignerRepository';
 import type { DappTransactionSigner } from '../../capabilities/dapp-interaction/dappTransactionSigner';
 import { signPreparedDappTransaction } from '../../capabilities/dapp-interaction/signPreparedDappTransaction';
@@ -10,17 +12,20 @@ import {
   isDappOfferIntent,
   type DappPathAsset,
 } from '../../capabilities/dapp-interaction/dappTransactionIntent';
-import type { StellarLedgerParameters } from '../../capabilities/stellar/types';
+import type { StellarLedgerParameters, StellarLiquidityPoolState } from '../../capabilities/stellar/types';
 import type { Asset, Offer } from '../../capabilities/markets/types';
-import { assetKey } from '../../capabilities/stellar/classicAmounts';
+import { amount, assetKey } from '../../capabilities/stellar/classicAmounts';
 import { preflightOffer } from '../../capabilities/sdex/offerPolicy';
 import { NETWORKS } from '../../capabilities/network/networkPreferences';
 import type { FresnicaSdkPort } from '../../capabilities/ports/FresnicaSdkPort';
+import { readDappPoolAssets } from '../../platform/stellar/readDappPool';
 import { readReviewableDappTransaction } from '../../platform/stellar/readReviewableDappTransaction';
 
 export function createDappTransactionSigner(dependencies: {
   sdk: FresnicaSdkPort;
   loadMemoAccount: LoadDappMemoAccount;
+  loadClaimable?: ClaimableProduct['current'];
+  loadLiquidityPool?: (id: string) => Promise<StellarLiquidityPoolState>;
   loadLedgerParameters?: () => Promise<StellarLedgerParameters>;
   loadOwnedOffer?: (accountId: string, offerId: string) => Promise<Offer>;
   repository: AccountSignerRepository;
@@ -45,12 +50,68 @@ export function createDappTransactionSigner(dependencies: {
     const expiresAt = dappTransactionReviewExpiryMs(intent);
     const notExpired = () => expiresAt === undefined || Date.now() < expiresAt;
     if (!notExpired()) return { status: 'invalid' };
+    if (input.phase === 'sign' && (input.reviewedHash !== intent.hash || !current(input.isCurrent))) {
+      return { status: 'invalid' };
+    }
+    let operations = intent.operations;
+    const pool = operations.find(op => op.type === 'pool-deposit' || op.type === 'pool-withdraw');
+    if (pool) {
+      try {
+        const state = await dependencies.loadLiquidityPool?.(pool.poolId);
+        const assets = state && readDappPoolAssets(state, pool.poolId);
+        if (!assets || !notExpired()) return { status: 'invalid' };
+        operations = Object.freeze([Object.freeze({ ...pool, assets })]);
+      } catch {
+        return { status: 'invalid' };
+      }
+    }
+    const createClaim = operations.find(op => op.type === 'create-claimable-balance');
+    if (createClaim) {
+      try {
+        const ledger = await dependencies.loadLedgerParameters?.();
+        if (!ledger || !Number.isSafeInteger(ledger.baseReserveStroops) || ledger.baseReserveStroops <= 0) {
+          return { status: 'invalid' };
+        }
+        // Standalone creation has no sponsorship operation: the selected source covers each claimant.
+        const reserveXlm = amount(BigInt(ledger.baseReserveStroops) * BigInt(createClaim.claimants.length));
+        if (!notExpired() || (input.phase === 'sign' && input.reviewedClaimableReserveXlm !== reserveXlm)) {
+          return { status: 'invalid' };
+        }
+        operations = Object.freeze([Object.freeze({ ...createClaim, reserveXlm })]);
+      } catch {
+        return { status: 'invalid' };
+      }
+    }
+    const claim = operations.find(op => op.type === 'claim-balance');
+    if (claim) {
+      try {
+        const current = await dependencies.loadClaimable?.(account, claim.balanceId);
+        if (
+          !current ||
+          current.id !== claim.balanceId ||
+          current.claimant !== account.address ||
+          parseClaimPredicate(current.predicate)?.kind !== 'always'
+        )
+          return { status: 'invalid' };
+        const asset =
+          current.asset.kind === 'credit'
+            ? Object.freeze({ code: current.asset.code, issuer: current.asset.issuer })
+            : Object.freeze({ code: 'XLM' });
+        const credit = Object.freeze({ amount: current.amount, asset });
+        if (
+          input.phase === 'sign' &&
+          (input.reviewedClaim?.balanceId !== claim.balanceId ||
+            JSON.stringify(input.reviewedClaim.credit) !== JSON.stringify(credit))
+        )
+          return { status: 'invalid' };
+        operations = Object.freeze([Object.freeze({ ...claim, credit })]);
+      } catch {
+        return { status: 'invalid' };
+      }
+    }
     const offer = intent.operations.find(isDappOfferIntent);
     let reviewedOffer: Offer | undefined;
     if (offer) {
-      if (input.phase === 'sign' && (input.reviewedHash !== intent.hash || !current(input.isCurrent))) {
-        return { status: 'invalid' };
-      }
       try {
         if (!dependencies.loadLedgerParameters) return { status: 'offer-preflight-failed' };
         const trustline = intent.operations.find(operation => operation.type === 'change-trust');
@@ -147,6 +208,7 @@ export function createDappTransactionSigner(dependencies: {
         status: 'ready',
         intent: {
           ...intent,
+          operations,
           ...(memoCheck ? { memoCheck } : {}),
           ...(reviewedOffer ? { reviewedOffer } : {}),
         },

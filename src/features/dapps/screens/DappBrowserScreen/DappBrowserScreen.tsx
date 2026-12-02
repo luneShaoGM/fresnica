@@ -22,7 +22,10 @@ import type {
   DappAuthorizationIntent,
   DappAuthorizationSigner,
 } from '../../../../capabilities/dapp-interaction/dappAuthorizationSigner';
-import { dappTransactionReviewExpiryMs, type DappTransactionIntent } from '../../../../capabilities/dapp-interaction/dappTransactionIntent';
+import {
+  dappTransactionReviewExpiryMs,
+  type DappTransactionIntent,
+} from '../../../../capabilities/dapp-interaction/dappTransactionIntent';
 import type { DappMessageSigner } from '../../../../capabilities/dapp-interaction/dappMessageSigner';
 import type { DappTransactionSigner } from '../../../../capabilities/dapp-interaction/dappTransactionSigner';
 import {
@@ -859,6 +862,9 @@ export function DappBrowserScreen({
         reviewedHash: request.intent.hash,
         reviewedMemoCheck: request.acknowledgedMemoCheck,
         reviewedOffer: request.intent.reviewedOffer,
+        reviewedClaim: request.intent.operations.find(op => op.type === 'claim-balance'),
+        reviewedClaimableReserveXlm: request.intent.operations.find(op => op.type === 'create-claimable-balance')
+          ?.reserveXlm,
         isCurrent,
         appPassphrase,
       });

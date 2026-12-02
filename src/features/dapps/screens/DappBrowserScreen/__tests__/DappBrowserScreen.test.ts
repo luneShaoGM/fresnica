@@ -1959,6 +1959,96 @@ describe('Classic dApp transaction review', () => {
     expect(find(acknowledged, leaves('passphrase.review.continue'))?.props.disabled).toBe(false);
   });
 
+  it('displays both full reserve identities and blocks approval if a pool review is incomplete', () => {
+    const op = {
+      type: 'pool-deposit' as const,
+      poolId: '1234',
+      maxA: '3.0000000',
+      maxB: '6.0000000',
+      minPrice: '1/2',
+      maxPrice: '2/3',
+    };
+    const onConfirm = jest.fn();
+    const props = {
+      origin: 'https://demo.example.org',
+      network: 'Mainnet',
+      visible: true,
+      passphraseRequired: false,
+      failed: false,
+      onConfirm,
+      onReject: jest.fn(),
+      intent: { hash: 'abc', source: 'GSOURCE', sequence: '7', fee: '100', memo: null, operations: [op] },
+    };
+    const incomplete = DappSignSheet(props);
+    const continueButton = (tree: React.ReactNode) =>
+      find(tree, node => node.props.label === 'passphrase.review.continue');
+    expect(continueButton(incomplete)?.props.disabled).toBe(true);
+    continueButton(incomplete)?.props.onPress?.();
+    expect(onConfirm).not.toHaveBeenCalled();
+    si = 0;
+    ri = 0;
+    const complete = DappSignSheet({
+      ...props,
+      intent: {
+        ...props.intent,
+        operations: [{ ...op, assets: [{ code: 'XLM' }, { code: 'USD', issuer: 'FULL-ISSUER' }] }],
+      },
+    });
+    expect(
+      find(
+        complete,
+        node => Array.isArray(node.props.children) && node.props.children.includes(': 6.0000000 USD · FULL-ISSUER'),
+      ),
+    ).toBeDefined();
+    expect(find(complete, node => node.props.children === 'dapps.sign.poolDepositWarning')).toBeDefined();
+    expect(continueButton(complete)?.props.disabled).toBe(false);
+  });
+
+  it('discloses the 10-claimant reserve and its release before requesting the passphrase', () => {
+    const onConfirm = jest.fn();
+    const op = {
+      type: 'create-claimable-balance' as const,
+      amount: '0.0000001',
+      asset: { code: 'XLM' },
+      claimants: Array.from({ length: 10 }, (_, i) => `GCLAIMANT${i}`),
+    };
+    const intent = { hash: 'abc', source: 'GSOURCE', sequence: '7', fee: '100', memo: null, operations: [op] };
+    const props = {
+      origin: 'https://demo.example.org',
+      network: 'Mainnet',
+      visible: true,
+      passphraseRequired: true,
+      failed: false,
+      onConfirm,
+      onReject: jest.fn(),
+    };
+    const missing = DappSignSheet({ ...props, intent });
+    const proceed = (tree: React.ReactNode) => find(tree, node => node.props.label === 'passphrase.review.continue');
+    expect(proceed(missing)?.props.disabled).toBe(true);
+    proceed(missing)?.props.onPress?.();
+    expect(onConfirm).not.toHaveBeenCalled();
+    si = 0;
+    ri = 0;
+    const reviewedIntent = { ...intent, operations: [{ ...op, reserveXlm: '5.0000000' }] };
+    const reviewed = DappSignSheet({ ...props, intent: reviewedIntent });
+    const row = (label: string, value: string | null) =>
+      find(reviewed, node => {
+        const children = node.props.children;
+        return Array.isArray(children) && children[0] === label && children[1] === value;
+      });
+    expect(row('dapps.sign.amount', ': 0.0000001 XLM')).toBeDefined();
+    expect(row('dapps.sign.claimableReserve', ': 5.0000000 XLM')).toBeDefined();
+    expect(row('dapps.sign.claimableReserveRelease', null)).toBeDefined();
+    for (const claimant of op.claimants) expect(row('dapps.sign.claimant', `: ${claimant}`)).toBeDefined();
+    expect(find(reviewed, node => node.type === PassphrasePrompt)).toBeUndefined();
+    expect(proceed(reviewed)?.props.disabled).toBe(false);
+    proceed(reviewed)?.props.onPress?.();
+    si = 0;
+    ri = 0;
+    expect(find(DappSignSheet({ ...props, intent: reviewedIntent }), node => node.type === PassphrasePrompt)).toBeDefined();
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
   it.each([true, false])('warns before signing and blocks only known missing Memo (%s)', known => {
     const tree = DappSignSheet({
       intent: {
