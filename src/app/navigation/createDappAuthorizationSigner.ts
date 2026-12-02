@@ -2,7 +2,10 @@ import type { AccountSignerRepository } from '../../capabilities/account/Account
 import type { DappAuthorizationSigner } from '../../capabilities/dapp-interaction/dappAuthorizationSigner';
 import { NETWORKS, type NetworkId } from '../../capabilities/network/networkPreferences';
 import type { FresnicaSdkPort } from '../../capabilities/ports/FresnicaSdkPort';
-import { extractDappAuthorizationSignature } from '../../platform/stellar/dappAuthorizationXdr';
+import {
+  extractDappAuthorizationSignature,
+  isLegacyDappAuthorizationPreimage,
+} from '../../platform/stellar/dappAuthorizationXdr';
 import { createDappAuthorizationLedgerReader } from '../../platform/stellar/readDappAuthorizationLedger';
 import { readReviewableDappAuthorization } from '../../platform/stellar/readReviewableDappAuthorization';
 
@@ -49,7 +52,16 @@ export function createDappAuthorizationSigner(
   return {
     async inspect(input) {
       try {
-        return (await getReview(input))?.intent;
+        const review = await getReview(input);
+        if (review) return review.intent;
+        if (
+          networkFor(input) &&
+          signerFor(input) &&
+          isLegacyDappAuthorizationPreimage(input.preimage, input.accountAddress, input.networkPassphrase)
+        ) {
+          return { status: 'address-v2-required' };
+        }
+        return undefined;
       } catch {
         return undefined;
       }

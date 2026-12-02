@@ -131,6 +131,32 @@ it.each(['stage', 'identity', 'verify', 'cancel', 'concurrent', 'cleanup', 'comm
     expect(repository.listSigners().map(s => s.envelopeJson)).toEqual(before.map(s => s.envelopeJson));
   },
 );
+it('keeps both original signers and the old password path after the second native reprotect fails', async () => {
+  const { deps, repository, sdk } = setup();
+  const enrolled = new Set(['Ga', 'Gb']);
+  sdk.reprotect
+    .mockImplementationOnce(async ({ expectedSignerPublicKey }) => {
+      // Model the new adapter's pre-return revocation without an actual native enrollment.
+      enrolled.delete(expectedSignerPublicKey);
+      return { signerPublicKey: expectedSignerPublicKey, envelopeJson: 'staged-a' };
+    })
+    .mockRejectedValueOnce(new Error('second-native-stage-failed'));
+  const commit = jest.spyOn(repository, 'replaceProtection');
+  await expect(changeWalletPassphrase(deps, rotation())).rejects.toThrow('second-native-stage-failed');
+  expect(commit).not.toHaveBeenCalled();
+  expect(repository.listSigners().map(signer => signer.envelopeJson)).toEqual(['old-a', 'old-b']);
+  expect([...enrolled]).toEqual(['Gb']);
+  expect(sdk.removeSystemAuthDomain).not.toHaveBeenCalled();
+  const appPassphrase = rotation().currentPassphrase;
+  for (const id of ['a', 'b']) {
+    await revealRecoveryMaterial(deps, { ...reveal(), accountId: id, signerId: id, passphrase: appPassphrase });
+    expect(sdk.reveal).toHaveBeenLastCalledWith({
+      envelopeJson: 'old-' + id,
+      expectedSignerPublicKey: 'G' + id,
+      freshAppPassphrase: appPassphrase,
+    });
+  }
+});
 it('blocks pending submissions/backups, mismatch, weak and unchanged new passwords before any SDK write', async () => {
   for (const mode of ['submission', 'backup', 'confirmation', 'weak', 'same']) {
     const { deps, repository, sdk } = setup();

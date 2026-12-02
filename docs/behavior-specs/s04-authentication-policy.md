@@ -33,6 +33,13 @@ No new credential, stored setting, SDK call, native bridge or donor code.
   XLM transfer with no subcalls. Broadening it requires verified effects shown
   by default, an expandable full tree, original preimage/account/network/exact
   entry binding and fail-closed checks, independent of UI compaction.
+  Canonical legacy requests for the selected network receive an AddressV2
+  regeneration hint in the originating dApp's error response, before Review or
+  password entry. The existing error code and reject decision are preserved.
+- Mocked two-signer rotation coverage models the first enrollment being revoked
+  before the second staging call fails: neither stored envelope is replaced, the
+  old passphrase flow still uses both originals, and existing enrollment may
+  require recovery. This asserts Mobile behavior, not native re-enrollment.
 - Native acceptance remains separate: cold, manual and background lock; disabled
   or unavailable biometrics; cancel, system retry/lockout and password fallback;
   loss of foreground; VoiceOver/TalkBack. No change to signing or release maturity.

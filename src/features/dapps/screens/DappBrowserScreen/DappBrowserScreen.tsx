@@ -589,9 +589,12 @@ export function DappBrowserScreen({
             if (transactionExpired(target)) expireTransaction(target);
             return;
           }
-          if (!intent) {
+          if (!intent || 'status' in intent) {
             transactionTarget.current = undefined;
-            const failed = current.session.finishSign({ status: 'failed', error: 'invalid-authorization' });
+            const failed = current.session.finishSign({
+              status: 'failed',
+              error: intent?.status === 'address-v2-required' ? 'authorization-address-v2-required' : 'invalid-authorization',
+            });
             if (failed) reply(failed, target);
             return;
           }

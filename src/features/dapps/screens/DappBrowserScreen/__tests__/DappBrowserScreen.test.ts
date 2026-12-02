@@ -2523,6 +2523,27 @@ describe('AddressV2 authorization in the embedded browser', () => {
     expect(t.sheet()).toBeUndefined();
   });
 
+  it('tells the originating website to regenerate a legacy request before showing any signing prompt', async () => {
+    const t = setup();
+    t.connect();
+    t.inspect.mockResolvedValueOnce({ status: 'address-v2-required' });
+    t.send(6, replyId);
+    await settle();
+    expect(t.sheet()).toBeUndefined();
+    expect(t.sign).not.toHaveBeenCalled();
+    expect(replies).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        messagedId: 6,
+        error: 'invalid-authorization',
+        apiError: expect.objectContaining({ message: expect.stringContaining('Regenerate') }),
+      }),
+      { replyId },
+    );
+    t.send(7, replyId);
+    await settle();
+    expect(t.sheet()?.props).toMatchObject({ authorizationIntent: intent });
+  });
+
   it.each(['back', 'forward', 'reload'] as const)(
     'blocks old-document authorization from toolbar %s until native navigation confirms a document',
     async action => {
