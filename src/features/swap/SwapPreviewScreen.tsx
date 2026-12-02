@@ -8,6 +8,8 @@ import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 
 
 import { AccountIdentityCard, Screen } from '@ui/components';
 import { NativeButton } from '@ui/components/NativeButton';
+import { compactReviewValue, ReviewDetails, ReviewPublicValue, reviewNetworkLabel } from '@ui/components/ReviewDetails/ReviewDetails';
+import { ReviewAssetSummary } from '../assets/ReviewAssetSummary';
 import { useThemedStyles } from '../../ui/theme';
 import { useLocalization } from '../../locale';
 import type { AccountRecord } from '../../capabilities/account/types';
@@ -686,12 +688,14 @@ export function SwapPreviewScreen({
     <Screen scrollable={false} contentInset="none">
       {renderSwapHeader(t, close, submitting)}
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-        <AccountIdentityCard
-          avatar={<AccountAvatar address={account.address} active={active} />}
-          address={account.address}
-          name={account.label}
-          label={t('swap.preview.account')}
-        />
+        {view.kind !== 'review' ? (
+          <AccountIdentityCard
+            avatar={<AccountAvatar address={account.address} active={active} />}
+            address={account.address}
+            name={account.label}
+            label={t('swap.preview.account')}
+          />
+        ) : null}
 
         {loading ? <ActivityIndicator accessibilityLabel={t('swap.preview.loading')} /> : null}
         {!loading && assets.length < 2 ? (
@@ -921,14 +925,31 @@ export function SwapPreviewScreen({
         {view.kind === 'review' ? (
           <>
             <Text style={styles.heading}>{t('swap.preview.exactReview')}</Text>
+            <ReviewAssetSummary
+              label={t('swap.preview.sourceAmount')}
+              asset={view.review.sourceAsset}
+              amount={view.review.quotedSourceAmount}
+              active={active && foreground && !submitting}
+              forceFullIssuer={assetLabelsCollide(view.review.sourceAsset, view.review.destinationAsset)}
+            />
+            <ReviewAssetSummary
+              label={t('swap.preview.destinationAmount')}
+              asset={view.review.destinationAsset}
+              amount={view.review.quotedDestinationAmount}
+              active={active && foreground && !submitting}
+              forceFullIssuer={assetLabelsCollide(view.review.sourceAsset, view.review.destinationAsset)}
+            />
             <ReviewLine label={t('swap.preview.mode')} value={t('swap.preview.' + view.review.mode)} />
-            <ReviewLine label={t('swap.preview.source')} value={assetLabel(view.review.sourceAsset)} />
-            <ReviewLine label={t('swap.preview.destination')} value={assetLabel(view.review.destinationAsset)} />
-            <ReviewLine label={t('swap.preview.from')} value={view.review.source} />
-            <ReviewLine label={t('swap.preview.to')} value={view.review.destination} />
-            <ReviewLine label={t('swap.preview.sourceAmount')} value={view.review.quotedSourceAmount} />
-            <ReviewLine label={t('swap.preview.destinationAmount')} value={view.review.quotedDestinationAmount} />
-            <ReviewLine label={t('swap.preview.path')} value={fullPath(view.review.path)} />
+            {view.review.source === view.review.destination ? (
+              <ReviewLine label={t('review.fromTo')} value={view.review.source} publicIdentity />
+            ) : (
+              <>
+                <ReviewLine label={t('swap.preview.from')} value={view.review.source} publicIdentity forceFull={compactReviewValue(view.review.source) === compactReviewValue(view.review.destination)} />
+                <ReviewLine label={t('swap.preview.to')} value={view.review.destination} publicIdentity forceFull={compactReviewValue(view.review.source) === compactReviewValue(view.review.destination)} />
+              </>
+            )}
+            <ReviewLine label={t('review.network')} value={reviewNetworkLabel(view.review.networkId)} />
+            {view.review.memo ? <ReviewLine label={t('send.review.memo')} value={t('send.memo.type.' + view.review.memo.type) + ' · ' + view.review.memo.value} /> : null}
             <ReviewLine
               label={t(view.review.mode === 'strict_send' ? 'swap.preview.minReceive' : 'swap.preview.maxSend')}
               value={view.review.mode === 'strict_send' ? view.review.destinationMinimum : view.review.sourceMaximum}
@@ -939,9 +960,10 @@ export function SwapPreviewScreen({
               label={t('swap.preview.expires')}
               value={new Date(view.review.expiresAtUnixSeconds * 1000).toLocaleString()}
             />
-            <View style={styles.notice}>
-              {unresolved ? <Text style={styles.error}>{t('swap.error.pending')}</Text> : null}
-            </View>
+            <ReviewDetails>
+              <ReviewLine label={t('swap.preview.path')} value={fullPath(view.review.path)} publicIdentity />
+            </ReviewDetails>
+            {unresolved ? <View style={styles.notice}><Text style={styles.error}>{t('swap.error.pending')}</Text></View> : null}
           </>
         ) : null}
         {historyPanel}
@@ -1036,14 +1058,20 @@ export function SwapPreviewScreen({
   );
 }
 
-function ReviewLine({ label, value }: Readonly<{ label: string; value: string }>) {
+function assetLabelsCollide(a: StellarPaymentAsset, b: StellarPaymentAsset): boolean {
+  const first = assetLabel(a);
+  const second = assetLabel(b);
+  return first !== second && compactReviewValue(first) === compactReviewValue(second);
+}
+
+function ReviewLine({ label, value, publicIdentity = false, forceFull = false }: Readonly<{ label: string; value: string; publicIdentity?: boolean; forceFull?: boolean }>) {
   const styles = useThemedStyles(createSwapPreviewStyles);
   return (
     <View style={styles.row}>
       <Text style={[styles.label, styles.rowLabel]}>{label}</Text>
-      <Text selectable style={styles.rowValue}>
-        {value}
-      </Text>
+      {publicIdentity ? <ReviewPublicValue value={value} style={styles.rowValue} inRow forceFull={forceFull} /> : (
+        <Text selectable style={styles.rowValue}>{value}</Text>
+      )}
     </View>
   );
 }

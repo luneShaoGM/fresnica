@@ -6,11 +6,13 @@ import { useThemedStyles } from '@ui/theme';
 
 import {
   isDappOfferIntent,
+  type DappPathAsset,
   type DappTransactionIntent,
 } from '../../../../capabilities/dapp-interaction/dappTransactionIntent';
 import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { NativeButton } from '@ui/components/NativeButton';
+import { compactReviewValue, ReviewDetails, ReviewPublicValue } from '@ui/components/ReviewDetails/ReviewDetails';
 import { useLocalization } from '../../../../locale';
 import { createConnectSheetStyles } from './connectStyles';
 
@@ -39,6 +41,27 @@ type Props = Readonly<{
     | Readonly<{ intent?: never; message: string; address: string; authorizationIntent?: never }>
     | Readonly<{ intent?: never; message?: never; authorizationIntent: DappAuthorizationIntent }>
   );
+
+function collidingTransactionAddresses(intent: DappTransactionIntent | undefined): ReadonlySet<string> {
+  const firstBySummary = new Map<string, string>();
+  const collisions = new Set<string>();
+  if (!intent) return collisions;
+  const addresses = [intent.source];
+  for (const operation of intent.operations) {
+    if ('destination' in operation) addresses.push(operation.destination);
+  }
+  for (const address of addresses) {
+    const summary = compactReviewValue(address);
+    const previous = firstBySummary.get(summary);
+    if (previous === undefined) {
+      firstBySummary.set(summary, address);
+    } else if (previous !== address) {
+      collisions.add(previous);
+      collisions.add(address);
+    }
+  }
+  return collisions;
+}
 
 export function DappSignSheet(props: Props) {
   const {
@@ -71,6 +94,7 @@ export function DappSignSheet(props: Props) {
       (operation.type === 'claim-balance' && !operation.credit) ||
       (operation.type === 'create-claimable-balance' && !operation.reserveXlm),
   );
+  const fullAddresses = collidingTransactionAddresses(intent);
   const memoCheck = intent?.memoCheck;
   const memoRequired = Boolean(memoCheck?.required.length);
   const needsMemoAcknowledgement =
@@ -145,7 +169,7 @@ export function DappSignSheet(props: Props) {
       visible={visible}
     >
       <ScrollView
-        key={prompt ? 'passphrase' : 'review'}
+        key={prompt ? 'passphrase' : 'review:' + reviewRevision}
         style={styles.scroll}
         contentContainerStyle={styles.sheet}
         keyboardShouldPersistTaps="handled"
@@ -196,18 +220,28 @@ export function DappSignSheet(props: Props) {
                     ['dapps.signAuth.function', authorizationIntent.functionName],
                     ['dapps.sign.destination', authorizationIntent.destination],
                     ['dapps.sign.amount', authorizationIntent.amount + ' ' + authorizationIntent.assetCode],
-                    ['dapps.signAuth.nonce', authorizationIntent.nonce],
                     ['dapps.signAuth.expires', String(authorizationIntent.expiresAtLedger)],
-                    ['dapps.sign.hash', authorizationIntent.preimageHash],
                   ] as const
                 ).map(([label, value]) => (
                   <View key={label} style={styles.card}>
                     <Text style={styles.cardLabel}>{t(label)}</Text>
-                    <Text selectable style={styles.cardValue}>
-                      {value}
-                    </Text>
+                    {['dapps.sign.source', 'dapps.sign.contract', 'dapps.sign.destination'].includes(label) ? (
+                      <ReviewPublicValue value={value} style={styles.cardValue} inRow />
+                    ) : (
+                      <Text selectable style={styles.cardValue}>{value}</Text>
+                    )}
                   </View>
                 ))}
+                <ReviewDetails>
+                  <View style={styles.card}>
+                    <Text style={styles.cardLabel}>{t('dapps.signAuth.nonce')}</Text>
+                    <Text selectable style={styles.cardValue}>{authorizationIntent.nonce}</Text>
+                  </View>
+                  <View style={styles.card}>
+                    <Text style={styles.cardLabel}>{t('dapps.sign.hash')}</Text>
+                    <ReviewPublicValue value={authorizationIntent.preimageHash} style={styles.cardValue} inRow />
+                  </View>
+                </ReviewDetails>
               </>
             ) : intent ? (
               <>
@@ -220,29 +254,23 @@ export function DappSignSheet(props: Props) {
                 </View>
                 <View style={styles.card}>
                   <Text style={styles.cardLabel}>{t('dapps.sign.source')}</Text>
-                  <Text selectable style={styles.cardValue}>
-                    {intent.source}
-                  </Text>
-                </View>
-                <View style={styles.card}>
-                  <Text style={styles.cardLabel}>{t('dapps.sign.sequence')}</Text>
-                  <Text selectable style={styles.cardValue}>
-                    {intent.sequence}
-                  </Text>
+                  <ReviewPublicValue
+                    value={intent.source}
+                    style={styles.cardValue}
+                    inRow
+                    forceFull={fullAddresses.has(intent.source)}
+                  />
                 </View>
                 <View style={styles.card}>
                   <Text style={styles.cardLabel}>{t('dapps.sign.fee')}</Text>
                   <Text style={styles.cardValue}>{intent.fee} stroops</Text>
                 </View>
-                <View style={styles.card}>
-                  <Text style={styles.cardLabel}>
-                    {t('dapps.sign.memo')}
-                    {intent.memo === null ? '' : ' · ' + t(`send.memo.type.${intent.memoType ?? 'text'}`)}
-                  </Text>
-                  <Text selectable style={styles.cardValue}>
-                    {intent.memo ?? t('dapps.sign.none')}
-                  </Text>
-                </View>
+                {intent.memo !== null ? (
+                  <View style={styles.card}>
+                    <Text style={styles.cardLabel}>{t('dapps.sign.memo') + ' · ' + t('send.memo.type.' + (intent.memoType ?? 'text'))}</Text>
+                    <Text selectable style={styles.cardValue}>{intent.memo}</Text>
+                  </View>
+                ) : null}
                 {intent.timeBounds ? (
                   <View style={styles.card}>
                     <Text style={styles.cardLabel}>{t('dapps.sign.timeBounds')}</Text>
@@ -251,18 +279,18 @@ export function DappSignSheet(props: Props) {
                     </Text>
                   </View>
                 ) : null}
-                <View style={styles.card}>
-                  <Text style={styles.cardLabel}>{t('dapps.sign.hash')}</Text>
-                  <Text selectable style={styles.cardValue}>
-                    {intent.hash}
-                  </Text>
-                </View>
                 {intent.operations.map((operation, index) => {
                   if (isDappOfferIntent(operation)) {
                     const buy = operation.side === 'buy';
                     const unit = buy ? operation.buying : operation.selling;
                     const quote = buy ? operation.selling : operation.buying;
                     const old = intent.reviewedOffer;
+                    const sellingName = assetName(operation.selling);
+                    const buyingName = assetName(operation.buying);
+                    const pairCollides = sellingName !== buyingName &&
+                      compactReviewValue(sellingName) === compactReviewValue(buyingName);
+                    const quantityAsset = (asset: DappPathAsset) =>
+                      operation.selling.code === operation.buying.code ? assetName(asset) : asset.code;
                     const cancelling = operation.type === 'cancel-offer';
                     const heading = cancelling
                       ? 'dapps.sign.offerCancel'
@@ -283,27 +311,19 @@ export function DappSignSheet(props: Props) {
                             {t('dapps.sign.offerId')}: {operation.offerId}
                           </Text>
                         ) : null}
-                        <Text selectable style={styles.cardValue}>
-                          {t('dapps.sign.offerSelling')}: {assetName(operation.selling)}
-                        </Text>
-                        <Text selectable style={styles.cardValue}>
-                          {t('dapps.sign.offerBuying')}: {assetName(operation.buying)}
-                        </Text>
+                        <ReviewPublicValue value={t('dapps.sign.offerSelling') + ': ' + assetName(operation.selling)} style={styles.cardValue} forceFull={pairCollides} />
+                        <ReviewPublicValue value={t('dapps.sign.offerBuying') + ': ' + assetName(operation.buying)} style={styles.cardValue} forceFull={pairCollides} />
                         {old ? (
-                          <Text selectable style={styles.cardValue}>
-                            {t('dapps.sign.offerCurrent')}: {old.amount} {assetName(operation.selling)} · {old.price.n}/
-                            {old.price.d} {assetName(operation.buying)} / {assetName(operation.selling)}
-                          </Text>
+                          <ReviewPublicValue
+                            value={t('dapps.sign.offerCurrent') + ': ' + old.amount + ' ' + quantityAsset(operation.selling) + ' · ' + old.price.n + '/' + old.price.d + ' ' + quantityAsset(operation.buying) + ' / ' + quantityAsset(operation.selling)}
+                            style={styles.cardValue}
+                            forceFull={pairCollides}
+                          />
                         ) : null}
                         {!cancelling ? (
                           <>
-                            <Text selectable style={styles.cardValue}>
-                              {t('dapps.sign.amount')}: {operation.amount} {assetName(unit)}
-                            </Text>
-                            <Text selectable style={styles.cardValue}>
-                              {t('dapps.sign.offerPrice')}: {operation.price.n}/{operation.price.d} {assetName(quote)} /{' '}
-                              {assetName(unit)}
-                            </Text>
+                            <ReviewPublicValue value={t('dapps.sign.amount') + ': ' + operation.amount + ' ' + quantityAsset(unit)} style={styles.cardValue} forceFull={pairCollides} />
+                            <ReviewPublicValue value={t('dapps.sign.offerPrice') + ': ' + operation.price.n + '/' + operation.price.d + ' ' + quantityAsset(quote) + ' / ' + quantityAsset(unit)} style={styles.cardValue} forceFull={pairCollides} />
                           </>
                         ) : null}
                       </View>
@@ -316,23 +336,14 @@ export function DappSignSheet(props: Props) {
                         <Text style={styles.title}>
                           {t('dapps.sign.pathPayment')} {index + 1}
                         </Text>
-                        <Text selectable style={styles.cardValue}>
-                          {t('dapps.sign.destination')}: {operation.destination}
-                        </Text>
-                        <Text selectable style={styles.cardValue}>
-                          {t(strictSend ? 'dapps.sign.exactSend' : 'dapps.sign.maximumSend')}: {operation.sendAmount}{' '}
-                          {assetName(operation.sendAsset)}
-                        </Text>
-                        <Text selectable style={styles.cardValue}>
-                          {t(strictSend ? 'dapps.sign.minimumReceive' : 'dapps.sign.exactReceive')}:{' '}
-                          {operation.destinationAmount} {assetName(operation.destinationAsset)}
-                        </Text>
-                        <Text selectable style={styles.cardValue}>
-                          {t('dapps.sign.intermediateAssets')}:{' '}
-                          {operation.path.length === 0
-                            ? t('dapps.sign.none')
-                            : operation.path.map(assetName).join(' → ')}
-                        </Text>
+                        <ReviewPublicValue
+                          value={t('dapps.sign.destination') + ': ' + operation.destination}
+                          style={styles.cardValue}
+                          forceFull={fullAddresses.has(operation.destination)}
+                        />
+                        <ReviewPublicValue value={t(strictSend ? 'dapps.sign.exactSend' : 'dapps.sign.maximumSend') + ': ' + operation.sendAmount + ' ' + assetName(operation.sendAsset)} style={styles.cardValue} forceFull={assetName(operation.sendAsset) !== assetName(operation.destinationAsset) && compactReviewValue(assetName(operation.sendAsset)) === compactReviewValue(assetName(operation.destinationAsset))} />
+                        <ReviewPublicValue value={t(strictSend ? 'dapps.sign.minimumReceive' : 'dapps.sign.exactReceive') + ': ' + operation.destinationAmount + ' ' + assetName(operation.destinationAsset)} style={styles.cardValue} forceFull={assetName(operation.sendAsset) !== assetName(operation.destinationAsset) && compactReviewValue(assetName(operation.sendAsset)) === compactReviewValue(assetName(operation.destinationAsset))} />
+                        <ReviewPublicValue value={t('dapps.sign.intermediateAssets') + ': ' + (operation.path.length === 0 ? t('dapps.sign.none') : operation.path.map(assetName).join(' → '))} style={styles.cardValue} />
                       </View>
                     );
                   }
@@ -373,9 +384,7 @@ export function DappSignSheet(props: Props) {
                         {index + 1}
                       </Text>
                       {'contract' in operation ? (
-                        <Text selectable style={styles.cardValue}>
-                          {t('dapps.sign.contract')}: {operation.contract}
-                        </Text>
+                        <ReviewPublicValue value={t('dapps.sign.contract') + ': ' + operation.contract} style={styles.cardValue} />
                       ) : null}
                       {'limit' in operation ? (
                         <>
@@ -388,9 +397,11 @@ export function DappSignSheet(props: Props) {
                         </>
                       ) : (
                         <>
-                          <Text selectable style={styles.cardValue}>
-                            {t('dapps.sign.destination')}: {operation.destination}
-                          </Text>
+                          <ReviewPublicValue
+                          value={t('dapps.sign.destination') + ': ' + operation.destination}
+                          style={styles.cardValue}
+                          forceFull={fullAddresses.has(operation.destination)}
+                        />
                           <Text selectable style={styles.cardValue}>
                             {t('dapps.sign.amount')}: {operation.amount}
                           </Text>
@@ -400,20 +411,32 @@ export function DappSignSheet(props: Props) {
                         {t('dapps.sign.asset')}: {operation.assetCode}
                       </Text>
                       {operation.assetIssuer ? (
-                        <Text selectable style={styles.cardValue}>
-                          {t('dapps.sign.issuer')}: {operation.assetIssuer}
-                        </Text>
+                        <ReviewPublicValue value={t('dapps.sign.issuer') + ': ' + operation.assetIssuer} style={styles.cardValue} />
                       ) : null}
                     </View>
                   );
                 })}
+                <ReviewDetails>
+                  <View style={styles.card}>
+                    <Text style={styles.cardLabel}>{t('dapps.sign.sequence')}</Text>
+                    <Text selectable style={styles.cardValue}>{intent.sequence}</Text>
+                  </View>
+                  <View style={styles.card}>
+                    <Text style={styles.cardLabel}>{t('dapps.sign.hash')}</Text>
+                    <ReviewPublicValue value={intent.hash} style={styles.cardValue} inRow />
+                  </View>
+                  {intent.memo === null ? (
+                    <View style={styles.card}>
+                      <Text style={styles.cardLabel}>{t('dapps.sign.memo')}</Text>
+                      <Text style={styles.cardValue}>{t('dapps.sign.none')}</Text>
+                    </View>
+                  ) : null}
+                </ReviewDetails>
               </>
             ) : (
               <>
                 <Text style={styles.message}>{t('dapps.signMessage.notice')}</Text>
-                <Text selectable style={styles.cardValue}>
-                  {'address' in props ? props.address : undefined}
-                </Text>
+                {'address' in props ? <ReviewPublicValue value={props.address} style={styles.cardValue} /> : null}
                 <Text selectable style={styles.cardValue}>
                   {props.network}
                 </Text>

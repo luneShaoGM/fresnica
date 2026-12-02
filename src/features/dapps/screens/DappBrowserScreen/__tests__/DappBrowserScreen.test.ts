@@ -1,3 +1,4 @@
+import { compactReviewValue, ReviewPublicValue } from '@ui/components/ReviewDetails/ReviewDetails';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { AccountPickerSheet } from '@features/accounts/AccountPickerSheet';
 import type { DappAuthorizationSigner } from '@capabilities/dapp-interaction/dappAuthorizationSigner';
@@ -2004,6 +2005,39 @@ describe('Classic dApp transaction review', () => {
     expect(continueButton(complete)?.props.disabled).toBe(false);
   });
 
+  it('shows different recipients with the same abbreviation in full across a payment batch', () => {
+    const first = 'GABCDE' + 'A'.repeat(44) + 'ABCDEF';
+    const second = 'GABCDE' + 'B'.repeat(44) + 'ABCDEF';
+    const third = 'GBCDEF' + 'C'.repeat(44) + 'CDEFAB';
+    expect(compactReviewValue(first)).toBe(compactReviewValue(second));
+    const source = 'GSOURCE';
+    const reviewed = DappSignSheet({
+      intent: {
+        hash: 'abc', source, sequence: '7', fee: '200', memo: null,
+        operations: [first, second, first, third, third].map(destination => ({
+          type: 'payment' as const, source, destination, amount: '1.0000000', assetCode: 'XLM',
+        })),
+      },
+      origin: 'https://demo.example.org',
+      network: 'Mainnet',
+      visible: true,
+      passphraseRequired: true,
+      failed: false,
+      onConfirm: jest.fn(),
+      onReject: jest.fn(),
+    });
+    const destinationRow = (address: string, forceFull: boolean) =>
+      find(reviewed, node =>
+        node.type === ReviewPublicValue &&
+        (node.props as React.ComponentProps<typeof ReviewPublicValue>).value === 'dapps.sign.destination: ' + address &&
+        (node.props as React.ComponentProps<typeof ReviewPublicValue>).forceFull === forceFull,
+      );
+    expect(destinationRow(first, true)).toBeDefined();
+    expect(destinationRow(second, true)).toBeDefined();
+    expect(destinationRow(third, false)).toBeDefined();
+    expect(find(reviewed, node => node.type === PassphrasePrompt)).toBeUndefined();
+  });
+
   it('discloses the 10-claimant reserve and its release before requesting the passphrase', () => {
     const onConfirm = jest.fn();
     const op = {
@@ -2036,6 +2070,8 @@ describe('Classic dApp transaction review', () => {
         const children = node.props.children;
         return Array.isArray(children) && children[0] === label && children[1] === value;
       });
+    expect(find(reviewed, node => Array.isArray(node.props.children) &&
+      node.props.children[0] === '100' && node.props.children[1] === ' stroops')).toBeDefined();
     expect(row('dapps.sign.amount', ': 0.0000001 XLM')).toBeDefined();
     expect(row('dapps.sign.claimableReserve', ': 5.0000000 XLM')).toBeDefined();
     expect(row('dapps.sign.claimableReserveRelease', null)).toBeDefined();
@@ -2090,14 +2126,14 @@ describe('Classic dApp transaction review', () => {
         operations: [
           {
             type,
-            destination: 'GDEST',
+            destination: 'G' + 'D'.repeat(55),
             sendAsset: { code: 'XLM' },
-            destinationAsset: { code: 'USD', issuer: 'GDESTISSUER' },
+            destinationAsset: { code: 'USD', issuer: 'G' + 'E'.repeat(55) },
             sendAmount: '3.0000000',
             destinationAmount: '2.0000000',
             path: [
-              { code: 'USD', issuer: 'GROUTEISSUER' },
-              { code: 'EUR', issuer: 'GOTHERISSUER' },
+              { code: 'USD', issuer: 'G' + 'F'.repeat(55) },
+              { code: 'EUR', issuer: 'G' + 'H'.repeat(55) },
             ],
           },
         ],
@@ -2112,13 +2148,14 @@ describe('Classic dApp transaction review', () => {
     });
     const displayed = (parts: string[]) =>
       find(tree, node => {
-        const text = React.Children.toArray(node.props.children).join('');
-        return node.props.selectable === true && parts.every(part => text.includes(part));
+        if (node.type !== ReviewPublicValue) return false;
+        const { value } = node.props as React.ComponentProps<typeof ReviewPublicValue>;
+        return parts.every(part => value.includes(part));
       });
-    expect(displayed(['dapps.sign.destination', 'GDEST'])).toBeDefined();
+    expect(displayed(['dapps.sign.destination', 'G' + 'D'.repeat(55)])).toBeDefined();
     expect(displayed(['dapps.sign.' + sendLabel, '3.0000000 XLM'])).toBeDefined();
-    expect(displayed(['dapps.sign.' + receiveLabel, '2.0000000 USD · GDESTISSUER'])).toBeDefined();
-    expect(displayed(['dapps.sign.intermediateAssets', 'USD · GROUTEISSUER → EUR · GOTHERISSUER'])).toBeDefined();
+    expect(displayed(['dapps.sign.' + receiveLabel, '2.0000000 USD · G' + 'E'.repeat(55)])).toBeDefined();
+    expect(displayed(['dapps.sign.intermediateAssets', 'USD · G' + 'F'.repeat(55) + ' → EUR · G' + 'H'.repeat(55)])).toBeDefined();
   });
 
   it.each([

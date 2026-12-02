@@ -10,12 +10,16 @@ import type { PaymentReview } from '../../capabilities/payment/buildPaymentRevie
 import { useLocalization } from '../../locale';
 import { useThemedStyles } from '../../ui/theme';
 import { NativeButton } from '@ui/components/NativeButton';
+import { ReviewDetails, ReviewPublicValue, reviewNetworkLabel } from '@ui/components/ReviewDetails/ReviewDetails';
+import { formatPublicAddress } from '@ui/formatPublicAddress';
+import { ReviewAssetSummary } from '../assets/ReviewAssetSummary';
 import { createSendReviewStyles } from './styles';
 
 type Props = Readonly<{
   active?: boolean;
   onCancelAuthorization?: () => void;
   recipientCard?: React.ReactNode;
+  sourceCard?: React.ReactNode;
   review: PaymentReview;
   submitting: boolean;
   passphraseRequired: boolean;
@@ -32,6 +36,7 @@ export function SendReviewScreen({
   active = true,
   onCancelAuthorization,
   recipientCard,
+  sourceCard,
   submitting,
   passphraseRequired,
   passphraseInput,
@@ -48,7 +53,9 @@ export function SendReviewScreen({
     review.memo === undefined
       ? t('send.memo.type.none')
       : `${t(`send.memo.type.${review.memo.type}`)} · ${review.memo.value}`;
-  const assetLabel = review.asset.kind === 'native' ? 'XLM' : `${review.asset.code}:${review.asset.issuer}`;
+  const operationLabel = t(review.operation === 'create-account' ? 'send.review.createAccount' : 'send.review.payment');
+  const ambiguousParticipants = review.source !== review.destination &&
+    formatPublicAddress(review.source) === formatPublicAddress(review.destination);
 
   return (
     <Screen scrollable={false} contentInset="none">
@@ -60,26 +67,30 @@ export function SendReviewScreen({
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.summaryHero}>
-          <Text style={styles.summaryEyebrow}>{review.operation === 'create-account' ? t('send.review.createAccount') : t('nav.send')}</Text>
-          <Text style={styles.summaryAmount}>{review.amount}</Text>
-          <Text style={styles.summaryAsset}>{assetLabel}</Text>
+          <ReviewAssetSummary label={operationLabel} amount={review.amount} asset={review.asset} active={active && !submitting} />
         </View>
 
-        {recipientCard}
+        {!ambiguousParticipants ? sourceCard : null}
+        {!ambiguousParticipants ? recipientCard : null}
         <View style={styles.rows}>
-          <ReviewRow label={t('send.review.operation')} value={review.operation === 'create-account' ? t('send.review.createAccount') : t('send.review.payment')} />
-          <ReviewRow label={t('send.review.from')} value={review.source} mono />
-          <ReviewRow label={t('send.review.to')} value={review.destination} mono />
-          <ReviewRow
-            label={t('send.review.memo')}
-            value={memoLabel}
-            mono={review.memo?.type === 'hash' || review.memo?.type === 'return'}
-          />
-          <ReviewRow label={t('send.review.fee')} value={`${review.fee} stroops`} />
+          {!sourceCard || ambiguousParticipants ? <ReviewRow label={t('send.review.from')} value={review.source} publicIdentity forceFull={ambiguousParticipants} /> : null}
+          {!recipientCard || ambiguousParticipants ? <ReviewRow label={t('send.review.to')} value={review.destination} publicIdentity forceFull={ambiguousParticipants} /> : null}
+          <ReviewRow label={t('review.network')} value={reviewNetworkLabel(review.networkId)} />
+          {review.memo ? (
+            <ReviewRow
+              label={t('send.review.memo')}
+              value={memoLabel}
+              mono={review.memo.type === 'hash' || review.memo.type === 'return'}
+            />
+          ) : null}
+          <ReviewRow label={t('send.review.fee')} value={review.fee + ' stroops'} />
           {review.expiresAtUnixSeconds === undefined ? null : (
             <ReviewRow label={t('send.review.expires')} value={new Date(review.expiresAtUnixSeconds * 1000).toLocaleString()} />
           )}
         </View>
+        {!review.memo ? (
+          <ReviewDetails><ReviewRow label={t('send.review.memo')} value={memoLabel} /></ReviewDetails>
+        ) : null}
         {error && !authorizing ? (
           <Text accessibilityLiveRegion="assertive" style={styles.error}>
             {error}
@@ -131,15 +142,17 @@ export function SendReviewScreen({
   );
 }
 
-function ReviewRow({ label, value, mono = false }: Readonly<{ label: string; value: string; mono?: boolean }>) {
+function ReviewRow({ label, value, mono = false, publicIdentity = false, forceFull = false }: Readonly<{ label: string; value: string; mono?: boolean; publicIdentity?: boolean; forceFull?: boolean }>) {
   const styles = useThemedStyles(createSendReviewStyles);
 
   return (
     <View style={styles.reviewRow}>
       <Text style={styles.label}>{label}</Text>
-      <Text selectable style={[styles.value, mono ? styles.mono : undefined]}>
-        {value}
-      </Text>
+      {publicIdentity ? (
+        <ReviewPublicValue value={value} style={styles.value} inRow forceFull={forceFull} />
+      ) : (
+        <Text selectable style={[styles.value, mono ? styles.mono : undefined]}>{value}</Text>
+      )}
     </View>
   );
 }

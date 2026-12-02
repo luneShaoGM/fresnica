@@ -1,7 +1,7 @@
-export function formatPublicAddress(value: string): string {
+export function formatPublicAddress(value: string, edge = 4): string {
   const normalized = value.trim();
-  if (normalized.length <= 8) {
+  if (normalized.length <= edge * 2) {
     return normalized;
   }
-  return `${normalized.slice(0, 4)}...${normalized.slice(-4)}`;
+  return `${normalized.slice(0, edge)}...${normalized.slice(-edge)}`;
 }

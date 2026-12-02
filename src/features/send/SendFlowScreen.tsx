@@ -387,6 +387,19 @@ export function SendFlowScreen({
           setError(undefined);
         }}
         review={flow.review}
+        sourceCard={
+          contacts ? (
+            <ParticipantCard
+              book={contacts}
+              accounts={[account]}
+              address={flow.review.source}
+              label={t('send.review.from')}
+              active={active && !submitting}
+              editable={false}
+              compact
+            />
+          ) : undefined
+        }
         recipientCard={
           contacts ? (
             <ParticipantCard
@@ -397,6 +410,7 @@ export function SendFlowScreen({
               label={t('contacts.recipient')}
               active={active && !submitting}
               editable={false}
+              compact
             />
           ) : undefined
         }
