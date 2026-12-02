@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import { Screen, Button } from '@ui/components';
 import { useThemedStyles } from '@ui/theme';
@@ -18,6 +18,8 @@ export function SessionUnlockScreen({ unlock, cancel, canUseBiometrics, unlockWi
   const field = useRef<React.ComponentRef<typeof TextInput>>(null);
   const live = useRef(true);
   const flight = useRef(false);
+  const attempted = useRef(false);
+  const passwordSelected = useRef(false);
   const [biometrics, setBiometrics] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -31,20 +33,9 @@ export function SessionUnlockScreen({ unlock, cancel, canUseBiometrics, unlockWi
       cancel();
     };
   }, [cancel]);
-  useEffect(() => {
-    let current = true;
-    void canUseBiometrics()
-      .then(available => {
-        if (!current) return;
-        setBiometrics(available);
-      })
-      .catch(() => undefined);
-    return () => {
-      current = false;
-    };
-  }, [canUseBiometrics]);
-  async function submitBiometrics() {
-    if (flight.current) return;
+  const submitBiometrics = useCallback(async () => {
+    if (!live.current || flight.current) return;
+    attempted.current = true;
     flight.current = true;
     setBusy(true);
     setFailed(false);
@@ -53,14 +44,29 @@ export function SessionUnlockScreen({ unlock, cancel, canUseBiometrics, unlockWi
     try {
       await unlockWithBiometrics(t('session.biometricReason'), t('session.usePassphrase'));
     } catch {
-      if (live.current) setFailed(true);
+      // The native App-access contract does not distinguish cancellation
+      // from failure. Stay locked and leave the password available.
     } finally {
       flight.current = false;
       if (live.current) setBusy(false);
     }
-  }
+  }, [t, unlockWithBiometrics]);
+  useEffect(() => {
+    let current = true;
+    void canUseBiometrics()
+      .then(available => {
+        if (!current) return;
+        setBiometrics(available);
+        if (available && !attempted.current && !passwordSelected.current) void submitBiometrics();
+      })
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [canUseBiometrics, submitBiometrics]);
   async function submit() {
-    if (flight.current) return;
+    if (flight.current || !credential.current) return;
+    attempted.current = true;
     flight.current = true;
     setBusy(true);
     setFailed(false);
@@ -96,7 +102,11 @@ export function SessionUnlockScreen({ unlock, cancel, canUseBiometrics, unlockWi
             autoCapitalize="none"
             autoCorrect={false}
             editable={!busy}
+            onFocus={() => {
+              passwordSelected.current = true;
+            }}
             onChangeText={value => {
+              passwordSelected.current = true;
               credential.current = value;
             }}
             onSubmitEditing={() => void submit()}

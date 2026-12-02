@@ -57,9 +57,11 @@ The dependency model below is the target for all new and materially rewritten co
 - Exact transaction/XDR identity must remain bound across review, authorization, signing and submission where required.
 - Sensitive material must not be placed in navigation state or ordinary persistence for UI convenience.
 
-## Authentication policy (owner decision, 2026-11-11)
+## Authentication policy (owner decision, 2026-12-02)
 
-- OS biometrics authorize App access only, with verified App Passphrase fallback. Every wallet transaction/message signature and key operation requires fresh App Passphrase. Never restore routine System Auth signing or reuse an App-unlock result as signing/export authorization. See `docs/behavior-specs/s04-authentication-policy.md`.
+- If enabled, prefer strong OS biometrics for App access and, once the matched Native SDK and React Native adapter are verified, fresh authorization of each supported reviewed signature. Unavailable biometrics or the OS attempt limit leave a verified App Passphrase path; cancellation never authenticates or triggers an automatic signing retry.
+- App-unlock proof never authorizes signing or key access. Recovery-material import, reveal/export and passphrase changes still require the App Passphrase.
+- This App-access slice does not enable system-auth signing. Keep fresh App Passphrase for signing until the matching native build, enrollment and rotation safety, and operation-specific contracts are verified. See `docs/behavior-specs/s04-authentication-policy.md`.
 
 ## Theme scope
 

@@ -1389,7 +1389,7 @@
   "security.settings.allowCapture": "Allow screenshots",
   "security.settings.save": "Save security settings",
   "security.settings.error": "Unable to save. Check your settings and retry; re-enter your passphrase if required. Screenshot protection stays on after a failed change.",
-  "security.settings.biometricNote": "Used only when biometrics are available and enrolled on this device. App Passphrase unlock remains available.",
+  "security.settings.biometricNote": "Automatically prompt when this app locks, if biometrics are available. You can still use your App Passphrase.",
   "assets.picker.title": "Select asset",
   "assets.picker.search": "Search asset code or issuer",
   "assets.picker.clear": "Clear search",
