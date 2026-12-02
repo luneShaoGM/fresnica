@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Offer } from '../../../capabilities/markets/types';
 import { createNetworkAccountRepository } from '../../../capabilities/account/createNetworkAccountRepository';
 import { InMemoryAccountSignerRepository } from '../../../platform/persistence/memory/InMemoryAccountSignerRepository';
@@ -55,6 +57,62 @@ function envelope(): string {
 }
 
 describe('createDappTransactionSigner', () => {
+  it('only hands the reviewed Mainnet Blend envelope to the existing protected signer', async () => {
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-02T02:09:38Z'));
+    try {
+      const transactionXdrBase64 = readFileSync(
+        join(__dirname, '../../../platform/stellar/__tests__/fixtures/blend-mainnet-v21-supply.xdr'),
+        'utf8',
+      ).trim();
+      const networkPassphrase = Networks.PUBLIC;
+      const tx = TransactionBuilder.fromXDR(transactionXdrBase64, networkPassphrase);
+      if (!('source' in tx)) throw new Error('Expected a regular transaction');
+      const mainnetAccount = { ...account, address: tx.source, networkId: 'stellar-mainnet' as const };
+      const loadMemoAccount = jest.fn(loadNoMemoAccount);
+      const signWithPassphrase = jest.fn().mockResolvedValue('signed-envelope');
+      const sign = createDappTransactionSigner({
+        sdk: { signWithPassphrase } as unknown as FresnicaSdkPort,
+        repository: {
+          getAccount: () => mainnetAccount,
+          listSignersForAccount: () => [{ ...signer, publicKey: tx.source }],
+        } as unknown as AccountSignerRepository,
+        loadMemoAccount,
+      });
+      const input = {
+        accountId: mainnetAccount.id,
+        accountAddress: mainnetAccount.address,
+        networkId: mainnetAccount.networkId,
+        networkPassphrase,
+        transactionXdrBase64,
+      };
+      const review = await sign({ ...input, phase: 'inspect' });
+      if (review.status !== 'ready') throw new Error('Expected a review before signing');
+      const signing = { ...input, phase: 'sign' as const, isCurrent: () => true };
+      await expect(sign({ ...signing, reviewedHash: review.intent.hash })).resolves.toEqual({
+        status: 'passphrase-required',
+      });
+      await expect(
+        sign({ ...signing, reviewedHash: 'different-hash', appPassphrase: 'test-passphrase' }),
+      ).resolves.toEqual({ status: 'invalid' });
+      expect(signWithPassphrase).not.toHaveBeenCalled();
+
+      await expect(
+        sign({ ...signing, reviewedHash: review.intent.hash, appPassphrase: 'test-passphrase' }),
+      ).resolves.toEqual({ status: 'signed', signedTransaction: 'signed-envelope', signerAddress: tx.source });
+      expect(signWithPassphrase).toHaveBeenCalledTimes(1);
+      expect(signWithPassphrase).toHaveBeenCalledWith({
+        envelopeJson: signer.envelopeJson,
+        appPassphrase: 'test-passphrase',
+        expectedSignerPublicKey: tx.source,
+        transactionXdrBase64,
+        networkPassphrase,
+      });
+      expect(loadMemoAccount).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('checks exact Classic destinations once, skips muxed recipients, and refuses a known missing Memo', async () => {
     const other = StrKey.encodeEd25519PublicKey(new Uint8Array(32).fill(7));
     const loadMemoAccount = jest.fn<ReturnType<LoadDappMemoAccount>, Parameters<LoadDappMemoAccount>>(async address => {
