@@ -539,32 +539,21 @@ export function SendFlowScreen({
     onDone();
   };
 
-  if (loadState.kind !== 'ready') {
-    const renderedLoadVersion = loadVersion.current;
-    const retry = () => {
-      if (!activeRef.current || loadVersion.current !== renderedLoadVersion) return;
-      loadVersion.current += 1;
-      setLoadState({ kind: 'loading' });
-      setEntryRetry(revision => revision + 1);
-    };
-    return (
-      <SendEntryScreen onCancel={cancelEntry}>
-        <SendEntryStatus
-          state={loadState}
-          onRetry={active && loadState.kind === 'blocked' && loadState.canRetry ? retry : undefined}
-        />
-      </SendEntryScreen>
-    );
-  }
-
   const balanceVersion = loadVersion.current;
   const detailsVersion = draftRevision.current;
   const isOrdinary = requestIntent === undefined;
-  const canSwitch = isOrdinary && !initialAsset && !!onChangePayer && entryStep === 'details';
+  // A payer can lose the asset between selection preflight and the entry read.
+  // Keep the captured public draft available even when that entry is blocked.
+  const recoveryDraft = isOrdinary && !initialAsset && loadState.kind === 'blocked' ? payerDraft : undefined;
+  const canSwitch = isOrdinary && !initialAsset && !!onChangePayer && entryStep === 'details' &&
+    (loadState.kind === 'ready' || recoveryDraft !== undefined);
   const payerOptions = canSwitch ? payerAccounts : [];
   const collisions = findReviewValueCollisions(payerOptions.map(candidate => candidate.address));
   const changePayer = async (id: string) => {
-    if (!canSwitch || !onChangePayer || !selectedAsset || !activeRef.current || building || balanceRequest.current ||
+    const draft = recoveryDraft ?? (selectedAsset ? {
+      asset: selectedAsset, destination, amount, memoType, memoValue, pickedRecipient: pickedRecipientAddress.current,
+    } : undefined);
+    if (!canSwitch || !onChangePayer || !draft || !activeRef.current || building || balanceRequest.current ||
       loadVersion.current !== balanceVersion || detailsVersion !== draftRevision.current || id === account.id) return;
     const candidate = payerOptions.find(option => option.id === id);
     if (!candidate) return;
@@ -578,7 +567,7 @@ export function SendFlowScreen({
       activeRef.current && (!ownsRoute || ownsRoute());
     try {
       const result = await recheckRequestPayer(dependencies, {
-        networkId: dependencies.network.id, networkPassphrase: dependencies.network.networkPassphrase, asset: selectedAsset,
+        networkId: dependencies.network.id, networkPassphrase: dependencies.network.networkPassphrase, asset: draft.asset,
       }, candidate, current);
       if (!result || !current()) return;
       if (result.kind !== 'ready') {
@@ -587,9 +576,7 @@ export function SendFlowScreen({
       }
       loadVersion.current += 1;
       buildGeneration.current += 1;
-      onChangePayer(result.account, {
-        asset: selectedAsset, destination, amount, memoType, memoValue, pickedRecipient: pickedRecipientAddress.current,
-      });
+      onChangePayer(result.account, draft);
     } finally {
       if (balanceRequest.current === request) {
         balanceRequest.current = undefined;
@@ -598,6 +585,44 @@ export function SendFlowScreen({
       }
     }
   };
+  const payerPicker = canSwitch && payerOptions.some(candidate => candidate.id !== account.id) ? (
+    <SelectField
+      label={t('request.payers.title')}
+      value={account.id}
+      placeholder={account.label || account.address}
+      options={payerOptions.map(candidate => {
+        const address = collisions.has(candidate.address) ? candidate.address : formatPublicAddress(candidate.address);
+        return {
+          value: candidate.id, label: candidate.label || address,
+          description: candidate.label ? address : undefined,
+          accessibilityLabel: [candidate.label, candidate.address].filter(Boolean).join(', '),
+        };
+      })}
+      disabled={!active || building || balanceRefresh === 'checking'}
+      onValueChange={id => void changePayer(id)}
+    />
+  ) : undefined;
+
+  if (loadState.kind !== 'ready') {
+    const retry = () => {
+      if (!activeRef.current || balanceRequest.current || loadVersion.current !== balanceVersion) return;
+      loadVersion.current += 1;
+      setLoadState({ kind: 'loading' });
+      setEntryRetry(revision => revision + 1);
+    };
+    return (
+      <SendEntryScreen onCancel={cancelEntry}>
+        <SendEntryStatus
+          state={loadState}
+          onRetry={active && !balanceRequest.current && loadState.kind === 'blocked' &&
+            (loadState.canRetry || recoveryDraft) ? retry : undefined}
+          payerPicker={payerPicker}
+          recoveryError={recoveryDraft ? error : undefined}
+        />
+      </SendEntryScreen>
+    );
+  }
+
   const refreshBalance = async (fillMax = false) => {
     if (!activeRef.current || building || balanceRequest.current || loadVersion.current !== balanceVersion ||
       (fillMax && detailsVersion !== draftRevision.current)) return;
@@ -652,23 +677,7 @@ export function SendFlowScreen({
         active={active}
         step={entryStep}
         accountLabel={account.label || account.address}
-        payerPicker={canSwitch && payerOptions.some(candidate => candidate.id !== account.id) ? (
-          <SelectField
-            label={t('request.payers.title')}
-            value={account.id}
-            placeholder={account.label || account.address}
-            options={payerOptions.map(candidate => {
-              const address = collisions.has(candidate.address) ? candidate.address : formatPublicAddress(candidate.address);
-              return {
-                value: candidate.id, label: candidate.label || address,
-                description: candidate.label ? address : undefined,
-                accessibilityLabel: [candidate.label, candidate.address].filter(Boolean).join(', '),
-              };
-            })}
-            disabled={!active || building || balanceRefresh === 'checking'}
-            onValueChange={id => void changePayer(id)}
-          />
-        ) : undefined}
+        payerPicker={payerPicker}
         onMax={isOrdinary && entryStep === 'details' ? () => void refreshBalance(true) : undefined}
         requestMessage={requestIntent?.message}
         balances={loadState.balances}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, ScrollView, Text } from 'react-native';
+import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 
 import { NativeButton } from '@ui/components/NativeButton';
 import { NativeStateView } from '@ui/components/NativeStateView';
@@ -11,9 +11,13 @@ import { createSendStatusStyles } from './styles';
 export function SendEntryStatus({
   state,
   onRetry,
+  payerPicker,
+  recoveryError,
 }: Readonly<{
   state: { kind: 'loading' } | { kind: 'blocked'; title: string; description: string };
   onRetry?: () => void;
+  payerPicker?: React.ReactNode;
+  recoveryError?: string;
 }>) {
   const theme = useAppTheme();
   const { t } = useLocalization();
@@ -40,6 +44,10 @@ export function SendEntryStatus({
           }
         />
       )}
+      {payerPicker ? <View style={styles.payerPicker}>{payerPicker}</View> : null}
+      {recoveryError ? (
+        <Text accessibilityLiveRegion="polite" style={styles.messageText}>{recoveryError}</Text>
+      ) : null}
     </ScrollView>
   );
 }

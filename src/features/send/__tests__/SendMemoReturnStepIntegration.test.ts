@@ -550,3 +550,66 @@ it('a delayed confirmation cannot sign a superseded review even when it belongs 
   expect(second.passphraseInput.current.consume).not.toHaveBeenCalled();
   expect(submitSendReview).not.toHaveBeenCalled();
 });
+
+it.each(['missing-asset', 'inactive'] as const)('recovers a switched payer with %s without losing the public draft', async unavailable => {
+  const credit = { kind: 'credit' as const, code: 'USD', issuer: 'GISSUER' };
+  const payerDraft = {
+    asset: credit, amount: '2', destination, memoType: 'id' as const, memoValue: '9', pickedRecipient: destination,
+  };
+  const overrides = { ...switchProps(), account: other, payerDraft };
+  if (unavailable === 'inactive') {
+    jest.mocked(loadPaymentSourceBalance).mockResolvedValueOnce({ status: 'inactive', address: other.address });
+  }
+  draw(undefined, overrides);
+  jest.mocked(useEffect).mock.calls[0][0]();
+  await settle();
+
+  const status = () => screen(draw(undefined, overrides), SendEntryStatus).props;
+  expect(status().state.kind).toBe('blocked');
+  expect(status().onRetry).toEqual(expect.any(Function));
+  const select = () => screen(status().payerPicker, SelectField).props;
+  expect(select().value).toBe(other.id);
+
+  jest.mocked(recheckRequestPayer).mockResolvedValueOnce({ kind: 'blocked', reason: 'account-ineligible' });
+  select().onValueChange(account.id);
+  await settle();
+  expect(status().recoveryError).toBe('send.step.payerUnavailable');
+  expect(overrides.onChangePayer).not.toHaveBeenCalled();
+
+  jest.mocked(recheckRequestPayer).mockResolvedValueOnce({ kind: 'ready', account });
+  select().onValueChange(account.id);
+  await settle();
+  expect(recheckRequestPayer).toHaveBeenLastCalledWith(overrides.dependencies, {
+    asset: credit, networkId: network.id, networkPassphrase: network.networkPassphrase,
+  }, account, expect.any(Function));
+  expect(overrides.onChangePayer).toHaveBeenCalledWith(account, payerDraft);
+  expect(buildSendReview).not.toHaveBeenCalled();
+  expect(submitSendReview).not.toHaveBeenCalled();
+});
+
+it('rechecks an unavailable switched payer in place and restores the draft when its asset becomes available', async () => {
+  const credit = { kind: 'credit' as const, code: 'USD', issuer: 'GISSUER' };
+  const payerDraft = { asset: credit, amount: '2', destination, memoType: 'id' as const, memoValue: '9' };
+  const overrides = { ...switchProps(), account: other, payerDraft };
+  draw(undefined, overrides);
+  jest.mocked(useEffect).mock.calls[0][0]();
+  await settle();
+
+  const retry = screen(draw(undefined, overrides), SendEntryStatus).props.onRetry;
+  expect(retry).toEqual(expect.any(Function));
+  retry?.();
+  const entryEffectIndex = jest.mocked(useEffect).mock.calls.length;
+  expect(screen(draw(undefined, overrides), SendEntryStatus).props.state.kind).toBe('loading');
+  jest.mocked(loadPaymentSourceBalance).mockResolvedValueOnce({
+    status: 'active', address: other.address, nativeAvailable: '4', canPayFee: true, hiddenLiquidityPoolShareCount: 0,
+    balances: [{ asset: credit, balance: '5', sellingLiabilities: '0', isAuthorized: true }],
+  });
+  jest.mocked(useEffect).mock.calls[entryEffectIndex][0]();
+  await settle();
+
+  expect(screen(draw(undefined, overrides), SendFormScreen).props).toMatchObject({
+    accountLabel: other.label, selectedAsset: credit, amount: '2', destination, memoType: 'id', memoValue: '9',
+  });
+  expect(overrides.onChangePayer).not.toHaveBeenCalled();
+  expect(buildSendReview).not.toHaveBeenCalled();
+});

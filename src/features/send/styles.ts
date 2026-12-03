@@ -212,6 +212,7 @@ export function createSendReviewStyles(theme: AppTheme) {
 
 export function createSendStatusStyles(theme: AppTheme) {
   return StyleSheet.create({
+    payerPicker: {alignSelf: 'stretch'},
     messageBody: {flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 34, paddingVertical: 24, gap: 10},
     messageText: {fontSize: 12, lineHeight: 18, color: theme.colors.textSecondary, textAlign: 'center'},
   });
