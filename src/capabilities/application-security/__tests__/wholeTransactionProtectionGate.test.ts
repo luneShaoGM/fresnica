@@ -112,6 +112,7 @@ it('holds one non-queued biometric lease starting with exact enrollment, includi
   const { native, gate, listSigners } = fixture();
   let settle!: (enrolled: boolean) => void;
   const strict = {
+    signReviewedTransaction: native.signWithSystemAuth,
     hasExactEnrollment: jest.fn(
       () =>
         new Promise<boolean>(resolve => {

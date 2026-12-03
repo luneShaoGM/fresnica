@@ -1,6 +1,11 @@
 import type { AccountSignerRepository } from '../account/AccountSignerRepository';
 import type { FresnicaSdkPort } from '../ports/FresnicaSdkPort';
 
+export type ReviewedOrderBiometrics = Readonly<{
+  hasExactEnrollment(envelopeJson: string, expectedSignerPublicKey: string): Promise<boolean>;
+  signReviewedTransaction: FresnicaSdkPort['signWithSystemAuth'];
+}>;
+
 export type WalletProtectionUpdateGate = Readonly<{
   runExclusive<T>(work: () => Promise<T>): Promise<T>;
 }>;
@@ -46,7 +51,7 @@ export function createWholeTransactionProtectionGate() {
       sdk: FresnicaSdkPort,
       repository: Pick<AccountSignerRepository, 'listSigners'>,
       // Supply only for a matched, verified biometric-only adapter; never use the old key-only query.
-      strict?: { hasExactEnrollment(envelopeJson: string, expectedSignerPublicKey: string): Promise<boolean> },
+      strict?: ReviewedOrderBiometrics,
     ): FresnicaSdkPort {
       const assertCurrentSigner = (input: Readonly<{ expectedSignerPublicKey: string; envelopeJson: string }>) => {
         if (
@@ -92,7 +97,7 @@ export function createWholeTransactionProtectionGate() {
                   if (enrolled === false)
                     throw Object.assign(new Error('system-auth-not-enrolled'), { code: 'system-auth-not-enrolled' });
                   if (enrolled !== true) throw new Error('invalid-enrollment-response');
-                  const signed = await target.signWithSystemAuth(input);
+                  const signed = await strict.signReviewedTransaction(input);
                   check();
                   return signed;
                 }),

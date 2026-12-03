@@ -25,6 +25,20 @@ No new native method. No change to detached Soroban authorization, message signi
   inactive versus actual background, navigation and account/network changes while a prompt is open.
   Current foreground retirement is unchanged; do not weaken it just to make the prompt succeed.
 
+### Paired order bridge (host integration, not release evidence)
+
+The reviewed-order gate takes enrollment and transaction signing from **one** adapter instead of
+dispatching through the ordinary SDK's blocked biometric method. The host test checks the API 5
+positional arguments from `Fresnica/fresnica@db112cf0`: exact stored ciphertext + expected key for
+both calls, and original reviewed XDR + network passphrase + reason for signing. It exercises
+FEX create/edit/cancel with a mock native endpoint, not a signed transaction or a device.
+
+Production supplies no adapter. When a corrected, paired build is verified, compose
+`createReviewedOrderBiometrics` with that build's RN module at the gate's third argument; migrate
+other old enrollment queries to the new exact-ciphertext contract in the same upgrade. A matching
+method list or manifest is not proof: released v0.5.0 permits the iOS device passcode and does not
+provide a distinct Android lockout result. Neither it nor v0.4.0 is opted in.
+
 ## 2026-12-02 owner decision and delivery boundary
 
 S04, Phase 2e session access / Phase 9 security, clean-room Adapt of Fresnica's
