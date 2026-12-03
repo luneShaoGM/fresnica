@@ -14,6 +14,7 @@ import type {
   ClaimableTransactionDependencies,
 } from '../../../capabilities/claimable/claimableTransaction';
 import { submitClaimableReview } from '../../../capabilities/claimable/claimableTransaction';
+import { createLocalization as mockCreateLocalization } from '../../../locale/localization';
 import { ClaimableScreen } from '../ClaimableScreen';
 
 let mockStateCursor = 0;
@@ -28,6 +29,7 @@ let mockStateSetters: jest.Mock[] = [];
 let mockFlow: { kind: 'review'; review: ClaimableReview } | { kind: 'list' };
 let mockSelectedId: string | undefined;
 let mockRecords: readonly ClaimableRecord[] = [];
+let mockTimingLocale = 'en';
 
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
@@ -79,7 +81,7 @@ jest.mock('@ui/theme', () => {
 });
 jest.mock('../../../locale', () => ({
   useLocalization: () => ({
-    t: (key: string, params?: { time?: string }) => (params?.time ? key + ' · ' + params.time : key),
+    t: (key: string, params?: { time?: string }) => (params?.time ? mockCreateLocalization(mockTimingLocale).t(key, params) : key),
   }),
 }));
 jest.mock('../../../capabilities/claimable/claimableTransaction', () => ({
@@ -153,6 +155,7 @@ function renderReview(isCurrentAccount: () => boolean = () => true, discreet = f
 
 describe('S11 Claimable final review and captured route lifetime', () => {
   beforeEach(() => {
+    mockTimingLocale = 'en';
     jest.clearAllMocks();
     mockFlow = { kind: 'review', review: creditReview };
     mockSelectedId = undefined;
@@ -264,11 +267,34 @@ describe('S11 Claimable final review and captured route lifetime', () => {
     ).toBe(true);
   });
 
-  it.each([
-    ['numeric cutoff', { abs_before: '1893456005' }, 'claimable.claimBefore', false],
-    ['Horizon cutoff', { abs_before: '2030-01-01T00:00:05Z', abs_before_epoch: '1893456005' }, 'claimable.claimBefore', true],
-    ['absolute start', { not: { absBefore: '2030-01-01T00:00:05Z', absBeforeEpoch: '1893456005' } }, 'claimable.startsAt', true],
-  ])('shows an exact UTC %s in the row and detail without changing eligibility', (_name, predicate, label, claimDisabled) => {
+  const timingScenarios = [
+    {
+      predicate: { abs_before: '1893456005' },
+      claimDisabled: false,
+      labels: ['Claim deadline: ', '领取截止：', '領取截止：'],
+    },
+    {
+      predicate: { abs_before: '2030-01-01T00:00:05Z', abs_before_epoch: '1893456005' },
+      claimDisabled: true,
+      labels: ['Claim deadline: ', '领取截止：', '領取截止：'],
+    },
+    {
+      predicate: { not: { absBefore: '2030-01-01T00:00:05Z', absBeforeEpoch: '1893456005' } },
+      claimDisabled: true,
+      labels: ['Claim window starts: ', '领取起始：', '領取起始：'],
+    },
+    {
+      predicate: { and: [{ not: { abs_before: '1893456005' } }, { abs_before: '1893456015' }] },
+      claimDisabled: true,
+      labels: ['Expected to be available at ', '预计可领取时间：', '預計可領取時間：'],
+    },
+  ];
+  it.each(timingScenarios.flatMap(({ predicate, labels, claimDisabled }) =>
+    ['en', 'zh', 'zh-TW'].map((locale, index) => ({ locale, predicate, label: labels[index], claimDisabled })),
+  ))('shows the localized UTC timing in the $locale row and detail without changing eligibility for $predicate', ({
+    locale, predicate, label, claimDisabled,
+  }) => {
+    mockTimingLocale = locale;
     mockFlow = { kind: 'list' };
     mockSelectedId = creditReview.id;
     mockRecords = [
@@ -286,7 +312,7 @@ describe('S11 Claimable final review and captured route lifetime', () => {
     const now = jest.spyOn(Date, 'now').mockReturnValue(1_893_455_000_000);
     try {
       const elements = renderReview();
-      const timing = label + ' · 2030-01-01 00:00:05 UTC';
+      const timing = label + '2030-01-01 00:00:05 UTC';
       expect(
         elements.some(node => (node.props as { accessibilityLabel?: string }).accessibilityLabel?.includes(timing)),
       ).toBe(true);

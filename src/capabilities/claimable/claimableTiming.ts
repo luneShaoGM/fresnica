@@ -1,4 +1,4 @@
-type ClaimableTiming = Readonly<{ kind: 'cutoff' | 'start'; timestampMs: number }>;
+type ClaimableTiming = Readonly<{ kind: 'cutoff' | 'start' | 'estimated-start'; timestampMs: number }>;
 
 function predicateFields(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -43,10 +43,14 @@ function readAbsoluteBoundary(value: unknown): number | undefined {
 // Public presentation only. Neither a boundary nor the absence of one
 // authorizes a claim. Do not flatten OR/AND/nested NOT into a single deadline,
 // and never use last_modified_time as the origin of a relative predicate.
-export function claimableTiming(predicate: unknown): ClaimableTiming | undefined {
+export function claimableTiming(predicate: unknown, nextEligibleAt?: number): ClaimableTiming | undefined {
   const fields = predicateFields(predicate);
   const keys = fields && Object.keys(fields);
   const start = keys?.length === 1 && keys[0] === 'not';
   const timestampMs = readAbsoluteBoundary(start ? fields?.not : fields);
-  return timestampMs === undefined ? undefined : { kind: start ? 'start' : 'cutoff', timestampMs };
+  if (timestampMs !== undefined) return { kind: start ? 'start' : 'cutoff', timestampMs };
+  // Preserve the existing eligibility evaluator's computed next transition.
+  // This is an estimate for a locked record, not a single absolute predicate.
+  const estimatedStartMs = epochMillis(nextEligibleAt);
+  return estimatedStartMs === undefined ? undefined : { kind: 'estimated-start', timestampMs: estimatedStartMs };
 }

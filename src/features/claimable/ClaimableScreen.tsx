@@ -57,9 +57,10 @@ function availabilityText(item: Display, t: (key: string) => string): string {
 }
 
 function timingText(item: Display, t: ReturnType<typeof useLocalization>['t']): string | undefined {
-  const timing = claimableTiming(item.predicate);
+  const timing = claimableTiming(item.predicate, item.availability === 'locked' ? item.nextAt : undefined);
   if (!timing) return undefined;
   const time = new Date(timing.timestampMs).toISOString().replace('T', ' ').replace('.000Z', ' UTC');
+  if (timing.kind === 'estimated-start') return t('claimable.nextEligibleAt', { time });
   return t(timing.kind === 'cutoff' ? 'claimable.claimBefore' : 'claimable.startsAt', { time });
 }
 const order: Record<Display['availability'], number> = { claimable: 0, locked: 1, unclaimable: 2, unknown: 3 };

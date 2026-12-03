@@ -47,6 +47,8 @@ review remains required before any future byte-for-byte copy.
   absolute-time and epoch fields, they must agree exactly. This presentation
   does not alter the existing Claim gate. Do not infer a cutoff from compound
   or relative predicates, a malformed date, or the ledger modification time.
+  A locked record may show an estimated next eligible time only when the
+  existing eligibility evaluator supplies a known transition.
 - Inactivity, backgrounding, leaving Home, account/network switching or
   category changes retire the live Claim review. A monotonically increasing
   category epoch makes the old attempt invalid even if a user immediately
