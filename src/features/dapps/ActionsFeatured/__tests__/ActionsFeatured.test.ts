@@ -89,7 +89,7 @@ const entry: DappCatalogEntry = {
 };
 const ready = (entries: readonly DappCatalogEntry[], stale = false): DappCatalogLoadResult => ({
   kind: 'ready',
-  entries: [],
+  entries,
   featured: entries,
   stale,
 });
@@ -179,6 +179,29 @@ describe('Actions featured lifecycle', () => {
     open();
     open();
     expect(onOpen).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses only canonical listed recommendations, excluding a changed path and a featured-only entry', async () => {
+    const other = { ...entry, id: 'other' };
+    const catalog: DappCatalogPort = {
+      load: async () => ({
+        kind: 'ready',
+        entries: [entry, other],
+        featured: [
+          { ...other, websiteUrl: 'https://featured.example.org/changed' },
+          { ...entry, title: 'Not authoritative for display' },
+          { ...entry, id: 'not-listed' },
+          entry,
+        ],
+      }),
+    };
+    const { render, onOpen } = setup(catalog);
+    render();
+    await flush();
+    const tree = render();
+    expect(items(tree)).toEqual([entry]);
+    pressRow(tree)();
+    expect(onOpen).toHaveBeenCalledWith(entry);
   });
 
   it('keeps cached entries on failure and recovers on explicit retry', async () => {

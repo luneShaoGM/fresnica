@@ -3,7 +3,15 @@ import { StyleSheet } from 'react-native';
 import type { AppTheme } from '../../../../ui/theme';
 
 export function createStyles(theme: AppTheme) {
-  return StyleSheet.create({
+  const iconLayout = {
+    width: 46,
+    height: 46,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  } as const;
+  const initialsTypography = { fontSize: 11, fontWeight: '800' } as const;
+  const styles = StyleSheet.create({
     safeArea: {
       flex: 1,
       backgroundColor: theme.colors.background,
@@ -164,19 +172,11 @@ export function createStyles(theme: AppTheme) {
     appRowDisabled: {
       opacity: 0.62,
     },
-    appIcon: {
-      width: 46,
-      height: 46,
-      borderRadius: 12,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: theme.colors.surfaceStrong,
-    },
-    appInitials: {
-      fontSize: 11,
-      color: theme.colors.onSurfaceStrong,
-      fontWeight: '800',
-    },
+    appIcon: { ...iconLayout, backgroundColor: theme.colors.surfaceStrong },
+    appInitials: { ...initialsTypography, color: theme.colors.onSurfaceStrong },
+    listIconFallback: { ...iconLayout, backgroundColor: theme.colors.surfaceMuted },
+    listIconArtwork: { ...iconLayout, backgroundColor: 'transparent' },
+    listIconInitials: { ...initialsTypography, color: theme.colors.textPrimary },
     appIdentity: {
       flex: 1,
       minWidth: 0,
@@ -236,4 +236,12 @@ export function createStyles(theme: AppTheme) {
       textAlign: 'center',
     },
   });
+  return {
+    ...styles,
+    listIcon: {
+      appIcon: styles.listIconFallback,
+      appArtwork: styles.listIconArtwork,
+      appInitials: styles.listIconInitials,
+    },
+  };
 }

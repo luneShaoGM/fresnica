@@ -194,6 +194,38 @@ describe('Swap action uses the current account route', () => {
     expect(JSON.stringify(overlay)).not.toContain('private');
   });
 
+  it('labels a uniquely named Actions recent from the current public cache, never changing its untrusted origin handoff', () => {
+    const history = createDappRecentHistory({ read: () => [], replace: () => {} }, 'testnet');
+    const known: DappCatalogEntry = {
+      id: 'known', title: 'Known Wallet', description: 'Public', category: 'Wallets',
+      websiteUrl: 'https://known.example.org/catalog?doNotOpen=private',
+    };
+    const ambiguous = { ...known, id: 'first', websiteUrl: 'https://ambiguous.example.org/path' };
+    history.record('https://known.example.org/visited?session=private');
+    history.record('https://ambiguous.example.org/visited');
+    const catalog: DappCatalogPort = {
+      readCached: () => ({
+        kind: 'ready',
+        entries: [known, ambiguous, { ...ambiguous, id: 'second', title: 'Other' }],
+        stale: true,
+      }),
+      load: jest.fn(),
+      isTrustedLiveEntry: jest.fn(() => true),
+    };
+    const { navigate, overlay } = renderSwap(true, undefined, { recentHistory: history, catalog });
+    expect(findPressable(overlay, 'https://ambiguous.example.org')).toBeDefined();
+    const named = findPressable(overlay, 'Known Wallet · https://known.example.org');
+    expect(named).toBeDefined();
+    named?.props.onPress?.();
+    expect(navigate).toHaveBeenCalledWith('dapps', {
+      screen: 'dapps',
+      params: { scannedUrl: 'https://known.example.org' },
+    });
+    expect(JSON.stringify(overlay)).not.toContain('doNotOpen');
+    expect(catalog.load).not.toHaveBeenCalled();
+    expect(catalog.isTrustedLiveEntry).not.toHaveBeenCalled();
+  });
+
   it('reopens a hydrated React Native pathless-query visit without restoring query data', () => {
     const originalURL = global.URL;
     global.URL = jest.requireActual<{ URL: typeof URL }>('react-native/Libraries/Blob/URL').URL;

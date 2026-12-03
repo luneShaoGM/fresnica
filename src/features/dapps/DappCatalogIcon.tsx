@@ -7,7 +7,11 @@ import { svgIconPrefix } from '@capabilities/dapp-catalog/validateDappSvg';
 import type { DappCatalogEntry } from '@capabilities/dapp-catalog/catalog';
 import type { DappPublicMediaPort, PublicDappIconState } from '@capabilities/dapp-catalog/dappPublicMedia';
 
-type IconStyles = Readonly<{ appIcon: ImageStyle & ViewStyle; appInitials: TextStyle }>;
+type IconStyles = Readonly<{
+  appIcon: ImageStyle & ViewStyle;
+  appArtwork?: ImageStyle & ViewStyle;
+  appInitials: TextStyle;
+}>;
 const DISABLED: PublicDappIconState = Object.freeze({ enabled: false, revision: 0 });
 const idleSubscribe = () => () => {};
 const idleSnapshot = () => DISABLED;
@@ -39,9 +43,10 @@ export function DappCatalogIcon({
   const [failed, setFailed] = useState<{ appId: string; uri: string }>();
   const candidate = state.enabled ? media?.readIcon(entry) : undefined;
   const uri = failed?.appId === entry.id && failed.uri === candidate ? undefined : candidate;
+  const artwork = styles.appArtwork ?? styles.appIcon;
   if (uri?.startsWith(svgIconPrefix)) {
     return (
-      <View style={styles.appIcon} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View style={artwork} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <SvgXml
           xml={uri.slice(svgIconPrefix.length)}
           width="100%"
@@ -55,7 +60,7 @@ export function DappCatalogIcon({
     return (
       <Image
         source={{ uri }}
-        style={styles.appIcon}
+        style={artwork}
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
         onError={() => setFailed({ appId: entry.id, uri })}

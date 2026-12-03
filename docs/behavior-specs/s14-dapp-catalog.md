@@ -41,3 +41,10 @@ directory or becomes an authorized dApp origin.
 
 Phase 3 is a development **candidate**, not S14 L4/native acceptance.
 Listings and detail metadata remain public untrusted descriptions.
+
+
+## Directory discovery follow-up
+
+D05 (catalog search), D02 (Actions Recent identity), D03 (consistent recommendation display); clean-room behavior adaptation only. Local catalog search matches normalized title, public ID, short description, category and advertised host while respecting the selected category and original catalog order. It supports split search terms, compatibility-width/case folding and Latin accents, plus at most one typo in longer ASCII title/ID words. Full domain/address searches match the directory host, not a launch path/query, icon URL or fuzzy host. This adds no remote lookup or dependency.
+
+Actions Recent may display an unambiguous title from the current network's existing public cache, alongside the exact origin. No cache/ambiguous origin still uses its host. Actions and the directory choose featured rows by exact ID and URL against the corresponding current-network directory, preserving the provider order and public row metadata. Recent and Actions recommendation taps retain explicit website confirmation; neither metadata nor search results grant trust.

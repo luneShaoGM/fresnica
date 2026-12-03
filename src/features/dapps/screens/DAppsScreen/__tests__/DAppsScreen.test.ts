@@ -1,7 +1,10 @@
 import React from 'react';
+import { Image, StyleSheet, View } from 'react-native';
+import { SvgXml } from 'react-native-svg';
 import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { SelectableChip } from '@ui/components/SelectableChip';
 import { defaultTheme } from '@ui/theme';
+import { createAppearanceTheme } from '@ui/theme/appearanceTheme';
 import { createStyles } from '../styles';
 import { createDappRecentHistory } from '@capabilities/dapp-interaction/dappRecentHistory';
 
@@ -107,6 +110,7 @@ jest
   .mockImplementation(((_subscribe: unknown, getSnapshot: () => unknown) =>
     getSnapshot()) as typeof react.useSyncExternalStore);
 
+const { DappCatalogIcon } = require('../../../DappCatalogIcon') as typeof import('../../../DappCatalogIcon');
 const { DAppsScreen: ScreenImplementation } = require('../DAppsScreen') as typeof import('../DAppsScreen');
 const historyRepository = { read: jest.fn(() => [] as readonly string[]), replace: jest.fn() };
 let history = createDappRecentHistory(historyRepository, 'stellar-testnet');
@@ -183,6 +187,7 @@ type NodeProps = Readonly<{
   onLayout?: (event: { nativeEvent: { layout: { y: number; height: number } } }) => void;
   onScroll?: (event: { nativeEvent: { contentOffset: { y: number }; layoutMeasurement: { height: number } } }) => void;
   loadWhenVisible?: boolean;
+  styles?: ReturnType<typeof createStyles>['listIcon'];
   entry?: DappCatalogEntry;
   refreshControl?: React.ReactElement<{ refreshing: boolean; onRefresh: () => void }>;
   onChangeText?: (value: string) => void;
@@ -255,6 +260,69 @@ describe('catalog presentation parity', () => {
     ).toBe(false);
   });
 
+  it('finds a listed app using its host and catalog ID, without opening it or reloading the directory', async () => {
+    const listing = { ...entry, id: 'asset-lune', websiteUrl: 'https://portal.fresnica.example.org/' };
+    const another = { ...entry, id: 'other', title: 'Another App' };
+    const catalog: DappCatalogPort = {
+      load: jest.fn(async () => ({ kind: 'ready' as const, entries: [listing, another] })),
+    };
+    const initial = elements(await renderCatalog(catalog));
+    const field = initial.find(node => node.type === 'Field' && node.props.accessibilityLabel === 'dapps.catalog.search');
+    field?.props.onChangeText?.('PORTAL  asset-lune');
+    const searched = elements(await renderCatalog(catalog));
+    expect(searched.some(node => node.props.accessibilityLabel === 'dapps.website.openInApp: ' + listing.title)).toBe(true);
+    expect(searched.some(node => node.props.accessibilityLabel === 'dapps.website.openInApp: ' + another.title)).toBe(false);
+    expect(catalog.load).toHaveBeenCalledTimes(1);
+    expect(openExternalUrl).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('keeps catalog list artwork transparent and initials readable (dark=%s)', dark => {
+    const theme = createAppearanceTheme(dark);
+    const styles = createStyles(theme);
+    // The PNG contains one transparent pixel alongside an opaque purple pixel.
+    const png =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAD0lEQVR4nGNgAII045n/AQRrAjKt4+DfAAAAAElFTkSuQmCC';
+    const svg = '<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4" fill="#639"/></svg>';
+    let uri: string | undefined = png;
+    const media: DappPublicMediaPort = {
+      available: true,
+      readCachedDetail: () => undefined,
+      loadDetail: jest.fn(),
+      loadIcon: jest.fn(),
+      getIconState: () => ({ enabled: true, revision: 0 }),
+      subscribeIcons: () => () => undefined,
+      setIconsEnabled: jest.fn(),
+      setIconsReadable: jest.fn(),
+      readIcon: () => uri,
+      close: jest.fn(),
+    };
+    const render = (iconStyles: React.ComponentProps<typeof DappCatalogIcon>['styles'] = styles.listIcon) => {
+      beginRender();
+      return DappCatalogIcon({ entry, media, styles: iconStyles });
+    };
+
+    const bitmap = render();
+    expect(bitmap.type).toBe(Image);
+    expect(bitmap.props.source).toEqual({ uri: png });
+    expect(StyleSheet.flatten(bitmap.props.style).backgroundColor).toBe('transparent');
+
+    uri = 'data:image/svg+xml,' + svg;
+    const vector = render();
+    expect(vector.type).toBe(View);
+    expect(vector.props.children.type).toBe(SvgXml);
+    expect(vector.props.children.props.xml).toBe(svg);
+    expect(StyleSheet.flatten(vector.props.style).backgroundColor).toBe('transparent');
+    expect(StyleSheet.flatten(render(styles).props.style).backgroundColor).toBe(
+      theme.colors.surfaceStrong,
+    );
+
+    uri = undefined;
+    const fallback = render();
+    expect(fallback.props.children.props.children).toBe('DE');
+    expect(StyleSheet.flatten(fallback.props.style).backgroundColor).toBe(theme.colors.surfaceMuted);
+    expect(StyleSheet.flatten(fallback.props.children.props.style).color).toBe(theme.colors.textPrimary);
+  });
+
   it('limits directory icon loading to measured visible rows and stops when unfocused', async () => {
     const alpha = { ...entry, id: 'a', title: 'Alpha' };
     const beta = { ...entry, id: 'b', title: 'Beta' };
@@ -269,6 +337,7 @@ describe('catalog presentation parity', () => {
     };
     const nodes = elements(await renderCatalog(listing));
     expect(icon(nodes, 'a')?.props.loadWhenVisible).toBe(false);
+    expect(icon(nodes, 'a')?.props.styles).toEqual(createStyles(defaultTheme).listIcon);
     expect(icon(nodes, 'b')?.props.loadWhenVisible).toBe(false);
     const scroll = nodes.find(node => node.props.onScroll && node.props.refreshControl)!;
     scroll.props.onLayout?.({ nativeEvent: { layout: { y: 0, height: 200 } } });
