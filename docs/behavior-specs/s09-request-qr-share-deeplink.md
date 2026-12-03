@@ -163,15 +163,13 @@ Unsupported protocol features remain distinguishable from malformed input so lat
 
 An accepted inbound payment intent never signs or submits by itself.
 
-The router resolves the current/default visible Classic account on the matching network and opens the existing Send form with public fields prefilled. The user must still review the form, continue to exact-XDR review and explicitly authorize through the existing flow.
+Scan, explicit paste, and system links use the same payer eligibility rules. The wallet checks visible Classic accounts on the already-approved network that have a supported protected signer, and confirms from live ledger data that each can cover the exact asset and amount plus the native fee and reserve. For an open amount it requires a positive spendable amount after fees. The wallet shows only verified payers and requires a tap on the chosen account even if there is just one.
 
-S09 does not auto-switch to a different local source account merely because another account owns the requested issued asset.
-
-For an issued-asset request, the selected source account must be able to send that exact requested asset through current authoritative Payment preflight. If it cannot, the request fails closed with localized guidance instead of silently choosing XLM, another asset or a path payment.
+The selected account is revalidated against the exact public address, current wallet state, and live ledger before the existing Send form opens. The router does not update the default account or network, change issuer, convert assets, or create a path payment. Destination, amount, exact asset identity, and Memo come from the original parsed request. The normal Send review and explicit signing step still apply.
 
 The optional `msg` may be displayed as untrusted request context but never changes Payment preparation, duplicate-intent identity or the exact transaction.
 
-If no eligible local source account exists, the app shows a stable blocked state and does not fabricate a Send route.
+If no eligible local source account exists, the app shows a stable blocked state and does not fabricate a Send route. A lookup failure does not imply ineligibility: when it prevents finding a payer, the user can retry the same request without scanning or opening it again. If only some accounts could be verified, those choices are shown with a note.
 
 ## Cold start, lock and navigation lifecycle
 

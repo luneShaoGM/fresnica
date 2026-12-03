@@ -50,7 +50,9 @@ export type ProductRouteParams = Readonly<{
   'add-account': undefined;
   // Public domain identity only. Current balance is reloaded by the destination.
   'asset-details': Readonly<{ accountId: string; networkId: string; asset: BalanceAsset }>;
-  'send-form': Readonly<{ accountId: string; requestIntent?: RequestPaymentIntent; initialAsset?: BalanceAsset }>;
+  'send-form':
+    | Readonly<{ accountId: string; initialAsset?: BalanceAsset; requestIntent?: never; requestPayerAddress?: never }>
+    | Readonly<{ accountId: string; requestPayerAddress: string; requestIntent: RequestPaymentIntent; initialAsset?: never }>;
   // Review/result state stays in the Send flow. Exact XDR and reviewed
   // transaction data must not be transported as navigation parameters.
   'send-review': undefined;

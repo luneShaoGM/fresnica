@@ -2,6 +2,9 @@ import React from 'react';
 import { AppNavigator } from '../AppNavigator';
 import type { AppRuntimeState } from '../../runtimeState';
 import { selectPersistedAccountAndDefault } from '../accountSelection';
+import type { RequestDeepLinkResolved } from '../../requestDeepLinkRouting';
+import type { RequestPayer } from '../../../capabilities/request/requestPayers';
+import type { AccountRecord } from '../../../capabilities/account/types';
 import { NETWORKS } from '@capabilities/network/networkPreferences';
 
 jest.mock('@platform/system/RequestQrScannerView', () => ({ ReactNativeRequestQrScannerView: () => null }));
@@ -16,7 +19,7 @@ jest.mock('@platform/system/requestIngress', () => ({
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
   useMemo: (fn: () => unknown) => fn(),
-  useState: () => [undefined, jest.fn()],
+  useState: () => [mockContinued, (value: typeof mockContinued) => { mockContinued = value; }],
 }));
 jest.mock('@react-navigation/native', () => ({ NavigationContainer: 'navigation', DefaultTheme: { colors: {} } }));
 jest.mock('@react-navigation/native-stack', () => ({
@@ -34,6 +37,9 @@ jest.mock('@features/send/SendFlowScreen', () => ({ SendFlowScreen: 'send' }));
 jest.mock('@features/settings/NetworkSettingsScreen', () => ({ NetworkSettingsScreen: 'network' }));
 jest.mock('../MainTabsNavigator', () => ({ MainTabsNavigator: 'main' }));
 jest.mock('../accountSelection', () => ({ selectPersistedAccountAndDefault: jest.fn() }));
+
+let mockContinued: Readonly<{ request: RequestDeepLinkResolved; account: AccountRecord }> | undefined;
+afterEach(() => { mockContinued = undefined; });
 
 type Props = {
   children?: React.ReactNode | (() => React.ReactElement);
@@ -120,4 +126,94 @@ it('unmounts the native navigation tree during session loading or failure instea
     expect(elements(root).some(n => n.type === ('stack' as unknown))).toBe(false);
     expect(root.props.runtime).toEqual(runtime);
   }
+});
+
+it('enters Send for the deliberate system-link payer, preserving the original intent and retiring stale attempts', async () => {
+  const base = state(true);
+  if (base.kind !== 'ready') throw new Error('fixture');
+  const payer: AccountRecord = {
+    id: 'alternate', address: 'GPAYER', label: 'Alternate', networkId: 'stellar-mainnet', identityKind: 'classic',
+    hidden: false, sortOrder: 1, createdAt: new Date(0), updatedAt: new Date(0),
+  };
+  const { id, address, label } = payer;
+  const choice = { id, address, label };
+  const dependencyNetwork = NETWORKS['stellar-mainnet'];
+  const deepLink: RequestDeepLinkResolved = {
+    kind: 'ready',
+    payers: [choice],
+    incomplete: false,
+    intent: {
+      syntax: 'sep7-pay', networkId: payer.networkId, networkPassphrase: dependencyNetwork.networkPassphrase,
+      destination: 'GDESTINATION', amount: '2', memo: { type: 'id', value: '5' },
+      asset: { kind: 'credit', code: 'USD', issuer: 'GISSUER' },
+    },
+  };
+  let current = true;
+  const lookup = jest.fn(async () => ({
+    status: 'active',
+    account: {
+      address, subentryCount: 1, numSponsoring: 0, numSponsored: 0,
+      balances: [
+        { kind: 'native', balance: '100', sellingLiabilities: '0' },
+        { kind: 'credit', code: 'USD', issuer: 'GISSUER', balance: '3', sellingLiabilities: '0', isAuthorized: true },
+      ],
+    },
+  }));
+  const runtime = {
+    ...base,
+    bootstrap: { kind: 'ready', accounts: [payer] },
+    services: {
+      ...base.services,
+      send: {
+        network: dependencyNetwork,
+        repository: {
+          getAccount: () => payer,
+          listSignersForAccount: () => [{ kind: 'protected-software', envelopeJson: 'fixture' }],
+        },
+        gateway: {
+          isClassicAccountAddress: (value: string) => value.startsWith('G'),
+          loadLedgerParameters: () => ({ baseReserveStroops: 5_000_000, baseFeeStroops: 100 }),
+          loadAccountState: lookup,
+        },
+      },
+      externalUrl: { open: jest.fn() },
+    },
+  } as unknown as AppRuntimeState;
+  function renderRequest() {
+    const root = AppNavigator({
+      runtime, deepLink, onRefreshBootstrap: jest.fn(), onDismissDeepLink: jest.fn(),
+      captureDeepLinkSession: () => () => current,
+    });
+    const content = elements(root).find(node => node.props.name === 'request-deep-link')?.props.children;
+    if (typeof content !== 'function') throw new Error('fixture');
+    return content() as React.ReactElement<{
+      onContinue?: (chosen: RequestPayer) => Promise<void>;
+      account?: AccountRecord;
+      requestIntent?: unknown;
+      captureSession?: () => () => boolean;
+    }>;
+  }
+  const prompt = renderRequest();
+  expect(prompt.type).toBe('request');
+  expect(lookup).not.toHaveBeenCalled();
+  expect(prompt.props.onContinue).toBeDefined();
+  await prompt.props.onContinue?.({ ...choice, address: 'GFORGED' });
+  expect(lookup).not.toHaveBeenCalled();
+  const realLookup = lookup.getMockImplementation()!;
+  lookup.mockImplementationOnce(async () => {
+    current = false;
+    return realLookup();
+  });
+  await prompt.props.onContinue?.(choice);
+  expect(renderRequest().type).toBe('request');
+  current = true;
+  await renderRequest().props.onContinue?.(choice);
+  const send = renderRequest();
+  expect(send.type).toBe('send');
+  expect(send.props.account).toBe(payer);
+  expect(send.props.requestIntent).toBe(deepLink.intent);
+  const currentSend = send.props.captureSession?.();
+  expect(currentSend?.()).toBe(true);
+  current = false;
+  expect(currentSend?.()).toBe(false);
 });

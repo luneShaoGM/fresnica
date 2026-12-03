@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { AccountRecord } from '../../capabilities/account/types';
 import type { StellarPaymentAsset, StellarPaymentMemo } from '../../capabilities/stellar/types';
+import type { RequestPayer, RequestPayerSelection } from '../../capabilities/request/requestPayers';
 import type { RequestPaymentIntent } from '../../capabilities/request/requestUri';
 import { useLocalization } from '../../locale';
 import {
@@ -41,7 +42,11 @@ type Props = Readonly<{
   foreground?: boolean;
   onScannedWebsite?: (url: string, isCurrent: () => boolean) => void;
   captureScanSession?: (source: 'camera' | 'photo' | 'paste') => () => boolean;
-  onContinueSend: (intent: RequestPaymentIntent, isCurrent: () => boolean) => Promise<void>;
+  onContinueSend: (
+    intent: RequestPaymentIntent,
+    isCurrent: () => boolean,
+    payer?: RequestPayer,
+  ) => Promise<RequestPayerSelection | void>;
 }>;
 
 export function RequestFlowScreen({
@@ -77,6 +82,11 @@ export function RequestFlowScreen({
   const [photoBusy, setPhotoBusy] = useState(false);
   const [continueBusy, setContinueBusy] = useState(false);
   const [continueError, setContinueError] = useState<string>();
+  const [payerChoices, setPayerChoices] = useState<Readonly<{
+    selection: Extract<RequestPayerSelection, { kind: 'ready' }>;
+    session: number;
+    isCurrent: () => boolean;
+  }>>();
   const continueGate = useRef(false);
   const scanFrameGate = useRef(createRequestScanFrameGate());
   const photoPickGate = useRef(false);
@@ -355,20 +365,34 @@ export function RequestFlowScreen({
     }
   };
 
-  const continueToSend = async () => {
-    if (continueGate.current || ingressResult?.result.status !== 'accepted') return;
+  const shownPayers =
+    foreground && payerChoices?.session === ingressSession.current && payerChoices.isCurrent()
+      ? payerChoices.selection
+      : undefined;
+  const continueToSend = async (payer?: RequestPayer) => {
+    if (!foreground || continueGate.current || ingressResult?.result.status !== 'accepted') return;
+    if (payer && (!shownPayers?.payers.includes(payer) || !payerChoices?.isCurrent())) return;
     const session = ingressSession.current;
-    const intent = ingressResult.result.intent;
+    const capture = captureScanSession?.('paste') ?? (() => true);
+    const requestIsCurrent = () => ingressSession.current === session && account.id === activeAccountId && capture();
+    if (!requestIsCurrent()) return;
     continueGate.current = true;
     setContinueBusy(true);
     setContinueError(undefined);
     try {
-      await onContinueSend(
-        intent,
-        () => ingressSession.current === session && continueGate.current && account.id === activeAccountId,
-      );
+      const result = await onContinueSend(ingressResult.result.intent, requestIsCurrent, payer);
+      if (!requestIsCurrent()) return;
+      if (result?.kind === 'ready') {
+        setPayerChoices({ selection: result, session, isCurrent: requestIsCurrent });
+      } else if (result?.kind === 'blocked') {
+        setPayerChoices(undefined);
+        setContinueError(t(`request.deepLink.blocked.${result.reason}`));
+      }
     } catch {
-      if (ingressSession.current === session) setContinueError(t('request.ingress.continueBlocked'));
+      if (requestIsCurrent()) {
+        setPayerChoices(undefined);
+        setContinueError(t('request.ingress.continueBlocked'));
+      }
     } finally {
       if (ingressSession.current === session) {
         continueGate.current = false;
@@ -392,7 +416,9 @@ export function RequestFlowScreen({
         carrier={ingressCarrier}
         generalScan={initialScan}
         onClose={closeIngress}
-        onContinue={() => continueToSend()}
+        onContinue={() => { void continueToSend(); }}
+        onChoosePayer={payer => { void continueToSend(payer); }}
+        payerChoices={shownPayers}
         continueBusy={continueBusy}
         continueError={continueError}
         onCode={handleScanCode}

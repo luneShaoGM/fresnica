@@ -8,6 +8,11 @@ import { defaultTheme } from '@ui/theme';
 import type { RequestPaymentIntent } from '../../../capabilities/request/requestUri';
 import { RequestDeepLinkScreen, type RequestDeepLinkViewState } from '../RequestDeepLinkScreen';
 
+jest.mock('react', () => ({
+  ...jest.requireActual('react'),
+  useRef: () => ({ current: undefined }),
+  useState: () => [undefined, jest.fn()],
+}));
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null }));
 jest.mock('react-native-qrcode-svg', () => ({
   __esModule: true,
@@ -51,12 +56,12 @@ const intent: RequestPaymentIntent = {
 
 describe('RequestDeepLinkScreen Native Close', () => {
   it.each([
-    { state: { kind: 'ready' as const, intent, accountId: 'current-testnet-account' } },
+    { state: { kind: 'ready' as const, intent, payers: [{ id: 'current-testnet-account', address: `G${'B'.repeat(55)}`, label: 'Wallet' }], incomplete: false } },
     { state: { kind: 'blocked' as const, reason: 'network-mismatch' as const } },
   ])('keeps localized Close on the original onClose and preserves the %p title', ({ state }) => {
     const onClose = jest.fn();
     const onContinue = jest.fn();
-    const root = RequestDeepLinkScreen({ state, onClose, onContinue });
+    const root = RequestDeepLinkScreen({ state, onClose, onContinue, onRetry: jest.fn() });
     expect(root.type).toBe(Screen);
     expect(root.props).toMatchObject({ scrollable: false, contentInset: 'none' });
 
@@ -77,7 +82,7 @@ describe('RequestDeepLinkScreen Native Close', () => {
       (child): child is React.ReactElement<NodeProps> => React.isValidElement<NodeProps>(child),
     );
     if (state.kind === 'ready') {
-      expect(content?.props).toMatchObject({ intent, onContinue });
+      expect(content?.props).toMatchObject({ state, busy: false, onChoose: expect.any(Function) });
     } else {
       expect(content?.props).toMatchObject({ reason: 'network-mismatch' });
       expect(content?.props.onContinue).toBeUndefined();

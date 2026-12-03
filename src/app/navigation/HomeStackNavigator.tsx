@@ -11,8 +11,8 @@ import { Screen, StateView } from '@ui/components';
 import { useAppTheme } from '@ui/theme';
 import { useLocalization } from '../../locale';
 import type { AccountRecord } from '@capabilities/account/types';
-import { canContinueRequestToSend } from '../requestDeepLinkRouting';
-import { continueRequestToSendIfCurrent, createRequestRouteFocusLifetime } from './requestContinueRouting';
+import { isRequestPayerSupported, recheckRequestPayer, resolveRequestPayers } from '../../capabilities/request/requestPayers';
+import { createRequestRouteFocusLifetime, resolveRequestIfCurrent } from './requestContinueRouting';
 import { createRequestScanLifetime } from './requestScanLifetime';
 import {
   captureAccountRouteSession,
@@ -275,7 +275,11 @@ export function HomeStackNavigator({
       </Stack.Screen>
       <Stack.Screen name="send-form">
         {({ navigation, route }) => {
-          const account = resolveVisibleAccount(accounts, route.params.accountId);
+          const account = route.params.requestIntent
+            ? accounts.find(candidate => candidate.id === route.params.accountId && candidate.address === route.params.requestPayerAddress && !candidate.hidden &&
+                candidate.identityKind === 'classic' && candidate.networkId === services.send.network.id)
+            : resolveVisibleAccount(accounts, route.params.accountId);
+          if (!account) return <AssetAccountUnavailable onBack={() => navigation.popToTop()} />;
           if (
             route.params.initialAsset &&
             (account.id !== route.params.accountId || account.id !== selectedAccount.id)
@@ -358,10 +362,8 @@ export function HomeStackNavigator({
             key={JSON.stringify([account.id, account.networkId, route.params.initialScan, route.params.initialPaste])}
             account={account}
             activeAccountId={selectedAccountId}
-            canSign={canSign}
             services={services}
             navigation={navigation}
-            getCurrentSelection={() => selectionRef.current}
             initialScan={route.params.initialScan === true}
             initialPaste={route.params.initialPaste === true}
             getCurrentScanSelection={getCurrentSwapSelection}
@@ -517,10 +519,8 @@ function SwapPreviewRoute({
 type RequestRouteProps = Readonly<{
   account: AccountRecord;
   activeAccountId: string;
-  canSign: boolean;
   services: AppServices;
   navigation: NativeStackNavigationProp<HomeStackParamList, 'request'>;
-  getCurrentSelection: () => Readonly<{ selectedAccountId: string; accounts: readonly AccountRecord[] }>;
   initialScan?: boolean;
   initialPaste?: boolean;
   onScannedWebsite?: (url: string) => void;
@@ -530,10 +530,8 @@ type RequestRouteProps = Readonly<{
 function RequestRoute({
   account,
   activeAccountId,
-  canSign,
   services,
   navigation,
-  getCurrentSelection,
   initialScan,
   initialPaste,
   onScannedWebsite,
@@ -602,38 +600,34 @@ function RequestRoute({
       }}
       dependencies={services.request}
       onDone={() => navigation.popToTop()}
-      onContinueSend={async (intent, isCurrent) => {
-        if (account.identityKind !== 'classic') throw new Error('request-send-ineligible');
-        const isSameFocusLifetime = focusLifetime.capture();
-        const isCurrentRoute = () => {
-          const latest = getCurrentSelection();
-          if (
-            !isSameFocusLifetime() ||
-            !navigation.isFocused() ||
-            latest.selectedAccountId !== account.id ||
-            !latest.accounts.some(
-              candidate =>
-                candidate.id === account.id &&
-                candidate.networkId === services.send.network.id &&
-                candidate.identityKind === 'classic' &&
-                !candidate.hidden,
-            )
-          ) {
-            return false;
-          }
-          try {
-            return !services.onboarding.repository.isWatchOnly(account.id);
-          } catch {
-            return false;
-          }
-        };
+      onContinueSend={async (intent, isCurrent, payer) => {
+        const isCurrentRoute = captureScanSession('paste');
+        const current = () => isCurrent() && isCurrentRoute();
+        if (!current()) return;
+        if (!payer) {
+          return resolveRequestPayers(
+            services.send,
+            intent,
+            services.send.repository.listAccounts(),
+            id => isRequestPayerSupported(services.send.repository, id),
+            current,
+          );
+        }
 
-        await continueRequestToSendIfCurrent({
+        const selected = await resolveRequestIfCurrent({
           isCurrentAttempt: isCurrent,
           isCurrentRoute,
-          checkEligibility: () => canContinueRequestToSend(services.send, intent, account, !canSign),
-          navigate: () => navigation.navigate('send-form', { accountId: account.id, requestIntent: intent }),
+          read: () => recheckRequestPayer(services.send, intent, payer, current),
+          onCurrentResult: result => {
+            if (result?.kind !== 'ready') return;
+            navigation.navigate('send-form', {
+              accountId: result.account.id,
+              requestPayerAddress: result.account.address,
+              requestIntent: intent,
+            });
+          },
         });
+        if (selected?.kind === 'blocked') return selected;
       }}
       ScannerView={ReactNativeRequestQrScannerView}
     />

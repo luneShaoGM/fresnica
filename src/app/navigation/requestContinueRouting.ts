@@ -1,25 +1,24 @@
-type RequestContinueRouting = Readonly<{
+type RequestContinueRouting<Resolution> = Readonly<{
   isCurrentAttempt: () => boolean;
   isCurrentRoute: () => boolean;
-  checkEligibility: () => Promise<boolean>;
-  navigate: () => void;
+  read: () => Promise<Resolution>;
+  onCurrentResult: (result: Resolution) => void;
 }>;
 
 // Awaiting live Payment eligibility must never authorize navigation for a stale route or account.
-export async function continueRequestToSendIfCurrent({
+export async function resolveRequestIfCurrent<Resolution>({
   isCurrentAttempt,
   isCurrentRoute,
-  checkEligibility,
-  navigate,
-}: RequestContinueRouting): Promise<void> {
+  read,
+  onCurrentResult,
+}: RequestContinueRouting<Resolution>): Promise<Resolution | undefined> {
   if (!isCurrentAttempt() || !isCurrentRoute()) return;
 
-  const eligible = await checkEligibility();
+  const result = await read();
 
   if (!isCurrentAttempt() || !isCurrentRoute()) return;
-  if (!eligible) throw new Error('request-send-ineligible');
-
-  navigate();
+  onCurrentResult(result);
+  return result;
 }
 
 /**

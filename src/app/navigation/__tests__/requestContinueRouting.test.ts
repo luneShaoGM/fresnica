@@ -1,4 +1,4 @@
-import { continueRequestToSendIfCurrent, createRequestRouteFocusLifetime } from '../requestContinueRouting';
+import { resolveRequestIfCurrent, createRequestRouteFocusLifetime } from '../requestContinueRouting';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -13,11 +13,11 @@ describe('Request Continue to Send async navigation', () => {
     const navigate = jest.fn();
     const checkEligibility = jest.fn(async () => true);
 
-    await continueRequestToSendIfCurrent({
+    await resolveRequestIfCurrent({
       isCurrentAttempt: () => true,
       isCurrentRoute: () => true,
-      checkEligibility,
-      navigate,
+      read: checkEligibility,
+      onCurrentResult: navigate,
     });
 
     expect(checkEligibility).toHaveBeenCalledTimes(1);
@@ -30,11 +30,11 @@ describe('Request Continue to Send async navigation', () => {
     let routeFocused = true;
     const navigate = jest.fn();
 
-    const pending = continueRequestToSendIfCurrent({
+    const pending = resolveRequestIfCurrent({
       isCurrentAttempt: () => attemptCurrent,
       isCurrentRoute: () => routeFocused,
-      checkEligibility: () => eligibility.promise,
-      navigate,
+      read: () => eligibility.promise,
+      onCurrentResult: navigate,
     });
     // RequestFlowScreen cleanup invalidates the attempt; a Back gesture also blurs the route.
     attemptCurrent = false;
@@ -50,11 +50,11 @@ describe('Request Continue to Send async navigation', () => {
     let currentAccountId = 'source-a';
     const navigate = jest.fn();
 
-    const pending = continueRequestToSendIfCurrent({
+    const pending = resolveRequestIfCurrent({
       isCurrentAttempt: () => true,
       isCurrentRoute: () => currentAccountId === 'source-a',
-      checkEligibility: () => eligibility.promise,
-      navigate,
+      read: () => eligibility.promise,
+      onCurrentResult: navigate,
     });
     currentAccountId = 'source-b';
     eligibility.resolve(true);
@@ -68,11 +68,11 @@ describe('Request Continue to Send async navigation', () => {
     let focused = true;
     const navigate = jest.fn();
 
-    const pending = continueRequestToSendIfCurrent({
+    const pending = resolveRequestIfCurrent({
       isCurrentAttempt: () => true,
       isCurrentRoute: () => focused,
-      checkEligibility: () => eligibility.promise,
-      navigate,
+      read: () => eligibility.promise,
+      onCurrentResult: navigate,
     });
     focused = false;
     eligibility.resolve(true);
@@ -85,30 +85,27 @@ describe('Request Continue to Send async navigation', () => {
     const checkEligibility = jest.fn(async () => true);
     const navigate = jest.fn();
 
-    await continueRequestToSendIfCurrent({
+    await resolveRequestIfCurrent({
       isCurrentAttempt: () => false,
       isCurrentRoute: () => true,
-      checkEligibility,
-      navigate,
+      read: checkEligibility,
+      onCurrentResult: navigate,
     });
 
     expect(checkEligibility).not.toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it('fails closed for an ineligible current request without navigating', async () => {
-    const navigate = jest.fn();
-
-    await expect(
-      continueRequestToSendIfCurrent({
-        isCurrentAttempt: () => true,
-        isCurrentRoute: () => true,
-        checkEligibility: async () => false,
-        navigate,
-      }),
-    ).rejects.toThrow('request-send-ineligible');
-
-    expect(navigate).not.toHaveBeenCalled();
+  it('delivers an ineligible outcome for rendering without requiring navigation', async () => {
+    const renderBlocked = jest.fn();
+    const outcome = { kind: 'blocked', reason: 'account-ineligible' };
+    await expect(resolveRequestIfCurrent({
+      isCurrentAttempt: () => true,
+      isCurrentRoute: () => true,
+      read: async () => outcome,
+      onCurrentResult: renderBlocked,
+    })).resolves.toBe(outcome);
+    expect(renderBlocked).toHaveBeenCalledWith(outcome);
   });
 });
 
@@ -119,11 +116,11 @@ describe('Request route focus lifetime', () => {
     const navigate = jest.fn();
     lifetime.focus();
 
-    const pending = continueRequestToSendIfCurrent({
+    const pending = resolveRequestIfCurrent({
       isCurrentAttempt: () => true,
       isCurrentRoute: lifetime.capture(),
-      checkEligibility: () => eligibility.promise,
-      navigate,
+      read: () => eligibility.promise,
+      onCurrentResult: navigate,
     });
 
     lifetime.blur();
@@ -144,11 +141,11 @@ describe('Request route focus lifetime', () => {
     expect(staleFocus()).toBe(false);
     const eligibility = jest.fn(async () => true);
     const navigate = jest.fn();
-    await continueRequestToSendIfCurrent({
+    await resolveRequestIfCurrent({
       isCurrentAttempt: () => true,
       isCurrentRoute: staleFocus,
-      checkEligibility: eligibility,
-      navigate,
+      read: eligibility,
+      onCurrentResult: navigate,
     });
     expect(eligibility).not.toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
@@ -164,11 +161,11 @@ describe('Request route focus lifetime', () => {
     const navigate = jest.fn();
 
     expect(previous()).toBe(false);
-    await continueRequestToSendIfCurrent({
+    await resolveRequestIfCurrent({
       isCurrentAttempt: () => true,
       isCurrentRoute: fresh,
-      checkEligibility: async () => true,
-      navigate,
+      read: async () => true,
+      onCurrentResult: navigate,
     });
     expect(navigate).toHaveBeenCalledTimes(1);
   });

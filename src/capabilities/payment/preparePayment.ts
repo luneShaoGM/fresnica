@@ -150,6 +150,8 @@ export async function preparePayment(
   return review;
 }
 
+export class PaymentSourceIneligibleError extends Error {}
+
 export async function assertPaymentSourceCanSendAsset(
   dependencies: Pick<PreparePaymentDependencies, 'gateway' | 'network'>,
   account: AccountRecord,
@@ -160,7 +162,8 @@ export async function assertPaymentSourceCanSendAsset(
   const amountStroops = request.amount === undefined ? 1n : parsePositiveStroops(validatePaymentAmount(request.amount));
   const sourceResult = await dependencies.gateway.loadAccountState(account.address);
   if (sourceResult.status !== 'active') {
-    throw new Error('payment-source-account-inactive');
+    if (sourceResult.address !== account.address) throw new Error('payment-source-account-mismatch');
+    throw new PaymentSourceIneligibleError('payment-source-account-inactive');
   }
   if (sourceResult.account.address !== account.address) {
     throw new Error('payment-source-account-mismatch');
@@ -288,22 +291,22 @@ function validateSourceAvailability(
     const free = nativeFreeBalance(account, baseReserveStroops);
     const available = free === undefined ? 0n : maxZero(free - BigInt(baseFeeStroops));
     if (amount > available) {
-      throw new Error('payment-insufficient-source-balance');
+      throw new PaymentSourceIneligibleError('payment-insufficient-source-balance');
     }
     return;
   }
 
   const trustline = findTrustline(account, asset);
   if (!trustline) {
-    throw new Error('payment-source-trustline-missing');
+    throw new PaymentSourceIneligibleError('payment-source-trustline-missing');
   }
   if (!trustline.isAuthorized) {
-    throw new Error('payment-source-trustline-not-authorized');
+    throw new PaymentSourceIneligibleError('payment-source-trustline-not-authorized');
   }
   ensureNativeFeeCapacity(account, baseReserveStroops, baseFeeStroops);
   const available = maxZero(parseStroops(trustline.balance) - parseStroops(trustline.sellingLiabilities));
   if (amount > available) {
-    throw new Error('payment-insufficient-source-balance');
+    throw new PaymentSourceIneligibleError('payment-insufficient-source-balance');
   }
 }
 
@@ -353,7 +356,7 @@ function ensureNativeFeeCapacity(
 ): void {
   const free = nativeFreeBalance(account, baseReserveStroops);
   if (free === undefined || free < BigInt(baseFeeStroops)) {
-    throw new Error('payment-insufficient-xlm-for-fee');
+    throw new PaymentSourceIneligibleError('payment-insufficient-xlm-for-fee');
   }
 }
 
