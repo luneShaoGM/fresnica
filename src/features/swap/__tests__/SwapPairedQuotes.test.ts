@@ -1,7 +1,7 @@
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { PassphrasePrompt } from '../../../ui/components/PassphrasePrompt/PassphrasePrompt';
 import React from 'react';
-import { Pressable, TextInput, View } from 'react-native';
+import { Pressable, Switch, Text, TextInput, View } from 'react-native';
 import { listSwapHistory, reconcileSwapPending, submitSwapReview } from '../swapSubmissionProductFlow';
 import type { PendingSubmissionRecord } from '@capabilities/transaction/pendingSubmission';
 import type { AccountRecord } from '@capabilities/account/types';
@@ -132,10 +132,11 @@ type NodeProps = {
   children?: React.ReactNode;
   label?: string;
   accessibilityLabel?: string;
-  value?: string;
+  value?: string | boolean;
   disabled?: boolean;
   onChangeAmount?: (value: string) => void;
   onPress?: () => void;
+  onValueChange?: (value: boolean) => void;
   selected?: boolean;
   asset?: StellarPaymentAsset;
   style?: unknown;
@@ -171,6 +172,11 @@ function input(root: React.ReactNode, side: 'pay' | 'receive') {
     node => node.type === SwapAmountInput && node.props.accessibilityLabel === `swap.form.${side}Amount`,
   );
   if (!found) throw new Error('missing-input:' + side);
+  return found;
+}
+function directSwitch(root: React.ReactNode) {
+  const found = find(root, node => node.type === Switch && node.props.accessibilityLabel === 'swap.form.directOnly');
+  if (!found) throw new Error('missing-direct-only-switch');
   return found;
 }
 function setup(initialSourceAsset?: StellarPaymentAsset, historyOnly = false) {
@@ -321,6 +327,72 @@ it('keeps edits usable during a read and ignores obsolete completion without unl
   expect(input(root, 'pay').props.value).toBe('4');
   expect(input(root, 'receive').props.value).toBe('7');
 });
+it('discards late quotes when switching to direct routes and allows switching back after no match', async () => {
+  const previous = deferred<ReturnType<typeof result>>();
+  const direct = deferred<ReturnType<typeof result>>();
+  request.mockReturnValueOnce(previous.promise).mockReturnValueOnce(direct.promise);
+  const h = setup();
+  let root = await h.mount();
+  expect(directSwitch(root).props.value).toBe(false);
+  input(root, 'receive').props.onChangeAmount?.('3');
+  h.draw();
+  jest.advanceTimersByTime(500);
+  root = h.draw();
+  expect(directSwitch(root).props.disabled).toBe(false);
+  directSwitch(root).props.onValueChange?.(true);
+  root = h.draw();
+  expect(directSwitch(root).props.value).toBe(true);
+  expect(input(root, 'receive').props.value).toBe('3');
+
+  jest.advanceTimersByTime(500);
+  expect(request.mock.calls[0][2]).not.toHaveProperty('directOnly');
+  expect(request.mock.calls[0][3]()).toBe(false);
+  expect(request.mock.calls[1][2]).toMatchObject({
+    mode: 'strict_receive',
+    fixedAmount: '3',
+    sourceAsset: assets[0],
+    destinationAsset: assets[1],
+    directOnly: true,
+  });
+  previous.resolve(result(quote('0.01', '3')));
+  await settle();
+  root = h.draw();
+  expect(input(root, 'pay').props.value).toBe('');
+  expect(button(root, 'swap.preview.loading').props.disabled).toBe(true);
+
+  direct.reject(new Error('swap-direct-route-unavailable'));
+  await settle();
+  root = h.draw();
+  expect(find(root, node => node.type === Text && node.props.children === 'swap.error.directRoutes')).toBeDefined();
+  expect(find(root, node => node.type === NativeButton && node.props.label === 'swap.preview.review')).toBeUndefined();
+  directSwitch(root).props.onValueChange?.(false);
+  h.draw();
+  jest.advanceTimersByTime(500);
+  await settle();
+  root = h.draw();
+  expect(request.mock.calls[2][2]).not.toHaveProperty('directOnly');
+  expect(input(root, 'pay').props.value).toBe('2.0000000');
+  expect(input(root, 'receive').props.value).toBe('3');
+});
+
+it('invalidates the displayed route and its queued Review callback when toggled', async () => {
+  const h = setup();
+  let root = await h.mount();
+  input(root, 'pay').props.onChangeAmount?.('2');
+  h.draw();
+  jest.advanceTimersByTime(500);
+  await settle();
+  root = h.draw();
+  const queuedReview = button(root, 'swap.preview.review').props.onPress;
+  directSwitch(root).props.onValueChange?.(true);
+  queuedReview?.();
+  await settle();
+  root = h.draw();
+  expect(prepare).not.toHaveBeenCalled();
+  expect(input(root, 'receive').props.value).toBe('');
+  expect(input(root, 'pay').props.value).toBe('2');
+});
+
 it.each(['0', '-5', '1.23456789', '922337203685.4775808'])('never quotes invalid input %s', async value => {
   const h = setup();
   const root = await h.mount();

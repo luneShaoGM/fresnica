@@ -28,6 +28,7 @@ export type SwapPreviewDraft = Readonly<{
   sourceAsset: StellarPaymentAsset;
   destinationAsset: StellarPaymentAsset;
   fixedAmount: string;
+  directOnly?: boolean;
 }>;
 
 function assertCurrent(deps: SwapPreviewProductDependencies, account: AccountRecord, isCurrent: () => boolean): void {
@@ -137,7 +138,7 @@ export async function requestSwapPreviewQuotes(
   isCurrent: () => boolean,
 ): Promise<Readonly<{ quotes: readonly PathPaymentQuote[]; best: PathPaymentQuote }>> {
   assertCurrent(deps, account, isCurrent);
-  const quotes = await loadPathPaymentQuotes(deps.quotes, {
+  const loadedQuotes = await loadPathPaymentQuotes(deps.quotes, {
     network: deps.network,
     source: account.address,
     destination: account.address,
@@ -147,6 +148,9 @@ export async function requestSwapPreviewQuotes(
     fixedAmount: draft.fixedAmount,
   });
   assertCurrent(deps, account, isCurrent);
+  // Horizon's validated path contains intermediate assets, not the endpoints.
+  const quotes = draft.directOnly ? Object.freeze(loadedQuotes.filter(quote => quote.path.length === 0)) : loadedQuotes;
+  if (quotes.length === 0 && draft.directOnly) throw new Error('swap-direct-route-unavailable');
   return Object.freeze({ quotes, best: selectBestPathPaymentQuote(quotes) });
 }
 

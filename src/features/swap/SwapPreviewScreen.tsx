@@ -4,7 +4,7 @@ import { PassphrasePrompt } from '../../ui/components/PassphrasePrompt/Passphras
 import { AssetPicker } from '../assets/AssetPicker';
 import { AccountAvatar } from '../contacts/AccountAvatar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 
 import { AccountIdentityCard, Screen } from '@ui/components';
 import { NativeButton } from '@ui/components/NativeButton';
@@ -120,6 +120,7 @@ export function SwapPreviewScreen({
   const [maxLoading, setMaxLoading] = useState(false);
   const [quoteExpiryRevision, setQuoteExpiryRevision] = useState(0);
   const [authorizing, setAuthorizing] = useState(false);
+  const [directOnly, setDirectOnly] = useState(false);
   const attempt = useRef(0);
   const locked = useRef(false);
   const submitLocked = useRef(false);
@@ -178,6 +179,7 @@ export function SwapPreviewScreen({
     setSourceIndex(0);
     setDestinationIndex(1);
     setMode('strict_send');
+    setDirectOnly(false);
     setSettingsVisible(false);
     setAmount('');
     setView({ kind: 'form' });
@@ -279,6 +281,7 @@ export function SwapPreviewScreen({
         {
           mode,
           fixedAmount: amount,
+          ...(directOnly ? { directOnly: true } : {}),
           sourceAsset,
           destinationAsset,
         },
@@ -305,6 +308,7 @@ export function SwapPreviewScreen({
     captureSession,
     dependencies,
     destinationIndex,
+    directOnly,
     mode,
     renderedDraftRevision,
     sourceIndex,
@@ -342,6 +346,7 @@ export function SwapPreviewScreen({
     amount,
     maxLoading,
     mode,
+    directOnly,
     sourceIndex,
     destinationIndex,
   ]);
@@ -599,6 +604,7 @@ export function SwapPreviewScreen({
   const sourceAmount = mode === 'strict_send' ? amount : (selectedQuote?.sourceAmount ?? '');
   const destinationAmount = mode === 'strict_receive' ? amount : (selectedQuote?.destinationAmount ?? '');
   const preparing = busy && view.kind === 'quotes';
+  const directOnlyDisabled = preparing || !active || !foreground || selectedAccountId !== account.id;
   const visibleSpendable =
     foreground && spendable.key === spendableKey ? spendable : ({ kind: 'unavailable', key: spendableKey } as const);
   const editAmount = (nextMode: PathPaymentMode, value: string) => {
@@ -830,6 +836,25 @@ export function SwapPreviewScreen({
                 onChangeAmount={value => editAmount('strict_receive', value)}
                 style={styles.input}
                 value={destinationAmount}
+              />
+            </View>
+            <View style={styles.row}>
+              <Text style={[styles.text, styles.flexibleText]}>{t('swap.form.directOnly')}</Text>
+              <Switch
+                accessibilityLabel={t('swap.form.directOnly')}
+                disabled={directOnlyDisabled}
+                value={directOnly}
+                onValueChange={value => {
+                  if (
+                    directOnlyDisabled ||
+                    !foregroundRef.current ||
+                    renderedDraftRevision !== draftRevision.current ||
+                    value === directOnly
+                  )
+                    return;
+                  resetQuotes();
+                  setDirectOnly(value);
+                }}
               />
             </View>
             <Text style={styles.secondary}>{t('swap.preview.' + mode)}</Text>
@@ -1087,6 +1112,7 @@ function errorText(error: unknown, t: (key: string) => string): string {
       'swap-assets-unavailable': t('swap.error.assets'),
       'swap-initial-asset-unavailable': t('actions.swap.sourceUnavailable'),
       invalid_request: t('swap.error.invalid'),
+      'swap-direct-route-unavailable': t('swap.error.directRoutes'),
       route_unavailable: t('swap.error.routes'),
       quote_unavailable: t('swap.error.routes'),
       quote_expired: t('swap.error.expired'),

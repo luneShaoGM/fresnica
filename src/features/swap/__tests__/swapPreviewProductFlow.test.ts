@@ -173,6 +173,48 @@ describe('Swap product read-only quote → prepare → exact-XDR review', () => 
     expect(result.quotes).toEqual([quote]);
   });
 
+  it.each(['strict_send', 'strict_receive'] as const)(
+    'limits %s to direct quotes before selecting the best, without changing the quote request',
+    async mode => {
+      const { deps } = fixture();
+      const draft = { sourceAsset: XLM, destinationAsset: USD, mode, fixedAmount: '5.0000000' };
+      const direct = { ...quote, request: { ...quote.request, mode }, destinationAmount: '5.0000000' };
+      const indirect = {
+        ...direct,
+        sourceAmount: mode === 'strict_receive' ? '4.0000000' : direct.sourceAmount,
+        destinationAmount: mode === 'strict_send' ? '6.0000000' : direct.destinationAmount,
+        path: [{ kind: 'credit' as const, code: 'EUR', issuer: 'GEURO' }],
+      };
+      const quotes = Object.freeze([direct, indirect]);
+      jest.mocked(loadPathPaymentQuotes).mockResolvedValue(quotes);
+
+      await expect(requestSwapPreviewQuotes(deps as never, account, draft, () => true)).resolves.toEqual({
+        quotes,
+        best: indirect,
+      });
+      await expect(
+        requestSwapPreviewQuotes(deps as never, account, { ...draft, directOnly: true }, () => true),
+      ).resolves.toEqual({ quotes: [direct], best: direct });
+      expect(jest.mocked(loadPathPaymentQuotes).mock.calls[0]).toEqual(
+        jest.mocked(loadPathPaymentQuotes).mock.calls[1],
+      );
+    },
+  );
+
+  it('never falls back to an indirect quote when direct-only is on', async () => {
+    const { deps } = fixture();
+    const draft = { sourceAsset: XLM, destinationAsset: USD, mode: 'strict_send' as const, fixedAmount: '5' };
+    const indirect = { ...quote, path: [{ kind: 'credit' as const, code: 'EUR', issuer: 'GEURO' }] };
+    jest.mocked(loadPathPaymentQuotes).mockResolvedValue([indirect]);
+    await expect(
+      requestSwapPreviewQuotes(deps as never, account, { ...draft, directOnly: true }, () => true),
+    ).rejects.toThrow('swap-direct-route-unavailable');
+    await expect(requestSwapPreviewQuotes(deps as never, account, draft, () => true)).resolves.toEqual({
+      quotes: [indirect],
+      best: indirect,
+    });
+  });
+
   it('drops quote results after route blur or selection change while Horizon loads', async () => {
     const { deps } = fixture();
     let active = true;
