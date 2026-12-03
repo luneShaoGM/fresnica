@@ -13,7 +13,12 @@ import {
 import type { DappRecentHistory } from '@capabilities/dapp-interaction/dappRecentHistory';
 import { useDappRecent } from '../../useDappRecent';
 import type { DappCatalogEntry, DappCatalogLoadResult, DappCatalogPort } from '@capabilities/dapp-catalog/catalog';
-import { catalogCategories, filterCatalogEntries } from '@capabilities/dapp-catalog/catalog';
+import {
+  catalogCategories,
+  filterCatalogEntries,
+  listedFeaturedEntries,
+  uniqueCatalogTitlesByOrigin,
+} from '@capabilities/dapp-catalog/catalog';
 import { normalizeUntrustedDappUrl, type UntrustedDappUrl } from '@capabilities/dapp-interaction/externalDappUrl';
 import { BottomSheet, Screen } from '@ui/components';
 import { SelectableChip } from '@ui/components/SelectableChip';
@@ -459,19 +464,10 @@ export function DAppsScreen({
     [state, selectedCategory, searchText],
   );
 
-  const featuredEntries = useMemo(() => {
-    if (state.kind !== 'ready' || !state.featured) return [];
-    const available = new Map(visibleEntries.map(entry => [entry.id, entry]));
-    const featured: DappCatalogEntry[] = [];
-    for (const item of state.featured) {
-      const entry = available.get(item.id);
-      if (entry?.websiteUrl === item.websiteUrl) {
-        available.delete(item.id);
-        featured.push(entry);
-      }
-    }
-    return featured;
-  }, [state, visibleEntries]);
+  const featuredEntries = useMemo(
+    () => (state.kind === 'ready' ? listedFeaturedEntries(visibleEntries, state.featured) : []),
+    [state, visibleEntries],
+  );
   const canRefreshCatalog = section === 'home' && active && focused && online;
   const refreshCatalog = () => {
     const current = liveCatalogRows.current;
@@ -495,23 +491,10 @@ export function DAppsScreen({
   );
   const catalogIconsActive =
     active && focused && section === 'home' && previousCatalog.current === catalog && !urlSheetOpen && !preparedWebsite;
-  const recentTitles = useMemo(() => {
-    const result = new Map<string, string>();
-    const ambiguous = new Set<string>();
-    if (state.kind === 'ready') {
-      for (const entry of state.entries) {
-        try {
-          const { origin } = normalizeUntrustedDappUrl(entry.websiteUrl);
-          if (result.has(origin)) ambiguous.add(origin);
-          result.set(origin, entry.title);
-        } catch {
-          // An invalid public listing cannot label a visited website.
-        }
-      }
-      for (const origin of ambiguous) result.delete(origin);
-    }
-    return result;
-  }, [state]);
+  const recentTitles = useMemo(
+    () => uniqueCatalogTitlesByOrigin(state.kind === 'ready' ? state.entries : []),
+    [state],
+  );
   if ((focused && (resumeCatalogId ?? resumeOrigin) && !handledResume.current) || (openingResume && focused)) {
     return (
       <Screen>
@@ -924,7 +907,7 @@ function AppRow({
 }>) {
   const content = (
     <>
-      <DappCatalogIcon entry={entry} media={media} styles={styles} loadWhenVisible={loadIcon} online={online} />
+      <DappCatalogIcon entry={entry} media={media} styles={styles.listIcon} loadWhenVisible={loadIcon} online={online} />
       <View style={styles.appIdentity}>
         <Text style={styles.appTitle}>{entry.title}</Text>
         <Text numberOfLines={2} style={styles.appSubtitle}>

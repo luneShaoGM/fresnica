@@ -1,6 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Pressable, Text, View, type LayoutChangeEvent } from 'react-native';
-import type { DappCatalogEntry, DappCatalogLoadResult, DappCatalogPort } from '@capabilities/dapp-catalog/catalog';
+import {
+  listedFeaturedEntries,
+  type DappCatalogEntry,
+  type DappCatalogLoadResult,
+  type DappCatalogPort,
+} from '@capabilities/dapp-catalog/catalog';
 import { normalizeUntrustedDappUrl } from '@capabilities/dapp-interaction/externalDappUrl';
 import { NativeButton } from '@ui/components/NativeButton';
 import { useThemedStyles } from '@ui/theme';
@@ -10,6 +15,7 @@ import { createStyles } from './styles';
 
 type Result = DappCatalogLoadResult | Readonly<{ kind: 'loading' }>;
 const EMPTY: readonly DappCatalogEntry[] = [];
+const LOADING = { kind: 'loading' } as const;
 const ICON_VIEWABILITY = { itemVisiblePercentThreshold: 1 };
 function cached(catalog: DappCatalogPort): DappCatalogLoadResult | undefined {
   try {
@@ -42,11 +48,14 @@ export function ActionsFeatured({
   const initial = useMemo(() => cached(catalog), [catalog]);
   const [state, setState] = useState<{ owner: DappCatalogPort; value: Result; refreshFailed?: boolean }>({
     owner: catalog,
-    value: initial ?? { kind: 'loading' },
+    value: initial ?? LOADING,
   });
   const [retry, setRetry] = useState(0);
-  const shown = state.owner === catalog ? state.value : (initial ?? { kind: 'loading' as const });
-  const entries = shown.kind === 'ready' ? (shown.featured ?? EMPTY) : EMPTY;
+  const shown = state.owner === catalog ? state.value : (initial ?? LOADING);
+  const entries = useMemo(
+    () => (shown.kind === 'ready' ? listedFeaturedEntries(shown.entries, shown.featured) : EMPTY),
+    [shown],
+  );
   const itemKeys = JSON.stringify(entries.map(entry => entry.id));
   const listSession = useRef({ owner: catalog, itemKeys, key: 0 });
   if (listSession.current.owner !== catalog || listSession.current.itemKeys !== itemKeys) {
@@ -80,7 +89,7 @@ export function ActionsFeatured({
         stored ??
         (previous.owner === catalog && previous.value.kind === 'ready'
           ? { ...previous.value, stale: true }
-          : { kind: 'loading' }),
+          : LOADING),
     }));
     if (!active || !online) return;
     const failed = () => {

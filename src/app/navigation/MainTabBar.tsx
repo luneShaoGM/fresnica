@@ -1,4 +1,4 @@
-import type { DappCatalogPort } from '@capabilities/dapp-catalog/catalog';
+import { uniqueCatalogTitlesByOrigin, type DappCatalogPort } from '@capabilities/dapp-catalog/catalog';
 import { prefersActivityFexShortcut } from '@capabilities/preferences/generalPreferences';
 import { ActionsFeatured } from '@features/dapps/ActionsFeatured/ActionsFeatured';
 import type { DappRecentHistory } from '@capabilities/dapp-interaction/dappRecentHistory';
@@ -176,6 +176,15 @@ export function MainTabBar({
       return;
     }
     let currentPresentation = true;
+    let recentTitles: ReadonlyMap<string, string> | undefined;
+    if (recent.origins.length) {
+      try {
+        const stored = catalog?.readCached?.();
+        if (stored?.kind === 'ready') recentTitles = uniqueCatalogTitlesByOrigin(stored.entries);
+      } catch {
+        // The label is optional; keep the actual public origin on cache failure.
+      }
+    }
     const selectSwap = () => {
       const current = recentSession.current;
       if (
@@ -238,11 +247,12 @@ export function MainTabBar({
             ) : null}
             {recent.origins.slice(0, 4).map(origin => {
               const hostname = new URL(origin).hostname;
+              const title = recentTitles?.get(origin);
               return (
                 <Pressable
                   key={origin}
                   accessibilityRole="button"
-                  accessibilityLabel={origin}
+                  accessibilityLabel={title ? `${title} · ${origin}` : origin}
                   onPress={() => {
                     if (
                       !selectedAccountId ||
@@ -263,7 +273,7 @@ export function MainTabBar({
                     <Text style={styles.actionLabel}>{hostname.slice(0, 2).toUpperCase()}</Text>
                   </View>
                   <View style={styles.recentIdentity}>
-                    <Text style={styles.recentName}>{hostname}</Text>
+                    <Text numberOfLines={1} style={styles.recentName}>{title ?? hostname}</Text>
                     <Text style={styles.actionStatus}>{origin}</Text>
                   </View>
                 </Pressable>
