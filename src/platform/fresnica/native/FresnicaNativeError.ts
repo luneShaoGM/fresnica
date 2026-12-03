@@ -11,6 +11,7 @@ export type FresnicaNativeErrorCode =
   | 'auth-in-progress'
   | 'user-cancel'
   | 'system-auth-unavailable'
+  | 'system-auth-lockout'
   | 'system-auth-not-enrolled'
   | 'system-auth-invalidated'
   | 'system-auth-failed'
@@ -29,6 +30,7 @@ const KNOWN_CODES = new Set<FresnicaNativeErrorCode>([
   'auth-in-progress',
   'user-cancel',
   'system-auth-unavailable',
+  'system-auth-lockout',
   'system-auth-not-enrolled',
   'system-auth-invalidated',
   'system-auth-failed',
