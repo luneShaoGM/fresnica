@@ -5,7 +5,8 @@ import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import type { AccountRecord } from '@capabilities/account/types';
 import type { Markets } from '@capabilities/markets/createMarkets';
 import type { Asset, MarketRequest, MarketReview, Offer } from '@capabilities/markets/types';
-import { assetKey } from '@capabilities/stellar/classicAmounts';
+import { editPrice, editPriceText, offerLiabilities } from '@capabilities/sdex/offerPolicy';
+import { amount, assetKey } from '@capabilities/stellar/classicAmounts';
 import { Screen } from '@ui/components';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { NativeButton } from '@ui/components/NativeButton';
@@ -31,7 +32,7 @@ type Result = Readonly<{ status: string; hash?: string; code?: string }>;
 type Flow =
   | { kind: 'list' }
   | { kind: 'pool'; position: Position }
-  | { kind: 'offer'; offer?: Offer }
+  | { kind: 'offer'; offer?: Offer; stale?: boolean }
   | { kind: 'review'; review: MarketReview }
   | { kind: 'result'; result: Result };
 type Props = Readonly<{
@@ -243,7 +244,14 @@ export function MarketsScreen({
         setFlow({ kind: 'review', review });
       }
     } catch (failure) {
-      if (current()) onError(failure);
+      if (current()) {
+        if (request.kind === 'offer' && request.action === 'update' && failure instanceof Error &&
+            ['offer_state_changed', 'offer_not_found'].includes(failure.message)) {
+          setFlow(previous => previous.kind === 'offer' ? { ...previous, stale: true } : previous);
+        } else {
+          onError(failure);
+        }
+      }
     } finally {
       if (lease === epoch.current && activeRef.current) {
         running.current = false;
@@ -371,11 +379,12 @@ export function MarketsScreen({
       </View>
     );
   };
-  const decimal = (label: string, text: string, change: (value: string) => void) => (
+  const decimal = (label: string, text: string, change: (value: string) => void, unit?: string) => (
     <View style={styles.field}>
-      <Text style={styles.label}>{t('market.' + label)}</Text>
+      <Text style={styles.label}>{t('market.' + label)}{unit ? ' (' + unit + ')' : ''}</Text>
       <TextInput
         accessibilityLabel={t('market.' + label)}
+        accessibilityHint={unit}
         editable={!busy}
         keyboardType="decimal-pad"
         autoCorrect={false}
@@ -398,16 +407,42 @@ export function MarketsScreen({
   );
   const openOffer = (offer?: Offer) => {
     reset();
-    setQuantity('');
-    setPrice('');
+    setQuantity(offer?.amount ?? '');
+    setPrice(offer ? editPriceText(offer.price) : '');
     setSide('sell');
     setBase(offer?.selling ?? data?.balances[0]?.asset ?? { kind: 'native' });
     setCounter(offer?.buying ?? data?.balances[1]?.asset);
     setFlow({ kind: 'offer', ...(offer ? { offer } : {}) });
   };
+  async function reloadOffer(offer: Offer) {
+    if (!activeRef.current || !isCurrentAccount() || running.current) return;
+    running.current = true;
+    setBusy(true);
+    const lease = ++epoch.current;
+    const current = captureSession(() => activeRef.current && isCurrentAccount() && lease === epoch.current);
+    try {
+      const fresh = await product.readOwnedOffer(account.id, offer.id);
+      if (current()) openOffer(fresh);
+    } catch (failure) {
+      if (current()) onError(failure);
+    } finally {
+      if (lease === epoch.current) {
+        running.current = false;
+        setBusy(false);
+      }
+    }
+  }
   const shownAmount = (text: string) => (formatNumber ? formatNumber(text, 7) : text);
   const poolDetails = flow.kind === 'pool' ? flow.position : undefined;
   const offerDetails = flow.kind === 'offer' ? flow.offer : undefined;
+  let counterEstimate: string | undefined;
+  if (offerDetails) {
+    try {
+      counterEstimate = amount(offerLiabilities('sell', quantity.trim(), editPrice(price.trim(), offerDetails)).buying);
+    } catch {
+      // The user can temporarily leave either input blank or enter an incomplete decimal.
+    }
+  }
   const presentedEpoch = epoch.current;
   const content = (
     <>
@@ -612,14 +647,27 @@ export function MarketsScreen({
                       </View>
                     </>
                   )}
-                  {decimal('amount', quantity, setQuantity)}
-                  {decimal('price', price, setPrice)}
+                  {decimal('amount', quantity, setQuantity, offerDetails && assetCode(offerDetails.selling))}
+                  {decimal('price', price, setPrice, offerDetails &&
+                    assetCode(offerDetails.buying) + '/' + assetCode(offerDetails.selling))}
+                  {offerDetails ? value('estimatedCounterTotal', counterEstimate === undefined
+                    ? '—' : shownAmount(counterEstimate) + ' ' + assetCode(offerDetails.buying)) : null}
+                  {flow.stale && offerDetails ? (
+                    <>
+                      <Text accessibilityRole="alert" style={styles.error}>{t('market.editStale')}</Text>
+                      <NativeButton
+                        label={t('market.reloadOffer')}
+                        disabled={busy}
+                        onPress={() => reloadOffer(offerDetails)}
+                      />
+                    </>
+                  ) : null}
                   <Text style={styles.label}>{t('market.offerWarning')}</Text>
                   <NativeButton
                     label={t('market.' + (offerDetails ? 'update' : 'create'))}
-                    disabled={!canSign || busy || !counter}
+                    disabled={!canSign || busy || !counter || flow.stale}
                     onPress={() => {
-                      if (counter)
+                      if (counter && !flow.stale)
                         prepare({
                           kind: 'offer',
                           action: offerDetails ? 'update' : 'create',
@@ -628,7 +676,7 @@ export function MarketsScreen({
                           side,
                           amount: quantity.trim(),
                           price: price.trim(),
-                          ...(offerDetails ? { offerId: offerDetails.id } : {}),
+                          ...(offerDetails ? { offerId: offerDetails.id, expectedOffer: offerDetails } : {}),
                         });
                     }}
                   />

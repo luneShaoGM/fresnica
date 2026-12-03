@@ -89,6 +89,8 @@ export type OfferRequest = Readonly<{
   amount: string;
   price: string;
   offerId?: string;
+  /** The canonical remaining offer shown by the editor; required for updates. */
+  expectedOffer?: Offer;
 }>;
 export type ExitRequest = Readonly<{
   kind: 'exit';

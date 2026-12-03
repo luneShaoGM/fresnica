@@ -196,7 +196,8 @@ describe('S12 actual XDR prepare, shared authorization and durable recovery', ()
   });
   it('updates only the exact owned pair; cancel uses current canonical zero-amount sell', async () => {
     const f = fixture();
-    const update = { ...createOffer, action: 'update' as const, offerId: '12', amount: '9', price: '0.5' };
+    const expectedOffer = await f.product.readOwnedOffer(account.id, '12');
+    const update = { ...createOffer, action: 'update' as const, offerId: '12', amount: '9', price: '0.5', expectedOffer };
     expect((await f.product.prepare(account.id, update, () => true)).operation).toMatchObject({
       type: 'sell',
       offerId: '12',
@@ -205,6 +206,34 @@ describe('S12 actual XDR prepare, shared authorization and durable recovery', ()
     expect(cancelled.operation).toMatchObject({ type: 'sell', amount: '0.0000000', price: rawOffer.price_r });
     f.read.mockResolvedValueOnce({ ...rawOffer, seller: fixture().gateway.network.networkPassphrase });
     await expect(f.product.prepare(account.id, update, () => true)).rejects.toThrow();
+  });
+  it.each([
+    [{ n: 1, d: 3 }, '1/3'],
+    [{ n: 2, d: 4 }, '0.5'],
+  ] as const)('retains the exact ledger price %j in edit XDR, not a decimal approximation', async (price, text) => {
+    const f = fixture();
+    const raw = { ...rawOffer, price_r: price, amount: '6.0000000' };
+    f.read.mockResolvedValueOnce(raw).mockResolvedValueOnce(raw);
+    const expectedOffer = await f.product.readOwnedOffer(account.id, '12');
+    const request = { ...createOffer, action: 'update' as const, offerId: '12', amount: '3', price: text, expectedOffer };
+    const review = await f.product.prepare(account.id, request, () => true);
+    expect(f.gateway.inspect(review.transactionXdrBase64).operation).toMatchObject({
+      type: 'sell', offerId: '12', amount: '3.0000000', price,
+    });
+    expect(f.sign).not.toHaveBeenCalled();
+  });
+  it('blocks stale edit defaults before building: partial fill, changed price, or missing snapshot', async () => {
+    const f = fixture();
+    const expectedOffer = await f.product.readOwnedOffer(account.id, '12');
+    const edit = { ...createOffer, action: 'update' as const, offerId: '12', amount: expectedOffer.amount, expectedOffer };
+    const build = jest.spyOn(f.gateway, 'build');
+    for (const changed of [{ amount: '4.0000000' }, { price_r: { n: 1, d: 3 } }]) {
+      f.read.mockResolvedValueOnce({ ...rawOffer, ...changed });
+      await expect(f.product.prepare(account.id, edit, () => true)).rejects.toThrow('offer_state_changed');
+    }
+    await expect(f.product.prepare(account.id, { ...edit, expectedOffer: undefined }, () => true)).rejects.toThrow('offer_state_changed');
+    expect(build).not.toHaveBeenCalled();
+    expect(f.sign).not.toHaveBeenCalled();
   });
   it('refuses updated ledger offers before signing and preserves identity after uncertain create', async () => {
     const f = fixture();

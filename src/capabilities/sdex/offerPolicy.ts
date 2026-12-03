@@ -78,6 +78,22 @@ export function offerLiabilities(side: 'buy' | 'sell', value: string, price: Pri
   }
   return { selling, buying };
 }
+// Decimal input has at most seven places. Use the exact fraction rather than rounding a ledger price.
+export function editPriceText(price: Price): string {
+  const scaled = BigInt(price.n) * 10_000_000n;
+  const denominator = BigInt(price.d);
+  return scaled % denominator === 0n
+    ? amount(scaled / denominator).replace(/\.?0+$/, '')
+    : `${price.n}/${price.d}`;
+}
+export function editPrice(text: string, old?: Offer): Price {
+  return old && text === editPriceText(old.price) ? old.price : rationalPrice(text);
+}
+function sameOffer(a: Offer, b: Offer): boolean {
+  return a.id === b.id && a.seller === b.seller &&
+    assetKey(a.selling) === assetKey(b.selling) && assetKey(a.buying) === assetKey(b.buying) &&
+    stroops(a.amount) === stroops(b.amount) && a.price.n === b.price.n && a.price.d === b.price.d;
+}
 export function offerOperation(request: OfferRequest, old?: Offer): OfferOperation {
   if (assetKey(request.base) === assetKey(request.counter)) throw new Error('invalid_request');
   if (request.action === 'cancel') {
@@ -93,7 +109,9 @@ export function offerOperation(request: OfferRequest, old?: Offer): OfferOperati
       offerId: old.id,
     };
   }
-  const price = rationalPrice(request.price);
+  if (request.action === 'update' && (!old || !request.expectedOffer || !sameOffer(old, request.expectedOffer)))
+    throw new Error('offer_state_changed');
+  const price = editPrice(request.price, request.action === 'update' && request.side === 'sell' ? old : undefined);
   if (stroops(request.amount) <= 0n) throw new Error('invalid_request');
   const selling = request.side === 'sell' ? request.base : request.counter;
   const buying = request.side === 'sell' ? request.counter : request.base;
