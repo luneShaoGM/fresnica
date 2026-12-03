@@ -99,7 +99,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation("junit:junit:4.13.2")
 
-    implementation files("../../vendor/fresnica/native/fresnica-native-sdk-0.4.0.aar")
+    implementation files("../../vendor/fresnica/native/fresnica-native-sdk-0.5.1.aar")
     implementation files("../../vendor/fresnica/adapter/react-native/fresnica-rn-adapter.aar")
     implementation "org.jetbrains.kotlin:kotlin-stdlib:1.9.24"
     implementation "net.java.dev.jna:jna:5.12.1@aar"
@@ -119,6 +119,6 @@ dependencies {
 // Always verify the actual AAR, including incremental/local builds.
 def verifyFresnicaSdk = tasks.register('verifyFresnicaSdk', Exec) {
     workingDir rootProject.projectDir.parentFile
-    commandLine 'node', 'scripts/verify-native-sdk.mjs', 'android'
+    commandLine 'node', 'scripts/verify-native-sdk.mjs', 'android', '--with-adapter'
 }
 tasks.named('preBuild').configure { dependsOn verifyFresnicaSdk }
