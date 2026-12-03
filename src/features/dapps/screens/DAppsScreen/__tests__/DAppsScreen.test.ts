@@ -282,7 +282,7 @@ describe('catalog presentation parity', () => {
     // The PNG contains one transparent pixel alongside an opaque purple pixel.
     const png =
       'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAD0lEQVR4nGNgAII045n/AQRrAjKt4+DfAAAAAElFTkSuQmCC';
-    const svg = '<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4" fill="#639"/></svg>';
+    const svg = '<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4" fill="rebeccapurple"/></svg>';
     let uri: string | undefined = png;
     const media: DappPublicMediaPort = {
       available: true,
