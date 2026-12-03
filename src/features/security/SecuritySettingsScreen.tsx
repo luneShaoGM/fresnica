@@ -44,6 +44,8 @@ export function SecuritySettingsScreen({
   const changed = Object.keys(patch).some(
     key => value[key as keyof SecurityPreferences] !== saved[key as keyof SecurityPreferences],
   );
+  const captureOnIos = Platform.OS === 'ios';
+  const captureLabel = t(captureOnIos ? 'security.settings.captureIOS' : 'security.settings.capture');
   const requiresPassphrase = settings?.requiresPassphrase() === true;
   useEffect(() => {
     if (!changed) {
@@ -120,13 +122,13 @@ export function SecuritySettingsScreen({
           if (selected !== undefined) setPatch(p => ({ ...p, backgroundTimeoutMs: selected }));
         }}
       />
-      {Platform.OS === 'android' ? (
+      {Platform.OS === 'android' || captureOnIos ? (
         <ListRow
-          title={t('security.settings.capture')}
-          subtitle={t('security.settings.captureNote')}
+          title={captureLabel}
+          subtitle={t(captureOnIos ? 'security.settings.captureIOSNote' : 'security.settings.captureNote')}
           trailing={
             <Switch
-              accessibilityLabel={t('security.settings.capture')}
+              accessibilityLabel={captureLabel}
               value={!developerMode || value.screenCaptureProtection}
               disabled={busy || !settings || !developerMode || !active}
               onValueChange={enabled => {
@@ -165,9 +167,11 @@ export function SecuritySettingsScreen({
       {onChangePassphrase ? <ListRow title={t('recovery.change')} onPress={onChangePassphrase} navigation /> : null}
       <AppModal visible={captureWarning} onRequestClose={() => setCaptureWarning(false)} scrollable>
         <View style={styles.modalContent}>
-          <Text style={styles.body}>{t('security.settings.captureWarning')}</Text>
+          <Text style={styles.body}>
+            {t(captureOnIos ? 'security.settings.captureIOSWarning' : 'security.settings.captureWarning')}
+          </Text>
           <Button
-            label={t('security.settings.allowCapture')}
+            label={t(captureOnIos ? 'security.settings.allowCaptureIOS' : 'security.settings.allowCapture')}
             onPress={() => {
               setPatch(p => ({ ...p, screenCaptureProtection: false }));
               setCaptureWarning(false);

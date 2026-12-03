@@ -29,6 +29,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
       launchOptions: launchOptions
     )
 
+    if let window { PrivacyShield.observeCapture(in: window) }
     PrivacyShield.cover()
     return true
   }
@@ -64,22 +65,67 @@ class ReactNativeDelegate: RCTDefaultReactNativeFactoryDelegate {
 @objc(PrivacyShield)
 class PrivacyShield: NSObject {
   private static var shield: UIWindow?
+  private static var lifecycleCovered = true
+  private static var captureProtected = true
+  private static weak var contentWindow: UIWindow?
+  private static var captureObserver: NSObjectProtocol?
   private static var generation = 0
   private static var backgroundCount = 0
   @objc static func requiresMainQueueSetup() -> Bool { true }
   @objc var methodQueue: DispatchQueue { DispatchQueue.main }
 
+  @MainActor static func observeCapture(in window: UIWindow) {
+    contentWindow = window
+    if let captureObserver { NotificationCenter.default.removeObserver(captureObserver) }
+    // The current app uses a single application-delegate window. Keep the screen
+    // signal for that lifecycle and older iOS versions without scene capture traits.
+    captureObserver = NotificationCenter.default.addObserver(
+      forName: UIScreen.capturedDidChangeNotification, object: nil, queue: .main
+    ) { _ in refreshVisibility() }
+    if #available(iOS 17.0, *) {
+      window.registerForTraitChanges([UITraitSceneCaptureState.self]) { (_: UIWindow, _: UITraitCollection) in
+        refreshVisibility()
+      }
+    }
+    refreshVisibility()
+  }
+
+  private static var captureActive: Bool {
+    if #available(iOS 17.0, *), let contentWindow, contentWindow.windowScene != nil {
+      let state = contentWindow.traitCollection.sceneCaptureState
+      if state != .unspecified { return state == .active }
+    }
+    return (contentWindow?.windowScene?.screen ?? UIScreen.main).isCaptured
+  }
+
   static func cover() {
     generation += 1
-    if shield == nil {
+    lifecycleCovered = true
+    refreshVisibility()
+  }
+
+  private static func refreshVisibility() {
+    let covered = lifecycleCovered || (captureProtected && captureActive)
+    if covered, shield == nil {
       let cover = UIWindow(frame: UIScreen.main.bounds)
       cover.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 1)
       let controller = UIViewController()
       controller.view.backgroundColor = UIColor.systemBackground
+      controller.view.accessibilityViewIsModal = true
       cover.rootViewController = controller
       shield = cover
     }
-    shield?.isHidden = false
+    shield?.isHidden = !covered
+  }
+
+  @objc func setCaptureProtected(_ required: Bool, resolver resolve: RCTPromiseResolveBlock, rejecter reject: RCTPromiseRejectBlock) {
+    guard required || UIApplication.shared.applicationState == .active else {
+      reject("privacy-not-active", "Application is not active", nil)
+      return
+    }
+    PrivacyShield.captureProtected = required
+    PrivacyShield.refreshVisibility()
+    resolve(true)
   }
 
   static func recordBackground() { backgroundCount += 1 }
@@ -98,7 +144,8 @@ class PrivacyShield: NSObject {
       reject("privacy-not-active", "Application is not active", nil)
       return
     }
-    PrivacyShield.shield?.isHidden = true
+    PrivacyShield.lifecycleCovered = false
+    PrivacyShield.refreshVisibility()
     resolve(nil)
   }
 }

@@ -1,6 +1,6 @@
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null }));
 import React from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, Platform, type AppStateStatus } from 'react-native';
 import { SecuritySettingsScreen } from '../SecuritySettingsScreen';
 import {
   DEFAULT_SECURITY_PREFERENCES,
@@ -107,4 +107,43 @@ it('shows fresh passphrase only for a changed protected setting and omits per-ac
   expect(nodes({ biometricUnlock: true }).some(node => node.props.label === 'recovery.current')).toBe(false);
   expect(nodes({}).some(node => node.props.title === 'recovery.change')).toBe(true);
   expect(nodes({}).some(node => node.props.label?.startsWith('recovery.title'))).toBe(false);
+});
+
+it.each([false, true])('labels the iOS setting as recording protection, with Developer Mode %s', developerMode => {
+  const platform = Object.getOwnPropertyDescriptor(Platform, 'OS');
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
+  const subscription = jest.spyOn(AppState, 'addEventListener').mockReturnValue({ remove: jest.fn() });
+  try {
+    mockStateIndex = 0;
+    mockPatch = {};
+    const settings = {
+      subscribe: jest.fn(),
+      getSnapshot: () => DEFAULT_SECURITY_PREFERENCES,
+      requiresPassphrase: () => true,
+    } as unknown as SecuritySettings;
+    const root = SecuritySettingsScreen({ onClose: jest.fn(), settings, developerMode });
+    const labels: string[] = [];
+    let captureSwitch: { disabled?: boolean; value?: boolean } | undefined;
+    const visit = (node: React.ReactNode) => {
+      if (
+        !React.isValidElement<{
+          title?: string;
+          children?: React.ReactNode;
+          trailing?: React.ReactElement<{ disabled?: boolean; value?: boolean }>;
+        }>(node)
+      )
+        return;
+      if (node.props.title) labels.push(node.props.title);
+      if (node.props.title === 'security.settings.captureIOS') captureSwitch = node.props.trailing?.props;
+      React.Children.forEach(node.props.children, visit);
+    };
+    visit(root);
+    expect(labels).toContain('security.settings.captureIOS');
+    expect(labels).not.toContain('security.settings.capture');
+    expect(captureSwitch).toMatchObject({ value: true, disabled: !developerMode });
+  } finally {
+    mockCleanup?.();
+    subscription.mockRestore();
+    if (platform) Object.defineProperty(Platform, 'OS', platform);
+  }
 });
