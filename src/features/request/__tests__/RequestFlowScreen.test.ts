@@ -1,9 +1,11 @@
 import React from 'react';
 
 import type { AccountRecord } from '../../../capabilities/account/types';
+import type { XlmQuote } from '../../../capabilities/valuation/xlmQuote';
 import type { RequestPhotoQrPick } from '../../../capabilities/request/RequestIngressPort';
 import type { RequestProductDependencies } from '../requestProductFlow';
 import { RequestFlowScreen } from '../RequestFlowScreen';
+import type { RequestFormScreen } from '../RequestFormScreen';
 import { RequestIngressScreen } from '../RequestIngressScreen';
 import { createLedgerReadRuntime } from '../../../app/readModels/LedgerReadRuntime';
 import { createRequestScanLifetime } from '../../../app/navigation/requestScanLifetime';
@@ -61,6 +63,10 @@ jest.mock('react', () => ({
   useCallback: (callback: unknown) => callback,
 }));
 
+let mockFiatQuote: XlmQuote | undefined;
+jest.mock('@features/valuation/useXlmQuote', () => ({
+  useXlmQuote: (_source: unknown, _currency: unknown, active: boolean) => active ? mockFiatQuote : undefined,
+}));
 jest.mock('../RequestFormScreen', () => ({ RequestFormScreen: () => null }));
 jest.mock('../RequestIngressScreen', () => ({ RequestIngressScreen: () => null }));
 jest.mock('../../../locale', () => ({ useLocalization: () => ({ t: (key: string) => key }) }));
@@ -640,5 +646,125 @@ describe('Actions-origin general QR scan', () => {
     first.scan().onCode('https://wallet.example.org');
     expect(first.onScannedWebsite).not.toHaveBeenCalled();
     expect(first.scan().result).toBeUndefined();
+  });
+});
+
+describe('Mainnet native Request fiat entry', () => {
+  const now = 1794474531000;
+
+  beforeEach(() => {
+    jest.useFakeTimers().setSystemTime(now);
+    mockHooks.states = [];
+    mockHooks.refs = [];
+    mockHooks.effects = [];
+    mockFiatQuote = { currency: 'USD', updatedAt: now, rate: '0.20000000', source: 'CoinGecko' };
+  });
+
+  afterEach(() => {
+    mockHooks.effects.forEach(effect => effect.cleanup?.());
+    mockFiatQuote = undefined;
+    jest.useRealTimers();
+  });
+
+  function setup(networkId: AccountRecord['networkId'] = 'stellar-mainnet') {
+    const target = { ...account, networkId };
+    const copy = jest.fn<Promise<void>, [string]>().mockResolvedValue(undefined);
+    const props: React.ComponentProps<typeof RequestFlowScreen> = {
+      account: target,
+      activeAccountId: target.id,
+      dependencies: {
+        gateway: {
+          isClassicAccountAddress: address => address === target.address,
+          loadAccountState: jest.fn().mockResolvedValue({ status: 'inactive', address: target.address }),
+        },
+        network: {
+          id: networkId,
+          networkPassphrase:
+            networkId === 'stellar-mainnet'
+              ? 'Public Global Stellar Network ; September 2015'
+              : 'Test SDF Network ; September 2015',
+        },
+        output: { copyRequestUri: copy, shareRequestUri: jest.fn().mockResolvedValue('dismissed') },
+        ingress: {
+          readClipboardText: jest.fn(),
+          checkCameraPermission: jest.fn(),
+          requestCameraPermission: jest.fn(),
+          openCameraSettings: jest.fn(),
+          pickPaymentQrFromPhotos: jest.fn(),
+        },
+      },
+      xlmQuotes: { load: jest.fn() },
+      ScannerView: () => null,
+      onDone: jest.fn(),
+      onContinueSend: jest.fn(),
+    };
+    const read = () => {
+      mockHooks.stateIndex = 0;
+      mockHooks.refIndex = 0;
+      mockHooks.effectIndex = 0;
+      return RequestFlowScreen(props).props as React.ComponentProps<typeof RequestFormScreen>;
+    };
+
+    read().onSetAmountEnabled(true);
+    read().onChangeAmount('2.5');
+    return { read, copy };
+  }
+
+  it('keeps the preview pinned, refuses expiry between render and press, then applies a new quote explicitly', async () => {
+    const { read, copy } = setup();
+    const oldForm = read();
+    expect(oldForm.canonicalUri).toContain('amount=2.5');
+    oldForm.fiatEntry!.onOpen();
+    await oldForm.onCopy();
+    expect(copy).not.toHaveBeenCalled();
+    read().fiatEditor!.onChange('10');
+    expect(read().canonicalUri).toBeUndefined();
+    expect(read().fiatEditor!.previewXlm).toBe('50.0000000');
+
+    mockFiatQuote = { ...mockFiatQuote!, rate: '0.25000000', updatedAt: now + 200_000 };
+    jest.setSystemTime(now + 200_000);
+    const priorEditor = read().fiatEditor!;
+    expect(priorEditor.previewXlm).toBe('50.0000000');
+
+    // Expiry beats a queued Apply tap from a previously rendered editor.
+    jest.setSystemTime(now + 300_000);
+    priorEditor.onApply();
+    expect(read().amount).toBe('2.5');
+    expect(read().fiatEditor!.previewXlm).toBeUndefined();
+
+    read().fiatEditor!.onUseNewQuote();
+    expect(read().fiatEditor!.previewXlm).toBe('40.0000000');
+    expect(read().canonicalUri).toBeUndefined();
+    read().fiatEditor!.onApply();
+    expect(read().fiatEditor).toBeUndefined();
+    expect(read().amount).toBe('40.0000000');
+    expect(read().canonicalUri).toBe('web+stellar:pay?destination=GDESTINATION&amount=40.0000000');
+    await read().onCopy();
+    expect(copy).toHaveBeenCalledWith(read().canonicalUri);
+  });
+
+  it('preserves the committed XLM when abandoning the fiat editor, rejecting a late Apply', () => {
+    const { read } = setup();
+    read().fiatEntry!.onOpen();
+    read().fiatEditor!.onChange('10');
+    const editor = read().fiatEditor!;
+    editor.onCancel();
+    editor.onApply();
+    expect(read().amount).toBe('2.5');
+    expect(read().canonicalUri).toContain('amount=2.5');
+  });
+
+  it('offers no conversion without a quote or on Testnet', () => {
+    mockFiatQuote = undefined;
+    const { read } = setup();
+    expect(read().fiatEntry?.available).toBe(false);
+    expect(read().canonicalUri).toContain('amount=2.5');
+    mockFiatQuote = { currency: 'USD', updatedAt: now, rate: '0.20', source: 'CoinGecko' };
+    mockHooks.states = [];
+    mockHooks.refs = [];
+    mockHooks.effects = [];
+    const testnet = setup('stellar-testnet');
+    expect(testnet.read().fiatEntry).toBeUndefined();
+    expect(testnet.read().canonicalUri).toContain('amount=2.5');
   });
 });

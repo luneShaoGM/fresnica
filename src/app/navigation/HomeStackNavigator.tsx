@@ -599,6 +599,7 @@ function RequestRoute({
         scanLifetimeRef.current?.deliverWhenForeground(isCurrent, () => onScannedWebsite?.(url));
       }}
       dependencies={services.request}
+      xlmQuotes={services.xlmQuotes}
       onDone={() => navigation.popToTop()}
       onContinueSend={async (intent, isCurrent, payer) => {
         const isCurrentRoute = captureScanSession('paste');

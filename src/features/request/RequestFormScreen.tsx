@@ -19,6 +19,18 @@ type Props = Readonly<{
   assetWarning?: string;
   amountEnabled: boolean;
   amount: string;
+  fiatEntry?: Readonly<{ currency: string; available: boolean; onOpen: () => void }>;
+  fiatEditor?: Readonly<{
+    currency: string;
+    value: string;
+    rate?: string;
+    previewXlm?: string;
+    canUseNewQuote: boolean;
+    onChange: (value: string) => void;
+    onUseNewQuote: () => void;
+    onCancel: () => void;
+    onApply: () => void;
+  }>;
   memoType: 'none' | StellarPaymentMemo['type'];
   memoValue: string;
   message: string;
@@ -45,6 +57,7 @@ export function RequestFormScreen(props: Props) {
   const theme = useAppTheme();
   const styles = useThemedStyles(createRequestStyles);
   const actionsEnabled = props.canonicalUri !== undefined && !props.busy;
+  const fiat = props.fiatEditor;
 
   const content = (
     <Screen scrollable={false} contentInset="none">
@@ -114,20 +127,61 @@ export function RequestFormScreen(props: Props) {
           })}
         </View>
         {props.amountEnabled ? (
-          <View style={styles.fieldBox}>
-            <TextInput
-              accessibilityLabel={t('request.amount.input')}
-              editable={!props.busy}
-              keyboardType="decimal-pad"
-              onChangeText={props.onChangeAmount}
-              placeholder={t('request.amount.placeholder')}
-              placeholderTextColor={theme.colors.textTertiary}
-              style={styles.fieldInput}
-              value={props.amount}
-            />
-          </View>
+          <>
+            <View style={styles.fieldBox}>
+              <TextInput
+                accessibilityLabel={fiat ? t('request.fiat.input', { currency: fiat.currency }) : t('request.amount.input')}
+                editable={!props.busy}
+                keyboardType="decimal-pad"
+                onChangeText={fiat?.onChange ?? props.onChangeAmount}
+                placeholder={t('request.amount.placeholder')}
+                placeholderTextColor={theme.colors.textTertiary}
+                style={styles.fieldInput}
+                value={fiat?.value ?? props.amount}
+              />
+            </View>
+            {fiat ? (
+              <>
+                <Text accessibilityLiveRegion="polite" style={styles.fieldHint}>
+                  {fiat.rate === undefined
+                    ? t('request.fiat.expired')
+                    : t('request.fiat.rate', { rate: fiat.rate, currency: fiat.currency })}
+                </Text>
+                {fiat.previewXlm ? (
+                  <Text accessibilityLiveRegion="polite" style={styles.fieldHint}>
+                    {t('request.fiat.preview', { amount: fiat.previewXlm })}
+                  </Text>
+                ) : fiat.value && fiat.rate ? (
+                  <Text style={styles.warning}>{t('request.fiat.invalid')}</Text>
+                ) : null}
+                <View style={styles.actions}>
+                  <RequestAction label={t('request.fiat.cancel')} disabled={props.busy} onPress={fiat.onCancel} secondary styles={styles} />
+                  {fiat.rate === undefined ? (
+                    <RequestAction label={t('request.fiat.newQuote')} disabled={props.busy || !fiat.canUseNewQuote} onPress={fiat.onUseNewQuote} styles={styles} />
+                  ) : (
+                    <RequestAction label={t('request.fiat.apply')} disabled={props.busy || fiat.previewXlm === undefined} onPress={fiat.onApply} styles={styles} />
+                  )}
+                </View>
+              </>
+            ) : (
+              <>
+                <Text style={styles.fieldHint}>{t('request.amount.hint')}</Text>
+                {props.fiatEntry ? (
+                  <>
+                    <RequestAction
+                      label={t('request.fiat.open', { currency: props.fiatEntry.currency })}
+                      disabled={props.busy || !props.fiatEntry.available}
+                      onPress={props.fiatEntry.onOpen}
+                      secondary
+                      styles={styles}
+                    />
+                    {!props.fiatEntry.available ? <Text style={styles.fieldHint}>{t('request.fiat.unavailable')}</Text> : null}
+                  </>
+                ) : null}
+              </>
+            )}
+          </>
         ) : null}
-        {props.amountEnabled ? <Text style={styles.fieldHint}>{t('request.amount.hint')}</Text> : null}
 
         <SelectField
           label={t('request.memo')}

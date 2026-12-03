@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
-import type { FiatCurrency, XlmQuote, XlmQuotePort } from '@capabilities/valuation/xlmQuote';
-
-const QUOTE_TTL_MS = 300_000;
+import {
+  XLM_QUOTE_TTL_MS,
+  type FiatCurrency,
+  type XlmQuote,
+  type XlmQuotePort,
+} from '@capabilities/valuation/xlmQuote';
 type CachedQuote = Readonly<{ source: XlmQuotePort; currency: FiatCurrency; value: XlmQuote }>;
 
 export function useXlmQuote(
@@ -66,14 +69,14 @@ export function useXlmQuote(
 
   useEffect(() => {
     if (!selected) return;
-    const remaining = Math.max(0, selected.value.updatedAt + QUOTE_TTL_MS - Date.now());
+    const remaining = Math.max(0, selected.value.updatedAt + XLM_QUOTE_TTL_MS - Date.now());
     const timer = setTimeout(() => {
       setCached(current => (current === selected ? undefined : current));
     }, remaining);
     return () => clearTimeout(timer);
   }, [selected]);
 
-  return selected && AppState.currentState === 'active' && Date.now() < selected.value.updatedAt + QUOTE_TTL_MS
+  return selected && AppState.currentState === 'active' && Date.now() < selected.value.updatedAt + XLM_QUOTE_TTL_MS
     ? selected.value
     : undefined;
 }
