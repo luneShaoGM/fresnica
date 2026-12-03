@@ -40,6 +40,14 @@ capabilities; no donor implementation or styling copied.
   basis-point presets, explicit custom 0–1000-bps validation and frozen
   slippage-to-reviewed-XDR identity remain unchanged. This is a safer
   default, not a change to user-selected custom slippage.
+- Swap has an opt-in, per-visit **Direct routes only** switch, off by default.
+  A direct quote's validated intermediate-asset path is empty; this does not
+  promise a particular liquidity venue. The switch filters the existing quotes
+  before selecting the best quote, for both exact send and exact receive. It
+  never falls back to an indirect quote while enabled; if filtering leaves no
+  direct quote, the user can retry or turn the switch off from the form. A
+  switch change retires previous results and in-flight quotes without clearing
+  the assets or fixed amount. This setting does not apply to Send or Requests.
 - Preserve existing pay/receive fixed-side draft, debounced/manual quotes,
   selected path, live-spendable Max, account/network isolation, System Auth
   handoff, passphrase, submission and uncertain/recovery behavior. No
