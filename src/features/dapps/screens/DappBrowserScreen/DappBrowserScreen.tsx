@@ -89,6 +89,8 @@ type PendingSignature = Readonly<{
   documentEpoch: number;
   generation: number;
   passphraseRequired: boolean;
+  biometricReview?: object;
+  biometricPasswordFallback?: boolean;
 }> &
   (
     | Readonly<{ transactionXdrBase64: string; intent: DappTransactionIntent; authorization?: never }>
@@ -700,7 +702,8 @@ export function DappBrowserScreen({
       ...(target === undefined ? {} : { target }),
       documentEpoch: documentEpoch.current,
       generation,
-      passphraseRequired: true,
+      biometricReview: inspected.biometricReview,
+      passphraseRequired: !inspected.biometricReview,
     });
   };
 
@@ -863,6 +866,7 @@ export function DappBrowserScreen({
         networkPassphrase: current.selection.networkPassphrase,
         transactionXdrBase64: request.transactionXdrBase64,
         reviewedHash: request.intent.hash,
+        ...(request.biometricReview ? { biometricReview: request.biometricReview } : {}),
         reviewedMemoCheck: request.acknowledgedMemoCheck,
         reviewedOffer: request.intent.reviewedOffer,
         reviewedClaim: request.intent.operations.find(op => op.type === 'claim-balance'),
@@ -878,13 +882,22 @@ export function DappBrowserScreen({
           ...request,
           generation: signGeneration.current,
           acknowledgedMemoCheck: undefined,
+          biometricPasswordFallback: false,
           intent: { ...request.intent, memoCheck: signed.memoCheck },
         });
         return;
       }
       if (signed.status === 'passphrase-required') {
-        setSignError(true);
-        setPendingSign({ ...request, passphraseRequired: true });
+        setSignError(request.passphraseRequired);
+        if (!request.passphraseRequired) {
+          signGeneration.current += 1;
+          setPendingSign({
+            ...request,
+            generation: signGeneration.current,
+            passphraseRequired: true,
+            biometricPasswordFallback: true,
+          });
+        }
         return;
       }
       const completed = current.session.finishSign(
@@ -1501,6 +1514,8 @@ export function DappBrowserScreen({
         ) : null}
         {pendingSign ? (
           <DappSignSheet
+            key={pendingSign.generation}
+            startWithPassphrase={pendingSign.biometricPasswordFallback}
             reviewRevision={pendingSign.generation}
             {...(pendingSign.authorization
               ? { authorizationIntent: pendingSign.authorization.intent }

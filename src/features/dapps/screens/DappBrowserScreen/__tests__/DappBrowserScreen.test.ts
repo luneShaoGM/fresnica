@@ -781,6 +781,50 @@ describe('S15 browser product bridge is real but explicitly consent-gated', () =
     );
   });
 
+  it('keeps the exact biometric review on wallet-password fallback without sending the ticket to the website', async () => {
+    const biometricReview = Object.freeze({});
+    const sign = jest.fn<ReturnType<DappTransactionSigner>, Parameters<DappTransactionSigner>>(async input => {
+      if (input.phase === 'inspect') return {
+        status: 'ready', biometricReview,
+        intent: { hash: 'mockhash', source: 'GSOURCE', sequence: '7', fee: '100', memo: null, operations: [] },
+      };
+      return input.appPassphrase
+        ? { status: 'signed', signedTransaction: 'signed-by-password', signerAddress: input.accountAddress }
+        : { status: 'passphrase-required' };
+    });
+    const origin = 'https://demo.example.org/start';
+    const show = () => render(true, sign);
+    const sheet = () => find(show(), node => node.type === DappSignSheet);
+    show();
+    refs[1].current = { reply: replies };
+    const web = find(show(), node => node.type === BrowserSurface);
+    web?.props.onMessage?.(request('REQUEST_ACCESS', 2), origin);
+    find(show(), node => node.type === DappConnectSheet)?.props.onAllowOnce?.();
+    replies.mockClear();
+    web?.props.onMessage?.(JSON.stringify({
+      source: 'FREIGHTER_EXTERNAL_MSG_REQUEST', token, messageId: 8, type: 'SUBMIT_TRANSACTION', transactionXdr: 'AAAA',
+    }), origin, '74f3db5b-10b8-4abd-8198-cfc869980742');
+    await Promise.resolve(); await Promise.resolve();
+    const initial = sheet();
+    expect(initial?.props).toMatchObject({ passphraseRequired: false });
+    expect(sign).toHaveBeenCalledTimes(1);
+    initial?.props.onConfirm?.('');
+    await Promise.resolve(); await Promise.resolve();
+    expect(sign).toHaveBeenCalledTimes(2);
+    expect(sign.mock.calls[1]?.[0]).toMatchObject({ phase: 'sign', biometricReview, transactionXdrBase64: 'AAAA' });
+    const fallback = sheet();
+    expect(fallback?.props).toMatchObject({ passphraseRequired: true, startWithPassphrase: true, failed: false });
+    initial?.props.onConfirm?.('');
+    expect(sign).toHaveBeenCalledTimes(2);
+    expect(replies).not.toHaveBeenCalled();
+    fallback?.props.onConfirm?.('fresh wallet password');
+    await Promise.resolve(); await Promise.resolve();
+    expect(sign.mock.calls[2]?.[0]).toMatchObject({ phase: 'sign', biometricReview, reviewedHash: 'mockhash',
+      transactionXdrBase64: 'AAAA', appPassphrase: 'fresh wallet password' });
+    expect(replies.mock.calls[0]?.[0]).toMatchObject({ signedTransaction: 'signed-by-password', messagedId: 8 });
+    expect(replies.mock.calls[0]?.[0]).not.toHaveProperty('biometricReview');
+  });
+
   it('requires exact acknowledgement after each late Memo warning before any further signing', async () => {
     const origin = 'https://demo.example.org/start';
     const replyId = '74f3db5b-10b8-4abd-8198-cfc869980742';
@@ -1794,6 +1838,25 @@ describe('native SEP-53 reply deadline', () => {
     expect(onConfirm).not.toHaveBeenCalled();
     expect(onExpired).toHaveBeenCalledTimes(state === 'expired' ? 1 : 0);
     expect(clear).toHaveBeenCalledTimes(state === 'expired' ? 1 : 0);
+  });
+
+  it('opens an empty wallet password step immediately on a typed biometric fallback, never auto-signing', () => {
+    const onConfirm = jest.fn();
+    const draw = () => {
+      si = 0;
+      ri = 0;
+      return DappSignSheet({
+        visible: true, reviewRevision: 2, origin, network: 'TESTNET', passphraseRequired: true, startWithPassphrase: true,
+        intent: { hash: 'order', fee: '100', sequence: '7', source: 'GSOURCE', operations: [], memo: null },
+        failed: false, onConfirm, onReject: jest.fn(),
+      });
+    };
+    const prompt = find(draw(), node => node.type === PassphrasePrompt)?.props as unknown as React.ComponentProps<typeof PassphrasePrompt>;
+    expect(prompt).toMatchObject({ hasValue: false, embedded: true, visible: true });
+    prompt.onConfirm();
+    expect(onConfirm).not.toHaveBeenCalled();
+    prompt.onCancel();
+    expect(find(draw(), node => node.props.label === 'passphrase.review.continue')).toBeDefined();
   });
 
   it('opens a dedicated passphrase step, returns to review on cancel and retires prompt events after a new review', () => {

@@ -20,6 +20,8 @@ export async function signReviewedTransaction(input: {
   appPassphrase?: string;
   systemAuthReason?: string;
   authorizationPolicy?: SigningAuthorizationPolicy;
+  // Only the consumer holding the exact biometric review may opt in.
+  strictBiometricAttempt?: () => boolean;
   networkPassphrase: string;
   isCurrent?: () => boolean;
 }): Promise<ReviewedTransactionSigningResult> {
@@ -38,7 +40,38 @@ export async function signReviewedTransaction(input: {
   };
   if (!current()) return { status: 'unsupported-signer' };
 
-  // Every wallet signature requires a fresh passphrase, including legacy routine callers.
+  if (
+    !input.appPassphrase &&
+    input.authorizationPolicy !== 'passphrase-required' &&
+    input.systemAuthReason &&
+    input.isCurrent &&
+    input.strictBiometricAttempt?.() &&
+    sdk.signReviewedWithStrictBiometrics
+  ) {
+    const live = () => current() && input.strictBiometricAttempt?.() === true;
+    try {
+      const signedTransactionXdrBase64 = await sdk.signReviewedWithStrictBiometrics(
+        {
+          envelopeJson: signer.envelopeJson,
+          expectedSignerPublicKey: signer.publicKey,
+          transactionXdrBase64: review.transactionXdrBase64,
+          networkPassphrase: input.networkPassphrase,
+          reason: input.systemAuthReason,
+        },
+        live,
+      );
+      return live()
+        ? { status: 'signed', authorization: 'system-auth', signedTransactionXdrBase64 }
+        : { status: 'unsupported-signer' };
+    } catch (error) {
+      if (!live()) return { status: 'unsupported-signer' };
+      const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+      if (code === 'system-auth-unavailable' || code === 'system-auth-not-enrolled' || code === 'system-auth-lockout') {
+        return { status: 'passphrase-required' };
+      }
+      throw error;
+    }
+  }
   if (!input.appPassphrase) {
     return { status: 'passphrase-required' };
   }

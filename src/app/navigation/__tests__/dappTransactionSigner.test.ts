@@ -1,3 +1,4 @@
+import { createWholeTransactionProtectionGate } from '../../../capabilities/application-security/wholeTransactionProtectionGate';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Offer } from '../../../capabilities/markets/types';
@@ -534,7 +535,13 @@ describe('dApp Classic order signing', () => {
     networkId: 'stellar-mainnet' | 'stellar-testnet',
     operations: Array<typeof buy>,
     fee = '100',
-    options: { missingLine?: boolean; issuerRequiresAuth?: boolean; balance?: string; existingOffer?: Offer } = {},
+    options: {
+      missingLine?: boolean;
+      issuerRequiresAuth?: boolean;
+      balance?: string;
+      existingOffer?: Offer;
+      strict?: { hasExactEnrollment(envelopeJson: string, key: string): Promise<boolean> };
+    } = {},
   ) {
     const networkPassphrase = networkId === 'stellar-mainnet' ? Networks.PUBLIC : Networks.TESTNET;
     const builder = new TransactionBuilder(new Account(address, '7'), { fee, networkPassphrase });
@@ -582,11 +589,16 @@ describe('dApp Classic order signing', () => {
         ],
       },
     });
+    let biometricEnabled = true;
+    let activeSigner = signer;
+    const signWithSystemAuth = jest.fn(async () => 'signed-by-biometrics');
+    const native = { signWithPassphrase, signWithSystemAuth } as unknown as FresnicaSdkPort;
     const sign = createDappTransactionSigner({
-      sdk: { signWithPassphrase } as unknown as FresnicaSdkPort,
+      sdk: createWholeTransactionProtectionGate().bind(native, { listSigners: () => [activeSigner] }, options.strict),
+      prefersBiometrics: () => biometricEnabled,
       repository: {
         getAccount: () => ({ ...account, networkId }),
-        listSignersForAccount: () => [signer],
+        listSignersForAccount: () => [activeSigner],
       } as unknown as AccountSignerRepository,
       loadMemoAccount: async key => {
         if (key === destination) await beforeIssuer?.();
@@ -607,6 +619,13 @@ describe('dApp Classic order signing', () => {
       signWithPassphrase,
       setOffer: (offer: Offer | undefined) => {
         existingOffer = offer;
+      },
+      signWithSystemAuth,
+      disableBiometrics: () => {
+        biometricEnabled = false;
+      },
+      rotate: () => {
+        activeSigner = { ...signer, envelopeJson: 'reprotected' };
       },
       onLedger: (hook: () => void | Promise<void>) => {
         beforeLedger = hook;
@@ -653,6 +672,109 @@ describe('dApp Classic order signing', () => {
     expect(signWithPassphrase).toHaveBeenCalledWith(
       expect.objectContaining({ transactionXdrBase64: input.transactionXdrBase64 }),
     );
+  });
+
+  async function biometricOrder() {
+    const hasExactEnrollment = jest.fn(async (_envelope: string, _key: string) => true);
+    const f = setup('stellar-mainnet', [buy], '100', { strict: { hasExactEnrollment } });
+    const inspected = await f.sign({ ...f.input, phase: 'inspect' });
+    if (inspected.status !== 'ready' || !inspected.biometricReview) throw new Error('Missing staged biometric review');
+    const approval = {
+      ...f.input,
+      phase: 'sign' as const,
+      reviewedHash: inspected.intent.hash,
+      biometricReview: inspected.biometricReview,
+      isCurrent: () => true,
+    };
+    return { ...f, approval, hasExactEnrollment };
+  }
+
+  it('signs the same reviewed FEX order with a fresh exact-envelope biometric proof, without a password or submit', async () => {
+    const f = await biometricOrder();
+    expect(f.hasExactEnrollment).not.toHaveBeenCalled();
+    expect(f.signWithSystemAuth).not.toHaveBeenCalled();
+    await expect(f.sign({ ...f.approval, biometricReview: {} })).resolves.toEqual({ status: 'invalid' });
+    await expect(f.sign({ ...f.approval, biometricReview: undefined })).resolves.toEqual({
+      status: 'passphrase-required',
+    });
+    await expect(f.sign(f.approval)).resolves.toEqual({
+      status: 'signed',
+      signedTransaction: 'signed-by-biometrics',
+      signerAddress: address,
+    });
+    expect(f.hasExactEnrollment.mock.calls).toEqual([[signer.envelopeJson, address]]);
+    expect(f.signWithSystemAuth).toHaveBeenCalledWith({
+      envelopeJson: signer.envelopeJson,
+      expectedSignerPublicKey: address,
+      transactionXdrBase64: f.input.transactionXdrBase64,
+      networkPassphrase: Networks.PUBLIC,
+      reason: 'Sign dApp transaction',
+    });
+    expect(f.signWithPassphrase).not.toHaveBeenCalled();
+  });
+
+  it.each(['system-auth-unavailable', 'system-auth-not-enrolled', 'system-auth-lockout'])(
+    'offers a new wallet password step on typed %s only; re-runs offer preflight on password submit',
+    async code => {
+      const f = await biometricOrder();
+      f.signWithSystemAuth.mockRejectedValueOnce({ code });
+      await expect(f.sign(f.approval)).resolves.toEqual({ status: 'passphrase-required' });
+      expect(f.signWithPassphrase).not.toHaveBeenCalled();
+      f.exhaust();
+      await expect(f.sign({ ...f.approval, appPassphrase: 'manual choice' })).resolves.toEqual({
+        status: 'offer-preflight-failed',
+      });
+      expect(f.signWithPassphrase).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['auth-in-progress', 'user-cancel', 'system-auth-failed', 'system-auth-invalidated', 'other'])(
+    'does not downgrade %s to a password attempt',
+    async code => {
+      const f = await biometricOrder();
+      f.signWithSystemAuth.mockRejectedValueOnce({ code });
+      await expect(f.sign(f.approval)).rejects.toEqual({ code });
+      expect(f.signWithPassphrase).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not advertise biometric signing for a different operation profile or when the setting is off', async () => {
+    const strict = { hasExactEnrollment: jest.fn(async () => true) };
+    const payment = Operation.payment({ destination, asset: Asset.native(), amount: '2' });
+    const transfer = setup('stellar-mainnet', [payment], '100', { strict });
+    const review = await transfer.sign({ ...transfer.input, phase: 'inspect' });
+    expect(review.status).toBe('ready');
+    expect(review).not.toHaveProperty('biometricReview');
+    const order = setup('stellar-mainnet', [buy], '100', { strict });
+    order.disableBiometrics();
+    expect(await order.sign({ ...order.input, phase: 'inspect' })).not.toHaveProperty('biometricReview');
+    expect(strict.hasExactEnrollment).not.toHaveBeenCalled();
+  });
+
+  it('rejects stale signer ciphertext even for a subsequent password fallback; disabling preference prevents biometric dispatch', async () => {
+    const f = await biometricOrder();
+    f.disableBiometrics();
+    await expect(f.sign(f.approval)).resolves.toEqual({ status: 'passphrase-required' });
+    expect(f.hasExactEnrollment).not.toHaveBeenCalled();
+    f.rotate();
+    await expect(f.sign({ ...f.approval, appPassphrase: 'secret' })).resolves.toEqual({ status: 'invalid' });
+    expect(f.signWithPassphrase).not.toHaveBeenCalled();
+  });
+
+  it.each(['enrollment', 'native'] as const)('rejects a retired request across the awaited %s result', async stage => {
+    const f = await biometricOrder();
+    let current = true;
+    if (stage === 'enrollment') f.hasExactEnrollment.mockImplementationOnce(async () => (current = false));
+    else
+      f.signWithSystemAuth.mockImplementationOnce(async () => {
+        current = false;
+        return 'retired-signature';
+      });
+    await expect(f.sign({ ...f.approval, isCurrent: () => current })).resolves.toEqual({
+      status: 'unsupported-signer',
+    });
+    expect(f.signWithSystemAuth).toHaveBeenCalledTimes(stage === 'native' ? 1 : 0);
+    expect(f.signWithPassphrase).not.toHaveBeenCalled();
   });
 
   it('reviews a passive sell with the exact price and reuses the new-offer preflight', async () => {

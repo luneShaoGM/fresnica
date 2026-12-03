@@ -107,3 +107,30 @@ it('rejects a second biometric request until the old native prompt finishes and 
   await expect(other.signWithSystemAuth(newer)).resolves.toBe('signed');
   expect(native.signWithSystemAuth).toHaveBeenLastCalledWith(newer);
 });
+
+it('holds one non-queued biometric lease starting with exact enrollment, including across network runtimes', async () => {
+  const { native, gate, listSigners } = fixture();
+  let settle!: (enrolled: boolean) => void;
+  const strict = {
+    hasExactEnrollment: jest.fn(
+      () =>
+        new Promise<boolean>(resolve => {
+          settle = resolve;
+        }),
+    ),
+  };
+  const one = gate.bind(native as unknown as FresnicaSdkPort, { listSigners }, strict);
+  const two = gate.bind(native as unknown as FresnicaSdkPort, { listSigners }, strict);
+  const first = one.signReviewedWithStrictBiometrics!(requests.biometric, () => true);
+  await expect(two.signReviewedWithStrictBiometrics!(requests.biometric, () => true)).rejects.toThrow(
+    'authentication-in-progress',
+  );
+  await expect(gate.runExclusive(async () => {})).rejects.toThrow('protection-busy');
+  expect(strict.hasExactEnrollment).toHaveBeenCalledTimes(1);
+  expect(strict.hasExactEnrollment).toHaveBeenCalledWith(exact.envelopeJson, exact.expectedSignerPublicKey);
+  expect(native.signWithSystemAuth).not.toHaveBeenCalled();
+  settle(false);
+  await expect(first).rejects.toMatchObject({ code: 'system-auth-not-enrolled' });
+  expect(native.signWithSystemAuth).not.toHaveBeenCalled();
+  await expect(gate.runExclusive(async () => 'ready')).resolves.toBe('ready');
+});

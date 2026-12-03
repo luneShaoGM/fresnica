@@ -26,6 +26,7 @@ type Props = Readonly<{
   reviewRevision?: number;
   origin: string;
   passphraseRequired: boolean;
+  startWithPassphrase?: boolean;
   failed: boolean;
   busy?: boolean;
   submitsAsset?: boolean;
@@ -115,10 +116,12 @@ export function DappSignSheet(props: Props) {
   const styles = useThemedStyles(createConnectSheetStyles);
   const secureInput = useRef<PassphraseInputHandle>(null);
   type Prompt = Readonly<{ revision: number }>;
-  const [step, setStep] = useState<Prompt>();
+  const [step, setStep] = useState<Prompt | undefined>(
+    props.startWithPassphrase && passphraseRequired ? { revision: reviewRevision } : undefined,
+  );
   const [hasPassphrase, setHasPassphrase] = useState(false);
   const [attempted, setAttempted] = useState(false);
-  const activePrompt = useRef<Prompt>(undefined);
+  const activePrompt = useRef<Prompt>(step);
   if (!visible || activePrompt.current?.revision !== reviewRevision) activePrompt.current = undefined;
   const prompt = step && activePrompt.current === step ? step : undefined;
   const incompleteReview = intent?.operations.some(
@@ -522,6 +525,11 @@ export function DappSignSheet(props: Props) {
                   </Pressable>
                 ) : null}
               </View>
+            ) : null}
+            {failed && !passphraseRequired ? (
+              <Text accessibilityRole="alert" style={styles.memoWarningText}>
+                {t('dapps.sign.retryError')}
+              </Text>
             ) : null}
             <View style={styles.actions}>
               <Pressable accessibilityRole="button" onPress={reject} style={[styles.action, styles.secondary]}>

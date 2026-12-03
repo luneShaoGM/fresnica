@@ -17,6 +17,7 @@ export async function signPreparedDappTransaction(input: {
   networkPassphrase: string;
   appPassphrase?: string;
   isCurrent: () => boolean;
+  strictBiometricAttempt?: () => boolean;
 }): Promise<PreparedDappSignature> {
   if (input.signer.publicKey !== input.accountAddress || input.signer.kind !== 'protected-software') {
     return { status: 'unsupported-signer' };
@@ -29,6 +30,7 @@ export async function signPreparedDappTransaction(input: {
     networkPassphrase: input.networkPassphrase,
     systemAuthReason: 'Sign dApp transaction',
     isCurrent: input.isCurrent,
+    strictBiometricAttempt: input.strictBiometricAttempt,
   });
   if (signed.status === 'signed') {
     return { status: 'signed', signedTransactionXdrBase64: signed.signedTransactionXdrBase64 };

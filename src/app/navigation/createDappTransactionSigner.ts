@@ -23,6 +23,7 @@ import { readReviewableDappTransaction } from '../../platform/stellar/readReview
 
 export function createDappTransactionSigner(dependencies: {
   sdk: FresnicaSdkPort;
+  prefersBiometrics?: () => boolean;
   loadMemoAccount: LoadDappMemoAccount;
   loadClaimable?: ClaimableProduct['current'];
   loadLiquidityPool?: (id: string) => Promise<StellarLiquidityPoolState>;
@@ -30,6 +31,18 @@ export function createDappTransactionSigner(dependencies: {
   loadOwnedOffer?: (accountId: string, offerId: string) => Promise<Offer>;
   repository: AccountSignerRepository;
 }): DappTransactionSigner {
+  // The view receives an identity-only handle, never protected-signer ciphertext.
+  const biometricReviews = new WeakMap<
+    object,
+    {
+      signerId: string;
+      publicKey: string;
+      envelopeJson: string;
+      accountId: string;
+      networkPassphrase: string;
+      transactionXdrBase64: string;
+    }
+  >();
   return async input => {
     const account = dependencies.repository.getAccount(input.accountId);
     if (!account || account.address !== input.accountAddress || account.networkId !== input.networkId) {
@@ -43,7 +56,7 @@ export function createDappTransactionSigner(dependencies: {
     const signer = dependencies.repository
       .listSignersForAccount(account.id)
       .find(item => item.kind === 'protected-software' && item.publicKey === account.address && item.envelopeJson);
-    if (!signer) return { status: 'unsupported-signer' };
+    if (!signer?.envelopeJson) return { status: 'unsupported-signer' };
 
     const intent = readReviewableDappTransaction(input.transactionXdrBase64, input.networkPassphrase, account.address);
     if (!intent) return { status: 'invalid' };
@@ -204,8 +217,26 @@ export function createDappTransactionSigner(dependencies: {
     if (input.phase === 'inspect') {
       const memoCheck = await checkDappPaymentMemo(intent, dependencies.loadMemoAccount);
       if (!notExpired()) return { status: 'invalid' };
+      let biometricReview: object | undefined;
+      if (
+        offer &&
+        operations.length === 1 &&
+        dependencies.sdk.signReviewedWithStrictBiometrics &&
+        dependencies.prefersBiometrics?.()
+      ) {
+        biometricReview = Object.freeze({});
+        biometricReviews.set(biometricReview, {
+          signerId: signer.id,
+          publicKey: signer.publicKey,
+          envelopeJson: signer.envelopeJson,
+          accountId: account.id,
+          transactionXdrBase64: input.transactionXdrBase64,
+          networkPassphrase: input.networkPassphrase,
+        });
+      }
       return {
         status: 'ready',
+        ...(biometricReview ? { biometricReview } : {}),
         intent: {
           ...intent,
           operations,
@@ -214,7 +245,31 @@ export function createDappTransactionSigner(dependencies: {
         },
       };
     }
-    const isCurrent = () => current(input.isCurrent) && notExpired();
+    const reviewed = input.biometricReview && biometricReviews.get(input.biometricReview);
+    if (
+      input.biometricReview &&
+      (!reviewed ||
+        reviewed.signerId !== signer.id ||
+        reviewed.publicKey !== signer.publicKey ||
+        reviewed.envelopeJson !== signer.envelopeJson ||
+        reviewed.accountId !== account.id ||
+        reviewed.networkPassphrase !== input.networkPassphrase ||
+        reviewed.transactionXdrBase64 !== input.transactionXdrBase64)
+    )
+      return { status: 'invalid' };
+    const isCurrent = () =>
+      current(input.isCurrent) &&
+      notExpired() &&
+      (!reviewed ||
+        dependencies.repository
+          .listSignersForAccount(account.id)
+          .some(
+            item =>
+              item.id === reviewed.signerId &&
+              item.kind === 'protected-software' &&
+              item.publicKey === account.address &&
+              item.envelopeJson === reviewed.envelopeJson,
+          ));
     if (input.reviewedHash !== intent.hash || !isCurrent()) return { status: 'invalid' };
     if (input.reviewedMemoCheck?.required.length) {
       return { status: 'memo-review-required', memoCheck: input.reviewedMemoCheck };
@@ -235,6 +290,7 @@ export function createDappTransactionSigner(dependencies: {
       accountAddress: account.address,
       networkPassphrase: input.networkPassphrase,
       appPassphrase: input.appPassphrase,
+      strictBiometricAttempt: reviewed ? dependencies.prefersBiometrics : undefined,
       isCurrent,
       review: {
         transactionXdrBase64: input.transactionXdrBase64,
