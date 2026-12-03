@@ -4,6 +4,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import type { RequestCameraPermissionState } from '../../capabilities/request/RequestIngressPort';
 import type { RequestScannerViewProps } from '../../capabilities/request/RequestScannerViewPort';
+import type { RequestPayer, RequestPayerSelection } from '../../capabilities/request/requestPayers';
 import type { RequestPaymentIntent, RequestParseResult } from '../../capabilities/request/requestUri';
 import { useLocalization } from '../../locale';
 import { Screen } from '../../ui/components';
@@ -11,6 +12,7 @@ import { useThemedStyles } from '../../ui/theme';
 import type { RequestIngressCarrier, RequestIngressResult } from './requestIngressFlow';
 import { maskRequestIssuer } from './RequestFormScreen';
 import { createRequestIngressStyles } from './ingressStyles';
+import { RequestPayerChoices } from './RequestPayerChoices';
 
 export type RequestIngressPermissionViewState = RequestCameraPermissionState | 'checking' | 'error';
 export type RequestIngressPlatformError = 'clipboard' | 'camera' | 'settings' | 'photo' | 'photo-empty';
@@ -35,6 +37,8 @@ type Props = Readonly<{
   onOpenSettings: () => void;
   onClose: () => void;
   onContinue: () => void;
+  onChoosePayer: (payer: RequestPayer) => void;
+  payerChoices?: Extract<RequestPayerSelection, { kind: 'ready' }>;
   continueBusy: boolean;
   continueError?: string;
 }>;
@@ -59,6 +63,8 @@ export function RequestIngressScreen(props: Props) {
             parsed={props.result.result}
             onRetry={props.onRetry}
             onContinue={props.onContinue}
+            onChoosePayer={props.onChoosePayer}
+            payerChoices={props.payerChoices}
             continueBusy={props.continueBusy}
             continueError={props.continueError}
           />
@@ -154,6 +160,8 @@ function IngressResultCard({
   parsed,
   onRetry,
   onContinue,
+  onChoosePayer,
+  payerChoices,
   continueBusy,
   continueError,
 }: Readonly<{
@@ -161,6 +169,8 @@ function IngressResultCard({
   parsed: RequestParseResult;
   onRetry: () => void;
   onContinue: () => void;
+  onChoosePayer: (payer: RequestPayer) => void;
+  payerChoices?: Extract<RequestPayerSelection, { kind: 'ready' }>;
   continueBusy: boolean;
   continueError?: string;
 }>) {
@@ -182,8 +192,11 @@ function IngressResultCard({
             {continueError}
           </Text>
         ) : null}
+        {payerChoices ? <RequestPayerChoices selection={payerChoices} busy={continueBusy} onChoose={onChoosePayer} /> : null}
         <View style={styles.actions}>
-          <IngressAction label={t('request.continueToSend')} disabled={continueBusy} onPress={onContinue} />
+          {!payerChoices ? (
+            <IngressAction label={t(continueError ? 'request.payers.retry' : 'request.continueToSend')} disabled={continueBusy} onPress={onContinue} />
+          ) : null}
           <IngressAction label={t('request.ingress.retry')} disabled={continueBusy} onPress={onRetry} />
         </View>
       </View>
@@ -217,6 +230,7 @@ function IntentDetails({ intent }: Readonly<{ intent: RequestPaymentIntent }>) {
         label={t('request.ingress.accepted.amount')}
         value={intent.amount ?? t('request.ingress.accepted.openAmount')}
       />
+      {intent.memo ? <Detail label={t('request.memo')} value={intent.memo.value} /> : null}
     </>
   );
 }

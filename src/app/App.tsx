@@ -16,6 +16,7 @@ import {
   type SupportedLocale,
 } from '../locale';
 import { createAppServices, type AppServices } from './createAppServices';
+import { isRequestPayerSupported } from '../capabilities/request/requestPayers';
 import { startRequestDeepLinkIntake } from './readModels/startRequestDeepLinkIntake';
 import type { LedgerReadRuntimeSnapshot } from './readModels/LedgerReadRuntime';
 import { startLedgerReadLifecycle } from './readModels/startLedgerReadLifecycle';
@@ -68,9 +69,11 @@ export function App() {
   }, []);
   const intake = useRef<ReturnType<typeof startRequestDeepLinkIntake> | undefined>(undefined);
   const linkGeneration = useRef(0);
-  const resolvedFor = useRef<Readonly<{ parsed: RequestDeepLinkParsed; runtime: AppRuntimeState }> | undefined>(
-    undefined,
-  );
+  const resolvedFor = useRef<Readonly<{
+    parsed: RequestDeepLinkParsed;
+    runtime: AppRuntimeState;
+    request: RequestDeepLinkResolved;
+  }> | undefined>(undefined);
   const readRuntime = useSyncExternalStore(
     runtime.kind === 'ready' ? runtime.services.ledgerReadRuntime.subscribe : noSubscription,
     runtime.kind === 'ready' ? runtime.services.ledgerReadRuntime.getSnapshot : inactiveSnapshot,
@@ -128,6 +131,7 @@ export function App() {
     if (!services) return;
     linkGeneration.current += 1;
     const parsed = parseRequestDeepLink(services.request, rawUrl);
+    resolvedFor.current = undefined;
     services.diagnostics.info('request-deep-link-received', { details: parsed.diagnostics });
     setParsedDeepLink(parsed);
     setResolvedDeepLink(undefined);
@@ -277,44 +281,30 @@ export function App() {
       return;
     let active = true;
     const generation = linkGeneration.current;
-    let defaultAccountId: string | undefined;
-    try {
-      defaultAccountId = runtime.services.accountSelectionPreferences.getDefaultAccountId(
-        runtime.services.onboarding.networkId,
-      );
-    } catch (error) {
-      runtime.services.diagnostics.warn('default-account-read-failed', {
-        details: { networkId: runtime.services.onboarding.networkId, error },
-      });
-    }
+    const isCurrent = () => active &&
+      generation === linkGeneration.current &&
+      readRuntime === runtime.services.ledgerReadRuntime.getSnapshot();
     resolveRequestDeepLink(
       runtime.services.send,
       parsedDeepLink,
       runtime.bootstrap.accounts,
-      defaultAccountId,
-      accountId => runtime.services.onboarding.repository.isWatchOnly(accountId),
+      accountId => isRequestPayerSupported(runtime.services.send.repository, accountId),
+      isCurrent,
     )
       .then(resolved => {
-        if (
-          active &&
-          generation === linkGeneration.current &&
-          readRuntime === runtime.services.ledgerReadRuntime.getSnapshot()
-        ) {
-          resolvedFor.current = { parsed: parsedDeepLink, runtime };
+        if (resolved && isCurrent()) {
+          resolvedFor.current = { parsed: parsedDeepLink, runtime, request: resolved };
           setResolvedDeepLink(resolved);
         }
       })
-      .catch(error => {
+      .catch(() => {
         runtime.services.diagnostics.warn('request-deep-link-resolution-failed', {
-          details: { category: parsedDeepLink.diagnostics.category, error },
+          details: { category: parsedDeepLink.diagnostics.category },
         });
-        if (
-          active &&
-          generation === linkGeneration.current &&
-          readRuntime === runtime.services.ledgerReadRuntime.getSnapshot()
-        ) {
-          resolvedFor.current = { parsed: parsedDeepLink, runtime };
-          setResolvedDeepLink({ kind: 'blocked', reason: 'account-ineligible' });
+        if (isCurrent()) {
+          const request = { kind: 'blocked', reason: 'lookup-failed' } as const;
+          resolvedFor.current = { parsed: parsedDeepLink, runtime, request };
+          setResolvedDeepLink(request);
         }
       });
     return () => {
@@ -365,7 +355,31 @@ export function App() {
                   onRefreshBootstrap={refreshBootstrap}
                   dappNetworkNavigation={{ resume: dappResume, consume: consumeDappResume, select: selectNodeForDapp, stageShareReturn }}
                   deepLink={resolvedDeepLink}
+                  captureDeepLinkSession={(request, bindReadSnapshot) => {
+                    const owned = resolvedFor.current;
+                    const services = servicesRef.current;
+                    const generation = linkGeneration.current;
+                    const start = services?.ledgerReadRuntime.getSnapshot();
+                    return () => {
+                      if (owned?.request !== request || owned.runtime !== runtime ||
+                          resolvedFor.current !== owned || linkGeneration.current !== generation ||
+                          !services || servicesRef.current !== services || services.applicationSession?.getSnapshot().locked) {
+                        return false;
+                      }
+                      const now = services.ledgerReadRuntime.getSnapshot();
+                      return now.foreground && (!bindReadSnapshot || now === start);
+                    };
+                  }}
+                  onRetryDeepLink={() => {
+                    const previous = resolvedFor.current;
+                    if (!previous || previous.request !== resolvedDeepLink) return;
+                    linkGeneration.current += 1;
+                    resolvedFor.current = undefined;
+                    setResolvedDeepLink(undefined);
+                    setParsedDeepLink(parsed => parsed === previous.parsed ? { ...parsed } : parsed);
+                  }}
                   onDismissDeepLink={() => {
+                    if (resolvedFor.current?.request !== resolvedDeepLink) return;
                     linkGeneration.current += 1;
                     intake.current?.dismiss();
                     resolvedFor.current = undefined;

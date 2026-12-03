@@ -2,6 +2,8 @@ import React from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 
+import type { RequestPayer, RequestPayerSelection } from '../../../capabilities/request/requestPayers';
+import type { RequestPaymentIntent } from '../../../capabilities/request/requestUri';
 import type { AccountRecord } from '../../../capabilities/account/types';
 import type { AppServices } from '../../createAppServices';
 import { ManageAssetsScreen } from '@features/trustlines/ManageAssetsScreen';
@@ -74,6 +76,7 @@ function renderHomeEntry(
   selectedAccount = account,
   markets = false,
   otherAccounts: readonly AccountRecord[] = [],
+  requestCanPay: (id: string) => boolean = () => false,
 ) {
   const navigate = jest.fn();
   const accounts = [...(selectedAccount === account ? [account] : [account, selectedAccount]), ...otherAccounts];
@@ -86,7 +89,33 @@ function renderHomeEntry(
       network: { id: selectedAccount.networkId, networkPassphrase: 'test' },
       gateway: { isClassicAccountAddress: (address: string) => address.startsWith('G') },
     },
-    send: { network: { id: selectedAccount.networkId, networkPassphrase: 'test' } },
+    send: {
+      network: { id: selectedAccount.networkId, networkPassphrase: 'test' },
+      repository: {
+        listAccounts: () => accounts,
+        getAccount: (id: string) => accounts.find(candidate => candidate.id === id),
+        listSignersForAccount: (id: string) => requestCanPay(id)
+          ? [{ kind: 'protected-software', envelopeJson: 'fixture' }]
+          : [],
+      },
+      gateway: {
+        isClassicAccountAddress: (address: string) => address.startsWith('G'),
+        loadLedgerParameters: async () => ({ baseReserveStroops: 5_000_000, baseFeeStroops: 100 }),
+        loadAccountState: async (address: string) => ({
+          status: 'active',
+          account: {
+            address,
+            subentryCount: 1,
+            numSponsored: 0,
+            numSponsoring: 0,
+            balances: [
+              { kind: 'native', balance: '50', sellingLiabilities: '0' },
+              { kind: 'credit', code: 'USD', issuer: 'GISSUER', balance: '50', sellingLiabilities: '0', isAuthorized: true },
+            ],
+          },
+        }),
+      },
+    },
     swapPreview: { network: { id: selectedAccount.networkId, networkPassphrase: 'test' } },
     swapExecution: {},
     trustline: { network: { id: selectedAccount.networkId, networkPassphrase: 'test' } },
@@ -172,48 +201,81 @@ describe('Manage Assets route account', () => {
 });
 
 describe('Home Swap entry wiring', () => {
-  it('keeps camera/photo website sessions available on the actual Actions request route for a contract, but blocks Send', async () => {
-    const contract = { ...account, id: 'contract-account', identityKind: 'contract' as const, address: 'CCONTRACT' };
-    const { root } = renderHomeEntry(false, true, contract);
+  type IngressProps = {
+    captureScanSession: (source: 'camera' | 'photo') => () => boolean;
+    onScannedWebsite: (url: string, current: () => boolean) => void;
+    onContinueSend: (intent: RequestPaymentIntent, current: () => boolean, payer?: RequestPayer) => Promise<RequestPayerSelection | undefined>;
+  };
+
+  async function testRequestRoute(
+    root: React.ReactElement<{ children?: React.ReactNode }>,
+    accountId: string,
+    run: (props: IngressProps, navigate: jest.Mock, tabNavigate: jest.Mock) => Promise<void>,
+  ) {
     const page = React.Children.toArray(root.props.children).find(
       child => React.isValidElement<{ name: string }>(child) && child.props.name === 'request',
-    ) as React.ReactElement<{
-      children: (input: unknown) => React.ReactElement;
-    }>;
+    ) as React.ReactElement<{ children: (input: unknown) => React.ReactElement }>;
     const navigate = jest.fn();
     const tabs = { navigate: jest.fn() };
     const navigation = { isFocused: () => true, popToTop: jest.fn(), navigate, getParent: () => tabs };
-    const route = page.props.children({ route: { params: { accountId: contract.id, initialScan: true } }, navigation });
-    const focusSpy = jest.mocked(useFocusEffect).mockImplementation(callback => {
-      callback();
-    });
+    const route = page.props.children({ route: { params: { accountId, initialScan: true } }, navigation });
+    const focusSpy = jest.mocked(useFocusEffect).mockImplementation(callback => { callback(); });
     mockRequestReady = true;
     const appStateSpy = jest.spyOn(AppState, 'addEventListener').mockReturnValue({ remove: jest.fn() });
-    const renderRoute = route.type as (props: unknown) => React.ReactElement<{
-      captureScanSession: (source: 'camera' | 'photo') => () => boolean;
-      onScannedWebsite: (url: string, current: () => boolean) => void;
-      onContinueSend: (intent: unknown, current: () => boolean) => Promise<void>;
-    }>;
     try {
-      const screen = renderRoute(route.props);
-      for (const source of ['camera', 'photo'] as const) {
-        const current = screen.props.captureScanSession(source);
-        expect(current()).toBe(true);
-        screen.props.onScannedWebsite('https://example.org/' + source, current);
-      }
-      expect(tabs.navigate).toHaveBeenCalledTimes(2);
-      await expect(
-        screen.props.onContinueSend(
-          { networkId: contract.networkId, networkPassphrase: 'test', asset: { kind: 'native' } },
-          () => true,
-        ),
-      ).rejects.toThrow();
-      expect(navigate).not.toHaveBeenCalled();
+      const renderRoute = route.type as (props: unknown) => React.ReactElement<IngressProps>;
+      await run(renderRoute(route.props).props, navigate, tabs.navigate);
     } finally {
       focusSpy.mockReset();
       mockRequestReady = false;
       appStateSpy.mockRestore();
     }
+  }
+
+  const requestIntent: RequestPaymentIntent = {
+    syntax: 'sep7-pay',
+    networkId: account.networkId,
+    networkPassphrase: 'test',
+    destination: 'GDESTINATION',
+    amount: '12',
+    asset: { kind: 'credit', code: 'USD', issuer: 'GISSUER' },
+    memo: { type: 'id', value: '123' },
+  };
+
+  it('keeps camera/photo website sessions available for a contract and blocks Send when no payer is eligible', async () => {
+    const contract = { ...account, id: 'contract-account', identityKind: 'contract' as const, address: 'CCONTRACT' };
+    const { root } = renderHomeEntry(false, true, contract);
+    await testRequestRoute(root, contract.id, async (props, navigate, tabNavigate) => {
+      for (const source of ['camera', 'photo'] as const) {
+        const current = props.captureScanSession(source);
+        expect(current()).toBe(true);
+        props.onScannedWebsite('https://example.org/' + source, current);
+      }
+      expect(tabNavigate).toHaveBeenCalledTimes(2);
+      await expect(props.onContinueSend(requestIntent, () => true))
+        .resolves.toEqual({ kind: 'blocked', reason: 'account-ineligible' });
+      expect(navigate).not.toHaveBeenCalled();
+    });
+  });
+
+  it('opens the original scanned request against an alternate payer only after a deliberate choice', async () => {
+    const payer = { ...account, id: 'alternate', address: 'GPAYER', label: 'Alternate', sortOrder: 1 };
+    const { root } = renderHomeEntry(false, true, account, false, [payer], id => id === payer.id);
+    await testRequestRoute(root, account.id, async (props, navigate) => {
+      const choices = await props.onContinueSend(requestIntent, () => true);
+      expect(choices).toEqual({
+        kind: 'ready', payers: [{ id: payer.id, address: payer.address, label: payer.label }], incomplete: false,
+      });
+      expect(navigate).not.toHaveBeenCalled();
+      if (choices?.kind !== 'ready') throw new Error('fixture');
+      await props.onContinueSend(requestIntent, () => false, choices.payers[0]);
+      expect(navigate).not.toHaveBeenCalled();
+      await props.onContinueSend(requestIntent, () => true, choices.payers[0]);
+      expect(navigate).toHaveBeenCalledWith('send-form', {
+        accountId: payer.id, requestPayerAddress: payer.address, requestIntent,
+      });
+      expect(navigate.mock.calls[0][1].requestIntent).toBe(requestIntent);
+    });
   });
   it('opens independent SDEX orders for a read-only Classic account without using the Swap route', () => {
     const { navigate, onOrders, onSwap } = renderHomeEntry(false, true, account, true);

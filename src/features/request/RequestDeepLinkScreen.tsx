@@ -1,47 +1,72 @@
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
+import type { RequestPayer, RequestPayerBlockedReason, RequestPayerSelection } from '../../capabilities/request/requestPayers';
 import type { RequestPaymentIntent } from '../../capabilities/request/requestUri';
 import { useLocalization } from '../../locale';
 import { Screen } from '../../ui/components';
 import { useThemedStyles } from '../../ui/theme';
+import { RequestPayerChoices } from './RequestPayerChoices';
 import { maskRequestIssuer } from './RequestFormScreen';
 import { createRequestIngressStyles } from './ingressStyles';
 
 export type RequestDeepLinkViewState =
-  | Readonly<{ kind: 'ready'; intent: RequestPaymentIntent; accountId: string }>
-  | Readonly<{
-      kind: 'blocked';
-      reason: 'invalid' | 'unsupported' | 'network-mismatch' | 'no-account' | 'account-ineligible';
-    }>;
+  | (Readonly<{ intent: RequestPaymentIntent }> & Extract<RequestPayerSelection, { kind: 'ready' }>)
+  | Readonly<{ kind: 'blocked'; reason: 'invalid' | 'unsupported' | 'network-mismatch' | RequestPayerBlockedReason }>;
 
 type Props = Readonly<{
   state: RequestDeepLinkViewState;
   onClose: () => void;
-  onContinue: () => void;
+  onRetry: () => void;
+  onContinue: (payer: RequestPayer) => Promise<RequestPayerBlockedReason | undefined>;
 }>;
 
-export function RequestDeepLinkScreen({ state, onClose, onContinue }: Props) {
+export function RequestDeepLinkScreen({ state, onClose, onContinue, onRetry }: Props) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createRequestIngressStyles);
+  const gate = useRef<RequestDeepLinkViewState>(undefined);
+  const [pending, setPending] = useState<RequestDeepLinkViewState>();
+  const [failure, setFailure] = useState<Readonly<{ state: RequestDeepLinkViewState; reason: RequestPayerBlockedReason }>>();
+  const choose = async (payer: RequestPayer) => {
+    if (gate.current === state) return;
+    gate.current = state;
+    setPending(state);
+    try {
+      const reason = await onContinue(payer);
+      if (gate.current === state && reason) setFailure({ state, reason });
+    } catch {
+      if (gate.current === state) setFailure({ state, reason: 'lookup-failed' });
+    } finally {
+      if (gate.current === state) {
+        gate.current = undefined;
+        setPending(undefined);
+      }
+    }
+  };
+  const blockedReason = state.kind === 'blocked' ? state.reason : failure?.state === state ? failure.reason : undefined;
 
   return (
     <Screen scrollable={false} contentInset="none">
       <CenteredPageHeader title={t('request.deepLink.title')} backLabel={t('request.deepLink.close')} onBack={onClose} close />
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {state.kind === 'ready' ? (
-          <ReadyCard intent={state.intent} onContinue={onContinue} />
-        ) : (
-          <BlockedCard reason={state.reason} />
-        )}
+        {state.kind === 'ready' && !blockedReason ? (
+          <ReadyCard state={state} busy={pending === state} onChoose={payer => { void choose(payer); }} />
+        ) : blockedReason ? (
+          <BlockedCard reason={blockedReason} onRetry={onRetry} />
+        ) : null}
       </ScrollView>
     </Screen>
   );
 }
 
-function ReadyCard({ intent, onContinue }: Readonly<{ intent: RequestPaymentIntent; onContinue: () => void }>) {
+function ReadyCard({ state, busy, onChoose }: Readonly<{
+  state: Extract<RequestDeepLinkViewState, { kind: 'ready' }>;
+  busy: boolean;
+  onChoose: (payer: RequestPayer) => void;
+}>) {
+  const { intent } = state;
   const { t } = useLocalization();
   const styles = useThemedStyles(createRequestIngressStyles);
   const asset =
@@ -59,23 +84,16 @@ function ReadyCard({ intent, onContinue }: Readonly<{ intent: RequestPaymentInte
         label={t('request.ingress.accepted.amount')}
         value={intent.amount ?? t('request.ingress.accepted.openAmount')}
       />
-      <View style={styles.actions}>
-        <Pressable
-          accessibilityLabel={t('request.continueToSend')}
-          accessibilityRole="button"
-          onPress={onContinue}
-          style={styles.action}
-        >
-          <Text style={styles.actionText}>{t('request.continueToSend')}</Text>
-        </Pressable>
-      </View>
+      {intent.memo ? <Detail label={t('request.memo')} value={intent.memo.value} /> : null}
+      <RequestPayerChoices selection={state} busy={busy} onChoose={onChoose} />
     </View>
   );
 }
 
 function BlockedCard({
   reason,
-}: Readonly<{ reason: Extract<RequestDeepLinkViewState, { kind: 'blocked' }>['reason'] }>) {
+  onRetry,
+}: Readonly<{ reason: Extract<RequestDeepLinkViewState, { kind: 'blocked' }>['reason']; onRetry: () => void }>) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createRequestIngressStyles);
   return (
@@ -84,6 +102,11 @@ function BlockedCard({
         {t('request.deepLink.blocked.title')}
       </Text>
       <Text style={styles.errorBody}>{t(`request.deepLink.blocked.${reason}`)}</Text>
+      {reason === 'lookup-failed' || reason === 'account-ineligible' || reason === 'no-account' ? (
+        <Pressable accessibilityRole="button" onPress={onRetry} style={styles.action}>
+          <Text style={styles.actionText}>{t('request.payers.retry')}</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }

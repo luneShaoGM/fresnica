@@ -12,6 +12,8 @@ import { ReactNativeRequestQrScannerView } from '@platform/system/RequestQrScann
 import { reactNativeRequestIngress } from '@platform/system/requestIngress';
 import {useAppTheme, useThemedStyles, type AppTheme} from '@ui/theme';
 
+import type { AccountRecord } from '../../capabilities/account/types';
+import { recheckRequestPayer, type RequestPayer, type RequestPayerBlockedReason } from '../../capabilities/request/requestPayers';
 import {useLocalization} from '../../locale';
 import type {AppRuntimeState} from '../runtimeState';
 import type {RequestDeepLinkResolved} from '../requestDeepLinkRouting';
@@ -30,12 +32,23 @@ type Props = Readonly<{
   deepLink?: RequestDeepLinkResolved;
   dappNetworkNavigation?: DappNetworkNavigation;
   onDismissDeepLink: () => void;
+  onRetryDeepLink?: () => void;
+  captureDeepLinkSession?: (request: RequestDeepLinkResolved, bindReadSnapshot: boolean) => () => boolean;
 }>;
 
-export function AppNavigator({runtime, onRefreshBootstrap, deepLink, onDismissDeepLink, dappNetworkNavigation}: Props) {
+export function AppNavigator({
+  runtime,
+  onRefreshBootstrap,
+  deepLink,
+  onDismissDeepLink,
+  onRetryDeepLink,
+  captureDeepLinkSession,
+  dappNetworkNavigation,
+}: Props) {
   const appTheme = useAppTheme();
   const navigationTheme = useMemo(() => createNavigationTheme(appTheme), [appTheme]);
-  const [continuedDeepLink, setContinuedDeepLink] = useState<RequestDeepLinkResolved>();
+  const [continuedDeepLink, setContinuedDeepLink] =
+    useState<Readonly<{ request: RequestDeepLinkResolved; account: AccountRecord }>>();
   const dismissDeepLink = () => {
     setContinuedDeepLink(undefined);
     onDismissDeepLink();
@@ -53,10 +66,18 @@ export function AppNavigator({runtime, onRefreshBootstrap, deepLink, onDismissDe
             onRefreshBootstrap,
             deepLink,
             dismissDeepLink,
-            () => {
-              if (deepLink?.kind === 'ready') setContinuedDeepLink(deepLink);
+            async payer => {
+              if (deepLink?.kind !== 'ready' || !deepLink.payers.includes(payer)) return;
+              const isCurrent = captureDeepLinkSession?.(deepLink, true);
+              if (!isCurrent?.()) return;
+              const result = await recheckRequestPayer(runtime.services.send, deepLink.intent, payer, isCurrent);
+              if (!isCurrent()) return;
+              if (result?.kind === 'blocked') return result.reason;
+              if (result?.kind === 'ready') setContinuedDeepLink({ request: deepLink, account: result.account });
             },
-            continuedDeepLink === deepLink,
+            onRetryDeepLink ?? (() => undefined),
+            continuedDeepLink?.request === deepLink ? continuedDeepLink?.account : undefined,
+            captureDeepLinkSession,
             dappNetworkNavigation,
           )}
           <RootStack.Screen name="locked" component={LockedPlaceholderScreen} />
@@ -86,8 +107,10 @@ function renderRootScreen(
   onRefreshBootstrap: () => void,
   deepLink: RequestDeepLinkResolved | undefined,
   onDismissDeepLink: () => void,
-  onContinueDeepLink: () => void,
-  isContinuing: boolean,
+  onContinueDeepLink: (payer: RequestPayer) => Promise<RequestPayerBlockedReason | undefined>,
+  onRetryDeepLink: () => void,
+  continuedAccount: AccountRecord | undefined,
+  captureDeepLinkSession: Props['captureDeepLinkSession'],
   dappNetworkNavigation?: DappNetworkNavigation,
 ) {
   if (runtime.kind !== 'ready') {
@@ -108,21 +131,14 @@ function renderRootScreen(
     );
   }
   if (bootstrap.kind === 'ready' && deepLink !== undefined) {
-    const source =
-      isContinuing && deepLink.kind === 'ready'
-        ? bootstrap.accounts.find(
-            account =>
-              account.id === deepLink.accountId &&
-              account.networkId === runtime.services.send.network.id &&
-              account.identityKind === 'classic' &&
-              !account.hidden &&
-              !runtime.services.send.repository.isWatchOnly(account.id),
-          )
-        : undefined;
+    const source = continuedAccount && bootstrap.accounts.find(
+      account => account.id === continuedAccount.id && account.address === continuedAccount.address &&
+        account.networkId === runtime.services.send.network.id && account.identityKind === 'classic' && !account.hidden,
+    );
     return (
       <RootStack.Screen name="request-deep-link">
         {() =>
-          deepLink.kind === 'ready' && isContinuing && source !== undefined ? (
+          deepLink.kind === 'ready' && source !== undefined ? (
             <SendFlowScreen
               account={source}
               dependencies={runtime.services.send}
@@ -131,8 +147,9 @@ function renderRootScreen(
               captureSession={() => {
                 const accountId = source.id;
                 const networkId = runtime.services.send.network.id;
+                const ownsRequest = captureDeepLinkSession?.(deepLink, false);
                 return () => {
-                  if (!runtime.services.ledgerReadRuntime.getSnapshot().foreground) return false;
+                  if (!ownsRequest?.()) return false;
                   try {
                     const account = runtime.services.send.repository.getAccount(accountId);
                     return !!account && !account.hidden && account.address === source.address &&
@@ -151,11 +168,12 @@ function renderRootScreen(
           ) : (
             <RequestDeepLinkScreen
               state={
-                isContinuing && deepLink.kind === 'ready'
+                continuedAccount && deepLink.kind === 'ready'
                   ? {kind: 'blocked', reason: 'account-ineligible'}
                   : deepLink
               }
               onClose={onDismissDeepLink}
+              onRetry={onRetryDeepLink}
               onContinue={onContinueDeepLink}
             />
           )

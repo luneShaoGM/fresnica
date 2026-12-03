@@ -90,6 +90,7 @@ const baseProps = {
   onOpenSettings: jest.fn(),
   onClose: jest.fn(),
   onContinue: jest.fn(),
+  onChoosePayer: jest.fn(),
   continueBusy: false,
 };
 

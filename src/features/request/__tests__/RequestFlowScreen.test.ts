@@ -307,6 +307,7 @@ describe('Actions-origin general QR scan', () => {
     };
     const onScannedWebsite = jest.fn();
     const onDone = jest.fn();
+    const onContinueSend = jest.fn().mockResolvedValue(undefined);
     const runtime = createLedgerReadRuntime();
     const focus = createRequestRouteFocusLifetime();
     focus.focus();
@@ -326,7 +327,7 @@ describe('Actions-origin general QR scan', () => {
       dependencies,
       ScannerView: () => null,
       onDone,
-      onContinueSend: jest.fn().mockResolvedValue(undefined),
+      onContinueSend,
     };
     const render = () => {
       mockHooks.stateIndex = 0;
@@ -344,6 +345,7 @@ describe('Actions-origin general QR scan', () => {
       render,
       onScannedWebsite,
       onDone,
+      onContinueSend,
       checkCameraPermission,
       dependencies,
       runtime,
@@ -366,6 +368,42 @@ describe('Actions-origin general QR scan', () => {
     expect(h.checkCameraPermission).not.toHaveBeenCalled();
     h.scan().onClose();
     expect(h.onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])('keeps the accepted intent across payer lookup, retry and selection (paste=%s)', async paste => {
+    const h = setup(account.id, paste);
+    const uri = 'web+stellar:pay?destination=GDESTINATION&amount=1&memo=42&memo_type=MEMO_ID&network_passphrase=Test%20SDF%20Network%20%3B%20September%202015';
+    if (paste) jest.mocked(h.dependencies.ingress.readClipboardText).mockResolvedValue(uri);
+    const payer = { id: 'alternate', address: 'GALTERNATE', label: 'Alternate' };
+    const settlement = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+    h.render();
+    await settlement();
+    if (!paste) h.scan().onCode(uri);
+    expect(h.scan().result?.result).toMatchObject({ status: 'accepted', intent: { amount: '1', memo: { type: 'id', value: '42' } } });
+    expect(h.onContinueSend).not.toHaveBeenCalled();
+    h.onContinueSend
+      .mockResolvedValueOnce({ kind: 'blocked', reason: 'lookup-failed' })
+      .mockResolvedValueOnce({ kind: 'ready', payers: [payer], incomplete: false });
+    h.scan().onContinue();
+    await settlement();
+    expect(h.scan().continueError).toBe('request.deepLink.blocked.lookup-failed');
+    h.scan().onContinue();
+    await settlement();
+    expect(h.scan().payerChoices?.payers).toEqual([payer]);
+    const accepted = h.scan().result?.result;
+    if (accepted?.status !== 'accepted') throw new Error('fixture');
+    h.scan().onChoosePayer(payer);
+    await settlement();
+    expect(h.onContinueSend.mock.calls[2][0]).toBe(accepted.intent);
+    expect(h.onContinueSend.mock.calls[2][2]).toBe(payer);
+    expect(h.dependencies.ingress.readClipboardText).toHaveBeenCalledTimes(paste ? 1 : 0);
+    const oldChoose = h.scan().onChoosePayer;
+    h.background();
+    h.runtime.update({ foreground: true, connectivity: 'unknown' });
+    expect(h.scan().payerChoices).toBeUndefined();
+    oldChoose(payer);
+    await settlement();
+    expect(h.onContinueSend).toHaveBeenCalledTimes(3);
   });
 
   it('does not accept a clipboard response after background retirement', async () => {

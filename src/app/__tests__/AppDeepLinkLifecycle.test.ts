@@ -378,3 +378,18 @@ it.each(['share', 'launch-failed', 'expired', 'ordinary-background'] as const)(
     }
   },
 );
+
+it('retries payer lookup for the same parsed payment link without reading a new link', async () => {
+  jest.mocked(resolveRequestDeepLink).mockResolvedValueOnce({ kind: 'blocked', reason: 'lookup-failed' });
+  await flush();
+  warm('retry-payers');
+  const failed = await flush();
+  expect(failed.deepLink).toEqual({ kind: 'blocked', reason: 'lookup-failed' });
+  const firstParsed = jest.mocked(resolveRequestDeepLink).mock.calls[0][1];
+  (failed.onRetryDeepLink as () => void)();
+  const retried = await flush();
+  expect(retried.deepLink).toEqual({ kind: 'blocked', reason: 'invalid' });
+  expect(parseRequestDeepLink).toHaveBeenCalledTimes(1);
+  expect(resolveRequestDeepLink).toHaveBeenCalledTimes(2);
+  expect(jest.mocked(resolveRequestDeepLink).mock.calls[1][1].result).toBe(firstParsed.result);
+});
