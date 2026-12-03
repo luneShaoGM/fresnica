@@ -7,6 +7,7 @@ import {
   type GenerateMnemonicAccountInput,
   type ImportMnemonicAccountInput,
   type ImportSecretAccountInput,
+  type MnemonicImportAddressReview,
   type ProvisionAccountDependencies,
   type ProvisionedAccount,
   type WatchOnlyAccountInput,
@@ -61,11 +62,14 @@ export async function runSecretImportOnboarding(
 export async function runMnemonicImportOnboarding(
   dependencies: OnboardingProvisioningDependencies,
   input: Omit<ImportMnemonicAccountInput, 'networkId'> & Readonly<{ shortPassphraseRiskAccepted?: boolean }>,
+  reviewAddress?: MnemonicImportAddressReview,
 ): Promise<Readonly<{ account: ProvisionedAccount; state: OnboardingState }>> {
-  const account = await importMnemonicAccount(dependencies, {
-    ...input,
-    networkId: dependencies.networkId,
-  }, () => authorizeAccountProtection(dependencies, input.appPassphrase, input.appPassphrase, input.shortPassphraseRiskAccepted));
+  const account = await importMnemonicAccount(
+    dependencies,
+    { ...input, networkId: dependencies.networkId },
+    () => authorizeAccountProtection(dependencies, input.appPassphrase, input.appPassphrase, input.shortPassphraseRiskAccepted),
+    reviewAddress,
+  );
 
   return {
     account,

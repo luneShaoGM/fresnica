@@ -75,6 +75,10 @@ export class AccountProvisioningInProgressError extends Error {
 
 type ProvisionAuthorization = () => void | Promise<void>;
 
+// Returns a synchronous ownership check for the final write. Approval alone
+// is insufficient if the review is retired while its callback settles.
+export type MnemonicImportAddressReview = (address: string) => Promise<() => void>;
+
 export function subscribeProtectedAccountProvisioning(
   repository: AccountSignerRepository,
   onSettled: () => void,
@@ -139,6 +143,7 @@ export async function importMnemonicAccount(
   dependencies: ProvisionAccountDependencies,
   input: ImportMnemonicAccountInput,
   authorize?: ProvisionAuthorization,
+  reviewAddress?: MnemonicImportAddressReview,
 ): Promise<ProvisionedAccount> {
   return runProtectedProvisioning(dependencies.repository, authorize, async assertProtectionCurrent => {
     const protectedSigner = await dependencies.sdk.protectMnemonic({
@@ -156,6 +161,7 @@ export async function importMnemonicAccount(
       backupState: 'not-required',
       duplicatePolicy: 'upgrade-watch-only',
       assertProtectionCurrent,
+      reviewAddress,
     });
   });
 }
@@ -261,6 +267,7 @@ type PersistProtectedSignerOptions = {
   recoveryKind: RecoveryKind;
   backupState?: BackupState;
   duplicatePolicy?: 'reject' | 'upgrade-watch-only';
+  reviewAddress?: MnemonicImportAddressReview;
   assertProtectionCurrent: () => void;
 };
 
@@ -270,10 +277,21 @@ async function persistProtectedSigner(
   options: PersistProtectedSignerOptions,
 ): Promise<ProvisionedAccount> {
   const networkId = requireNonEmpty(options.networkId, 'networkId');
-  const identity = await dependencies.sdk.parseAccount(protectedSigner.signerPublicKey);
+  const { signerPublicKey, envelopeJson } = protectedSigner;
+  const identity = await dependencies.sdk.parseAccount(signerPublicKey);
 
   if (identity.kind !== 'classic') {
     throw new Error('unsupported-account-kind');
+  }
+
+  // Use the same parsed public identity and protected SDK result for both the
+  // preview and final record; the review callback receives only the address.
+  let assertReviewCurrent: (() => void) | undefined;
+  if (options.reviewAddress) {
+    if (identity.address !== signerPublicKey) throw new Error('mnemonic-address-mismatch');
+    options.assertProtectionCurrent();
+    assertReviewCurrent = await options.reviewAddress(identity.address);
+    if (typeof assertReviewCurrent !== 'function') throw new Error('mnemonic-address-review-not-approved');
   }
 
   const existingAccounts =
@@ -307,9 +325,9 @@ async function persistProtectedSigner(
   };
   const signer: SignerRecord = {
     id: requireRecordId(dependencies.createId('signer'), 'signer'),
-    publicKey: protectedSigner.signerPublicKey,
+    publicKey: signerPublicKey,
     kind: 'protected-software',
-    envelopeJson: protectedSigner.envelopeJson,
+    envelopeJson,
     recoveryKind: options.recoveryKind,
     ...(options.backupState === undefined ? {} : { backupState: options.backupState }),
     createdAt: now,
@@ -322,6 +340,7 @@ async function persistProtectedSigner(
     assertNoPendingMnemonicBackup(dependencies.repository);
   }
   options.assertProtectionCurrent();
+  assertReviewCurrent?.();
 
   if (existingAccount) {
     try {
