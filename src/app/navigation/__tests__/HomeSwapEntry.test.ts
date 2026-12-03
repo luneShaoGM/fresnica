@@ -25,6 +25,7 @@ jest.mock('@features/swap/SwapPreviewScreen', () => ({
   SwapPreviewScreen: () => null,
   SwapUnavailableScreen: () => null,
 }));
+jest.mock('@platform/system/requestOutput', () => ({ sharePublicText: jest.fn() }));
 jest.mock('@platform/system/RequestQrScannerView', () => ({ ReactNativeRequestQrScannerView: () => null }));
 jest.mock('@platform/system/requestIngress', () => ({
   reactNativeRequestIngress: {
