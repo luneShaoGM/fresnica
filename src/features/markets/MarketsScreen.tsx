@@ -415,12 +415,15 @@ export function MarketsScreen({
     setCounter(offer?.buying ?? data?.balances[1]?.asset);
     setFlow({ kind: 'offer', ...(offer ? { offer } : {}) });
   };
-  async function reloadOffer(offer: Offer) {
-    if (!activeRef.current || !isCurrentAccount() || running.current) return;
+  async function reloadOffer(offer: Offer, editorEpoch: number) {
+    const scope = { key: readScopeKey, product };
+    const ownsScope = () =>
+      activeRef.current && sameListScope(currentReadScope.current, scope) && currentReadScope.current.isCurrentAccount();
+    if (editorEpoch !== epoch.current || running.current || !ownsScope()) return;
     running.current = true;
     setBusy(true);
     const lease = ++epoch.current;
-    const current = captureSession(() => activeRef.current && isCurrentAccount() && lease === epoch.current);
+    const current = captureSession(() => lease === epoch.current && ownsScope());
     try {
       const fresh = await product.readOwnedOffer(account.id, offer.id);
       if (current()) openOffer(fresh);
@@ -505,12 +508,12 @@ export function MarketsScreen({
               <Text style={styles.text} accessibilityLabel={discreet ? t('home.privacy.balanceHidden') : undefined}>
                 {t('market.shares') + ': ' + (discreet ? '••••' : shownAmount(position.shares))}
               </Text>
-              {discreet ? null : position.underlyingA !== undefined && position.underlyingB !== undefined ? (
+              {position.underlyingA === undefined || position.underlyingB === undefined ? (
+                <Text style={styles.error}>{t('market.poolUnavailable')}</Text>
+              ) : discreet ? null : (
                 <Text style={styles.label}>
                   {shownAmount(position.underlyingA) + ' / ' + shownAmount(position.underlyingB)}
                 </Text>
-              ) : (
-                <Text style={styles.error}>{t('market.poolUnavailable')}</Text>
               )}
             </Pressable>
           ))}
@@ -690,8 +693,8 @@ export function MarketsScreen({
                       <Text accessibilityRole="alert" style={styles.error}>{t('market.editStale')}</Text>
                       <NativeButton
                         label={t('market.reloadOffer')}
-                        disabled={busy}
-                        onPress={() => reloadOffer(offerDetails)}
+                        disabled={busy || !active}
+                        onPress={() => reloadOffer(offerDetails, presentedEpoch)}
                       />
                     </>
                   ) : null}

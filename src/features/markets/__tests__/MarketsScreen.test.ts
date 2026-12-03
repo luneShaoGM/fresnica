@@ -514,6 +514,49 @@ describe('existing SDEX order edit', () => {
     expect(submit).not.toHaveBeenCalled();
   });
 
+  it.each(['close', 'selection'] as const)('ignores a queued reload after %s retires its editor', async change => {
+    const detail = await openExistingOrder();
+    prepare.mockRejectedValueOnce(new Error('offer_state_changed'));
+    press(button(detail, 'market.update'));
+    await settle();
+    const stale = render();
+    const reload = button(stale, 'market.reloadOffer');
+    if (change === 'close') {
+      press(button(stale, 'common.close'));
+    } else {
+      mockSelectionRevision += 1;
+      render();
+    }
+
+    jest.mocked(product.readOwnedOffer).mockResolvedValueOnce(existingOffer);
+    press(reload);
+    await settle();
+
+    expect(product.readOwnedOffer).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    if (change === 'close') expect(button(render(), 'market.update')).toBeUndefined();
+  });
+
+  it('does not reopen the editor when a reload result arrives after closing', async () => {
+    const detail = await openExistingOrder();
+    prepare.mockRejectedValueOnce(new Error('offer_state_changed'));
+    press(button(detail, 'market.update'));
+    await settle();
+    let finishReload!: (offer: Offer) => void;
+    jest.mocked(product.readOwnedOffer).mockReturnValueOnce(new Promise(resolve => {
+      finishReload = resolve;
+    }));
+    const stale = render();
+    press(button(stale, 'market.reloadOffer'));
+    expect(product.readOwnedOffer).toHaveBeenCalledTimes(1);
+    press(button(render(), 'common.close'));
+    finishReload(existingOffer);
+    await settle();
+
+    expect(button(render(), 'market.update')).toBeUndefined();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it('keeps cancellation explicit and independent of the prefilled draft', async () => {
     const detail = await openExistingOrder();
     (orderInput(detail, 'market.amount').props.onChangeText as (value: string) => void)('12');
@@ -550,6 +593,25 @@ it('hides pool holdings and issuer in Home discreet mode but leaves intentional 
   const row = list.find(node => node.props.accessibilityRole === 'button' && node.props.onPress)!;
   press(row);
   expect(render(true, true).some(node => node.props.children === 'market.exit' || node.props.label === 'market.exit')).toBe(true);
+});
+
+it('shows only a non-sensitive warning for unavailable pool holdings in discreet mode', async () => {
+  jest.mocked(product.list).mockResolvedValueOnce({
+    ...list,
+    positions: [{ id: poolId, shares: '9876' }],
+  });
+  render(true, true);
+  mockEffects.forEach(effect => effect());
+  await settle();
+
+  const tree = render(true, true);
+  expect(showsText(tree, /^market\.poolUnavailable$/)).toBe(true);
+  expect(showsText(tree, /^market\.shares: ••••$/)).toBe(true);
+  expect(showsText(tree, /9876/)).toBe(false);
+  expect(
+    tree.some(node => node.type === Text &&
+      typeof node.props.children === 'string' && node.props.children.includes(poolId)),
+  ).toBe(false);
 });
 
 it.each([false, true])('reviews the cancellation source and issuer without ambiguous abbreviations (collision=%s)', async collides => {
