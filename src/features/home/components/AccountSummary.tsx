@@ -9,7 +9,7 @@ import { createStyles } from '../styles';
 
 type Props = Readonly<{
   label: string;
-  maskedAddress: string;
+  maskedAddress?: string;
   address?: string;
   active?: boolean;
   accountKindLabel: string;
@@ -44,9 +44,11 @@ export function AccountSummary({
         <Text numberOfLines={1} style={styles.accountLabel}>
           {label}
         </Text>
-        <Text numberOfLines={1} selectable style={styles.accountAddress}>
-          {maskedAddress}
-        </Text>
+        {maskedAddress ? (
+          <Text numberOfLines={1} selectable style={styles.accountAddress}>
+            {maskedAddress}
+          </Text>
+        ) : null}
       </View>
       {isReadOnly ? (
         <Text accessibilityLabel={accountKindLabel} style={styles.accountKindBadge}>

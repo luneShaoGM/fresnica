@@ -101,3 +101,17 @@ it('preserves old preferences and persists the explicit FEX choice without overw
   expect(createGeneralPreferences(store).getSnapshot().activityFexShortcut).toBe(true);
   expect(() => validateGeneralPreferences({ ...DEFAULT_GENERAL_PREFERENCES, activityFexShortcut: 'true' })).toThrow();
 });
+
+it('preserves the Home display choice across old preferences, reload and unrelated updates', () => {
+  let value: unknown = { ...DEFAULT_GENERAL_PREFERENCES, haptics: false };
+  const store = { load: () => value, save: (next: unknown) => { value = next; } };
+  const controller = createGeneralPreferences(store);
+  expect(controller.getSnapshot().discreetHome).toBeUndefined();
+  controller.update({ discreetHome: true });
+  const restored = createGeneralPreferences(store);
+  restored.update({ reserveDisplay: false });
+  expect(restored.getSnapshot()).toMatchObject({ discreetHome: true, haptics: false, reserveDisplay: false });
+  restored.update({ discreetHome: false });
+  expect(createGeneralPreferences(store).getSnapshot().discreetHome).toBe(false);
+  expect(() => validateGeneralPreferences({ ...DEFAULT_GENERAL_PREFERENCES, discreetHome: 'true' })).toThrow();
+});

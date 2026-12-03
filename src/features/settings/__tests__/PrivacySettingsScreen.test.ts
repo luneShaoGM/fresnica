@@ -1,6 +1,7 @@
 import { AppModal, Button } from '@ui/components';
 import React from 'react';
 import { Switch, Text } from 'react-native';
+import { createGeneralPreferences, type GeneralPreferenceController } from '@capabilities/preferences/generalPreferences';
 import { createNetworkSettings } from '../../../capabilities/network/createNetworkSettings';
 import { DEFAULT_NETWORK_PREFERENCES } from '../../../capabilities/network/networkPreferences';
 import { PrivacySettingsScreen } from '../PrivacySettingsScreen';
@@ -29,9 +30,18 @@ jest.mock('../../../ui/theme', () => {
   return { ...actual, useThemedStyles: (factory: (theme: unknown) => unknown) => factory(actual.defaultTheme) };
 });
 
+let mockGeneralPreferences: GeneralPreferenceController | undefined;
+jest.mock('../generalPreferences', () => ({
+  useGeneralPreferences: () => ({
+    controller: mockGeneralPreferences,
+    preferences: mockGeneralPreferences?.getSnapshot() ?? {},
+  }),
+}));
+
 const mockStates: unknown[] = [];
 let mockStateIndex = 0;
 beforeEach(() => {
+  mockGeneralPreferences = undefined;
   mockStates.length = 0;
   mockStateIndex = 0;
 });
@@ -168,4 +178,19 @@ it('shows the shared default-on public dApp logo switch and saves opt-out', asyn
     expect.objectContaining({ externalDappLogosEnabled: false, externalTokenImagesEnabled: true }),
   );
   settings.close();
+});
+
+it('changes Home display privacy through the existing device preference, without changing media consent', () => {
+  const { settings, write } = createSettings();
+  let saved: unknown;
+  mockGeneralPreferences = createGeneralPreferences({ load: () => saved, save: next => { saved = next; } });
+  const render = () => renderPrivacy({ settings, onBack: jest.fn() });
+  const input = () => elements(render(), Switch).find(node => node.props.accessibilityLabel === 'Hide balances and addresses on Home')!;
+  expect(input().props.value).toBe(false);
+  input().props.onValueChange?.(true);
+  expect(input().props.value).toBe(true);
+  expect(saved).toMatchObject({ discreetHome: true });
+  input().props.onValueChange?.(false);
+  expect(input().props.value).toBe(false);
+  expect(write).not.toHaveBeenCalled();
 });

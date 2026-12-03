@@ -671,6 +671,7 @@ function HomeWithAssetSheets({
 }) {
   const focused = useIsFocused();
   const active = focused && foreground;
+  const discreet = useLocalization().displayPreferences?.discreetHome === true;
   const [categorySelection, setCategorySelection] = useState<HomeAssetCategorySelection>({
     value: 'tokens',
     epoch: 0,
@@ -761,6 +762,7 @@ function HomeWithAssetSheets({
       <HomeScreen
         {...props}
         active={active}
+        discreet={discreet}
         assetCategory={assetCategory}
         claimableNowCount={safeClaimableNowCount}
         onOpenAssetCategory={() => setCategoryPickerVisible(true)}
@@ -772,6 +774,7 @@ function HomeWithAssetSheets({
               account={props.account}
               product={contractAssets}
               active={active}
+              discreet={discreet}
               isCurrent={captureContractSession(
                 () =>
                   active &&
@@ -793,6 +796,7 @@ function HomeWithAssetSheets({
               captureSession={captureMarketSession}
               kind="pools"
               active={active}
+              discreet={discreet}
               canSign={props.canSign}
               invalidationRevision={props.invalidationRevision}
               refreshSignal={refreshSignal}
@@ -813,6 +817,7 @@ function HomeWithAssetSheets({
               product={claimables}
               transaction={claimableTransaction}
               active={active}
+              discreet={discreet}
               canSign={props.canSign}
               invalidationRevision={props.invalidationRevision}
               refreshSignal={refreshSignal}

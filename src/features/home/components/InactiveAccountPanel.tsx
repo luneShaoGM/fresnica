@@ -10,7 +10,7 @@ import { createStyles } from '../styles';
 export type FriendbotFundingState = 'idle' | 'funding' | 'error';
 
 type Props = Readonly<{
-  address: string;
+  address?: string;
   stale: boolean;
   verifiedInactive?: boolean;
   friendbotAvailable: boolean;
@@ -39,9 +39,11 @@ export function InactiveAccountPanel({
         {t(showStale ? 'balance.cache.inactive' : 'home.inactive.fundMessage')}
       </Text>
 
-      <Text selectable style={styles.inactiveAddress}>
-        {address}
-      </Text>
+      {address ? (
+        <Text selectable style={styles.inactiveAddress}>
+          {address}
+        </Text>
+      ) : null}
 
       {!showStale && friendbotAvailable ? (
         <Button

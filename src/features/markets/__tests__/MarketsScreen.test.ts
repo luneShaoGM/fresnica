@@ -93,7 +93,7 @@ const list = {
 let product: Markets;
 let prepare: jest.Mock, submit: jest.Mock, clear: jest.Mock;
 let background: ((state: AppStateStatus) => void) | undefined;
-function render(canSign = true) {
+function render(canSign = true, discreet = false) {
   mockState = 0;
   mockRef = 0;
   mockEffects = [];
@@ -109,6 +109,7 @@ function render(canSign = true) {
       kind: mockKind,
       active: true,
       canSign,
+      discreet,
       invalidationRevision: 0,
       isCurrentAccount: () => true,
       onRecover: jest.fn(async () => undefined),
@@ -307,4 +308,18 @@ describe('S12 product lifetime and native input boundary', () => {
       ).toBe(false);
     },
   );
+});
+
+it('hides pool holdings and issuer in Home discreet mode but leaves intentional pool details unchanged', async () => {
+  render(true, true);
+  mockEffects.forEach(effect => effect());
+  await settle();
+  const list = render(true, true);
+  const shares = list.find(node => node.props.accessibilityLabel === 'home.privacy.balanceHidden')!;
+  expect(shares.props.children).toBe('market.shares: ••••');
+  expect(list.some(node => typeof node.props.children === 'string' && node.props.children.includes(usd.issuer))).toBe(false);
+  expect(list.some(node => node.props.children === '10 / 20')).toBe(false);
+  const row = list.find(node => node.props.accessibilityRole === 'button' && node.props.onPress)!;
+  press(row);
+  expect(render(true, true).some(node => node.props.children === 'market.exit' || node.props.label === 'market.exit')).toBe(true);
 });

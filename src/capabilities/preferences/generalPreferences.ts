@@ -8,6 +8,7 @@ export type GeneralPreferences = Readonly<{
   systemSeparators: boolean;
   reserveDisplay: boolean;
   activityFexShortcut?: boolean;
+  discreetHome?: boolean;
 }>;
 export const DEFAULT_GENERAL_PREFERENCES: GeneralPreferences = Object.freeze({
   theme: 'system',
@@ -43,6 +44,8 @@ export function validateGeneralPreferences(raw: unknown): GeneralPreferences {
     throw new Error('invalid-preferences');
   if (value.activityFexShortcut !== undefined && typeof value.activityFexShortcut !== 'boolean')
     throw new Error('invalid-preferences');
+  if (value.discreetHome !== undefined && typeof value.discreetHome !== 'boolean')
+    throw new Error('invalid-preferences');
   let imagePalette: ImagePalette | undefined;
   if (value.imagePalette !== undefined) {
     const palette = value.imagePalette as Record<string, unknown> | null;
@@ -66,6 +69,7 @@ export function validateGeneralPreferences(raw: unknown): GeneralPreferences {
     haptics: value.haptics,
     systemSeparators: value.systemSeparators,
     reserveDisplay: value.reserveDisplay as boolean,
+    ...(typeof value.discreetHome === 'boolean' ? { discreetHome: value.discreetHome } : {}),
     ...(imagePalette ? { imagePalette } : {}),
     ...(typeof value.activityFexShortcut === 'boolean' ? { activityFexShortcut: value.activityFexShortcut } : {}),
   });

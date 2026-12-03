@@ -29,6 +29,7 @@ import {
 } from '../../capabilities/network/fundTestnetAccountWithFriendbot';
 import { useLocalization } from '../../locale';
 import { AccountPickerSheet } from '@features/accounts/AccountPickerSheet';
+import { discreetAccountLabel } from '@features/accounts/discreetAccountLabel';
 import { AccountSummary } from './components/AccountSummary';
 import { AssetList, PinnedNativeAssetRow } from './components/AssetList';
 import { matchingNativeBalance, useNativeBalanceBreakdown } from './useNativeBalanceBreakdown';
@@ -69,6 +70,7 @@ type Props = Readonly<{
   onSwap?: () => void;
   onReceive?: () => void;
   active: boolean;
+  discreet?: boolean;
 }>;
 
 export function HomeScreen({
@@ -100,6 +102,7 @@ export function HomeScreen({
   onSwap,
   onReceive,
   active,
+  discreet = false,
 }: Props) {
   const theme = useAppTheme();
   const { t, formatNumber, displayPreferences } = useLocalization();
@@ -225,6 +228,7 @@ export function HomeScreen({
   const nativeRow =
     assetCategory === 'tokens' && nativeLine ? (
       <PinnedNativeAssetRow
+        discreet={discreet}
         showReserve={displayPreferences?.reserveDisplay}
         formatAmount={formatNumber ? value => formatNumber(value, 7) : undefined}
         line={nativeLine}
@@ -272,8 +276,8 @@ export function HomeScreen({
             active={active}
             accountKindLabel={viewModel.accountKindLabel}
             isReadOnly={viewModel.isReadOnly}
-            label={viewModel.accountLabel}
-            maskedAddress={viewModel.maskedAddress}
+            label={discreet ? discreetAccountLabel(account) ?? t('home.privacy.accountHidden') : viewModel.accountLabel}
+            maskedAddress={discreet ? undefined : viewModel.maskedAddress}
             pickerVisible={accountPickerVisible}
             onOpenAccountPicker={() => setAccountPickerVisible(true)}
           />
@@ -360,7 +364,7 @@ export function HomeScreen({
                 : renderPortfolio(
                   t,
                   balanceState,
-                  viewModel.accountAddress,
+                  discreet ? undefined : viewModel.accountAddress,
                   friendbotAvailable,
                   visibleFriendbotState,
                   verifiedInactive === true,
@@ -370,12 +374,14 @@ export function HomeScreen({
                   theme.colors.actionPrimary,
                   styles,
                   formatNumber ? value => formatNumber(value, 7) : undefined,
+                  discreet,
                 )}
         </ScrollView>
         {!largeText ? freshnessNotice : null}
       </View>
       <AccountPickerSheet
         active={active}
+        hideAddresses={discreet}
         accounts={selectableAccounts}
         isWatchOnlyAccount={isWatchOnlyAccount}
         onAddAccount={onAddAccount}
@@ -419,7 +425,7 @@ function HomeAction({
 function renderPortfolio(
   t: ReturnType<typeof useLocalization>['t'],
   state: HomeBalanceState,
-  address: string,
+  address: string | undefined,
   friendbotAvailable: boolean,
   friendbotState: FriendbotFundingState,
   verifiedInactive: boolean,
@@ -429,6 +435,7 @@ function renderPortfolio(
   loadingColor: string,
   styles: ReturnType<typeof createStyles>,
   formatAmount?: (value: string) => string,
+  discreet?: boolean,
 ): React.ReactNode {
   if (state.kind === 'loading') {
     return (
@@ -474,6 +481,7 @@ function renderPortfolio(
 
   return (
     <AssetList
+      discreet={discreet}
       formatAmount={formatAmount}
       balances={state.snapshot.balances}
       hiddenLiquidityPoolShareCount={state.snapshot.hiddenLiquidityPoolShareCount}

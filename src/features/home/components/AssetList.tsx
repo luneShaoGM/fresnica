@@ -16,6 +16,7 @@ const xlmSymbol = require('../../../ui/assets/token/xlmSymbol.png');
 
 type Props = Readonly<{
   balances: readonly BalanceLine[];
+  discreet?: boolean;
   formatAmount?: (value: string) => string;
   hiddenLiquidityPoolShareCount: number;
   onOpenAsset: (asset: BalanceLine['asset']) => void;
@@ -23,6 +24,7 @@ type Props = Readonly<{
 
 export function AssetList({
   balances,
+  discreet = false,
   hiddenLiquidityPoolShareCount,
   onOpenAsset,
   formatAmount = formatHomeAmount,
@@ -55,7 +57,11 @@ export function AssetList({
 
         return (
           <Pressable
-            accessibilityLabel={`${line.asset.code} ${line.asset.kind === 'credit' ? line.asset.issuer : ''} balance ${line.balance}`}
+            accessibilityLabel={
+              discreet
+                ? `${line.asset.code}, ${t('home.privacy.balanceHidden')}`
+                : `${line.asset.code} ${line.asset.kind === 'credit' ? line.asset.issuer : ''} balance ${line.balance}`
+            }
             accessibilityRole="button"
             key={assetKey}
             onPress={() => onOpenAsset(line.asset)}
@@ -73,11 +79,13 @@ export function AssetList({
               <Text numberOfLines={largeText ? undefined : 1} ellipsizeMode="middle" style={styles.assetCode}>
                 {line.asset.code}
               </Text>
-              <Text numberOfLines={1} style={styles.assetIssuer}>
-                {line.asset.kind === 'credit'
-                  ? (snapshot.enabled ? service?.readDomain(line.asset) : undefined) || maskAddress(line.asset.issuer)
-                  : 'Stellar native asset'}
-              </Text>
+              {discreet ? null : (
+                <Text numberOfLines={1} style={styles.assetIssuer}>
+                  {line.asset.kind === 'credit'
+                    ? (snapshot.enabled ? service?.readDomain(line.asset) : undefined) || maskAddress(line.asset.issuer)
+                    : 'Stellar native asset'}
+                </Text>
+              )}
             </View>
 
             <View style={[styles.assetBalanceBlock, largeText ? styles.assetBalanceLargeText : undefined]}>
@@ -88,10 +96,10 @@ export function AssetList({
                 <Text
                   numberOfLines={largeText ? undefined : 1}
                   ellipsizeMode="tail"
-                  selectable
+                  selectable={!discreet}
                   style={styles.assetBalance}
                 >
-                  {formatAmount(line.balance)}
+                  {discreet ? '••••' : formatAmount(line.balance)}
                 </Text>
               </View>
             </View>
@@ -108,6 +116,7 @@ export function AssetList({
 // never reorderable or filtered out and can show trustworthy reserve metadata.
 export function PinnedNativeAssetRow({
   line,
+  discreet = false,
   breakdown,
   showReserve = true,
   formatAmount = formatHomeAmount,
@@ -120,6 +129,7 @@ export function PinnedNativeAssetRow({
   formatFiat = value => value,
 }: Readonly<{
   line: BalanceLine;
+  discreet?: boolean;
   breakdown?: NativeBalanceBreakdown;
   showReserve?: boolean;
   formatAmount?: (value: string) => string;
@@ -136,7 +146,7 @@ export function PinnedNativeAssetRow({
   const largeText = useWindowDimensions().fontScale > 1.5;
   const [showFiat, setShowFiat] = useState(false);
   const quoteFresh = quoteExpiresAt === undefined || Date.now() < quoteExpiresAt;
-  const canToggle = availableFiat !== undefined && currency !== undefined && quoteFresh;
+  const canToggle = !discreet && availableFiat !== undefined && currency !== undefined && quoteFresh;
   const fiatVisible = showFiat && canToggle;
   const toggleBalance = () => {
     if (quoteExpiresAt !== undefined && Date.now() >= quoteExpiresAt) {
@@ -171,11 +181,13 @@ export function PinnedNativeAssetRow({
           testID="home-xlm-amount-toggle"
           accessibilityRole="button"
           accessibilityLabel={
-            fiatVisible
-              ? `${t('preferences.estimate')}: ≈ ${formatFiat(availableFiat!)} ${currency}`
-              : `${breakdown?.available ?? line.balance} XLM`
+            discreet
+              ? t('home.privacy.balanceHidden')
+              : fiatVisible
+                ? `${t('preferences.estimate')}: ≈ ${formatFiat(availableFiat!)} ${currency}`
+                : `${breakdown?.available ?? line.balance} XLM`
           }
-          accessibilityHint={t(canToggle ? 'home.asset.toggleFiat' : 'home.asset.fiatUnavailable')}
+          accessibilityHint={discreet ? undefined : t(canToggle ? 'home.asset.toggleFiat' : 'home.asset.fiatUnavailable')}
           accessibilityState={{ disabled: !canToggle }}
           disabled={!canToggle}
           onPress={toggleBalance}
@@ -190,14 +202,16 @@ export function PinnedNativeAssetRow({
               <Image accessible={false} source={xlmSymbol} resizeMode="contain" style={styles.nativeAmountSymbol} />
             )}
             <Text numberOfLines={largeText ? undefined : 1} ellipsizeMode="tail" style={styles.nativeAssetBalance}>
-              {fiatVisible
-                ? `≈ ${formatFiat(availableFiat!)} ${currency}`
-                : formatAmount(breakdown?.available ?? line.balance)}
+              {discreet
+                ? '••••'
+                : fiatVisible
+                  ? `≈ ${formatFiat(availableFiat!)} ${currency}`
+                  : formatAmount(breakdown?.available ?? line.balance)}
             </Text>
           </View>
         </Pressable>
       </View>
-      {showReserve ? (
+      {discreet ? null : showReserve ? (
         <View style={styles.nativeBreakdownRow}>
           <View
             accessible
