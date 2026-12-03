@@ -659,6 +659,39 @@ it('Send QR scan requires camera permission and returns only address and exact t
   expect(book.store.save).not.toHaveBeenCalled();
 });
 
+it('watch-only QR accepts just a raw G address verified by the scanner and never parses a payment request', async () => {
+  const valid = 'G' + 'A'.repeat(55);
+  const badChecksum = 'G' + 'B'.repeat(55);
+  const ScannerView = () => null;
+  const scanner = {
+    ScannerView,
+    isClassicAccountAddress: jest.fn((value: string) => value === valid),
+    ingress: {
+      checkCameraPermission: jest.fn().mockResolvedValue('granted'),
+      requestCameraPermission: jest.fn(),
+      openCameraSettings: jest.fn(),
+    },
+  };
+  const onSelect = jest.fn();
+  const draw = () => render(() => RecipientScanSheet({ scanner, active: true, onClose: jest.fn(), onSelect }));
+  draw();
+  jest.mocked(useEffect).mock.calls[0][0]();
+  await Promise.resolve();
+  for (const invalid of ['web+stellar:pay?destination=' + valid, 'S' + 'A'.repeat(55),
+    'M' + 'A'.repeat(68), 'C' + 'A'.repeat(55), ' ' + valid, badChecksum]) {
+    nodes(draw(), ScannerView)[0].props.onCode!(invalid);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(nodes(draw(), ScannerView)).toHaveLength(0);
+    button(draw(), 'activity.retry')();
+    await Promise.resolve();
+  }
+  expect(scanner.isClassicAccountAddress.mock.calls).toEqual([[badChecksum]]);
+  const scan = nodes(draw(), ScannerView)[0].props.onCode!;
+  scan(valid);
+  scan(valid);
+  expect(onSelect.mock.calls).toEqual([[{ address: valid }]]);
+});
+
 it('Send QR retry rechecks and requests OS permission instead of promoting an error to granted', async () => {
   const ScannerView = () => null;
   const scanner: ContactScanner = {

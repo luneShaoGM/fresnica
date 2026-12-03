@@ -10,6 +10,8 @@ import { ReceiveSheet } from '../ReceiveSheet';
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
   useRef: (initial: unknown) => ({ current: initial }),
+  useState: (initial: unknown) => [initial, jest.fn()],
+  useEffect: () => undefined,
 }));
 jest.mock('react-native-qrcode-svg', () => ({ __esModule: true, default: () => null }));
 jest.mock('@ui/theme', () => ({
@@ -33,6 +35,7 @@ it('shows and copies the full address and encodes that exact address in the QR',
     address,
     networkId: 'stellar-testnet',
     copyPublicText,
+    onShareAddress: jest.fn(),
     onClose: jest.fn(),
     onCreateRequestLink: jest.fn(),
   });
@@ -59,10 +62,13 @@ it('closes the sheet before opening Request and consumes the button press once',
     address,
     networkId: 'stellar-testnet',
     copyPublicText: jest.fn(),
+    onShareAddress: jest.fn(),
     onClose: () => order.push('close'),
     onCreateRequestLink: () => order.push('request'),
   });
-  const action = descendants(root).find(node => node.type === NativeButton) as React.ReactElement<
+  const action = descendants(root).find(
+    node => node.type === NativeButton && (node.props as React.ComponentProps<typeof NativeButton>).label === 'Create request link',
+  ) as React.ReactElement<
     React.ComponentProps<typeof NativeButton>
   >;
 
@@ -70,4 +76,25 @@ it('closes the sheet before opening Request and consumes the button press once',
   action.props.onPress?.();
   action.props.onPress?.();
   expect(order).toEqual(['close', 'request']);
+});
+
+
+it('opens public-address sharing only on user press and coalesces rapid duplicate presses', async () => {
+  let finish = () => {};
+  const onShareAddress = jest.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+  const onCreateRequestLink = jest.fn();
+  const root = ReceiveSheet({
+    address, networkId: 'stellar-testnet', copyPublicText: jest.fn(), onShareAddress,
+    onClose: jest.fn(), onCreateRequestLink,
+  });
+  const action = descendants(root).find(
+    node => node.type === NativeButton && (node.props as React.ComponentProps<typeof NativeButton>).label === 'Share address',
+  ) as React.ReactElement<React.ComponentProps<typeof NativeButton>>;
+  expect(onShareAddress).not.toHaveBeenCalled();
+  action.props.onPress?.();
+  action.props.onPress?.();
+  expect(onShareAddress).toHaveBeenCalledTimes(1);
+  expect(onCreateRequestLink).not.toHaveBeenCalled();
+  finish();
+  await Promise.resolve();
 });

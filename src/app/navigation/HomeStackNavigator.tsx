@@ -44,6 +44,7 @@ import { ActionsSwapEntry } from '@features/swap/ActionsSwapEntry';
 import { SwapPreviewScreen, SwapUnavailableScreen } from '@features/swap/SwapPreviewScreen';
 import { ReactNativeRequestQrScannerView } from '@platform/system/RequestQrScannerView';
 import { reactNativeRequestIngress } from '@platform/system/requestIngress';
+import { sharePublicText } from '@platform/system/requestOutput';
 
 import type { AppServices } from '../createAppServices';
 import { resolveVisibleAccount } from './accountSelection';
@@ -177,6 +178,9 @@ export function HomeStackNavigator({
                 canReceive
                   ? {
                       copyPublicText: services.copyPublicText,
+                      shareAddress: async () => {
+                        await sharePublicText(selectedAccount.address);
+                      },
                       captureSession: () =>
                         captureAccountSelectionSession({
                           account: selectedAccount,
@@ -260,6 +264,11 @@ export function HomeStackNavigator({
         {({ navigation }) => (
           <AddAccountScreen
             dependencies={services.onboarding}
+            watchOnlyScanner={{
+              ScannerView: ReactNativeRequestQrScannerView,
+              ingress: reactNativeRequestIngress,
+              isClassicAccountAddress: value => services.request.gateway.isClassicAccountAddress(value),
+            }}
             onAccountPersisted={onAccountsChanged}
             onCreatedAccountReady={async accountId => {
               await onCreatedAccountReady(accountId);
@@ -667,6 +676,7 @@ function HomeWithAssetSheets({
   developerMode: boolean;
   receive?: Readonly<{
     copyPublicText: AppServices['copyPublicText'];
+    shareAddress: () => Promise<void>;
     captureSession: () => () => boolean;
   }>;
 }) {
@@ -874,6 +884,10 @@ function HomeWithAssetSheets({
           copyPublicText={async text => {
             if (!sheet.isCurrent()) throw new Error('receive-account-unavailable');
             await receive.copyPublicText(text);
+          }}
+          onShareAddress={async () => {
+            if (!sheet.isCurrent()) throw new Error('receive-account-unavailable');
+            await receive.shareAddress();
           }}
           onClose={() => setSheet(undefined)}
           onCreateRequestLink={() => {

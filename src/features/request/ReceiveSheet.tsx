@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 
@@ -14,14 +14,40 @@ type Props = Readonly<{
   address: string;
   networkId: string;
   copyPublicText: (text: string) => Promise<void>;
+  onShareAddress: () => Promise<void>;
   onClose: () => void;
   onCreateRequestLink: () => void;
 }>;
 
-export function ReceiveSheet({ address, networkId, copyPublicText, onClose, onCreateRequestLink }: Props) {
+export function ReceiveSheet({ address, networkId, copyPublicText, onShareAddress, onClose, onCreateRequestLink }: Props) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createReceiveSheetStyles);
   const closing = useRef(false);
+  const mounted = useRef(true);
+  const submittingShare = useRef(false);
+  const [sharing, setSharing] = useState(false);
+  const [shareError, setShareError] = useState(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  async function share() {
+    if (!mounted.current || closing.current || submittingShare.current) return;
+    submittingShare.current = true;
+    setSharing(true);
+    setShareError(false);
+    try {
+      await onShareAddress();
+    } catch {
+      if (mounted.current && !closing.current) setShareError(true);
+    } finally {
+      submittingShare.current = false;
+      if (mounted.current && !closing.current) setSharing(false);
+    }
+  }
 
   const close = () => {
     if (closing.current) return false;
@@ -71,6 +97,15 @@ export function ReceiveSheet({ address, networkId, copyPublicText, onClose, onCr
             <QRCode value={address} size={192} quietZone={28} />
           </View>
         </ScrollView>
+        {shareError ? (
+          <Text accessibilityRole="alert" style={styles.addressLabel}>{t('receive.shareError')}</Text>
+        ) : null}
+        <NativeButton
+          label={t('receive.shareAddress')}
+          variant="quiet"
+          disabled={sharing}
+          onPress={() => void share()}
+        />
         <NativeButton
           label={t('receive.createRequestLink')}
           onPress={() => {
