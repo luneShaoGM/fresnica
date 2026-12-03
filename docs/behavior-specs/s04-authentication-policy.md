@@ -243,3 +243,15 @@ expiry/rebuild/settlement/retry. Native product acceptance remains pending.
 ## 2026-12-01 unified Review interaction
 
 Owner-approved S04 cross-consumer presentation slice (S07/S10/S11/S12/S18/S19/S30), clean-room Adapt of the existing Fresnica Review and shared PassphrasePrompt components. Review shows only the reviewed intent and one ordinary Continue button. The independent prompt consumes a fresh transient password; cancellation clears it and returns to the still-current review without signing. dApp Review replaces the contents of its existing native sheet with the shared prompt to avoid presenting competing native modals. Every consumer retains its capability-owned exact XDR, account/network and session checks, expiry and durable submission/recovery semantics. Non-signing security and onboarding forms are unchanged. Automated flow tests are not Android/iOS native product acceptance.
+
+### Wallet passphrase prompts for recovery and security settings
+
+Opening recovery materials or saving a changed protected security setting starts the
+shared password prompt only after the user chooses that action. Cancel or native
+dismissal clears the entered password; settings edits remain unsaved on the page.
+Wrong passwords may be retried only with fresh input. An elapsed/displaced prompt
+must never approve a later action. Recovery pins the exact account and selected
+signer before prompting and uses the existing password-only reveal, timed output
+clearing and clipboard protections. Security-settings authorization and the
+developer-mode capture warning are unchanged. No App-unlock proof or biometric
+signing path may authorize these operations.

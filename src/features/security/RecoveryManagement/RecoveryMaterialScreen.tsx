@@ -8,7 +8,9 @@ import {
 import type { RevealedSigningMaterial } from '@capabilities/ports/fresnicaTypes';
 import { Button, Screen } from '@ui/components';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
-import { PassphraseInput, type PassphraseInputHandle } from '@ui/components/PassphraseInput';
+import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
+import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
+import { useReviewAuthorization } from '@ui/components/PassphrasePrompt/useReviewAuthorization';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../../locale';
 import { createStyles } from './styles';
@@ -50,18 +52,36 @@ export function RecoveryMaterialScreen({
   const live = useRef(active);
   live.current = active;
   const [present, setPresent] = useState(false);
+  const [authorizationError, setAuthorizationError] = useState(false);
+  const currentScope = useRef({ accountId, dependencies });
+  currentScope.current = { accountId, dependencies };
+  const pendingScope = useRef<
+    | (typeof currentScope.current & {
+        signerId: string;
+        publicKey: string;
+        envelopeJson: string | undefined;
+      })
+    | undefined
+  >(undefined);
+  const { ticket, open, clear: clearAuthorization, owns } = useReviewAuthorization(input, setPresent);
   const [status, setStatus] = useState<'idle' | 'busy' | 'visible' | 'copied' | 'error'>('idle');
   const [signerId, setSignerId] = useState<string>();
   const signers = active ? recoverySigners(dependencies.repository, accountId) : [];
+  const selectedSigner = signers.find(s => s.id === signerId) ?? signers[0];
+  const closePrompt = useCallback(() => {
+    pendingScope.current = undefined;
+    clearAuthorization();
+    setAuthorizationError(false);
+  }, [clearAuthorization]);
   const clear = useCallback(() => {
     request.current?.abort();
     request.current = undefined;
     if (timer.current) clearTimeout(timer.current);
     plaintext.current = '';
     output.current?.clear();
-    input.current?.clear();
+    closePrompt();
     clipboard.clear();
-  }, [clipboard]);
+  }, [clipboard, closePrompt]);
   useEffect(() => {
     live.current = active;
     if (!active) {
@@ -80,23 +100,66 @@ export function RecoveryMaterialScreen({
       subscription.remove();
     };
   }, [active, accountId, dependencies, clear]);
-  const reveal = async () => {
-    if (!live.current || request.current) return;
-    const passphrase = input.current?.consume();
-    const target = signers.find(s => s.id === signerId) ?? signers[0];
-    if (!target || !passphrase) return;
+  const canReveal = () =>
+    live.current && !request.current && (AppState.currentState == null || AppState.currentState === 'active');
+  const beginReveal = () => {
+    if (
+      !canReveal() ||
+      pendingScope.current ||
+      currentScope.current.accountId !== accountId ||
+      currentScope.current.dependencies !== dependencies
+    )
+      return;
+    const target = selectedSigner;
+    if (!target) return;
+    // Do not leave a previous disclosure visible or copied behind the new prompt.
     clear();
+    setStatus('idle');
+    pendingScope.current = {
+      accountId,
+      dependencies,
+      signerId: target.id,
+      publicKey: target.publicKey,
+      envelopeJson: target.envelopeJson ?? undefined,
+    };
+    open();
+  };
+  const reveal = async () => {
+    if (!canReveal() || !owns(ticket)) return;
+    const scope = pendingScope.current;
+    if (
+      !scope ||
+      scope.accountId !== currentScope.current.accountId ||
+      scope.dependencies !== currentScope.current.dependencies ||
+      !recoverySigners(scope.dependencies.repository, scope.accountId).some(
+        s => s.id === scope.signerId && s.publicKey === scope.publicKey && s.envelopeJson === scope.envelopeJson,
+      )
+    ) {
+      closePrompt();
+      return;
+    }
+    const passphrase = input.current?.consume();
+    if (!passphrase) return;
+    setAuthorizationError(false);
     const owner = new AbortController();
     request.current = owner;
     setStatus('busy');
     try {
-      const material = await revealRecoveryMaterial(dependencies, {
-        accountId,
-        signerId: target.id,
+      const material = await revealRecoveryMaterial(scope.dependencies, {
+        accountId: scope.accountId,
+        signerId: scope.signerId,
         passphrase,
         signal: owner.signal,
       });
-      if (!live.current || owner.signal.aborted || request.current !== owner) return;
+      if (
+        !live.current ||
+        owner.signal.aborted ||
+        request.current !== owner ||
+        currentScope.current.accountId !== scope.accountId ||
+        currentScope.current.dependencies !== scope.dependencies
+      )
+        return;
+      closePrompt();
       plaintext.current = recoveryExportText(material);
       output.current?.setNativeProps({ text: plaintext.current });
       setStatus('visible');
@@ -105,7 +168,10 @@ export function RecoveryMaterialScreen({
         if (live.current) setStatus('idle');
       }, 60_000);
     } catch {
-      if (live.current && !owner.signal.aborted) setStatus('error');
+      if (live.current && !owner.signal.aborted) {
+        setAuthorizationError(true);
+        setStatus('idle');
+      }
     } finally {
       if (request.current === owner) request.current = undefined;
     }
@@ -122,7 +188,14 @@ export function RecoveryMaterialScreen({
   };
   return (
     <Screen>
-      <CenteredPageHeader title={t('recovery.title')} backLabel={t('common.back')} onBack={() => { clear(); onBack(); }} />
+      <CenteredPageHeader
+        title={t('recovery.title')}
+        backLabel={t('common.back')}
+        onBack={() => {
+          clear();
+          onBack();
+        }}
+      />
       <View style={styles.content}>
         <Text style={styles.body}>{accountIdentity}</Text>
         <Text style={styles.body}>{t('recovery.warning')}</Text>
@@ -134,28 +207,22 @@ export function RecoveryMaterialScreen({
               ? signers.map(s => (
                   <Button
                     key={s.id}
-                    label={`${s.id === signerId ? '✓ ' : ''}${s.publicKey}`}
+                    label={`${s.id === selectedSigner?.id ? '✓ ' : ''}${s.publicKey}`}
                     onPress={() => {
                       clear();
                       setStatus('idle');
                       setSignerId(s.id);
                     }}
+                    disabled={ticket !== undefined || status === 'busy'}
                     variant="secondary"
                   />
                 ))
               : null}
-            <View style={styles.field}>
-              <Text style={styles.label}>{t('recovery.current')}</Text>
-              <PassphraseInput
-                ref={input}
-                label={t('recovery.current')}
-                hint={t('recovery.fresh')}
-                disabled={status === 'busy'}
-                style={styles.input}
-                onPresenceChange={setPresent}
-              />
-            </View>
-            <Button label={t('recovery.reveal')} disabled={!present || status === 'busy'} onPress={reveal} />
+            <Button
+              label={t('recovery.reveal')}
+              disabled={!active || ticket !== undefined || status === 'busy'}
+              onPress={beginReveal}
+            />
           </>
         )}
         <TextInput
@@ -183,15 +250,34 @@ export function RecoveryMaterialScreen({
             {t('recovery.error')}
           </Text>
         ) : null}
-        {status === 'visible' || status === 'copied' ? <Button
-          label={t('recovery.hide')}
-          onPress={() => {
-            clear();
-            setStatus('idle');
-          }}
-          variant="secondary"
-        /> : null}
+        {status === 'visible' || status === 'copied' ? (
+          <Button
+            label={t('recovery.hide')}
+            onPress={() => {
+              clear();
+              setStatus('idle');
+            }}
+            variant="secondary"
+          />
+        ) : null}
       </View>
+      <PassphrasePrompt
+        visible={ticket !== undefined}
+        active={active}
+        title={t('recovery.reveal')}
+        label={t('recovery.current')}
+        hint={t('recovery.fresh')}
+        confirmLabel={t('passphrase.prompt.confirm')}
+        cancelLabel={t('common.cancel')}
+        inputRef={input}
+        busy={status === 'busy'}
+        hasValue={present}
+        onPresenceChange={setPresent}
+        onConfirm={reveal}
+        onCancel={closePrompt}
+        onExpire={closePrompt}
+        error={authorizationError ? t('recovery.error') : undefined}
+      />
     </Screen>
   );
 }

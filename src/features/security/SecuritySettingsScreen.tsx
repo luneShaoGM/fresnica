@@ -1,8 +1,10 @@
-import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState, Platform, Switch, Text, View } from 'react-native';
 import { AppModal, Button, ListRow } from '@ui/components';
 import { SelectField } from '@ui/components/SelectField';
-import { PassphraseInput, type PassphraseInputHandle } from '@ui/components/PassphraseInput';
+import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
+import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
+import { useReviewAuthorization } from '@ui/components/PassphrasePrompt/useReviewAuthorization';
 import { useThemedStyles } from '@ui/theme';
 import {
   DEFAULT_SECURITY_PREFERENCES,
@@ -40,6 +42,10 @@ export function SecuritySettingsScreen({
   const [present, setPresent] = useState(false);
   const input = useRef<PassphraseInputHandle>(null);
   const request = useRef<AbortController | undefined>(undefined);
+  const currentScope = useRef({ active, settings });
+  currentScope.current = { active, settings };
+  const authorizedDraft = useRef<Partial<SecurityPreferences> | undefined>(undefined);
+  const { ticket, open, clear: clearAuthorization, owns } = useReviewAuthorization(input, setPresent);
   const value = { ...saved, ...patch };
   const changed = Object.keys(patch).some(
     key => value[key as keyof SecurityPreferences] !== saved[key as keyof SecurityPreferences],
@@ -49,21 +55,25 @@ export function SecuritySettingsScreen({
   const requiresPassphrase = settings?.requiresPassphrase() === true;
   useEffect(() => {
     if (!changed) {
-      input.current?.clear();
-      setPresent(false);
+      authorizedDraft.current = undefined;
+      clearAuthorization();
     }
-  }, [changed]);
-  const clear = (reset: boolean) => {
-    request.current?.abort();
-    request.current = undefined;
-    input.current?.clear();
-    if (reset) {
-      setBusy(false);
-      setPresent(false);
-      setPatch({});
-      setCaptureWarning(false);
-    }
-  };
+  }, [changed, clearAuthorization]);
+  const clear = useCallback(
+    (reset: boolean) => {
+      request.current?.abort();
+      request.current = undefined;
+      authorizedDraft.current = undefined;
+      clearAuthorization();
+      if (reset) {
+        setBusy(false);
+        setError(false);
+        setPatch({});
+        setCaptureWarning(false);
+      }
+    },
+    [clearAuthorization],
+  );
   useEffect(() => {
     if (!active) clear(true);
     const sub = AppState.addEventListener('change', state => {
@@ -73,17 +83,20 @@ export function SecuritySettingsScreen({
       clear(false);
       sub.remove();
     };
-  }, [active, settings]);
-  const save = async () => {
-    if (!active || !settings || !changed || request.current) return;
+  }, [active, settings, clear]);
+  const save = async (draft: Partial<SecurityPreferences>, passphrase: string) => {
+    if (!settings || !canSave()) return;
     const owner = new AbortController();
     request.current = owner;
-    const passphrase = input.current?.consume() ?? '';
     setBusy(true);
     setError(false);
     try {
-      await settings.update(patch, passphrase, owner.signal);
-      if (!owner.signal.aborted) setPatch({});
+      await settings.update(draft, passphrase, owner.signal);
+      if (!owner.signal.aborted) {
+        authorizedDraft.current = undefined;
+        clearAuthorization();
+        setPatch({});
+      }
     } catch {
       if (!owner.signal.aborted) setError(true);
     } finally {
@@ -94,6 +107,34 @@ export function SecuritySettingsScreen({
       }
     }
   };
+  const canSave = () =>
+    currentScope.current.active &&
+    settings !== undefined &&
+    settings === currentScope.current.settings &&
+    changed &&
+    !request.current &&
+    (AppState.currentState == null || AppState.currentState === 'active');
+  const dismiss = () => {
+    authorizedDraft.current = undefined;
+    clearAuthorization();
+    setError(false);
+  };
+  const beginSave = () => {
+    if (!canSave() || authorizedDraft.current) return;
+    if (requiresPassphrase) {
+      authorizedDraft.current = { ...patch };
+      setError(false);
+      open();
+    } else {
+      return save(patch, '');
+    }
+  };
+  const confirmSave = () => {
+    if (!canSave() || !owns(ticket) || !authorizedDraft.current) return;
+    const passphrase = input.current?.consume();
+    if (passphrase) return save(authorizedDraft.current, passphrase);
+  };
+  const locked = busy || ticket !== undefined || !settings || !active;
   return (
     <SettingsSubpage title={t('security.policy.title')} onBack={onClose}>
       <Text style={styles.body}>{t('security.policy.keys')}</Text>
@@ -104,7 +145,7 @@ export function SecuritySettingsScreen({
           <Switch
             accessibilityLabel={t('security.settings.biometric')}
             value={value.biometricUnlock}
-            disabled={busy || !settings || !active}
+            disabled={locked}
             onValueChange={biometricUnlock => setPatch(p => ({ ...p, biometricUnlock }))}
           />
         }
@@ -116,7 +157,7 @@ export function SecuritySettingsScreen({
           value: String(timeout),
           label: t(`security.settings.timeout${timeout}`),
         }))}
-        disabled={busy || !settings || !active}
+        disabled={locked}
         onValueChange={timeout => {
           const selected = backgroundTimeouts.find(option => String(option) === timeout);
           if (selected !== undefined) setPatch(p => ({ ...p, backgroundTimeoutMs: selected }));
@@ -130,7 +171,7 @@ export function SecuritySettingsScreen({
             <Switch
               accessibilityLabel={captureLabel}
               value={!developerMode || value.screenCaptureProtection}
-              disabled={busy || !settings || !developerMode || !active}
+              disabled={locked || !developerMode}
               onValueChange={enabled => {
                 if (!enabled) setCaptureWarning(true);
                 else setPatch(p => ({ ...p, screenCaptureProtection: true }));
@@ -139,27 +180,25 @@ export function SecuritySettingsScreen({
           }
         />
       ) : null}
-      {requiresPassphrase && changed ? (
-        <View style={styles.field}>
-          <Text style={styles.body}>{t('recovery.current')}</Text>
-          <PassphraseInput
-            ref={input}
-            label={t('recovery.current')}
-            hint={t('recovery.fresh')}
-            style={styles.input}
-            disabled={busy}
-            onPresenceChange={setPresent}
-          />
-        </View>
-      ) : null}
-      {changed ? (
-        <Button
-          label={t('security.settings.save')}
-          disabled={busy || !settings || (requiresPassphrase && !present)}
-          onPress={save}
-        />
-      ) : null}
-      {error ? (
+      {changed ? <Button label={t('security.settings.save')} disabled={locked} onPress={beginSave} /> : null}
+      <PassphrasePrompt
+        visible={ticket !== undefined}
+        active={active}
+        title={t('security.settings.save')}
+        label={t('recovery.current')}
+        hint={t('recovery.fresh')}
+        confirmLabel={t('passphrase.prompt.confirm')}
+        cancelLabel={t('common.cancel')}
+        inputRef={input}
+        busy={busy}
+        hasValue={present}
+        onPresenceChange={setPresent}
+        onConfirm={confirmSave}
+        onCancel={dismiss}
+        onExpire={dismiss}
+        error={ticket !== undefined && error ? t('security.settings.error') : undefined}
+      />
+      {error && ticket === undefined ? (
         <Text accessibilityRole="alert" style={styles.body}>
           {t('security.settings.error')}
         </Text>
