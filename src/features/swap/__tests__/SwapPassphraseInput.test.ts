@@ -90,8 +90,10 @@ describe('uncontrolled secure native input lifecycle', () => {
       expect(element.props.defaultValue).toBe('');
       expect(element.props.secureTextEntry).toBe(true);
       expect(element.props.autoComplete).toBe('off');
-      element.props.onChangeText?.('do not store in React state');
-      expect(presenceChanged).toHaveBeenLastCalledWith(true);
+      for (const sample of ['d', 'do', 'd', '', 'do not store in React state']) {
+        element.props.onChangeText?.(sample);
+      }
+      expect(presenceChanged.mock.calls).toEqual([[true], [false], [true]]);
       expect(handle.current?.consume()).toBe('do not store in React state');
       expect(clearedNative).toHaveBeenCalledTimes(1);
       expect(presenceChanged).toHaveBeenLastCalledWith(false);

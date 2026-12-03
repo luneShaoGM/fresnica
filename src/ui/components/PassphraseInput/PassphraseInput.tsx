@@ -94,9 +94,10 @@ export const PassphraseInput = forwardRef<PassphraseInputHandle, Props>(function
       secureTextEntry
       defaultValue=""
       onChangeText={value => {
+        const wasPresent = buffer.current.hasValue();
         onTextChange?.(value);
         buffer.current.replace(value);
-        onPresenceChange(buffer.current.hasValue());
+        if (wasPresent !== buffer.current.hasValue()) onPresenceChange(!wasPresent);
       }}
       style={style}
     />

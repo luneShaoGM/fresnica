@@ -15,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useThemedStyles } from '@ui/theme';
 
+import { AndroidKeyboardViewport } from './AndroidKeyboardViewport';
 import { createStyles } from './styles';
 
 const DISMISS_DISTANCE = 110;
@@ -119,12 +120,9 @@ export function AppModal({
     [draggable, offsetY, onRequestClose],
   );
   const scrollableDialog = presentation === 'dialog' && scrollable;
-  const avoidKeyboard = scrollableDialog || (Platform.OS === 'android' && avoidAndroidKeyboard);
-  const Overlay = avoidKeyboard ? KeyboardAvoidingView : View;
-  // Android modal frames can stay full-height while the keyboard is visible.
-  const overlayProps = avoidKeyboard
-    ? { behavior: Platform.OS === 'ios' ? ('padding' as const) : ('height' as const) }
-    : {};
+  const androidKeyboard = Platform.OS === 'android' && (scrollableDialog || avoidAndroidKeyboard);
+  const Overlay = androidKeyboard ? AndroidKeyboardViewport : scrollableDialog ? KeyboardAvoidingView : View;
+  const overlayProps = !androidKeyboard && scrollableDialog ? { behavior: 'padding' as const } : {};
   const Container = presentation === 'sheet' ? SafeAreaView : View;
   const containerProps =
     presentation === 'sheet'

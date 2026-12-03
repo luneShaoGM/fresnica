@@ -14,6 +14,7 @@ import {
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppModal } from '../AppModal';
+import { AndroidKeyboardViewport } from '../AndroidKeyboardViewport';
 import { createAppearanceTheme } from '../../../theme/appearanceTheme';
 
 let mockActiveTheme: ReturnType<typeof createAppearanceTheme> | undefined;
@@ -302,9 +303,8 @@ describe('explicit Android keyboard avoidance', () => {
       children: body,
     });
     const nodes = elements(root);
-    const avoiding = nodes.find(node => node.type === KeyboardAvoidingView);
-    if (platform === 'android') expect(avoiding?.props.behavior).toBe('height');
-    else expect(avoiding).toBeUndefined();
+    expect(nodes.some(node => node.type === AndroidKeyboardViewport)).toBe(platform === 'android');
+    expect(nodes.some(node => node.type === KeyboardAvoidingView)).toBe(false);
     const scrollers = nodes.filter(node => node.type === ScrollView);
     expect(scrollers).toHaveLength(1);
     expect(scrollers[0].props).toEqual(body.props);
@@ -321,7 +321,7 @@ describe('scrollable dialog', () => {
     const body = React.createElement(ScrollView);
     const root = AppModal({ visible: true, onRequestClose: jest.fn(), children: body, ...props });
     const nodes = elements(root);
-    expect(nodes.some(node => node.type === KeyboardAvoidingView)).toBe(false);
+    expect(nodes.some(node => node.type === KeyboardAvoidingView || node.type === AndroidKeyboardViewport)).toBe(false);
     const scrollers = nodes.filter(node => node.type === ScrollView);
     expect(scrollers).toHaveLength(1);
     expect(scrollers[0].props).toEqual(body.props);
@@ -329,7 +329,7 @@ describe('scrollable dialog', () => {
 
   it.each([
     ['ios', 'padding'],
-    ['android', 'height'],
+    ['android', undefined],
   ] as const)('keeps long content together with %s keyboard avoidance', (platform, behavior) => {
     jest.replaceProperty(Platform, 'OS', platform);
     const confirm = jest.fn();
@@ -344,6 +344,7 @@ describe('scrollable dialog', () => {
       children: React.createElement(Pressable, { onPress: confirm }, React.createElement(Text, null, 'Confirm')),
     });
     const nodes = elements(root);
+    expect(nodes.some(node => node.type === AndroidKeyboardViewport)).toBe(platform === 'android');
     expect(nodes.find(node => node.type === KeyboardAvoidingView)?.props.behavior).toBe(behavior);
     const scroll = nodes.find(node => node.type === ScrollView)!;
     expect(scroll).toBeDefined();

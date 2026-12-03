@@ -141,8 +141,8 @@ export function createSendReviewStyles(theme: AppTheme) {
     backGlyph: {fontSize: 36, lineHeight: 38, fontWeight: '300', color: theme.colors.secondary},
     headerTitle: {flex: 1, minWidth: 0, textAlign: 'center', fontSize: 18, lineHeight: 22, fontWeight: '800', color: theme.colors.textPrimary},
     headerSpacer: {width: 42},
-    content: {paddingBottom: 28},
-    summaryHero: {paddingHorizontal: 18, paddingVertical: 12},
+    content: {paddingHorizontal: theme.spacing.lg, paddingBottom: 28},
+    summaryHero: {paddingVertical: 12},
     rows: {borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.border},
     reviewRow: {
       minHeight: 56,
@@ -150,13 +150,13 @@ export function createSendReviewStyles(theme: AppTheme) {
       alignItems: 'center',
       gap: 18,
       paddingVertical: 12,
-      paddingHorizontal: 18,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: theme.colors.border,
     },
     label: {maxWidth: '40%', flexShrink: 1, fontSize: 12, lineHeight: 16, color: theme.colors.textSecondary, fontWeight: '600'},
     value: {
       flex: 1,
+      minWidth: 0,
       fontSize: 12,
       lineHeight: 16,
       color: theme.colors.textPrimary,
@@ -191,7 +191,6 @@ export function createSendReviewStyles(theme: AppTheme) {
       fontSize: 14,
     },
     error: {
-      marginHorizontal: 18,
       marginTop: 14,
       borderRadius: 9,
       padding: 12,
@@ -201,7 +200,7 @@ export function createSendReviewStyles(theme: AppTheme) {
       lineHeight: 16,
     },
     bottomBar: {
-      paddingHorizontal: 18,
+      paddingHorizontal: theme.spacing.lg,
       paddingTop: 10,
       paddingBottom: 12,
       borderTopWidth: StyleSheet.hairlineWidth,
