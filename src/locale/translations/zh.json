@@ -584,6 +584,7 @@
   "request.deepLink.blocked.no-account": "当前网络上没有可见的 Classic 账户。",
   "request.deepLink.blocked.account-ineligible": "当前网络上没有经核验可支付此请求的账户。",
   "request.deepLink.blocked.lookup-failed": "暂时无法核验付款账户。请检查网络连接后重试。",
+  "send.step.payerUnavailable": "这个账户目前无法支付所选资产。付款账户未更改。",
   "request.payers.title": "选择付款账户",
   "request.payers.body": "请选择用于付款的账户。签名前还会请你审核付款详情。",
   "request.payers.incomplete": "部分其他账户暂未核验成功。",

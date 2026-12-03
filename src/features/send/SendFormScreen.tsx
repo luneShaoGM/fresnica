@@ -19,6 +19,8 @@ type Props = Readonly<{
   step: 'details' | 'recipient';
   active?: boolean;
   accountLabel: string;
+  payerPicker?: React.ReactNode;
+  onMax?: () => void;
   requestMessage?: string;
   balances: readonly BalanceLine[];
   nativeAvailable: string;
@@ -67,6 +69,8 @@ export function SendFormScreen({
   step,
   active = true,
   accountLabel,
+  payerPicker,
+  onMax,
   requestMessage,
   balances,
   nativeAvailable,
@@ -117,9 +121,11 @@ export function SendFormScreen({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <Text numberOfLines={1} style={styles.fromLabel}>
-          {t('send.form.from', { account: accountLabel })}
-        </Text>
+        {step === 'details' && payerPicker ? <View style={styles.memoPicker}>{payerPicker}</View> : (
+          <Text numberOfLines={1} style={styles.fromLabel}>
+            {t('send.form.from', { account: accountLabel })}
+          </Text>
+        )}
 
         {step === 'details' ? (
           <>
@@ -149,6 +155,14 @@ export function SendFormScreen({
                 value={amount}
               />
               <Text style={styles.amountAsset}>{selectedAsset.code}</Text>
+              {onMax ? (
+                <NativeButton
+                  label={t('swap.form.max')}
+                  variant="quiet"
+                  disabled={building || !active || balanceRefresh === 'checking'}
+                  onPress={onMax}
+                />
+              ) : null}
             </View>
             <Text style={styles.fieldHint}>{t('send.form.amountHint')}</Text>
           </>

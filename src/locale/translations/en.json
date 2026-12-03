@@ -584,6 +584,7 @@
   "request.deepLink.blocked.no-account": "No visible Classic account is available on the current network.",
   "request.deepLink.blocked.account-ineligible": "No verified account on this network can send this request.",
   "request.deepLink.blocked.lookup-failed": "The wallet could not verify payer balances right now. Check your connection and retry.",
+  "send.step.payerUnavailable": "This account cannot currently send the selected asset. The paying account was not changed.",
   "request.payers.title": "Choose a paying account",
   "request.payers.body": "Choose the account that will pay. You will review the payment before signing.",
   "request.payers.incomplete": "Some other accounts could not be verified.",
