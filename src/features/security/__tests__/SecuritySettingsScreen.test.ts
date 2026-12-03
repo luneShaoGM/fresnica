@@ -170,6 +170,33 @@ it('keeps failure in the prompt and permits retry only with a new wallet passwor
   h.cleanup();
 });
 
+it('cancels a running save when its prompt closes and preserves the unsaved draft on late completion', async () => {
+  const h = setup();
+  let finish!: () => void;
+  h.update.mockImplementationOnce(() => new Promise(resolve => {
+    finish = resolve;
+  }));
+  const first = h.changeAndOpen();
+  h.input.consume.mockReturnValueOnce('fresh-test-password');
+  const pending = first.onConfirm();
+  first.onCancel();
+  expect(h.update.mock.calls[0][2].aborted).toBe(true);
+  const cancelled = h.render();
+  expect(cancelled.prompt).toMatchObject({ visible: false, busy: false });
+  expect(cancelled.toggle('security.settings.biometric')?.value).toBe(false);
+  expect(cancelled.save?.disabled).toBe(false);
+
+  cancelled.save!.onPress!();
+  first.onExpire();
+  finish();
+  await pending;
+  const reopened = h.render();
+  expect(reopened.prompt.visible).toBe(true);
+  expect(reopened.toggle('security.settings.biometric')?.value).toBe(false);
+  expect(h.update).toHaveBeenCalledTimes(1);
+  h.cleanup();
+});
+
 it.each(['inactive', 'unmount'] as const)(
   'clears transient credentials and cancels an outstanding save on %s',
   async reason => {

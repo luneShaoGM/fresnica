@@ -3,6 +3,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { RecoveryMaterialScreen } from '../RecoveryMaterialScreen';
 import {
+  recoverySigners,
   revealRecoveryMaterial,
   type RecoveryManagementDependencies,
 } from '@capabilities/application-security/recoveryManagement';
@@ -42,7 +43,7 @@ jest.mock('@ui/theme', () => {
 });
 jest.mock('../../../../locale', () => ({ useLocalization: () => ({ t: (key: string) => key }) }));
 jest.mock('@capabilities/application-security/recoveryManagement', () => ({
-  recoverySigners: () => mockSigners,
+  recoverySigners: jest.fn(() => mockSigners),
   revealRecoveryMaterial: jest.fn(),
 }));
 
@@ -171,6 +172,45 @@ it('keeps failed verification in the prompt and requires fresh input on retry', 
   h.input.consume.mockReturnValueOnce(undefined);
   await prompt.onConfirm();
   expect(revealRecoveryMaterial).toHaveBeenCalledTimes(1);
+  h.cleanup?.();
+});
+it('clears the entered password and shows an error when the signer cannot be reread', async () => {
+  const h = setup();
+  const prompt = h.open();
+  prompt.onPresenceChange(true);
+  h.input.clear.mockClear();
+  jest.mocked(recoverySigners).mockImplementationOnce(() => {
+    throw new Error('signer-read-failed');
+  });
+
+  await prompt.onConfirm();
+  expect(h.input.clear).toHaveBeenCalledTimes(1);
+  expect(h.input.consume).not.toHaveBeenCalled();
+  expect(h.render().prompt).toMatchObject({ visible: true, busy: false, hasValue: false, error: 'recovery.error' });
+  expect(revealRecoveryMaterial).not.toHaveBeenCalled();
+  h.cleanup?.();
+});
+it('retires the running request when the same prompt closes and ignores its later callbacks', async () => {
+  let finish!: (value: Awaited<ReturnType<typeof revealRecoveryMaterial>>) => void;
+  jest.mocked(revealRecoveryMaterial).mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finish = resolve;
+      }),
+  );
+  const h = setup();
+  const first = h.open();
+  const pending = first.onConfirm();
+  first.onCancel();
+  expect(jest.mocked(revealRecoveryMaterial).mock.calls[0][1].signal.aborted).toBe(true);
+  expect(h.render().prompt).toMatchObject({ visible: false, busy: false });
+
+  expect(h.open().visible).toBe(true);
+  first.onExpire();
+  finish({ kind: 'secret', secret: 'fixture-secret' });
+  await pending;
+  expect(h.render().prompt.visible).toBe(true);
+  expect(h.output.setNativeProps).not.toHaveBeenCalled();
   h.cleanup?.();
 });
 it.each(['unmount', 'background'] as const)('drops late reveal completion on %s', async reason => {

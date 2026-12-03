@@ -115,8 +115,9 @@ export function SecuritySettingsScreen({
     !request.current &&
     (AppState.currentState == null || AppState.currentState === 'active');
   const dismiss = () => {
-    authorizedDraft.current = undefined;
-    clearAuthorization();
+    if (!owns(ticket)) return;
+    clear(false);
+    setBusy(false);
     setError(false);
   };
   const beginSave = () => {

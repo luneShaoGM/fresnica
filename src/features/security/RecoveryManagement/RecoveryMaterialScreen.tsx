@@ -73,6 +73,13 @@ export function RecoveryMaterialScreen({
     clearAuthorization();
     setAuthorizationError(false);
   }, [clearAuthorization]);
+  const dismissPrompt = () => {
+    if (!owns(ticket)) return;
+    request.current?.abort();
+    request.current = undefined;
+    closePrompt();
+    setStatus('idle');
+  };
   const clear = useCallback(() => {
     request.current?.abort();
     request.current = undefined;
@@ -130,35 +137,39 @@ export function RecoveryMaterialScreen({
     if (
       !scope ||
       scope.accountId !== currentScope.current.accountId ||
-      scope.dependencies !== currentScope.current.dependencies ||
-      !recoverySigners(scope.dependencies.repository, scope.accountId).some(
-        s => s.id === scope.signerId && s.publicKey === scope.publicKey && s.envelopeJson === scope.envelopeJson,
-      )
+      scope.dependencies !== currentScope.current.dependencies
     ) {
       closePrompt();
       return;
     }
-    const passphrase = input.current?.consume();
-    if (!passphrase) return;
-    setAuthorizationError(false);
     const owner = new AbortController();
     request.current = owner;
-    setStatus('busy');
+    const isCurrent = () =>
+      live.current &&
+      !owner.signal.aborted &&
+      request.current === owner &&
+      owns(ticket) &&
+      currentScope.current.accountId === scope.accountId &&
+      currentScope.current.dependencies === scope.dependencies;
     try {
+      const matchesSigner = recoverySigners(scope.dependencies.repository, scope.accountId).some(
+        s => s.id === scope.signerId && s.publicKey === scope.publicKey && s.envelopeJson === scope.envelopeJson,
+      );
+      if (!matchesSigner) {
+        closePrompt();
+        return;
+      }
+      const passphrase = input.current?.consume();
+      if (!passphrase) return;
+      setAuthorizationError(false);
+      setStatus('busy');
       const material = await revealRecoveryMaterial(scope.dependencies, {
         accountId: scope.accountId,
         signerId: scope.signerId,
         passphrase,
         signal: owner.signal,
       });
-      if (
-        !live.current ||
-        owner.signal.aborted ||
-        request.current !== owner ||
-        currentScope.current.accountId !== scope.accountId ||
-        currentScope.current.dependencies !== scope.dependencies
-      )
-        return;
+      if (!isCurrent()) return;
       closePrompt();
       plaintext.current = recoveryExportText(material);
       output.current?.setNativeProps({ text: plaintext.current });
@@ -168,7 +179,9 @@ export function RecoveryMaterialScreen({
         if (live.current) setStatus('idle');
       }, 60_000);
     } catch {
-      if (live.current && !owner.signal.aborted) {
+      if (isCurrent()) {
+        input.current?.clear();
+        setPresent(false);
         setAuthorizationError(true);
         setStatus('idle');
       }
@@ -274,8 +287,8 @@ export function RecoveryMaterialScreen({
         hasValue={present}
         onPresenceChange={setPresent}
         onConfirm={reveal}
-        onCancel={closePrompt}
-        onExpire={closePrompt}
+        onCancel={dismissPrompt}
+        onExpire={dismissPrompt}
         error={authorizationError ? t('recovery.error') : undefined}
       />
     </Screen>
