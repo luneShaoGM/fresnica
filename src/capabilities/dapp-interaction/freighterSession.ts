@@ -93,6 +93,7 @@ export type DappSignCompletion =
         | 'offer-preflight-failed'
         | 'invalid-message'
         | 'invalid-authorization'
+        | 'authorization-address-v2-required'
         | 'unsupported-signer'
         | 'request-expired'
         | 'asset-failed'
@@ -503,10 +504,10 @@ export function createFreighterSession(
     }
   }
 
-  function freighterError(error: string): Pick<BridgeResponse, 'error' | 'apiError'> {
+  function freighterError(error: string, hint?: string): Pick<BridgeResponse, 'error' | 'apiError'> {
     const declined = error === 'user-declined';
     const code = declined ? -2 : -1;
-    return { error, apiError: { code, apiCode: code, message: declined ? 'User declined the request' : error } };
+    return { error, apiError: { code, apiCode: code, message: hint ?? (declined ? 'User declined the request' : error) } };
   }
 
   function reviewMessage(request: BridgeRequest): BridgeDecision {
@@ -601,7 +602,12 @@ export function createFreighterSession(
       return {
         source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE',
         messagedId: request.messageId,
-        ...freighterError(result.error),
+        ...(result.error === 'authorization-address-v2-required'
+          ? freighterError(
+              'invalid-authorization',
+              'Fresnica requires AddressV2. Regenerate the Soroban authorization request using AddressV2.',
+            )
+          : freighterError(result.error)),
       };
     }
     if ('encoding' in request) {

@@ -21,16 +21,17 @@ const accountAddress = key.publicKey();
 const recipient = Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(33)).publicKey();
 const networkPassphrase = Networks.TESTNET;
 const expiry = 101;
-function unsignedFor(passphrase: Networks) {
+function unsignedFor(passphrase: Networks, legacy = false) {
+  const credential = new xdr.SorobanAddressCredentials({
+    address: Address.fromString(accountAddress).toScAddress(),
+    nonce: 123n,
+    signatureExpirationLedger: expiry,
+    signature: xdr.ScVal.scvVec([]),
+  });
   return new xdr.SorobanAuthorizationEntry({
-    credentials: xdr.SorobanCredentials.sorobanCredentialsAddressV2(
-      new xdr.SorobanAddressCredentials({
-        address: Address.fromString(accountAddress).toScAddress(),
-        nonce: 123n,
-        signatureExpirationLedger: expiry,
-        signature: xdr.ScVal.scvVec([]),
-      }),
-    ),
+    credentials: legacy
+      ? xdr.SorobanCredentials.sorobanCredentialsAddress(credential)
+      : xdr.SorobanCredentials.sorobanCredentialsAddressV2(credential),
     rootInvocation: new xdr.SorobanAuthorizedInvocation({
       function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
         new xdr.InvokeContractArgs({
@@ -98,7 +99,8 @@ async function approve(context: ReturnType<typeof setup>) {
     destination: recipient,
   });
   expect(review).not.toHaveProperty('unsignedEntry');
-  return { ...context.input, reviewedHash: review?.preimageHash ?? '', appPassphrase: 'test-passphrase' };
+  if (!review || 'status' in review) throw new Error('missing review');
+  return { ...context.input, reviewedHash: review.preimageHash, appPassphrase: 'test-passphrase' };
 }
 
 it.each(['stellar-testnet', 'stellar-mainnet'] as const)(
@@ -171,4 +173,24 @@ it('keeps approval retryable after an incorrect App Passphrase', async () => {
   context.native.mockRejectedValueOnce({ code: 'invalid-passcode' });
   expect(await context.signer.sign(approved)).toEqual({ status: 'passphrase-required' });
   expect((await context.signer.sign(approved)).status).toBe('signed');
+});
+
+it('returns an AddressV2 regeneration hint for a canonical legacy request without looking up the ledger or signing', async () => {
+  const context = setup();
+  const preimage = buildAuthorizationEntryPreimage(
+    unsignedFor(networkPassphrase, true),
+    expiry,
+    networkPassphrase,
+  ).toXDR('base64');
+  await expect(context.signer.inspect({ ...context.input, preimage })).resolves.toEqual({
+    status: 'address-v2-required',
+  });
+  const mainnet = setup('stellar-mainnet');
+  await expect(mainnet.signer.inspect({ ...mainnet.input, preimage })).resolves.toBeUndefined();
+  expect(mainnet.readLedger).not.toHaveBeenCalled();
+  await expect(
+    context.signer.sign({ ...context.input, preimage, reviewedHash: 'unused', appPassphrase: 'fixture-password' }),
+  ).resolves.toEqual({ status: 'invalid-authorization' });
+  expect(context.readLedger).not.toHaveBeenCalled();
+  expect(context.native).not.toHaveBeenCalled();
 });

@@ -239,6 +239,12 @@ describe('reviewed Soroban DApp transaction envelopes', () => {
           destination: intoPool ? poolAddress : signer,
           amount: '1.0000000',
           assetCode: 'XLM',
+          blendAuthorization: {
+            account: signer,
+            assetContract: Asset.native().contractId(network),
+            requestType: code,
+            transfersXlmToPool: intoPool,
+          },
         },
       ]);
       if (intoPool) root.subInvocations.pop();

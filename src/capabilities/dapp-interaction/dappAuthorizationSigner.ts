@@ -20,7 +20,7 @@ type Input = {
 };
 
 export type DappAuthorizationSigner = {
-  inspect(input: Input): Promise<DappAuthorizationIntent | undefined>;
+  inspect(input: Input): Promise<DappAuthorizationIntent | Readonly<{ status: 'address-v2-required' }> | undefined>;
   sign(
     input: Input & { reviewedHash: string; appPassphrase: string },
   ): Promise<

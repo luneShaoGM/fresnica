@@ -1,3 +1,4 @@
+import { createWholeTransactionProtectionGate } from '@capabilities/application-security/wholeTransactionProtectionGate';
 import { createContractAssets, type ContractAssets } from '@capabilities/assets/contractAssets';
 import { createStellarContractTokenReader } from '@platform/stellar/StellarContractTokenReader';
 import { RealmContractAssetStore } from '@platform/persistence/realm/RealmContractAssetStore';
@@ -187,6 +188,9 @@ export type CreateAppServicesOptions = Readonly<{
   networkAccessContinuation?: NetworkAccessContinuation;
 }>;
 
+// A changing network can rebuild the runtime before an old native signature settles.
+const wholeTransactionProtection = createWholeTransactionProtectionGate();
+
 export async function createAppServices(options: CreateAppServicesOptions = {}): Promise<AppServices> {
   const diagnostics = new SessionLogger();
   const realm = await openWalletRealm(options.realmPath === undefined ? {} : { path: options.realmPath });
@@ -256,8 +260,12 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
       generalRealm.close();
     };
     const nativeModule = loadNativeFresnicaModule(NativeModules);
-    const rawSdk = session.bind(new ReactNativeFresnicaSdk(nativeModule), true);
     const storedAccounts = new RealmAccountSignerRepository(realm);
+    const nativeSdk = new ReactNativeFresnicaSdk(nativeModule);
+    const rawSdk = session.bind(
+      options.fixedNetwork ? nativeSdk : wholeTransactionProtection.bind(nativeSdk, storedAccounts),
+      true,
+    );
     const securitySettings = createSecuritySettings({
       repository: storedAccounts,
       sdk: rawSdk,
@@ -724,6 +732,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
       },
       recoveryManagement: {
         sdk,
+        wholeTransactionProtection,
         repository: session.bind(applicationSession.bindSensitive(storedAccounts)),
         hasUnresolvedSubmission: () => pendingSubmissions.listUnresolved().length > 0,
         assertCurrent: () => {
@@ -736,6 +745,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
       security: {
         sdk,
         repository,
+        wholeTransactionProtection,
       },
       balance: {
         cache: balanceCache,

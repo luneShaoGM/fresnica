@@ -1,4 +1,64 @@
-# S04 / signing authentication policy — 2026-11-11
+# S04 / signing authentication policy
+
+## 2026-12-02 owner decision and delivery boundary
+
+S04, Phase 2e session access / Phase 9 security, clean-room Adapt of Fresnica's
+existing App-lock screen and OS authentication port. Security owns the UX; the
+App session owns its foreground, signer inventory and cancellation checks.
+No new credential, stored setting, SDK call, native bridge or donor code.
+
+- App unlock and supported signatures should prefer strong biometrics when enabled,
+  with verified wallet App Passphrase as fallback if unavailable or when the OS
+  ends an unsuccessful prompt. Cancel must not authorize the action or silently
+  continue. App unlock and signature prompts are separate; only the wallet
+  passphrase can authorize recovery-material import/reveal/export and rotation.
+- **Delivered here:** one automatic App-access biometric prompt per mounted lock
+  screen when the existing setting and OS availability permit it. If the user
+  focuses the password before the availability response, that choice wins.
+  Cancel/failure leaves the App locked with a password field and optional manual
+  retry, without automatically reopening the system prompt. The current native
+  App-access bridge returns a Boolean, so the UI does not label cancellation as
+  a failed password or invent a retry count. Background timeout and privacy
+  behavior are unchanged; this is not foreground idle locking.
+- **Not enabled here:** biometric signing. The pinned native release remains
+  `native-sdk-v0.4.0`; the Mobile adapter intentionally rejects System Auth signing
+  and checks enrollment by public key alone. Before restoring any signing entry,
+  verify the same-build SDK and RN adapter contract that checks the exact stored
+  envelope and signer, including stale enrollment, atomic all-signer rotation,
+  failed reprotect and re-enrollment. Enable only operations with their own native
+  signing method and fresh request-bound authentication. Do not substitute an
+  App-access prompt result or store a fallback credential.
+- **Whole-transaction prerequisite:** Mobile shares one protection gate across
+  network runtime instances. A whole-transaction signing SDK call and changes
+  to protection (rotation or signer registration/domain cleanup) cannot
+  overlap. A conflicting attempt returns busy rather than queuing an old
+  approval. The signing lease lasts until native settles, independent of route
+  retirement. A second biometric request is rejected as busy until the first
+  native request settles; it is not queued or converted to a password attempt.
+  Only the exact persisted signer envelope is accepted before and after signing.
+  These JS-layer checks do not replace the required native envelope-bound
+  enrollment and do not enable System Auth signing.
+- Standalone `signAuthEntry` still uses the password method. It must not accept
+  unexplained invocations; the currently reviewable subset remains a single
+  XLM transfer with no subcalls. Broadening it requires verified effects shown
+  by default, an expandable full tree, original preimage/account/network/exact
+  entry binding and fail-closed checks, independent of UI compaction.
+  Canonical legacy requests for the selected network receive an AddressV2
+  regeneration hint in the originating dApp's error response, before Review or
+  password entry. The existing error code and reject decision are preserved.
+  Already-supported Blend whole transactions disclose the verified XLM-debit
+  child by default on supply/collateral supply/repay and expose the full
+  reviewed authorization tree separately. No transaction parsing acceptance,
+  detached-auth scope, native signing or broadcast policy changed.
+- Mocked two-signer rotation coverage models the first enrollment being revoked
+  before the second staging call fails: neither stored envelope is replaced, the
+  old passphrase flow still uses both originals, and existing enrollment may
+  require recovery. This asserts Mobile behavior, not native re-enrollment.
+- Native acceptance remains separate: cold, manual and background lock; disabled
+  or unavailable biometrics; cancel, system retry/lockout and password fallback;
+  loss of foreground; VoiceOver/TalkBack. No change to signing or release maturity.
+
+## 2026-11-11 baseline (retained for signing behavior and history)
 
 Owner decision: all wallet-key operations are important, including ordinary
 transaction and message signatures. This supersedes earlier routine-signing
@@ -6,7 +66,7 @@ System Auth preference and the earlier passphrase-only App-lock limitation.
 
 ## Product policy
 
-- App access: prefer the OS biometric button when strong biometrics are available
+- At this baseline, App access preferred the OS biometric button when strong biometrics were available
   and enrolled; preserve independently verified App Passphrase fallback. Existing
   protected-wallet cold/manual/30-second-background locking remains unchanged.
 - Confirmed network/node switching within the unlocked foreground App requires

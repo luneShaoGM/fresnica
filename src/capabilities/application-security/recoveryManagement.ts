@@ -3,6 +3,7 @@ import type { FresnicaSdkPort } from '../ports/FresnicaSdkPort';
 import type { ProtectedSigner, RevealedSigningMaterial } from '../ports/fresnicaTypes';
 import type { SignerRecord } from '../signer/types';
 import { assertNewProtectionPassphrase } from './newPassphrasePolicy';
+import type { WalletProtectionUpdateGate } from './wholeTransactionProtectionGate';
 
 export type ProtectionUpdate = Readonly<{ id: string; protectedSigner: ProtectedSigner }>;
 export interface RecoveryRepository extends AccountSignerRepository {
@@ -12,6 +13,7 @@ export type RecoveryManagementDependencies = Readonly<{
   sdk: FresnicaSdkPort;
   repository: RecoveryRepository;
   hasUnresolvedSubmission: () => boolean;
+  wholeTransactionProtection?: WalletProtectionUpdateGate;
   assertCurrent: () => void;
   now: () => Date;
 }>;
@@ -56,15 +58,25 @@ export async function revealRecoveryMaterial(
   if (material.kind === 'secret' ? !material.secret : !material.mnemonic) throw new Error('recovery-unavailable');
   return material;
 }
-export async function changeWalletPassphrase(
+type ChangeWalletPassphraseInput = Readonly<{
+  currentPassphrase: string;
+  newPassphrase: string;
+  confirmation: string;
+  shortPassphraseRiskAccepted?: boolean;
+  signal: AbortSignal;
+}>;
+
+export function changeWalletPassphrase(
   deps: RecoveryManagementDependencies,
-  input: Readonly<{
-    currentPassphrase: string;
-    newPassphrase: string;
-    confirmation: string;
-    shortPassphraseRiskAccepted?: boolean;
-    signal: AbortSignal;
-  }>,
+  input: ChangeWalletPassphraseInput,
+): Promise<void> {
+  const work = () => stageAndCommitWalletPassphrase(deps, input);
+  return deps.wholeTransactionProtection ? deps.wholeTransactionProtection.runExclusive(work) : work();
+}
+
+async function stageAndCommitWalletPassphrase(
+  deps: RecoveryManagementDependencies,
+  input: ChangeWalletPassphraseInput,
 ): Promise<void> {
   assertNewProtectionPassphrase(input.newPassphrase, input.shortPassphraseRiskAccepted);
   if (

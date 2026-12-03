@@ -11,6 +11,8 @@ const states: Array<{ current: unknown }> = [],
 let si = 0,
   ri = 0;
 const effects: React.EffectCallback[] = [];
+// The component only uses useCallback to keep its availability effect stable.
+jest.spyOn(react, 'useCallback').mockImplementation(callback => callback);
 jest.spyOn(react, 'useState').mockImplementation(((initial: unknown) => {
   const i = si++;
   if (!states[i]) states[i] = { current: initial };
@@ -37,6 +39,7 @@ type NodeProps = {
   label?: string;
   onPress?: () => void;
   onChangeText?: (value: string) => void;
+  onFocus?: () => void;
   disabled?: boolean;
   secureTextEntry?: boolean;
   value?: string;
@@ -65,16 +68,11 @@ beforeEach(() => {
   refs.length = 0;
   effects.length = 0;
 });
-test('shows independent biometric access first and never passes a wallet credential to it', async () => {
+test('automatically attempts independent biometric access without a wallet credential', async () => {
   const f = fixture();
   render(f);
   effects.forEach(effect => effect());
   await Promise.resolve();
-  await Promise.resolve();
-  const tree = render(f),
-    button = nodes(tree).find(n => n.type === Button && n.props.label === 'session.biometricUnlock');
-  expect(button).toBeDefined();
-  button!.props.onPress!();
   await Promise.resolve();
   expect(f.unlockWithBiometrics).toHaveBeenCalledWith('session.biometricReason', 'session.usePassphrase');
   expect(f.unlock).not.toHaveBeenCalled();
@@ -109,7 +107,43 @@ test('rapid duplicate biometric presses invoke only one native attempt', async (
   await Promise.resolve();
   await Promise.resolve();
   const button = nodes(render(f)).find(n => n.props.label === 'session.biometricUnlock')!;
+  expect(button.props.disabled).toBe(true);
   button.props.onPress!();
   button.props.onPress!();
   expect(f.unlockWithBiometrics).toHaveBeenCalledTimes(1);
+});
+
+test('dismissed biometric prompt does not retry or report a password failure', async () => {
+  const f = fixture();
+  f.unlockWithBiometrics.mockRejectedValue(new Error('session-auth-failed'));
+  render(f);
+  effects.forEach(effect => effect());
+  await Promise.resolve();
+  await Promise.resolve();
+  const all = nodes(render(f));
+  expect(all.some(n => n.props.children === 'session.failed')).toBe(false);
+  expect(f.unlockWithBiometrics).toHaveBeenCalledTimes(1);
+  all.find(n => n.type === TextInput)!.props.onChangeText!('fixture password');
+  all.find(n => n.type === Button && n.props.label === 'session.unlock')!.props.onPress!();
+  expect(f.unlock).toHaveBeenCalledWith('fixture password');
+});
+
+test('a user who selects the password before availability resolves is not interrupted', async () => {
+  const f = fixture();
+  const all = nodes(render(f));
+  effects.forEach(effect => effect());
+  all.find(n => n.type === TextInput)!.props.onFocus!();
+  await Promise.resolve();
+  expect(f.unlockWithBiometrics).not.toHaveBeenCalled();
+});
+
+test('unmount before availability resolves never starts a native prompt', async () => {
+  const f = fixture();
+  render(f);
+  for (const effect of effects) {
+    const cleanup = effect();
+    if (cleanup) cleanup();
+  }
+  await Promise.resolve();
+  expect(f.unlockWithBiometrics).not.toHaveBeenCalled();
 });

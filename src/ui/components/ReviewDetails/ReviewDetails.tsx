@@ -74,7 +74,7 @@ export function ReviewPublicValue({
   );
 }
 
-export function ReviewDetails({ children }: React.PropsWithChildren) {
+export function ReviewDetails({ children, label }: React.PropsWithChildren<{ label?: string }>) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   const theme = useAppTheme();
@@ -87,7 +87,7 @@ export function ReviewDetails({ children }: React.PropsWithChildren) {
         onPress={() => setExpanded(previous => !previous)}
         style={styles.detailsToggle}
       >
-        <Text style={styles.detailsLabel}>{t('review.details')}</Text>
+        <Text style={styles.detailsLabel}>{label ?? t('review.details')}</Text>
         <SmallChevron color={theme.colors.textSecondary} up={expanded} />
       </Pressable>
       {expanded ? <View style={styles.content}>{children}</View> : null}

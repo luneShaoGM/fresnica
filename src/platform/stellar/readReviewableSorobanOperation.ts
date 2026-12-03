@@ -160,5 +160,11 @@ export function readReviewableSorobanOperation(
     // For withdrawals the requested amount is a cap, not a quote.
     amount: formatAmount(requestedUnits),
     assetCode: 'XLM',
+    blendAuthorization: Object.freeze({
+      account: source,
+      assetContract: nativeToken,
+      requestType: requestedType.val.u32,
+      transfersXlmToPool: intoPool,
+    }),
   });
 }

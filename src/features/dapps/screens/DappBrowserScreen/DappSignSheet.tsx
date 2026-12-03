@@ -7,6 +7,7 @@ import { useThemedStyles } from '@ui/theme';
 import {
   isDappOfferIntent,
   type DappPathAsset,
+  type DappSorobanIntent,
   type DappTransactionIntent,
 } from '../../../../capabilities/dapp-interaction/dappTransactionIntent';
 import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
@@ -41,6 +42,38 @@ type Props = Readonly<{
     | Readonly<{ intent?: never; message: string; address: string; authorizationIntent?: never }>
     | Readonly<{ intent?: never; message?: never; authorizationIntent: DappAuthorizationIntent }>
   );
+
+function BlendAuthorizationDetails({
+  operation,
+}: Readonly<{ operation: DappSorobanIntent }>) {
+  const { t } = useLocalization();
+  const styles = useThemedStyles(createConnectSheetStyles);
+  const auth = operation.blendAuthorization;
+  if (!auth) return null;
+  const debit = operation.amount + ' ' + operation.assetCode;
+  return (
+    <>
+      {auth.transfersXlmToPool ? (
+        <Text style={styles.hint}>{t('dapps.signAuth.authorizedTransfer')}</Text>
+      ) : null}
+      <ReviewDetails label={t('dapps.signAuth.callTree')}>
+        <Text selectable style={styles.cardValue}>{operation.contract} · submit</Text>
+        <Text selectable style={styles.cardValue}>from / spender / to: {auth.account}</Text>
+        <Text selectable style={styles.cardValue}>request_type: {auth.requestType}</Text>
+        <Text selectable style={styles.cardValue}>{t('dapps.sign.asset')}: {auth.assetContract}</Text>
+        <Text selectable style={styles.cardValue}>{t('dapps.sign.amount')}: {debit}</Text>
+        {auth.transfersXlmToPool ? (
+          <View style={styles.card}>
+            <Text selectable style={styles.cardValue}>{auth.assetContract} · transfer</Text>
+            <Text selectable style={styles.cardValue}>{t('dapps.sign.source')}: {auth.account}</Text>
+            <Text selectable style={styles.cardValue}>{t('dapps.sign.destination')}: {operation.contract}</Text>
+            <Text selectable style={styles.cardValue}>{t('dapps.sign.amount')}: {debit}</Text>
+          </View>
+        ) : null}
+      </ReviewDetails>
+    </>
+  );
+}
 
 function collidingTransactionAddresses(intent: DappTransactionIntent | undefined): ReadonlySet<string> {
   const firstBySummary = new Map<string, string>();
@@ -91,6 +124,7 @@ export function DappSignSheet(props: Props) {
   const incompleteReview = intent?.operations.some(
     operation =>
       ('poolId' in operation && !operation.assets) ||
+      ('contract' in operation && operation.type !== 'soroban-transfer' && !operation.blendAuthorization) ||
       (operation.type === 'claim-balance' && !operation.credit) ||
       (operation.type === 'create-claimable-balance' && !operation.reserveXlm),
   );
@@ -361,6 +395,7 @@ export function DappSignSheet(props: Props) {
                             {value.length ? `: ${value}` : null}
                           </Text>
                         ))}
+                        {'contract' in operation ? <BlendAuthorizationDetails operation={operation} /> : null}
                       </View>
                     );
                   }
@@ -413,6 +448,7 @@ export function DappSignSheet(props: Props) {
                       {operation.assetIssuer ? (
                         <ReviewPublicValue value={t('dapps.sign.issuer') + ': ' + operation.assetIssuer} style={styles.cardValue} />
                       ) : null}
+                      {'contract' in operation ? <BlendAuthorizationDetails operation={operation} /> : null}
                     </View>
                   );
                 })}

@@ -54,6 +54,21 @@ export function wrapDappAuthorizationPreimage(
   return entry.toXDR('base64');
 }
 
+// A compatibility hint is only returned for a canonical legacy request
+// on the selected network. This never makes that request reviewable or signable.
+export function isLegacyDappAuthorizationPreimage(
+  preimage: string,
+  publicKey: string,
+  networkPassphrase: string,
+): boolean {
+  try {
+    const wrapped = wrapDappAuthorizationPreimage(preimage, publicKey, networkPassphrase, 1);
+    return xdr.SorobanAuthorizationEntry.fromXDR(wrapped, 'base64').credentials.type === 'sorobanCredentialsAddress';
+  } catch {
+    return false;
+  }
+}
+
 export function extractDappAuthorizationSignature(
   original: string,
   signedEntry: string,
