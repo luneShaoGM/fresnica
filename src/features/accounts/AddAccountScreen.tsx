@@ -1,3 +1,5 @@
+import { RecipientScanSheet, type ClassicAddressScanner } from '../contacts/RecipientScanSheet';
+import { NativeButton } from '@ui/components/NativeButton';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { NewPassphraseGuidance } from '../security/NewPassphraseGuidance/NewPassphraseGuidance';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -42,6 +44,7 @@ type CreatedState = Readonly<{
 
 type Props = Readonly<{
   dependencies: OnboardingProvisioningDependencies;
+  watchOnlyScanner?: ClassicAddressScanner;
   onCreatedAccountReady: (accountId: string) => void | Promise<void>;
   onAccountPersisted: () => void;
   onWatchOnlyComplete: () => void;
@@ -50,6 +53,7 @@ type Props = Readonly<{
 
 export function AddAccountScreen({
   dependencies,
+  watchOnlyScanner,
   onCreatedAccountReady,
   onAccountPersisted,
   onWatchOnlyComplete,
@@ -60,6 +64,8 @@ export function AddAccountScreen({
   const [mode, setMode] = useState<AddMode>();
   const [label, setLabel] = useState('');
   const [address, setAddress] = useState('');
+  const [scanTicket, setScanTicket] = useState<symbol>();
+  const scanOwner = useRef<symbol | undefined>(undefined);
   const secretInput = useRef<SensitiveTextInputHandle>(null);
   const mnemonicInput = useRef<SensitiveTextInputHandle>(null);
   const mnemonicPassphraseInput = useRef<SensitiveTextInputHandle>(null);
@@ -123,7 +129,14 @@ export function AddAccountScreen({
     if (pendingAuthorization.current) closePassphrasePrompt();
   }
 
+  function closeAddressScan() {
+    scanOwner.current = undefined;
+    setScanTicket(undefined);
+  }
+
   function clearOwnedMaterial(updateUi: boolean) {
+    scanOwner.current = undefined;
+    if (updateUi) setScanTicket(undefined);
     promptEpoch.current += 1;
     pendingAuthorization.current = undefined;
     if (updateUi) clearAuthorization();
@@ -311,6 +324,7 @@ export function AddAccountScreen({
   }
 
   async function submitWatchOnly() {
+    if (scanOwner.current) return;
     const owner = lifetime.begin();
     if (!owner) return;
     setError(undefined);
@@ -426,8 +440,9 @@ export function AddAccountScreen({
   }
 
   if (mode === 'watch-only') {
+    const ownsScanner = () => scanTicket !== undefined && scanOwner.current === scanTicket && lifetime.active();
     return (
-      <FlowShell title={t('accounts.add.watchOnly.title')} onBack={backToChoices} backDisabled={busy}>
+      <FlowShell title={t('accounts.add.watchOnly.title')} onBack={backToChoices} backDisabled={busy || !!scanTicket}>
         <View style={styles.formContent}>
           <Text style={styles.description}>{t('accounts.add.watchOnly.subtitle')}</Text>
           <Field
@@ -435,17 +450,30 @@ export function AddAccountScreen({
             value={label}
             onChangeText={setLabel}
             placeholder={t('accounts.add.labelPlaceholder')}
-            editable={!busy}
+            editable={!busy && !scanTicket}
           />
           <Field
             label={t('accounts.add.watchOnly.address')}
             value={address}
             onChangeText={setAddress}
             placeholder={t('accounts.add.watchOnly.addressPlaceholder')}
-            editable={!busy}
+            editable={!busy && !scanTicket}
             autoCapitalize="characters"
             autoCorrect={false}
           />
+          {watchOnlyScanner ? (
+            <NativeButton
+              label={t('accounts.add.watchOnly.scan')}
+              variant="quiet"
+              disabled={busy || !!scanTicket}
+              onPress={() => {
+                if (busy || scanOwner.current || !lifetime.active() || promptEpochAtRender !== promptEpoch.current) return;
+                const next = Symbol();
+                scanOwner.current = next;
+                setScanTicket(next);
+              }}
+            />
+          ) : null}
           {error ? (
             <Text accessibilityRole="alert" style={styles.error}>
               {error}
@@ -454,12 +482,27 @@ export function AddAccountScreen({
         </View>
         <View style={styles.footer}>
           <PrimaryButton
-            disabled={busy || address.trim().length === 0}
+            disabled={busy || !!scanTicket || address.trim().length === 0}
             label={t('accounts.add.watchOnly.action')}
             busy={busy}
             onPress={submitWatchOnly}
           />
         </View>
+        {watchOnlyScanner && scanTicket ? (
+          <RecipientScanSheet
+            scanner={watchOnlyScanner}
+            active={ownsScanner()}
+            onClose={() => {
+              if (ownsScanner()) closeAddressScan();
+            }}
+            onSelect={({ address: scanned }) => {
+              if (!ownsScanner()) return;
+              closeAddressScan();
+              setAddress(scanned);
+              setError(undefined);
+            }}
+          />
+        ) : null}
       </FlowShell>
     );
   }

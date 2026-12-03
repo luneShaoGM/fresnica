@@ -10,19 +10,21 @@ import { createStyles } from './styles';
 
 type PermissionState = RequestCameraPermissionState | 'checking' | 'error';
 
-export function RecipientScanSheet({
-  book,
-  scanner,
-  active,
-  onSelect,
-  onClose,
-}: Readonly<{
-  book: ContactBook;
-  scanner: ContactScanner;
+export type ClassicAddressScanner = ContactScanner & Readonly<{
+  isClassicAccountAddress: (value: string) => boolean;
+}>;
+
+type Props = Readonly<{
   active: boolean;
   onSelect(recipient: Recipient): void;
   onClose(): void;
-}>) {
+}> & (
+  | { book: ContactBook; scanner: ContactScanner }
+  | { book?: never; scanner: ClassicAddressScanner }
+);
+
+export function RecipientScanSheet({ book, scanner, active, onSelect, onClose }: Props) {
+  const addressOnly = !book && 'isClassicAccountAddress' in scanner;
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   const [permission, setPermission] = useState<PermissionState>('checking');
@@ -72,12 +74,21 @@ export function RecipientScanSheet({
     if (!live.current || !activeRef.current || scanAttempt !== attempt.current || permission !== 'granted' || handled.current) return;
     handled.current = true;
     try {
-      const recipient = scannedContactRecipient(book, value);
+      let recipient: Recipient;
+      if (book) {
+        recipient = scannedContactRecipient(book, value);
+      } else {
+        // This route fills a watch-only address, not a payment Request, URL or secret.
+        if (!addressOnly || !/^G[A-Z2-7]{55}$/.test(value) || !scanner.isClassicAccountAddress(value)) {
+          throw new Error('watch-only-address-scan-invalid');
+        }
+        recipient = { address: value };
+      }
       attempt.current += 1;
       onSelect(recipient);
     } catch {
       if (!live.current || !activeRef.current || scanAttempt !== attempt.current) return;
-      setError(t('contacts.scan.invalid'));
+      setError(t(addressOnly ? 'accounts.add.watchOnly.scanInvalid' : 'contacts.scan.invalid'));
       setPermission('error');
     }
   };
@@ -93,7 +104,7 @@ export function RecipientScanSheet({
     <BottomSheet visible onClose={close} closeLabel={t('common.cancel')}>
       <ScrollView contentContainerStyle={styles.scanContent}>
         <Text accessibilityRole="header" style={styles.title}>{t('contacts.scan.title')}</Text>
-        <Text style={styles.hint}>{t('send.scan.purpose')}</Text>
+        <Text style={styles.hint}>{t(addressOnly ? 'accounts.add.watchOnly.scanPurpose' : 'send.scan.purpose')}</Text>
         {permission === 'granted' ? (
           <View style={styles.scanFrame}>
             <ScannerView

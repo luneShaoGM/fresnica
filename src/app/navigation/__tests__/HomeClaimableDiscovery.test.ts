@@ -12,6 +12,7 @@ import { AssetCategoryDialog } from '../../../features/home/components/AssetCate
 import { ReceiveSheet } from '../../../features/request/ReceiveSheet';
 import type { AppServices } from '../../createAppServices';
 import { createLedgerReadInvalidationStore } from '../../readModels/LedgerReadInvalidationStore';
+import { sharePublicText } from '@platform/system/requestOutput';
 import { HomeStackNavigator } from '../HomeStackNavigator';
 
 type Slot = {
@@ -107,6 +108,7 @@ jest.mock('@features/swap/SwapPreviewScreen', () => ({
 }));
 jest.mock('@platform/system/RequestQrScannerView', () => ({ ReactNativeRequestQrScannerView: () => null }));
 jest.mock('@platform/system/requestIngress', () => ({ reactNativeRequestIngress: {} }));
+jest.mock('@platform/system/requestOutput', () => ({ sharePublicText: jest.fn(async () => 'unconfirmed') }));
 
 const network = { id: 'stellar-testnet', networkPassphrase: 'Test SDF Network ; September 2015' };
 const account: AccountRecord = {
@@ -271,6 +273,7 @@ function fixture(seedEmpty = true, watchOnly = false) {
 
 afterEach(() => {
   mockDiscreetHome = false;
+  jest.mocked(sharePublicText).mockClear();
   for (const current of mockHosts.splice(0)) {
     current.mounted = false;
     current.slots.forEach(slot => slot.cleanup?.());
@@ -289,6 +292,9 @@ describe('Home Receive navigation', () => {
     expect(receive.address).toBe(account.address);
     await receive.copyPublicText(account.address);
     expect(f.copyPublicText).toHaveBeenCalledWith(account.address);
+    await receive.onShareAddress();
+    expect(sharePublicText).toHaveBeenCalledTimes(1);
+    expect(sharePublicText).toHaveBeenCalledWith(account.address);
   });
 
   it('opens the watch-only account sheet before navigating with the selected account', async () => {
@@ -316,6 +322,8 @@ describe('Home Receive navigation', () => {
     if (!receive) throw new Error('missing Receive sheet');
     f.replaceSelection();
     await expect(receive.copyPublicText(account.address)).rejects.toThrow('receive-account-unavailable');
+    await expect(receive.onShareAddress()).rejects.toThrow('receive-account-unavailable');
+    expect(sharePublicText).not.toHaveBeenCalled();
     receive.onCreateRequestLink();
     expect(f.navigate).not.toHaveBeenCalled();
     expect(f.copyPublicText).not.toHaveBeenCalled();

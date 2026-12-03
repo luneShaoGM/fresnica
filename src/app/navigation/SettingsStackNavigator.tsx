@@ -172,6 +172,11 @@ export function SettingsStackNavigator({
         {({ navigation }) => (
           <AddAccountScreen
             dependencies={services.onboarding}
+            watchOnlyScanner={{
+              ScannerView: ReactNativeRequestQrScannerView,
+              ingress: reactNativeRequestIngress,
+              isClassicAccountAddress: value => services.request.gateway.isClassicAccountAddress(value),
+            }}
             onAccountPersisted={onAccountsChanged}
             onCreatedAccountReady={async accountId => {
               await onCreatedAccountReady(accountId);
