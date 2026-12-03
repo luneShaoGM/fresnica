@@ -14,6 +14,7 @@ import { SmallChevron } from '../../ui/components/SmallIcons';
 import { TokenAssetIcon } from '../assets/TokenAssetIcon';
 import type { AccountRecord } from '../../capabilities/account/types';
 import { CLAIMABLE_TTL_MS, displayedClaimable } from '../../capabilities/claimable/records';
+import { claimableTiming } from '../../capabilities/claimable/claimableTiming';
 import type { ClaimableProduct, ClaimableState } from '../../capabilities/claimable/createClaimableProduct';
 import {
   prepareClaimableReview,
@@ -50,10 +51,16 @@ type Props = Readonly<{
 
 function availabilityText(item: Display, t: (key: string) => string): string {
   if (item.availability === 'claimable') return t('claimable.ready');
-  if (item.availability === 'locked' && item.nextAt)
-    return t('claimable.locked') + ' · ' + new Date(item.nextAt * 1000).toLocaleString();
+  if (item.availability === 'locked') return t('claimable.locked');
   if (item.availability === 'unknown') return t('claimable.unknown');
   return t('claimable.unclaimable');
+}
+
+function timingText(item: Display, t: ReturnType<typeof useLocalization>['t']): string | undefined {
+  const timing = claimableTiming(item.predicate);
+  if (!timing) return undefined;
+  const time = new Date(timing.timestampMs).toISOString().replace('T', ' ').replace('.000Z', ' UTC');
+  return t(timing.kind === 'cutoff' ? 'claimable.claimBefore' : 'claimable.startsAt', { time });
 }
 const order: Record<Display['availability'], number> = { claimable: 0, locked: 1, unclaimable: 2, unknown: 3 };
 function sortRows(rows: readonly Display[]): Display[] {
@@ -442,59 +449,64 @@ export function ClaimableScreen({
     );
   }
 
-  const renderRow = (row: Display) => (
-    <Pressable
-      key={row.id}
-      accessibilityRole="button"
-      accessibilityLabel={
-        row.asset.code + ' ' + (discreet ? t('home.privacy.balanceHidden') : row.amount) + ' ' + availabilityText(row, t)
-      }
-      onPress={() => {
-        if (active) {
-          setOperationError('');
-          setTechnicalOpen(false);
-          setSelectedId(row.id);
-        }
-      }}
-      style={({ pressed }) => [
-        styles.claimableRow,
-        row.risk === 'SUSPECT' ? styles.suspectRow : undefined,
-        pressed ? styles.disabled : undefined,
-      ]}
-    >
-      <View style={styles.avatar}>
-        <TokenAssetIcon asset={row.asset} active={active} />
-      </View>
-      <View style={styles.rowBody}>
-        <Text numberOfLines={1} style={styles.assetCode}>
-          {row.asset.code}
-        </Text>
-        {row.asset.kind === 'credit' && discreet ? null : (
-          <Text numberOfLines={1} style={styles.issuer}>
-            {row.asset.kind === 'credit' ? maskAddress(row.asset.issuer) : t('claimable.nativeIssuer')}
+  const renderRow = (row: Display) => {
+    const availability = availabilityText(row, t);
+    const timing = timingText(row, t);
+    return (
+      <Pressable
+        key={row.id}
+        accessibilityRole="button"
+        accessibilityLabel={[row.asset.code, discreet ? t('home.privacy.balanceHidden') : row.amount, availability, timing]
+          .filter(Boolean)
+          .join(' ')}
+        onPress={() => {
+          if (active) {
+            setOperationError('');
+            setTechnicalOpen(false);
+            setSelectedId(row.id);
+          }
+        }}
+        style={({ pressed }) => [
+          styles.claimableRow,
+          row.risk === 'SUSPECT' ? styles.suspectRow : undefined,
+          pressed ? styles.disabled : undefined,
+        ]}
+      >
+        <View style={styles.avatar}>
+          <TokenAssetIcon asset={row.asset} active={active} />
+        </View>
+        <View style={styles.rowBody}>
+          <Text numberOfLines={1} style={styles.assetCode}>
+            {row.asset.code}
           </Text>
-        )}
-      </View>
-      <View style={styles.amountColumn}>
-        <Text numberOfLines={1} style={styles.amount}>
-          {discreet ? '••••' : row.amount}
-        </Text>
-        <Text
-          numberOfLines={1}
-          style={[
-            styles.state,
-            row.availability === 'claimable'
-              ? styles.safe
-              : row.availability === 'locked'
-                ? styles.locked
-                : styles.warning,
-          ]}
-        >
-          {availabilityText(row, t)}
-        </Text>
-      </View>
-    </Pressable>
-  );
+          {row.asset.kind === 'credit' && discreet ? null : (
+            <Text numberOfLines={1} style={styles.issuer}>
+              {row.asset.kind === 'credit' ? maskAddress(row.asset.issuer) : t('claimable.nativeIssuer')}
+            </Text>
+          )}
+        </View>
+        <View style={styles.amountColumn}>
+          <Text numberOfLines={1} style={styles.amount}>
+            {discreet ? '••••' : row.amount}
+          </Text>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.state,
+              row.availability === 'claimable'
+                ? styles.safe
+                : row.availability === 'locked'
+                  ? styles.locked
+                  : styles.warning,
+            ]}
+          >
+            {availability}
+          </Text>
+          {timing ? <Text style={styles.timing}>{timing}</Text> : null}
+        </View>
+      </Pressable>
+    );
+  };
   const listContent = (
     <>
       {dataStale && data ? <Text style={styles.error}>{t('claimable.stale')}</Text> : null}
@@ -537,6 +549,7 @@ export function ClaimableScreen({
       ) : null}
     </>
   );
+  const selectedTiming = selected && timingText(selected, t);
   const details = selected ? (
     <AppModal
       visible
@@ -595,28 +608,16 @@ export function ClaimableScreen({
             <Text style={styles.statusIcon}>
               {selected.availability === 'claimable' ? '✓' : selected.availability === 'locked' ? '⌛' : '!'}
             </Text>
-            <Text style={styles.statusChipText}>
-              {selected.availability === 'locked' && selected.nextAt
-                ? t('claimable.unlockInDays').replace(
-                    '{days}',
-                    String(Math.max(1, Math.ceil((selected.nextAt * 1000 - clock) / 86400000))),
-                  )
-                : availabilityText(selected, t)}
-            </Text>
+            <Text style={styles.statusChipText}>{availabilityText(selected, t)}</Text>
           </View>
           <View style={styles.claimAction}>
             <NativeButton label={t('claimable.claim')} disabled={!canClaim} onPress={() => void prepare(selected)} />
           </View>
         </View>
-        {selected.availability !== 'claimable' ? (
+        {selectedTiming || selected.availability === 'unknown' ? (
           <View style={styles.statusExplanation}>
-            <Text style={styles.warning}>
-              {selected.availability === 'locked' && selected.nextAt
-                ? t('claimable.availableAt').replace('{time}', new Date(selected.nextAt * 1000).toLocaleString())
-                : selected.availability === 'unknown'
-                  ? t('claimable.unknownReason')
-                  : t('claimable.unclaimable')}
-            </Text>
+            {selectedTiming ? <Text style={styles.warning}>{selectedTiming}</Text> : null}
+            {selected.availability === 'unknown' ? <Text style={styles.warning}>{t('claimable.unknownReason')}</Text> : null}
           </View>
         ) : null}
         {selected.risk !== 'SAFE' ? <Text style={styles.error}>{t('claimable.caution')}</Text> : null}

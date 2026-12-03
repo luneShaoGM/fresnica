@@ -31,6 +31,7 @@ export function createClaimableStyles(theme: AppTheme) {
     issuer: { ...theme.typography.caption, color: theme.colors.textSecondary },
     amount: { ...theme.typography.label, fontWeight: '700', color: theme.colors.textPrimary },
     state: { ...theme.typography.caption, color: theme.colors.textSecondary },
+    timing: { ...theme.typography.caption, color: theme.colors.textSecondary, textAlign: 'right' },
     safe: { color: theme.colors.textSecondary },
     warning: { color: theme.colors.textPrimary },
     error: { ...theme.typography.caption, color: theme.colors.negativeStrong },

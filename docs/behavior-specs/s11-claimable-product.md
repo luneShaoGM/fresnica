@@ -42,6 +42,11 @@ review remains required before any future byte-for-byte copy.
   unconditional and absolute predicates are parsed with bounded depth,
   node count and numeric range. Claim eligibility is recomputed from
   current time, not blindly trusted from saved UI state.
+- List and detail show a full UTC deadline for a simple absolute-before
+  condition and a UTC start for its single inverse. If Horizon supplies both
+  absolute-time and epoch fields, they must agree exactly. This presentation
+  does not alter the existing Claim gate. Do not infer a cutoff from compound
+  or relative predicates, a malformed date, or the ledger modification time.
 - Inactivity, backgrounding, leaving Home, account/network switching or
   category changes retire the live Claim review. A monotonically increasing
   category epoch makes the old attempt invalid even if a user immediately
