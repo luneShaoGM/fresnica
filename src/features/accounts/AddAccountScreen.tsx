@@ -7,6 +7,9 @@ import { assessNewProtectionPassphrase } from '@capabilities/application-securit
 import { requiresExistingAppPassphrase } from '@capabilities/application-security/verifyExistingAppPassphrase';
 import { AccountProvisioningInProgressError, subscribeProtectedAccountProvisioning } from '@capabilities/account/provisionAccount';
 import { Screen } from '@ui/components';
+import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
+import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
+import { useReviewAuthorization } from '@ui/components/PassphrasePrompt/useReviewAuthorization';
 import { SelectField } from '@ui/components/SelectField';
 import { useAppTheme, useThemedStyles, type AppTheme } from '@ui/theme';
 
@@ -62,12 +65,29 @@ export function AddAccountScreen({
   const mnemonicPassphraseInput = useRef<SensitiveTextInputHandle>(null);
   const passphraseInput = useRef<SensitiveTextInputHandle>(null);
   const confirmationInput = useRef<SensitiveTextInputHandle>(null);
+  const currentPassphraseInput = useRef<PassphraseInputHandle>(null);
+  const promptEpoch = useRef(0);
+  const promptEpochAtRender = promptEpoch.current;
+  const currentPromptDependencies = useRef(dependencies);
+  currentPromptDependencies.current = dependencies;
+  const pendingAuthorization = useRef<
+    | {
+        dependencies: OnboardingProvisioningDependencies;
+        sourceIsCurrent: () => boolean;
+        submit: (passphrase: string) => Promise<void>;
+      }
+    | undefined
+  >(undefined);
+  const [currentPassphrasePresent, setCurrentPassphrasePresent] = useState(false);
+  const { ticket, open, clear: clearAuthorization, owns: ownsAuthorization } = useReviewAuthorization(
+    currentPassphraseInput,
+    setCurrentPassphrasePresent,
+  );
   const verifier = useRef<MnemonicBackupVerificationHandle>(null);
   const pendingPhrase = useRef<{ mnemonic: string; owner: SensitiveFlowRequest } | undefined>(undefined);
   const needsAccountRefresh = useRef(false);
   const [secretPresent, setSecretPresent] = useState(false);
   const [mnemonicPresent, setMnemonicPresent] = useState(false);
-  const [passphrasePresent, setPassphrasePresent] = useState(false);
   const [mnemonicIndex, setMnemonicIndex] = useState('0');
   const [mnemonicLanguage, setMnemonicLanguage] = useState('');
   const [hdSourceSignerId, setHdSourceSignerId] = useState('');
@@ -94,7 +114,20 @@ export function AddAccountScreen({
     (passphraseAssessment.meetsMinimum || shortRiskAccepted) &&
     confirmationMatches;
 
+  function closePassphrasePrompt() {
+    pendingAuthorization.current = undefined;
+    clearAuthorization();
+  }
+
+  function invalidatePromptOnEdit() {
+    if (pendingAuthorization.current) closePassphrasePrompt();
+  }
+
   function clearOwnedMaterial(updateUi: boolean) {
+    promptEpoch.current += 1;
+    pendingAuthorization.current = undefined;
+    if (updateUi) clearAuthorization();
+    else currentPassphraseInput.current?.clear();
     for (const input of [secretInput, mnemonicInput, mnemonicPassphraseInput, passphraseInput, confirmationInput]) {
       input.current?.clear(false);
     }
@@ -103,7 +136,6 @@ export function AddAccountScreen({
     if (updateUi) {
       setSecretPresent(false);
       setMnemonicPresent(false);
-      setPassphrasePresent(false);
       setPassphraseAssessment(assessNewProtectionPassphrase(''));
       setConfirmationMatches(false);
       setShortRiskAccepted(false);
@@ -116,6 +148,7 @@ export function AddAccountScreen({
     try {
       const bootstrap = resolveOnboardingBootstrap(dependencies);
       if (bootstrap.kind === 'pending-mnemonic-backup') {
+        if (pendingAuthorization.current) closePassphrasePrompt();
         setError(undefined);
         setCreated(current => current?.signerId === bootstrap.signerId && current.accountId === bootstrap.accountId ? current : {
           accountId: bootstrap.accountId,
@@ -137,13 +170,13 @@ export function AddAccountScreen({
     }
   }
 
-  function consumeProtection() {
+  function consumeProtection(currentPassphrase?: string) {
+    if (currentPassphrase !== undefined) return { appPassphrase: currentPassphrase };
     const riskAccepted = shortRiskAccepted;
-    const appPassphrase = passphraseInput.current?.consume() ?? '';
-    const confirmAppPassphrase = confirmationInput.current?.consume() ?? '';
     return {
-      appPassphrase,
-      ...(requiresCurrentPassphrase ? {} : { confirmAppPassphrase, shortPassphraseRiskAccepted: riskAccepted }),
+      appPassphrase: passphraseInput.current?.consume() ?? '',
+      confirmAppPassphrase: confirmationInput.current?.consume() ?? '',
+      shortPassphraseRiskAccepted: riskAccepted,
     };
   }
 
@@ -182,10 +215,10 @@ export function AddAccountScreen({
     setMode(undefined);
   }
 
-  async function submitCreate() {
+  async function submitCreate(currentPassphrase?: string) {
     const owner = lifetime.begin();
     if (!owner) return;
-    const protection = consumeProtection();
+    const protection = consumeProtection(currentPassphrase);
     setError(undefined);
     try {
       const result = await createExistingWalletAccount(dependencies, {
@@ -208,11 +241,11 @@ export function AddAccountScreen({
     }
   }
 
-  async function submitImport() {
+  async function submitImport(currentPassphrase?: string) {
     if (mode !== 'import-mnemonic' && mode !== 'import-secret') return;
     const owner = lifetime.begin();
     if (!owner) return;
-    const protection = consumeProtection();
+    const protection = consumeProtection(currentPassphrase);
     const secret = secretInput.current?.consume() ?? '';
     const mnemonic = mnemonicInput.current?.consume() ?? '';
     const mnemonicPassphrase = mnemonicPassphraseInput.current?.consume() ?? '';
@@ -250,11 +283,10 @@ export function AddAccountScreen({
     }
   }
 
-  async function submitHdDerive() {
+  async function submitHdDerive(appPassphrase: string) {
     if (mode !== 'derive-hd') return;
     const owner = lifetime.begin();
     if (!owner) return;
-    const appPassphrase = passphraseInput.current?.consume() ?? '';
     let reconcileProvisioning = false;
     setError(undefined);
     try {
@@ -432,7 +464,8 @@ export function AddAccountScreen({
     );
   }
 
-  const protectionReady = requiresCurrentPassphrase ? passphrasePresent : newPassphraseReady;
+  // An HD source is necessarily an existing protected signer: do not fall through to new-password creation.
+  const protectionReady = requiresCurrentPassphrase || (mode !== 'derive-hd' && newPassphraseReady);
   const isMnemonicImport = mode === 'import-mnemonic';
   const isSecretImport = mode === 'import-secret';
   const isHdDerive = mode === 'derive-hd';
@@ -454,24 +487,90 @@ export function AddAccountScreen({
           ? t('accounts.add.create.existingPassphraseIntro')
           : t('accounts.add.create.newPassphraseIntro');
 
+  const locked = busy || ticket !== undefined;
+  const actionLabel = t(
+    isMnemonicImport
+      ? 'accounts.add.importMnemonic.action'
+      : isSecretImport
+        ? 'accounts.add.importSecret.action'
+        : isHdDerive
+          ? 'accounts.add.deriveHd.action'
+          : 'accounts.add.create.action',
+  );
+
+  function beginProtectedAction() {
+    if (
+      busy ||
+      promptEpochAtRender !== promptEpoch.current ||
+      currentPromptDependencies.current !== dependencies ||
+      pendingAuthorization.current ||
+      !lifetime.active() ||
+      !protectionReady ||
+      (isSecretImport && !secretPresent) ||
+      (isMnemonicImport && !mnemonicPresent)
+    ) return;
+    const submit = isMnemonicImport || isSecretImport ? submitImport : submitCreate;
+    // Do not use a stale render to select between the preexisting and first-wallet protections.
+    if (requiresExistingAppPassphrase(dependencies.repository) !== requiresCurrentPassphrase) return;
+    if (!requiresCurrentPassphrase) return isHdDerive ? undefined : submit();
+    const record = isHdDerive ? dependencies.repository.getSigner(hdSourceSignerId) : undefined;
+    const source = record && { id: record.id, publicKey: record.publicKey, envelopeJson: record.envelopeJson };
+    if (isHdDerive && (!hdPath || !source?.envelopeJson ||
+      !hdSourceCandidates.some(candidate => candidate.signerId === source.id))) return;
+    pendingAuthorization.current = {
+      dependencies,
+      sourceIsCurrent: () => {
+        if (!source) return true;
+        const current = dependencies.repository.getSigner(source.id);
+        return (
+          current?.publicKey === source.publicKey &&
+          current.envelopeJson === source.envelopeJson &&
+          listExistingWalletHdSourceCandidates(dependencies).some(candidate => candidate.signerId === source.id)
+        );
+      },
+      submit: isHdDerive ? submitHdDerive : submit,
+    };
+    setError(undefined);
+    open();
+  }
+
+  function confirmProtectedAction() {
+    if (!ownsAuthorization(ticket) || !lifetime.active() || busy ||
+        currentPromptDependencies.current !== dependencies) return;
+    const action = pendingAuthorization.current;
+    if (action?.dependencies !== dependencies || !requiresExistingAppPassphrase(dependencies.repository)) {
+      closePassphrasePrompt();
+      return;
+    }
+    if (!action.sourceIsCurrent()) {
+      closePassphrasePrompt();
+      setError(t('accounts.add.deriveHd.error'));
+      return;
+    }
+    const passphrase = currentPassphraseInput.current?.consume();
+    if (!passphrase) return;
+    closePassphrasePrompt();
+    return action.submit(passphrase);
+  }
+
   return (
-    <FlowShell title={flowTitle} onBack={backToChoices} backDisabled={busy}>
+    <FlowShell title={flowTitle} onBack={backToChoices} backDisabled={locked}>
       <View style={styles.formContent}>
         <Text style={styles.description}>{flowIntro}</Text>
         <Field
           label={t('accounts.add.label')}
           value={label}
-          onChangeText={setLabel}
+          onChangeText={value => { invalidatePromptOnEdit(); setLabel(value); }}
           placeholder={t('accounts.add.labelPlaceholder')}
-          editable={!busy}
+          editable={!locked}
         />
         {isSecretImport ? (
           <SensitiveField
             label={t('accounts.add.import.secret')}
             inputRef={secretInput}
-            onTextChange={value => setSecretPresent(value.trim().length > 0)}
+            onTextChange={value => { invalidatePromptOnEdit(); setSecretPresent(value.trim().length > 0); }}
             placeholder={t('accounts.add.import.secretPlaceholder')}
-            editable={!busy}
+            editable={!locked}
             secureTextEntry
             autoCapitalize="characters"
             autoCorrect={false}
@@ -489,15 +588,15 @@ export function AddAccountScreen({
                 description: candidate.signerPublicKey,
                 accessibilityLabel: `${candidate.accountLabel}: ${candidate.signerPublicKey}`,
               }))}
-              disabled={busy}
-              onValueChange={setHdSourceSignerId}
+              disabled={locked}
+              onValueChange={value => { invalidatePromptOnEdit(); setHdSourceSignerId(value); }}
             />
             <Field
               label={t('accounts.add.deriveHd.index')}
               value={hdIndex}
-              onChangeText={setHdIndex}
+              onChangeText={value => { invalidatePromptOnEdit(); setHdIndex(value); }}
               placeholder="1"
-              editable={!busy}
+              editable={!locked}
               keyboardType="number-pad"
             />
             <View style={styles.pathBox}>
@@ -513,9 +612,9 @@ export function AddAccountScreen({
             <SensitiveField
               label={t('accounts.add.import.mnemonic')}
               inputRef={mnemonicInput}
-              onTextChange={value => setMnemonicPresent(value.trim().length > 0)}
+              onTextChange={value => { invalidatePromptOnEdit(); setMnemonicPresent(value.trim().length > 0); }}
               placeholder={t('accounts.add.import.mnemonicPlaceholder')}
-              editable={!busy}
+              editable={!locked}
               multiline
               autoCapitalize="none"
               autoCorrect={false}
@@ -523,8 +622,9 @@ export function AddAccountScreen({
             <SensitiveField
               label={t('accounts.add.import.mnemonicPassphrase')}
               inputRef={mnemonicPassphraseInput}
+              onTextChange={invalidatePromptOnEdit}
               placeholder={t('accounts.add.import.mnemonicPassphrasePlaceholder')}
-              editable={!busy}
+              editable={!locked}
               secureTextEntry
               autoCapitalize="none"
               autoCorrect={false}
@@ -532,49 +632,44 @@ export function AddAccountScreen({
             <Field
               label={t('accounts.add.import.mnemonicIndex')}
               value={mnemonicIndex}
-              onChangeText={setMnemonicIndex}
+              onChangeText={value => { invalidatePromptOnEdit(); setMnemonicIndex(value); }}
               placeholder="0"
-              editable={!busy}
+              editable={!locked}
               keyboardType="number-pad"
             />
             <Field
               label={t('accounts.add.import.mnemonicLanguage')}
               value={mnemonicLanguage}
-              onChangeText={setMnemonicLanguage}
+              onChangeText={value => { invalidatePromptOnEdit(); setMnemonicLanguage(value); }}
               placeholder={t('accounts.add.import.mnemonicLanguagePlaceholder')}
-              editable={!busy}
+              editable={!locked}
               autoCapitalize="none"
               autoCorrect={false}
             />
           </>
         ) : null}
-        <SensitiveField
-          label={requiresCurrentPassphrase ? t('accounts.add.currentPassphrase') : t('accounts.add.newPassphrase')}
-          inputRef={passphraseInput}
-          onTextChange={value => {
-            setPassphrasePresent(value.length > 0);
-            setPassphraseAssessment(assessNewProtectionPassphrase(value));
-            setConfirmationMatches(!!value && value === confirmationInput.current?.read());
-            setShortRiskAccepted(false);
-          }}
-          placeholder={
-            requiresCurrentPassphrase
-              ? t('accounts.add.currentPassphrasePlaceholder')
-              : t('accounts.add.newPassphrasePlaceholder')
-          }
-          editable={!busy}
-          secureTextEntry
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
-        {!requiresCurrentPassphrase ? (
+        {!requiresCurrentPassphrase && !isHdDerive ? (
           <>
+            <SensitiveField
+              label={t('accounts.add.newPassphrase')}
+              inputRef={passphraseInput}
+              onTextChange={value => {
+                setPassphraseAssessment(assessNewProtectionPassphrase(value));
+                setConfirmationMatches(!!value && value === confirmationInput.current?.read());
+                setShortRiskAccepted(false);
+              }}
+              placeholder={t('accounts.add.newPassphrasePlaceholder')}
+              editable={!locked}
+              secureTextEntry
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
             <SensitiveField
               label={t('accounts.add.confirmPassphrase')}
               inputRef={confirmationInput}
               onTextChange={value => setConfirmationMatches(!!value && value === passphraseInput.current?.read())}
               placeholder={t('accounts.add.confirmPassphrasePlaceholder')}
-              editable={!busy}
+              editable={!locked}
               secureTextEntry
               autoCapitalize="none"
               autoCorrect={false}
@@ -582,7 +677,7 @@ export function AddAccountScreen({
             <NewPassphraseGuidance
               assessment={passphraseAssessment}
               accepted={shortRiskAccepted}
-              disabled={busy}
+              disabled={locked}
               onAccept={setShortRiskAccepted}
             />
           </>
@@ -596,25 +691,32 @@ export function AddAccountScreen({
       <View style={styles.footer}>
         <PrimaryButton
           disabled={
-            busy ||
+            locked ||
             !protectionReady ||
             (isSecretImport && !secretPresent) ||
             (isMnemonicImport && !mnemonicPresent) ||
             (isHdDerive && (hdSourceSignerId.length === 0 || hdPath === undefined))
           }
-          label={
-            isMnemonicImport
-              ? t('accounts.add.importMnemonic.action')
-              : isSecretImport
-                ? t('accounts.add.importSecret.action')
-                : isHdDerive
-                  ? t('accounts.add.deriveHd.action')
-                  : t('accounts.add.create.action')
-          }
+          label={actionLabel}
           busy={busy}
-          onPress={isMnemonicImport || isSecretImport ? submitImport : isHdDerive ? submitHdDerive : submitCreate}
+          onPress={beginProtectedAction}
         />
       </View>
+      <PassphrasePrompt
+        visible={ticket !== undefined}
+        title={actionLabel}
+        label={t('accounts.add.currentPassphrase')}
+        hint={t('accounts.add.currentPassphrasePlaceholder')}
+        confirmLabel={t('passphrase.prompt.confirm')}
+        cancelLabel={t('common.cancel')}
+        inputRef={currentPassphraseInput}
+        busy={busy}
+        hasValue={currentPassphrasePresent}
+        onPresenceChange={setCurrentPassphrasePresent}
+        onConfirm={confirmProtectedAction}
+        onCancel={closePassphrasePrompt}
+        onExpire={closePassphrasePrompt}
+      />
     </FlowShell>
   );
 }

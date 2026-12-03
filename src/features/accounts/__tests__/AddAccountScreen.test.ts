@@ -6,6 +6,7 @@ import type { SignerRecord } from '../../../capabilities/signer/types';
 import type { OnboardingProvisioningDependencies } from '../../onboarding/runOnboardingProvisioning';
 import { AddAccountScreen } from '../AddAccountScreen';
 import { SelectField } from '@ui/components/SelectField';
+import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import type { SensitiveTextInputHandle, SensitiveTextInputProps } from '../../onboarding/SensitiveTextInput';
 import { nodes, sensitiveField, SensitiveFlowHarness } from '../../onboarding/__tests__/sensitiveFlowHarness';
 
@@ -219,16 +220,23 @@ describe('AddAccountScreen Existing-wallet account choices', () => {
     }]);
     (source.props.onValueChange as (value: string) => void)('signer-a');
     const root = render();
+    const hidden = nodes(root).find(node => node.type === PassphrasePrompt)!;
+    expect(hidden.props.visible).toBe(false);
+    (nodes(root).find(node => node.props.label === 'Derive account')!.props.onPress as () => void)();
+    const shown = nodes(render()).find(node => node.type === PassphrasePrompt)!;
+    expect(shown.props).toMatchObject({ visible: true, title: 'Derive account', label: 'Current App Passphrase' });
+    (shown.props.onCancel as () => void)();
+    expect(nodes(render()).find(node => node.type === PassphrasePrompt)!.props.visible).toBe(false);
     const labels: string[] = [];
     const textContent: string[] = [];
     visit(root, element => {
-      if (element.props.label) labels.push(element.props.label);
+      if (element.type !== PassphrasePrompt && element.props.label) labels.push(element.props.label);
     });
     collectText(root, textContent);
 
     expect(labels).toContain('Account label');
     expect(labels).toContain('Account index');
-    expect(labels).toContain('Current App Passphrase');
+    expect(labels).not.toContain('Current App Passphrase');
     expect(labels).not.toContain('Recovery phrase');
     const selectedSource = nodes(root).find(node => node.type === SelectField)!;
     expect(selectedSource.props.value).toBe('signer-a');
@@ -238,16 +246,48 @@ describe('AddAccountScreen Existing-wallet account choices', () => {
     harness.unmount();
   });
 
-  it('asks for the current App Passphrase when a protected signer already exists', () => {
+  it('retires the authorization when the exact HD source protection changes', () => {
+    const repository = new InMemoryAccountSignerRepository();
+    const signer = protectedSigner();
+    repository.createAccountWithSigner({ account: sourceAccount(), signer, attachedAt: now });
+    const harness = new SensitiveFlowHarness();
+    const deps = dependencies(repository);
+    const derive = jest.fn();
+    deps.sdk.deriveMnemonicSigner = derive;
+    const render = () => harness.render(() => AddAccountScreen({
+      dependencies: deps,
+      onCreatedAccountReady: jest.fn(),
+      onAccountPersisted: jest.fn(),
+      onWatchOnlyComplete: jest.fn(),
+      onCancel: jest.fn(),
+    }));
+    (nodes(render()).find(n => n.props.title === 'Derive from recovery phrase')!.props.onPress as () => void)();
+    (nodes(render()).find(n => n.type === SelectField)!.props.onValueChange as (v: string) => void)(signer.id);
+    (nodes(render()).find(n => n.props.label === 'Derive account')!.props.onPress as () => void)();
+    const prompt = nodes(render()).find(n => n.type === PassphrasePrompt)!.props as React.ComponentProps<typeof PassphrasePrompt>;
+    expect(prompt.visible).toBe(true);
+    const consume = jest.fn(() => 'fixture-current-password');
+    prompt.inputRef.current = { clear: jest.fn(), consume };
+    repository.replaceProtection([signer], [{ id: signer.id, protectedSigner: {
+      signerPublicKey: signer.publicKey, envelopeJson: '{different-envelope}',
+    } }], now);
+    prompt.onConfirm();
+    expect(nodes(render()).find(n => n.type === PassphrasePrompt)!.props.visible).toBe(false);
+    expect(consume).not.toHaveBeenCalled();
+    expect(derive).not.toHaveBeenCalled();
+    harness.unmount();
+  });
+
+  it('does not lay out a current App Passphrase field when a protected signer already exists', () => {
     const repository = new InMemoryAccountSignerRepository();
     repository.createSigner(protectedSigner());
     const root = renderWithMode('create', repository);
     const labels: string[] = [];
     visit(root, element => {
-      if (element.props.label) labels.push(element.props.label);
+      if (element.type !== PassphrasePrompt && element.props.label) labels.push(element.props.label);
     });
 
-    expect(labels).toContain('Current App Passphrase');
+    expect(labels).not.toContain('Current App Passphrase');
     expect(labels).not.toContain('New App Passphrase');
     expect(labels).not.toContain('Confirm App Passphrase');
   });
@@ -256,7 +296,7 @@ describe('AddAccountScreen Existing-wallet account choices', () => {
     const root = renderWithMode('create');
     const labels: string[] = [];
     visit(root, element => {
-      if (element.props.label) labels.push(element.props.label);
+      if (element.type !== PassphrasePrompt && element.props.label) labels.push(element.props.label);
     });
 
     expect(labels).toContain('New App Passphrase');
@@ -268,7 +308,7 @@ describe('AddAccountScreen Existing-wallet account choices', () => {
     const root = renderWithMode('import-mnemonic');
     const labels: string[] = [];
     visit(root, element => {
-      if (element.props.label) labels.push(element.props.label);
+      if (element.type !== PassphrasePrompt && element.props.label) labels.push(element.props.label);
     });
 
     expect(labels).toContain('Recovery phrase');
@@ -279,17 +319,17 @@ describe('AddAccountScreen Existing-wallet account choices', () => {
     expect(labels).toContain('Confirm App Passphrase');
   });
 
-  it('shows Stellar secret import with current App Passphrase when protected signers exist', () => {
+  it('shows the Stellar secret without an inline wallet passphrase when signers exist', () => {
     const repository = new InMemoryAccountSignerRepository();
     repository.createSigner(protectedSigner());
     const root = renderWithMode('import-secret', repository);
     const labels: string[] = [];
     visit(root, element => {
-      if (element.props.label) labels.push(element.props.label);
+      if (element.type !== PassphrasePrompt && element.props.label) labels.push(element.props.label);
     });
 
     expect(labels).toContain('Stellar secret');
-    expect(labels).toContain('Current App Passphrase');
+    expect(labels).not.toContain('Current App Passphrase');
     expect(labels).not.toContain('Confirm App Passphrase');
   });
 });
@@ -309,7 +349,7 @@ it('requires short-password consent, resets it on edit, and prevents weak-passwo
   (choices.find(node => node.props.title === 'Create new wallet')!.props.onPress as () => void)();
   const draw = () => {
     const rendered = nodes(render());
-    for (const node of rendered.filter(value => value.props.inputRef)) {
+    for (const node of rendered.filter(value => value.type !== PassphrasePrompt && value.props.inputRef)) {
       const label = String(node.props.label);
       const field = fields.get(label) ?? sensitiveField(node.props as SensitiveTextInputProps,
         node.props.inputRef as React.Ref<SensitiveTextInputHandle>);

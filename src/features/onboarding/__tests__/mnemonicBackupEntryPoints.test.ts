@@ -1,4 +1,5 @@
 import React from 'react';
+import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { InMemoryAccountSignerRepository } from '../../../platform/persistence/memory/InMemoryAccountSignerRepository';
 import type { AccountRecord } from '../../../capabilities/account/types';
 import type { SignerRecord } from '../../../capabilities/signer/types';
@@ -141,6 +142,7 @@ function screenHarness(renderScreen: () => React.ReactElement) {
     root = h.render(renderScreen);
     const current = new Set<string>();
     for (const node of nodes(root)) {
+      if (node.type === PassphrasePrompt) continue;
       if (!node.props.inputRef && node.type !== SensitiveTextInput) continue;
       const label = String(node.props.label ?? node.props.accessibilityLabel);
       current.add(label);
@@ -161,9 +163,20 @@ function screenHarness(renderScreen: () => React.ReactElement) {
     return action.props.onPress as () => void | Promise<void>;
   };
   const press = (label: string) => callback(label)();
+  const authorization = () => {
+    const prompt = nodes(render()).find(node => node.type === PassphrasePrompt);
+    if (!prompt?.props.visible) throw new Error('missing-wallet-passphrase-prompt');
+    return prompt.props as React.ComponentProps<typeof PassphrasePrompt>;
+  };
+  const authorize = (credential: string) => {
+    const prompt = authorization();
+    prompt.inputRef.current = { clear: jest.fn(), consume: jest.fn(() => credential) };
+    prompt.onPresenceChange(true);
+    authorization().onConfirm();
+  };
   render();
   return {
-    h, render, press, callback, root: () => root,
+    h, render, press, callback, authorization, authorize, root: () => root,
     field: (label: string) => {
       const actualLabel = ({ 'accounts.add.import.secret': 'Stellar secret', 'accounts.add.import.mnemonic': 'Recovery phrase', 'accounts.add.confirmPassphrase': 'Confirm app passphrase', 'accounts.add.label': 'Account label' } as Record<string, string>)[label] ?? label;
       const found = fields.get(actualLabel);
@@ -314,10 +327,13 @@ it.each([
       onAccountPersisted: jest.fn(), onWatchOnlyComplete: jest.fn(), onCancel: jest.fn() }));
   const start = (h: ReturnType<typeof screenHarness>) => {
     h.press(kind === 'first-run' ? 'Create new wallet' : 'accounts.add.create.title'); h.render();
-    h.field(kind === 'first-run' ? 'App passphrase' : 'accounts.add.currentPassphrase').type(passphrase);
-    if (kind === 'first-run') h.field('Confirm app passphrase').type(passphrase);
+    if (kind === 'first-run') {
+      h.field('App passphrase').type(passphrase);
+      h.field('Confirm app passphrase').type(passphrase);
+    }
     h.render();
     h.press(kind === 'first-run' ? 'Continue' : 'accounts.add.create.action');
+    if (kind === 'existing-wallet') h.authorize(passphrase);
   };
   const first = mount(oldComplete);
   start(first); await settle();
@@ -371,18 +387,24 @@ it.each(['first-run', 'existing-wallet'] as const)('releases a retired %s Create
     : AddAccountScreen({ dependencies: f.dependencies, onCreatedAccountReady: complete,
       onAccountPersisted: jest.fn(), onWatchOnlyComplete: jest.fn(), onCancel: jest.fn() }));
   const fill = (h: ReturnType<typeof screenHarness>) => {
-    h.field(kind === 'first-run' ? 'App passphrase' : 'accounts.add.currentPassphrase').type(passphrase);
-    if (kind === 'first-run') h.field('Confirm app passphrase').type(passphrase);
+    if (kind === 'first-run') {
+      h.field('App passphrase').type(passphrase);
+      h.field('Confirm app passphrase').type(passphrase);
+    }
     h.render();
   };
   const submit = kind === 'first-run' ? 'Continue' : 'accounts.add.create.action';
   const choice = kind === 'first-run' ? 'Create new wallet' : 'accounts.add.create.title';
+  const send = (entry: ReturnType<typeof screenHarness>) => {
+    entry.press(submit);
+    if (kind === 'existing-wallet') entry.authorize(passphrase);
+  };
   const first = mount(oldComplete);
-  first.press(choice); first.render(); fill(first); first.press(submit); await settle();
+  first.press(choice); first.render(); fill(first); send(first); await settle();
   first.close();
   const retiredState = JSON.stringify(first.h.states);
   const next = mount(nextComplete);
-  next.press(choice); next.render(); fill(next); next.press(submit); await settle();
+  next.press(choice); next.render(); fill(next); send(next); await settle();
   expect(f.generate).toHaveBeenCalledTimes(1);
   f.generation.reject(new Error('native-generation-failed')); await settle(); next.render();
   expect(f.generate).toHaveBeenCalledTimes(1);
@@ -392,7 +414,7 @@ it.each(['first-run', 'existing-wallet'] as const)('releases a retired %s Create
   expect(nextComplete).not.toHaveBeenCalled();
 
   f.generate.mockResolvedValueOnce(f.generated);
-  fill(next); next.press(submit); await settle(); next.render();
+  fill(next); send(next); await settle(); next.render();
   expect(f.generate).toHaveBeenCalledTimes(2);
   expect(f.repository.listSigners().filter(value => value.backupState === 'pending')).toHaveLength(1);
   // Settlement observers preserve the successful current owner's one-time
@@ -575,6 +597,54 @@ it('consumes imported private keys and mnemonic/passphrase inputs before the fea
   expect(JSON.stringify(added.h.states)).not.toContain(mnemonic);
   expect(JSON.stringify(added.h.states)).not.toContain('mnemonic-only-password');
   added.close();
+});
+
+it('pins existing-wallet mnemonic import through its password prompt and retires a late recovery edit', async () => {
+  const f = fixture();
+  f.repository.createSigner({ ...signer, id: 'existing-signer', backupState: 'confirmed' });
+  const complete = jest.fn();
+  const h = mountProtectedEntry('existing-wallet', f.dependencies, complete);
+  h.press('accounts.add.importMnemonic.title'); h.render();
+  h.field('accounts.add.import.mnemonic').type(mnemonic);
+  const bip39 = ' separate  BIP39 phrase ';
+  h.field('accounts.add.import.mnemonicPassphrase').type(bip39);
+  h.render();
+  // Capture the underlying native text event while editable; the modal normally prevents edits.
+  const lateEdit = (h.field('accounts.add.import.mnemonicPassphrase').render().props as {
+    onChangeText(v: string): void;
+  }).onChangeText;
+  h.press('accounts.add.importMnemonic.action');
+  const oldPrompt = h.authorization();
+  expect(importExistingWalletAccount).not.toHaveBeenCalled();
+  const consume = jest.fn(() => passphrase);
+  oldPrompt.inputRef.current = { clear: jest.fn(), consume };
+  lateEdit('late edited phrase');
+  oldPrompt.onConfirm();
+  expect(consume).not.toHaveBeenCalled();
+  expect(importExistingWalletAccount).not.toHaveBeenCalled();
+  expect(nodes(h.render()).find(node => node.type === PassphrasePrompt)?.props.visible).toBe(false);
+
+  h.field('accounts.add.import.mnemonicPassphrase').type(bip39);
+  h.render();
+  h.press('accounts.add.importMnemonic.action');
+  h.authorization().onCancel();
+  expect(h.field('accounts.add.import.mnemonic').native.read()).toBe(mnemonic);
+  expect(importExistingWalletAccount).not.toHaveBeenCalled();
+  h.render();
+  h.press('accounts.add.importMnemonic.action');
+  jest.mocked(importExistingWalletAccount).mockImplementationOnce(async (_deps, input) => {
+    expect(input).toMatchObject({ kind: 'mnemonic', mnemonic, mnemonicPassphrase: bip39, appPassphrase: passphrase });
+    expect(h.field('accounts.add.import.mnemonic').native.read()).toBe('');
+    expect(h.field('accounts.add.import.mnemonicPassphrase').native.read()).toBe('');
+    return { account: { account, signer }, systemAuthRegistration: 'not-configured' };
+  });
+  h.authorize(passphrase);
+  await settle();
+  expect(importExistingWalletAccount).toHaveBeenCalledTimes(1);
+  expect(complete).toHaveBeenCalledWith(account.id);
+  expect(JSON.stringify(h.h.states)).not.toContain(passphrase);
+  expect(JSON.stringify(h.h.states)).not.toContain(bip39);
+  h.close();
 });
 
 it.each(['first-run', 'existing-wallet'] as const)('reconciles a retired %s import from public persistence without reviving its secrets or changing an old default', async kind => {
