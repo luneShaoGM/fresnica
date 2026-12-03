@@ -99,17 +99,20 @@ test('missing biometrics preserves secure passphrase fallback, consumed and clea
   expect(states.map(s => s.current)).not.toContain('private fixture phrase');
   expect(f.unlockWithBiometrics).not.toHaveBeenCalled();
 });
-test('rapid duplicate biometric presses invoke only one native attempt', async () => {
+test('biometrics stays automatic with only the wallet password action on the lock screen', async () => {
   const f = fixture();
   f.unlockWithBiometrics.mockImplementation(() => new Promise(() => {}));
   render(f);
   effects.forEach(effect => effect());
   await Promise.resolve();
   await Promise.resolve();
-  const button = nodes(render(f)).find(n => n.props.label === 'session.biometricUnlock')!;
-  expect(button.props.disabled).toBe(true);
-  button.props.onPress!();
-  button.props.onPress!();
+  effects.length = 0;
+  const all = nodes(render(f));
+  expect(all.filter(n => n.type === Button).map(n => n.props.label)).toEqual(['session.unlocking']);
+  expect(all.some(n => n.props.children === 'session.explanation')).toBe(false);
+  expect(all.find(n => n.type === TextInput)).toBeDefined();
+  effects.at(-1)?.();
+  await Promise.resolve();
   expect(f.unlockWithBiometrics).toHaveBeenCalledTimes(1);
 });
 
