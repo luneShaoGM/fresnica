@@ -2,6 +2,29 @@ import type { ExitRequest, Pool } from '../markets/types';
 import type { StellarAccountState, StellarLedgerParameters } from '../stellar/types';
 import { amount, nativeAvailable, receivingCapacity, stroops } from '../stellar/classicAmounts';
 
+export const poolWithdrawalPresets = [25, 50, 75, 100] as const;
+type PoolWithdrawalPercent = (typeof poolWithdrawalPresets)[number];
+
+export function poolWithdrawalPresetAmount(owned: string, percent: PoolWithdrawalPercent): string | undefined {
+  const shares = (stroops(owned) * BigInt(percent)) / 100n;
+  return shares > 0n ? amount(shares) : undefined;
+}
+
+export function poolPositionAmounts(pool: Pool, owned: string) {
+  const total = stroops(pool.totalShares);
+  const shares = stroops(owned);
+  if (total === 0n || shares === 0n || shares > total) throw new Error('pool_state_unavailable');
+  const percentStroops = (shares * 100n * 10_000_000n) / total;
+  return {
+    ownership: {
+      percent: amount(percentStroops || 1n),
+      belowPrecision: percentStroops === 0n,
+    },
+    underlyingA: amount((shares * stroops(pool.reserveA)) / total),
+    underlyingB: amount((shares * stroops(pool.reserveB)) / total),
+  };
+}
+
 export function exitAmounts(pool: Pool, owned: string, request: ExitRequest) {
   if (!Number.isInteger(request.slippageBps) || request.slippageBps < 0 || request.slippageBps > 1000)
     throw new Error('slippage_out_of_range');

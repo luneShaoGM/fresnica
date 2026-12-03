@@ -89,7 +89,16 @@ const list = {
     { asset: usd, balance: '1000' },
   ],
   offers: [],
-  positions: [{ id: poolId, shares: '5', pool, underlyingA: '10', underlyingB: '20' }],
+  positions: [
+    {
+      id: poolId,
+      shares: '5',
+      pool,
+      ownership: { percent: '10.0000000', belowPrecision: false },
+      underlyingA: '10',
+      underlyingB: '20',
+    },
+  ],
 };
 const existingOffer: Offer = {
   id: '42',
@@ -237,6 +246,69 @@ describe('S12 product lifetime and native input boundary', () => {
       expect.any(Function),
     );
   });
+  it('shows pool totals separately from the account share and its assets', async () => {
+    const tree = await openPosition();
+    const text = tree.map(node => node.props.children);
+    expect(text).toEqual(
+      expect.arrayContaining([
+        'market.shareOfPool',
+        '10.0000000%',
+        'market.ownedUnderlyingA',
+        '10 XLM',
+        'market.ownedUnderlyingB',
+        '20 usd',
+        'market.poolReserveA',
+        '100 XLM',
+        'market.poolReserveB',
+        '200 usd',
+      ]),
+    );
+  });
+
+  it('fills an exact preset without arming trustline cleanup and reviews the chosen shares', async () => {
+    const detail = await openPosition();
+    const cleanup = detail.find(node => node.props.accessibilityLabel === 'market.closeLine')!;
+    (cleanup.props.onValueChange as (value: boolean) => void)(true);
+    press(button(render(), '25%'));
+    const partial = render();
+    expect(
+      partial.find(node => node.type === TextInput && node.props.accessibilityLabel === 'market.shares')?.props.value,
+    ).toBe('1.2500000');
+    expect(
+      partial.find(node => node.props.accessibilityLabel === 'market.closeLine')?.props,
+    ).toMatchObject({ disabled: true, value: false });
+    press(button(partial, 'market.exit'));
+    await settle();
+    expect(prepare).toHaveBeenCalledWith(
+      account.id,
+      {
+        kind: 'exit',
+        poolId,
+        mode: 'exact_shares',
+        shares: '1.2500000',
+        slippageBps: 50,
+        close: false,
+      },
+      expect.any(Function),
+    );
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('uses the existing live all-shares mode for the 100 percent preset after a partial entry', async () => {
+    const detail = await openPosition();
+    press(button(detail, '75%'));
+    const partial = render();
+    press(button(partial, '100%'));
+    press(button(render(), 'market.exit'));
+    await settle();
+    expect(prepare).toHaveBeenCalledWith(
+      account.id,
+      expect.objectContaining({ poolId, mode: 'all', close: false }),
+      expect.any(Function),
+    );
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it('keeps read-only withdrawal disabled', async () => {
     await openPosition();
     const tree = render(false);

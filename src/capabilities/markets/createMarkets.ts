@@ -2,7 +2,7 @@ import type { BalanceLine } from '../balance/types';
 import type { AccountRecord } from '../account/types';
 import type { StellarAccountState } from '../stellar/types';
 import { amount, assetKey, stroops } from '../stellar/classicAmounts';
-import { preflightExit } from '../liquidity-pool/exitPolicy';
+import { poolPositionAmounts, preflightExit } from '../liquidity-pool/exitPolicy';
 import { offerLiabilities, offerOperation, preflightOffer } from '../sdex/offerPolicy';
 import { createTransactionIntentIdentity } from '../transaction/pendingSubmission';
 import { submitReviewedTransaction } from '../transaction/submitReviewedTransaction';
@@ -13,6 +13,7 @@ import type {
   MarketRequest,
   MarketReview,
   Offer,
+  Pool,
 } from './types';
 
 export function operationIdentity(op: EncodedMarketOperation): string {
@@ -58,6 +59,12 @@ function freeze<T>(value: T): T {
   }
   return value;
 }
+type PoolPosition = Readonly<{ id: string; shares: string }> &
+  (
+    | Readonly<{ pool: Pool } & ReturnType<typeof poolPositionAmounts>>
+    | { readonly pool?: never; readonly ownership?: never; readonly underlyingA?: never; readonly underlyingB?: never }
+  );
+
 export type Markets = ReturnType<typeof createMarkets>;
 export function createMarkets(dependencies: MarketDependencies) {
   const { gateway, network } = dependencies;
@@ -245,19 +252,16 @@ export function createMarkets(dependencies: MarketDependencies) {
       const positions = await Promise.all(
         loaded.balances
           .filter(line => kind === 'pools' && line.kind === 'liquidity-pool-share' && stroops(line.balance) > 0n)
-          .map(async line => {
+          .map(async (line): Promise<PoolPosition> => {
             if (line.kind !== 'liquidity-pool-share') throw new Error('invalid_request');
             try {
               const pool = await gateway.loadPool(line.liquidityPoolId);
-              const total = stroops(pool.totalShares),
-                shares = stroops(line.balance);
-              if (total === 0n || shares > total) throw new Error('pool_state_unavailable');
+              if (pool.id !== line.liquidityPoolId) throw new Error('pool_identity_mismatch');
               return {
                 id: line.liquidityPoolId,
                 shares: line.balance,
                 pool,
-                underlyingA: amount((shares * stroops(pool.reserveA)) / total),
-                underlyingB: amount((shares * stroops(pool.reserveB)) / total),
+                ...poolPositionAmounts(pool, line.balance),
               };
             } catch {
               return { id: line.liquidityPoolId, shares: line.balance };

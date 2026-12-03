@@ -111,6 +111,7 @@ describe('S12 actual XDR prepare, shared authorization and durable recovery', ()
     f.repository.detachSigner(account.id, 'signer');
     expect((await f.product.list(account.id, 'pools')).positions[0]).toMatchObject({
       shares: '5',
+      ownership: { percent: '10.0000000', belowPrecision: false },
       underlyingA: '10.0000000',
       underlyingB: '20.0000000',
     });
