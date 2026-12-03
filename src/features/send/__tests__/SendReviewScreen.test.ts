@@ -1,4 +1,5 @@
 import React from 'react';
+import { ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { PassphrasePrompt } from '../../../ui/components/PassphrasePrompt/PassphrasePrompt';
 let mockAuthorizing = false;
 jest.mock('react', () => ({
@@ -17,6 +18,9 @@ beforeEach(() => {
 import type { PaymentReview } from '../../../capabilities/payment/buildPaymentReview';
 import { NativeButton } from '@ui/components/NativeButton';
 import { SendReviewScreen } from '../SendReviewScreen';
+import { ReviewDetails } from '@ui/components/ReviewDetails/ReviewDetails';
+import { defaultTheme } from '@ui/theme';
+import { ReviewAssetSummary } from '../../assets/ReviewAssetSummary';
 
 jest.mock('../../../ui/theme', () => {
   const actual = jest.requireActual('../../../ui/theme') as typeof import('../../../ui/theme');
@@ -51,6 +55,8 @@ type NodeProps = Readonly<{
   disabled?: boolean;
   label?: string;
   loading?: boolean;
+  style?: StyleProp<ViewStyle>;
+  contentContainerStyle?: StyleProp<ViewStyle>;
   mono?: boolean;
   value?: string;
 }>;
@@ -135,4 +141,63 @@ describe('SendReviewScreen authorization stages', () => {
     expect(slider?.props.label).toBe('localized:continue');
     expect(slider?.props.disabled).toBe(false);
   });
+});
+
+describe('SendReviewScreen gutters', () => {
+  it.each(['payment', 'create-account'] as const)(
+    'insets the %s content and Continue with one shared gutter',
+    operation => {
+      const sourceCard = React.createElement(View, { accessibilityLabel: 'fixture:source-card' });
+      const recipientCard = React.createElement(View, { accessibilityLabel: 'fixture:recipient-card' });
+      const root = renderReview({
+        review: { ...review, operation, memo: operation === 'payment' ? undefined : review.memo },
+        sourceCard,
+        recipientCard,
+      });
+      const gutter = defaultTheme.spacing.lg;
+      let scroller: React.ReactElement<NodeProps> | undefined;
+      let footer: React.ReactElement<NodeProps> | undefined;
+      visit(root, element => {
+        if (element.type === ScrollView) scroller = element;
+        if (
+          element.type === View &&
+          React.isValidElement(element.props.children) &&
+          element.props.children.type === NativeButton
+        )
+          footer = element;
+      });
+      expect(StyleSheet.flatten(scroller?.props.contentContainerStyle)?.paddingHorizontal).toBe(gutter);
+      expect(StyleSheet.flatten(footer?.props.style)?.paddingHorizontal).toBe(gutter);
+
+      const body = React.Children.toArray(scroller?.props.children);
+      expect(body).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ props: sourceCard.props }),
+          expect.objectContaining({ props: recipientCard.props }),
+        ]),
+      );
+      let hero: React.ReactElement<NodeProps> | undefined;
+      let rowGroup: React.ReactElement<NodeProps> | undefined;
+      let details: React.ReactElement<NodeProps> | undefined;
+      visit(scroller, element => {
+        const children = React.Children.toArray(element.props.children);
+        if (
+          element.type === View &&
+          children.some(child => React.isValidElement(child) && child.type === ReviewAssetSummary)
+        )
+          hero = element;
+        if (
+          element.type === View &&
+          children.some(child => React.isValidElement<NodeProps>(child) && child.props.label === 'review.network')
+        )
+          rowGroup = element;
+        if (element.type === ReviewDetails) details = element;
+      });
+      expect(hero).toBeDefined();
+      expect(StyleSheet.flatten(hero?.props.style)?.paddingHorizontal).toBeUndefined();
+      expect(StyleSheet.flatten(rowGroup?.props.style)?.borderTopWidth).toBe(StyleSheet.hairlineWidth);
+      expect(StyleSheet.flatten(rowGroup?.props.style)?.paddingHorizontal).toBeUndefined();
+      expect(Boolean(details)).toBe(operation === 'payment');
+    },
+  );
 });
