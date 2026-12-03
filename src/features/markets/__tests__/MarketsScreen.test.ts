@@ -1,10 +1,10 @@
 import React from 'react';
-import { AppState, TextInput, type AppStateStatus } from 'react-native';
+import { AppState, Text, TextInput, type AppStateStatus } from 'react-native';
 import { NativeButton } from '@ui/components/NativeButton';
 import { PassphraseInput } from '@ui/components/PassphraseInput';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import type { Markets } from '@capabilities/markets/createMarkets';
-import type { MarketReview } from '@capabilities/markets/types';
+import type { MarketReview, Offer } from '@capabilities/markets/types';
 import { account, pool, poolId, native, usd } from '@platform/stellar/__tests__/marketFixtures';
 import { MarketsScreen } from '../MarketsScreen';
 
@@ -90,6 +90,14 @@ const list = {
   offers: [],
   positions: [{ id: poolId, shares: '5', pool, underlyingA: '10', underlyingB: '20' }],
 };
+const existingOffer: Offer = {
+  id: '42',
+  seller: account.address,
+  selling: native,
+  buying: usd,
+  amount: '9',
+  price: { n: 1, d: 3 },
+};
 let product: Markets;
 let prepare: jest.Mock, submit: jest.Mock, clear: jest.Mock;
 let background: ((state: AppStateStatus) => void) | undefined;
@@ -140,6 +148,27 @@ async function openPosition() {
   press(row);
   return render();
 }
+async function openExistingOrder() {
+  mockKind = 'orders';
+  jest.mocked(product.list).mockResolvedValueOnce({ ...list, offers: [existingOffer] });
+  render();
+  mockEffects.forEach(effect => effect());
+  await settle();
+  const row = render().find(node => node.key === existingOffer.id && node.props.accessibilityRole === 'button');
+  if (!row) throw new Error('missing-existing-order');
+  press(row);
+  return render();
+}
+function orderInput(tree: Node[], label: string) {
+  const input = tree.find(node => node.type === TextInput && node.props.accessibilityLabel === label);
+  if (!input) throw new Error('missing-order-input: ' + label);
+  return input;
+}
+function showsText(tree: Node[], pattern: RegExp) {
+  return tree.some(
+    node => node.type === Text && typeof node.props.children === 'string' && pattern.test(node.props.children),
+  );
+}
 function prompt(tree: Node[]) {
   const node = tree.find(node => node.type === PassphrasePrompt);
   if (!node) throw new Error('missing-review-prompt');
@@ -178,6 +207,7 @@ beforeEach(() => {
   product = {
     networkId: account.networkId,
     list: jest.fn(async () => list),
+    readOwnedOffer: jest.fn(),
     prepare,
     submit,
     outcome: () => 'uncertain',
@@ -232,8 +262,10 @@ describe('S12 product lifetime and native input boundary', () => {
     await settle();
     press(button(render(), 'market.create'));
     const detail = render();
-    const amount = detail.find(node => node.type === TextInput && node.props.accessibilityLabel === 'market.amount')!;
-    const price = detail.find(node => node.type === TextInput && node.props.accessibilityLabel === 'market.price')!;
+    const amount = orderInput(detail, 'market.amount');
+    const price = orderInput(detail, 'market.price');
+    expect(amount.props.value).toBe('');
+    expect(price.props.value).toBe('');
     (amount.props.onChangeText as (value: string) => void)('3');
     (price.props.onChangeText as (value: string) => void)('2');
     const createButtons = render().filter(node => node.type === NativeButton && node.props.label === 'market.create');
@@ -308,6 +340,129 @@ describe('S12 product lifetime and native input boundary', () => {
       ).toBe(false);
     },
   );
+});
+
+describe('existing SDEX order edit', () => {
+  it('prefills the remaining selling amount and limit price, and opens review without signing', async () => {
+    const detail = await openExistingOrder();
+    expect(orderInput(detail, 'market.amount').props.value).toMatch(/^9(?:\.0+)?$/);
+    expect(orderInput(detail, 'market.price').props.value).toBe('1/3');
+    expect(showsText(detail, /^market\.estimatedCounterTotal$/)).toBe(true);
+    expect(showsText(detail, /^3(?:\.0+)? usd$/i)).toBe(true);
+    expect(prepare).not.toHaveBeenCalled();
+    prepare.mockResolvedValueOnce({
+      ...review,
+      kind: 'offer',
+      operation: {
+        type: 'sell',
+        selling: native,
+        buying: usd,
+        amount: '9',
+        price: { n: 1, d: 3 },
+        offerId: existingOffer.id,
+      },
+    } satisfies MarketReview);
+
+    press(button(detail, 'market.update'));
+    await settle();
+    expect(prepare).toHaveBeenCalledWith(
+      account.id,
+      expect.objectContaining({
+        kind: 'offer',
+        action: 'update',
+        base: native,
+        counter: usd,
+        side: 'sell',
+        amount: '9',
+        price: '1/3',
+        offerId: existingOffer.id,
+        expectedOffer: existingOffer,
+      }),
+      expect.any(Function),
+    );
+    const reviewTree = render();
+    expect(button(reviewTree, 'passphrase.review.continue')).toBeDefined();
+    expect(prompt(reviewTree).visible).toBe(false);
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('passes an explicit replacement limit price to review', async () => {
+    const detail = await openExistingOrder();
+    (orderInput(detail, 'market.price').props.onChangeText as (value: string) => void)('0.625');
+    const updated = render();
+    expect(showsText(updated, /^5\.6250* usd$/i)).toBe(true);
+    press(button(updated, 'market.update'));
+    await settle();
+    expect(prepare).toHaveBeenCalledWith(
+      account.id,
+      expect.objectContaining({
+        action: 'update',
+        offerId: existingOffer.id,
+        price: '0.625',
+        expectedOffer: existingOffer,
+      }),
+      expect.any(Function),
+    );
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('keeps a stale draft until the user explicitly reloads the remaining order', async () => {
+    const detail = await openExistingOrder();
+    (orderInput(detail, 'market.amount').props.onChangeText as (value: string) => void)('12');
+    prepare.mockRejectedValueOnce(new Error('offer_state_changed'));
+    press(button(render(), 'market.update'));
+    await settle();
+
+    const stale = render();
+    expect(orderInput(stale, 'market.amount').props.value).toBe('12');
+    expect(orderInput(stale, 'market.price').props.value).toBe('1/3');
+    expect(button(stale, 'market.update').props.disabled).toBe(true);
+    expect(showsText(stale, /^market\.editStale$/)).toBe(true);
+    expect(product.readOwnedOffer).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+
+    const fresh = { ...existingOffer, amount: '6', price: { n: 1, d: 2 } };
+    jest.mocked(product.readOwnedOffer).mockResolvedValueOnce(fresh);
+    press(button(stale, 'market.reloadOffer'));
+    await settle();
+    expect(product.readOwnedOffer).toHaveBeenCalledWith(account.id, existingOffer.id);
+    const reloaded = render();
+    expect(orderInput(reloaded, 'market.amount').props.value).toMatch(/^6(?:\.0+)?$/);
+    expect(orderInput(reloaded, 'market.price').props.value).toBe('0.5');
+    expect(button(reloaded, 'market.update').props.disabled).not.toBe(true);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    press(button(reloaded, 'market.update'));
+    await settle();
+    expect(prepare).toHaveBeenLastCalledWith(
+      account.id,
+      expect.objectContaining({ action: 'update', expectedOffer: fresh, amount: '6', price: '0.5' }),
+      expect.any(Function),
+    );
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('keeps cancellation explicit and independent of the prefilled draft', async () => {
+    const detail = await openExistingOrder();
+    (orderInput(detail, 'market.amount').props.onChangeText as (value: string) => void)('12');
+    (orderInput(detail, 'market.price').props.onChangeText as (value: string) => void)('0.625');
+    press(button(render(), 'market.cancelOffer'));
+    await settle();
+    expect(prepare).toHaveBeenCalledWith(
+      account.id,
+      {
+        kind: 'offer',
+        action: 'cancel',
+        base: native,
+        counter: usd,
+        side: 'sell',
+        amount: '0',
+        price: '1',
+        offerId: existingOffer.id,
+      },
+      expect.any(Function),
+    );
+    expect(submit).not.toHaveBeenCalled();
+  });
 });
 
 it('hides pool holdings and issuer in Home discreet mode but leaves intentional pool details unchanged', async () => {
