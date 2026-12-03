@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { StateView } from '@fresnica/ui-native';
 
 import { NativeButton } from '@ui/components/NativeButton';
+import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { NativeStateView } from '@ui/components/NativeStateView';
 
 import type { AccountRecord } from '../../../capabilities/account/types';
@@ -252,6 +253,33 @@ describe('Home native balance-state presentation', () => {
     mockedUseEffect.mockReset();
   });
 
+  it('only shows the shared list placeholder without balance data', () => {
+    const { root } = renderHome({ kind: 'loading' });
+    expect(findElement(root, node => node.type === ListLoadingPlaceholder)?.props.title).toBe('home.loadingAssets');
+  });
+
+  it('moves the accessible refresh out of the brand bar, keeping the same pull path', async () => {
+    const { root, onManualRefresh } = renderHome({ kind: 'error', message: 'offline' });
+    const brandBar = findElement(root, node =>
+      React.Children.toArray(node.props.children).some(child => React.isValidElement(child) && child.type === NetworkStatus),
+    );
+    expect(brandBar).toBeDefined();
+    expect(findElement(brandBar, node => node.type === RefreshAction)).toBeUndefined();
+    const action = findElement(root, node => node.type === RefreshAction);
+    expect(action?.props).toMatchObject({ label: 'preferences.refresh', subtle: true, disabled: false });
+    const pull = findElement(root, node => node.type === ScrollView && !!node.props.refreshControl);
+    action?.props.onPress?.();
+    pull?.props.refreshControl?.props.onRefresh();
+    for (let index = 0; index < 10; index++) await Promise.resolve();
+    expect(onManualRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not render unsupported aggregate refresh controls for Home contract assets', () => {
+    const { root } = renderHome({ kind: 'loading' }, account, { assetCategory: 'contracts' });
+    expect(findElement(root, node => node.type === RefreshAction)).toBeUndefined();
+    expect(findElement(root, node => node.type === ScrollView && !!node.props.refreshControl)).toBeUndefined();
+  });
+
   it('shows a localized failure and refreshes the same account and dependencies', async () => {
     mockedLoadBalanceSnapshot.mockResolvedValue({
       status: 'active',
@@ -483,6 +511,7 @@ describe('Home native balance-state presentation', () => {
       expect(findElement(region, node => node.type === BalanceFreshnessNotice)).toBeUndefined();
     }
     expect(findElement(tokenRegions[0], node => node.type === AppBrandMark)).toBeDefined();
+    expect(findElement(tokens, node => node.type === ListLoadingPlaceholder)).toBeUndefined();
     expect(findElement(tokenRegions[1], node => node.type === PinnedNativeAssetRow)).toBeDefined();
     expect(findElement(tokenRegions[2], node => node.type === AssetList)?.props.hiddenLiquidityPoolShareCount).toBe(2);
     findElement(

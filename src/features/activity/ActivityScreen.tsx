@@ -19,6 +19,7 @@ import { ActivityAccountAvatar, ActivitySymbol } from './ActivityAvatar';
 import { TokenAssetIcon } from '../assets/TokenAssetIcon';
 import { NativeButton } from '@ui/components/NativeButton';
 import { NativeField } from '@ui/components/NativeField';
+import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { RefreshAction } from '@ui/components/RefreshAction';
 
 import type { AccountRecord } from '@capabilities/account/types';
@@ -747,12 +748,9 @@ export function ActivityContent({
   switch (state.kind) {
     case 'loading':
       return (
-        <StatePanel
-          loading
-          message={t('activity.state.loadingMessage')}
-          styles={styles}
+        <ListLoadingPlaceholder
           title={t('activity.state.loadingTitle')}
-          indicatorColor={indicatorColor}
+          message={t('activity.state.loadingMessage')}
         />
       );
     case 'inactive':
@@ -761,7 +759,6 @@ export function ActivityContent({
           message={t('activity.state.inactiveMessage')}
           styles={styles}
           title={t('activity.state.inactiveTitle')}
-          indicatorColor={indicatorColor}
         />
       );
     case 'unsupported-account':
@@ -770,7 +767,6 @@ export function ActivityContent({
           message={t('activity.state.unsupportedMessage')}
           styles={styles}
           title={t('activity.state.unsupportedTitle')}
-          indicatorColor={indicatorColor}
         />
       );
     case 'offline-empty':
@@ -779,7 +775,6 @@ export function ActivityContent({
           message={t('activity.state.offlineEmptyMessage')}
           styles={styles}
           title={t('activity.state.offlineEmptyTitle')}
-          indicatorColor={indicatorColor}
         />
       );
     case 'ready': {
@@ -828,7 +823,6 @@ export function ActivityContent({
               message={t('activity.state.emptyMessage')}
               styles={styles}
               title={t('activity.state.emptyTitle')}
-              indicatorColor={indicatorColor}
             />
           </>
         );
@@ -842,7 +836,6 @@ export function ActivityContent({
               message={t('activity.state.noMatchMessage')}
               styles={styles}
               title={t('activity.state.noMatchTitle')}
-              indicatorColor={indicatorColor}
             />
             {listChrome !== 'header' && state.loadMoreFailed ? (
               <Text style={styles.loadMoreError}>{t('activity.loadMoreError')}</Text>
@@ -1042,27 +1035,19 @@ export function StatePanel({
   message,
   action,
   onAction,
-  loading = false,
-  indicatorColor,
   styles,
 }: Readonly<{
   title: string;
   message: string;
   action?: string;
   onAction?: () => void;
-  loading?: boolean;
-  indicatorColor: string;
   styles: Styles;
 }>) {
   return (
     <View style={styles.statePanel}>
-      {loading ? (
-        <ActivityIndicator color={indicatorColor} />
-      ) : (
-        <View style={styles.emptyIcon}>
-          <Text style={styles.emptyGlyph}>◎</Text>
-        </View>
-      )}
+      <View style={styles.emptyIcon}>
+        <Text style={styles.emptyGlyph}>◎</Text>
+      </View>
       <Text style={styles.stateTitle}>{title}</Text>
       <Text style={styles.stateMessage}>{message}</Text>
       {action && onAction ? <NativeButton label={action} onPress={onAction} size="sm" variant="secondary" /> : null}

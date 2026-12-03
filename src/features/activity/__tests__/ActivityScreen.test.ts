@@ -4,6 +4,7 @@ import { AccountIdentityCard, Screen } from '@ui/components';
 import { ActivityFiltersSheet, type ActivityDisplayFilters } from '../ActivityFiltersSheet';
 import { TokenAssetIcon } from '../../assets/TokenAssetIcon';
 
+import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { NativeButton } from '@ui/components/NativeButton';
 import { NativeField } from '@ui/components/NativeField';
 
@@ -300,7 +301,6 @@ describe('ActivityScreen filter/search closure', () => {
       message: 'Activity could not be loaded.',
       action: 'Try again',
       onAction,
-      indicatorColor: defaultTheme.colors.actionPrimaryPressed,
       styles: createStyles(defaultTheme),
     });
     const retry = findElement(panel, element => element.type === NativeButton);
@@ -308,6 +308,29 @@ describe('ActivityScreen filter/search closure', () => {
     expect(retry?.props).toMatchObject({ label: 'Try again', size: 'sm', variant: 'secondary' });
     retry?.props.onPress?.();
     expect(onAction).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses a shared list placeholder for cold history reads, but not for list footer chrome', () => {
+    const localization = createLocalization('en');
+    const common = {
+      state: { kind: 'loading' as const },
+      entries: [],
+      onLoadMore: jest.fn(),
+      onOpenOperation: jest.fn(),
+      t: localization.t,
+      formatNumber: localization.formatNumber,
+      dateFormatter: new Intl.DateTimeFormat('en-US'),
+      timeFormatter: new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit' }),
+      indicatorColor: defaultTheme.colors.actionPrimaryPressed,
+      styles: createStyles(defaultTheme),
+    };
+    expect(ActivityContent(common)).toEqual(
+      React.createElement(ListLoadingPlaceholder, {
+        title: localization.t('activity.state.loadingTitle'),
+        message: localization.t('activity.state.loadingMessage'),
+      }),
+    );
+    expect(ActivityContent({ ...common, listChrome: 'footer' })).toBeNull();
   });
 
   it('identifies an uncached history read failure without claiming the device is offline', () => {

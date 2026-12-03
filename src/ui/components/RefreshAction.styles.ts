@@ -11,6 +11,8 @@ export function createStyles(theme: AppTheme) {
       justifyContent: 'center',
       backgroundColor: theme.colors.surfaceMuted,
     },
+    subtleButton: { backgroundColor: 'transparent' },
+    subtleGlyph: { fontSize: 18, color: theme.colors.textSecondary },
     glyph: { fontSize: 22, color: theme.colors.textPrimary },
   });
 }

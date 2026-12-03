@@ -2,6 +2,7 @@ import React from 'react';
 import { RefreshControl, ScrollView } from 'react-native';
 import { NativeButton } from '@ui/components/NativeButton';
 import { Button } from '@ui/components';
+import { RefreshAction } from '@ui/components/RefreshAction';
 import { HomeScreen } from '../HomeScreen';
 import { InactiveAccountPanel } from '../components/InactiveAccountPanel';
 import { BalanceFreshnessNotice } from '../components/BalanceFreshnessNotice';
@@ -323,6 +324,8 @@ type ElementProps = {
   disabled?: boolean;
   enabled?: boolean;
   refreshing?: boolean;
+  busy?: boolean;
+  onRefresh?: () => void;
   onPress?: () => void | Promise<void>;
 };
 function elements(node: React.ReactNode): React.ReactElement<ElementProps>[] {
@@ -364,6 +367,8 @@ function homeFrame(current: ReturnType<typeof setup>, revision = 0) {
     ),
     sendEnabled: elements(root).find(node => node.props.label === 'nav.send')?.props.enabled,
     refreshing: controls.find(node => node.type === RefreshControl)?.props.refreshing,
+    onPullRefresh: controls.find(node => node.type === RefreshControl)?.props.onRefresh,
+    refreshAction: elements(root).find(node => node.type === RefreshAction)?.props,
   };
 }
 
@@ -739,4 +744,26 @@ it('places Home cached failure feedback outside both scroll regions and clears i
   current.effects();
   await settle();
   expect(homeFrame(current, 2).notice).toBeUndefined();
+});
+
+it.each(['button', 'pull'] as const)('only shows the feedback at the deliberate Home %s refresh', async source => {
+  const current = setup();
+  current.gateway.loadAccountBalances.mockResolvedValue({ status: 'inactive', address: 'GA' });
+  homeFrame(current);
+  current.effects();
+  await settle();
+  const ready = homeFrame(current);
+  const response = deferred<StellarAccountBalanceResult>();
+  current.gateway.loadAccountBalances.mockReturnValueOnce(response.promise);
+  if (source === 'button') ready.refreshAction?.onPress?.();
+  else ready.onPullRefresh?.();
+  await settle();
+  const pending = homeFrame(current);
+  expect(pending.refreshAction?.busy).toBe(source === 'button');
+  expect(pending.refreshing).toBe(source === 'pull');
+  response.resolve({ status: 'inactive', address: 'GA' });
+  await settle();
+  const done = homeFrame(current);
+  expect(done.refreshAction?.busy).toBe(false);
+  expect(done.refreshing).toBe(false);
 });
