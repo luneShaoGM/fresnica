@@ -42,17 +42,27 @@ afterEach(() => {
 
 it('copies only the full selected address after a tap and reports success', async () => {
   const copyPublicText = jest.fn(async () => undefined);
-  const root = CopyAddressButton({ address: 'MFULL-MUXED-ADDRESS', copyPublicText });
+  const full = 'M' + 'A'.repeat(68);
+  const root = CopyAddressButton({ address: full, copyPublicText });
   expect(copyPublicText).not.toHaveBeenCalled();
   const [addressText, button] = root.props.children[0].props.children;
   expect(addressText.type).toBe(Text);
-  expect(addressText.props.children).toBe('MFULL-MUXED-ADDRESS');
+  expect(addressText.props.children).toBe('MAAA...AAAA');
+  expect(addressText.props.accessibilityLabel).toBe(full);
   expect(button.type).toBe(Pressable);
   expect(button.props.accessibilityLabel).toBe('accounts.copy.action');
   await root.props.children[0].props.children[1].props.onPress();
   expect(copyPublicText).toHaveBeenCalledTimes(1);
-  expect(copyPublicText).toHaveBeenCalledWith('MFULL-MUXED-ADDRESS');
+  expect(copyPublicText).toHaveBeenCalledWith(full);
   expect(setStatus.mock.calls).toEqual([['copying'], ['copied']]);
+});
+
+it('shows the full address in a detail or collision row', () => {
+  const address = 'G' + 'B'.repeat(55);
+  const tree = CopyAddressButton({ address, copyPublicText: jest.fn(), numberOfLines: 0 });
+  const text = tree.props.children[0].props.children[0];
+  expect(text.props.children).toBe(address);
+  expect(text.props.selectable).toBe(true);
 });
 
 it('handles a failed write without exposing the error and allows retry', async () => {
@@ -85,7 +95,7 @@ it.each(['copied', 'error'])('renders accessible %s feedback', status => {
   expect(feedback.props.children).toBe(status === 'copied' ? 'accounts.copy.success' : 'accounts.copy.error');
 });
 
-it('uses the address shortening rule for a hash but copies the complete original value', async () => {
+it('keeps the existing hash display but copies the complete original value', async () => {
   const hash = 'abcdef0123456789'.repeat(4);
   const copyPublicText = jest.fn(async () => undefined);
   const root = CopyAddressButton({ address: hash, copyPublicText, kind: 'transaction-hash' });

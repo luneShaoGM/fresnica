@@ -13,7 +13,7 @@ import {
 import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { NativeButton } from '@ui/components/NativeButton';
-import { compactReviewValue, ReviewDetails, ReviewPublicValue } from '@ui/components/ReviewDetails/ReviewDetails';
+import { findReviewValueCollisions, hasReviewValueCollision, ReviewDetails, ReviewPublicValue } from '@ui/components/ReviewDetails/ReviewDetails';
 import { useLocalization } from '../../../../locale';
 import { createConnectSheetStyles } from './connectStyles';
 
@@ -76,25 +76,40 @@ function BlendAuthorizationDetails({
   );
 }
 
-function collidingTransactionAddresses(intent: DappTransactionIntent | undefined): ReadonlySet<string> {
-  const firstBySummary = new Map<string, string>();
-  const collisions = new Set<string>();
-  if (!intent) return collisions;
-  const addresses = [intent.source];
+function transactionValueCollisions(intent: DappTransactionIntent | undefined): ReadonlySet<string> {
+  if (!intent) return new Set();
+  const values: (string | undefined)[] = [intent.source, intent.hash];
+  const addAsset = (asset: DappPathAsset) => { values.push(asset.issuer); };
   for (const operation of intent.operations) {
-    if ('destination' in operation) addresses.push(operation.destination);
-  }
-  for (const address of addresses) {
-    const summary = compactReviewValue(address);
-    const previous = firstBySummary.get(summary);
-    if (previous === undefined) {
-      firstBySummary.set(summary, address);
-    } else if (previous !== address) {
-      collisions.add(previous);
-      collisions.add(address);
+    if ('source' in operation) values.push(operation.source);
+    if ('destination' in operation) values.push(operation.destination);
+    if ('assetIssuer' in operation) values.push(operation.assetIssuer);
+    if ('contract' in operation) {
+      values.push(operation.contract, operation.blendAuthorization?.account, operation.blendAuthorization?.assetContract);
+    }
+    if (isDappOfferIntent(operation)) {
+      addAsset(operation.selling);
+      addAsset(operation.buying);
+    }
+    if ('sendAsset' in operation) {
+      addAsset(operation.sendAsset);
+      addAsset(operation.destinationAsset);
+      operation.path.forEach(addAsset);
+    }
+    if ('poolId' in operation) {
+      values.push(operation.poolId);
+      operation.assets?.forEach(addAsset);
+    }
+    if (operation.type === 'claim-balance') {
+      values.push(operation.balanceId);
+      if (operation.credit) addAsset(operation.credit.asset);
+    }
+    if (operation.type === 'create-claimable-balance') {
+      values.push(...operation.claimants);
+      addAsset(operation.asset);
     }
   }
-  return collisions;
+  return findReviewValueCollisions(values);
 }
 
 export function DappSignSheet(props: Props) {
@@ -131,7 +146,14 @@ export function DappSignSheet(props: Props) {
       (operation.type === 'claim-balance' && !operation.credit) ||
       (operation.type === 'create-claimable-balance' && !operation.reserveXlm),
   );
-  const fullAddresses = collidingTransactionAddresses(intent);
+  const fullValues = authorizationIntent
+    ? findReviewValueCollisions([
+        authorizationIntent.signerAddress,
+        authorizationIntent.contract,
+        authorizationIntent.destination,
+        authorizationIntent.preimageHash,
+      ])
+    : transactionValueCollisions(intent);
   const memoCheck = intent?.memoCheck;
   const memoRequired = Boolean(memoCheck?.required.length);
   const needsMemoAcknowledgement =
@@ -263,7 +285,7 @@ export function DappSignSheet(props: Props) {
                   <View key={label} style={styles.card}>
                     <Text style={styles.cardLabel}>{t(label)}</Text>
                     {['dapps.sign.source', 'dapps.sign.contract', 'dapps.sign.destination'].includes(label) ? (
-                      <ReviewPublicValue value={value} style={styles.cardValue} inRow />
+                      <ReviewPublicValue value={value} style={styles.cardValue} inRow forceFull={fullValues.has(value)} />
                     ) : (
                       <Text selectable style={styles.cardValue}>{value}</Text>
                     )}
@@ -276,7 +298,7 @@ export function DappSignSheet(props: Props) {
                   </View>
                   <View style={styles.card}>
                     <Text style={styles.cardLabel}>{t('dapps.sign.hash')}</Text>
-                    <ReviewPublicValue value={authorizationIntent.preimageHash} style={styles.cardValue} inRow />
+                    <ReviewPublicValue value={authorizationIntent.preimageHash} style={styles.cardValue} inRow forceFull={fullValues.has(authorizationIntent.preimageHash)} />
                   </View>
                 </ReviewDetails>
               </>
@@ -295,7 +317,7 @@ export function DappSignSheet(props: Props) {
                     value={intent.source}
                     style={styles.cardValue}
                     inRow
-                    forceFull={fullAddresses.has(intent.source)}
+                    forceFull={fullValues.has(intent.source)}
                   />
                 </View>
                 <View style={styles.card}>
@@ -324,8 +346,6 @@ export function DappSignSheet(props: Props) {
                     const old = intent.reviewedOffer;
                     const sellingName = assetName(operation.selling);
                     const buyingName = assetName(operation.buying);
-                    const pairCollides = sellingName !== buyingName &&
-                      compactReviewValue(sellingName) === compactReviewValue(buyingName);
                     const quantityAsset = (asset: DappPathAsset) =>
                       operation.selling.code === operation.buying.code ? assetName(asset) : asset.code;
                     const cancelling = operation.type === 'cancel-offer';
@@ -348,19 +368,19 @@ export function DappSignSheet(props: Props) {
                             {t('dapps.sign.offerId')}: {operation.offerId}
                           </Text>
                         ) : null}
-                        <ReviewPublicValue value={t('dapps.sign.offerSelling') + ': ' + assetName(operation.selling)} style={styles.cardValue} forceFull={pairCollides} />
-                        <ReviewPublicValue value={t('dapps.sign.offerBuying') + ': ' + assetName(operation.buying)} style={styles.cardValue} forceFull={pairCollides} />
+                        <ReviewPublicValue value={t('dapps.sign.offerSelling') + ': ' + sellingName} style={styles.cardValue} forceFull={hasReviewValueCollision(sellingName, fullValues)} />
+                        <ReviewPublicValue value={t('dapps.sign.offerBuying') + ': ' + buyingName} style={styles.cardValue} forceFull={hasReviewValueCollision(buyingName, fullValues)} />
                         {old ? (
                           <ReviewPublicValue
                             value={t('dapps.sign.offerCurrent') + ': ' + old.amount + ' ' + quantityAsset(operation.selling) + ' · ' + old.price.n + '/' + old.price.d + ' ' + quantityAsset(operation.buying) + ' / ' + quantityAsset(operation.selling)}
                             style={styles.cardValue}
-                            forceFull={pairCollides}
+                            forceFull={hasReviewValueCollision(quantityAsset(operation.selling), fullValues) || hasReviewValueCollision(quantityAsset(operation.buying), fullValues)}
                           />
                         ) : null}
                         {!cancelling ? (
                           <>
-                            <ReviewPublicValue value={t('dapps.sign.amount') + ': ' + operation.amount + ' ' + quantityAsset(unit)} style={styles.cardValue} forceFull={pairCollides} />
-                            <ReviewPublicValue value={t('dapps.sign.offerPrice') + ': ' + operation.price.n + '/' + operation.price.d + ' ' + quantityAsset(quote) + ' / ' + quantityAsset(unit)} style={styles.cardValue} forceFull={pairCollides} />
+                            <ReviewPublicValue value={t('dapps.sign.amount') + ': ' + operation.amount + ' ' + quantityAsset(unit)} style={styles.cardValue} forceFull={hasReviewValueCollision(quantityAsset(unit), fullValues)} />
+                            <ReviewPublicValue value={t('dapps.sign.offerPrice') + ': ' + operation.price.n + '/' + operation.price.d + ' ' + quantityAsset(quote) + ' / ' + quantityAsset(unit)} style={styles.cardValue} forceFull={hasReviewValueCollision(quantityAsset(quote), fullValues) || hasReviewValueCollision(quantityAsset(unit), fullValues)} />
                           </>
                         ) : null}
                       </View>
@@ -376,11 +396,11 @@ export function DappSignSheet(props: Props) {
                         <ReviewPublicValue
                           value={t('dapps.sign.destination') + ': ' + operation.destination}
                           style={styles.cardValue}
-                          forceFull={fullAddresses.has(operation.destination)}
+                          forceFull={fullValues.has(operation.destination)}
                         />
-                        <ReviewPublicValue value={t(strictSend ? 'dapps.sign.exactSend' : 'dapps.sign.maximumSend') + ': ' + operation.sendAmount + ' ' + assetName(operation.sendAsset)} style={styles.cardValue} forceFull={assetName(operation.sendAsset) !== assetName(operation.destinationAsset) && compactReviewValue(assetName(operation.sendAsset)) === compactReviewValue(assetName(operation.destinationAsset))} />
-                        <ReviewPublicValue value={t(strictSend ? 'dapps.sign.minimumReceive' : 'dapps.sign.exactReceive') + ': ' + operation.destinationAmount + ' ' + assetName(operation.destinationAsset)} style={styles.cardValue} forceFull={assetName(operation.sendAsset) !== assetName(operation.destinationAsset) && compactReviewValue(assetName(operation.sendAsset)) === compactReviewValue(assetName(operation.destinationAsset))} />
-                        <ReviewPublicValue value={t('dapps.sign.intermediateAssets') + ': ' + (operation.path.length === 0 ? t('dapps.sign.none') : operation.path.map(assetName).join(' → '))} style={styles.cardValue} />
+                        <ReviewPublicValue value={t(strictSend ? 'dapps.sign.exactSend' : 'dapps.sign.maximumSend') + ': ' + operation.sendAmount + ' ' + assetName(operation.sendAsset)} style={styles.cardValue} forceFull={hasReviewValueCollision(assetName(operation.sendAsset), fullValues)} />
+                        <ReviewPublicValue value={t(strictSend ? 'dapps.sign.minimumReceive' : 'dapps.sign.exactReceive') + ': ' + operation.destinationAmount + ' ' + assetName(operation.destinationAsset)} style={styles.cardValue} forceFull={hasReviewValueCollision(assetName(operation.destinationAsset), fullValues)} />
+                        <ReviewPublicValue value={t('dapps.sign.intermediateAssets') + ': ' + (operation.path.length === 0 ? t('dapps.sign.none') : operation.path.map(assetName).join(' → '))} style={styles.cardValue} forceFull={operation.path.some(asset => asset.issuer !== undefined && fullValues.has(asset.issuer))} />
                       </View>
                     );
                   }
@@ -422,7 +442,7 @@ export function DappSignSheet(props: Props) {
                         {index + 1}
                       </Text>
                       {'contract' in operation ? (
-                        <ReviewPublicValue value={t('dapps.sign.contract') + ': ' + operation.contract} style={styles.cardValue} />
+                        <ReviewPublicValue value={t('dapps.sign.contract') + ': ' + operation.contract} style={styles.cardValue} forceFull={fullValues.has(operation.contract)} />
                       ) : null}
                       {'limit' in operation ? (
                         <>
@@ -438,7 +458,7 @@ export function DappSignSheet(props: Props) {
                           <ReviewPublicValue
                           value={t('dapps.sign.destination') + ': ' + operation.destination}
                           style={styles.cardValue}
-                          forceFull={fullAddresses.has(operation.destination)}
+                          forceFull={fullValues.has(operation.destination)}
                         />
                           <Text selectable style={styles.cardValue}>
                             {t('dapps.sign.amount')}: {operation.amount}
@@ -449,7 +469,7 @@ export function DappSignSheet(props: Props) {
                         {t('dapps.sign.asset')}: {operation.assetCode}
                       </Text>
                       {operation.assetIssuer ? (
-                        <ReviewPublicValue value={t('dapps.sign.issuer') + ': ' + operation.assetIssuer} style={styles.cardValue} />
+                        <ReviewPublicValue value={t('dapps.sign.issuer') + ': ' + operation.assetIssuer} style={styles.cardValue} forceFull={fullValues.has(operation.assetIssuer)} />
                       ) : null}
                       {'contract' in operation ? <BlendAuthorizationDetails operation={operation} /> : null}
                     </View>
@@ -462,7 +482,7 @@ export function DappSignSheet(props: Props) {
                   </View>
                   <View style={styles.card}>
                     <Text style={styles.cardLabel}>{t('dapps.sign.hash')}</Text>
-                    <ReviewPublicValue value={intent.hash} style={styles.cardValue} inRow />
+                    <ReviewPublicValue value={intent.hash} style={styles.cardValue} inRow forceFull={fullValues.has(intent.hash)} />
                   </View>
                   {intent.memo === null ? (
                     <View style={styles.card}>

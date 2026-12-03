@@ -1,27 +1,46 @@
 import React, { useState } from 'react';
 import { Pressable, Text, View, type StyleProp, type TextStyle } from 'react-native';
 import { useLocalization } from '../../../locale';
-import { formatPublicAddress } from '../../formatPublicAddress';
+import { formatPublicAddress, formatPublicIdentifier } from '../../formatPublicAddress';
 import { useAppTheme, useThemedStyles } from '../../theme';
 import { SmallChevron } from '../SmallIcons';
 import { createStyles } from './styles';
 
 // This projection is for presentation only. Never use it for identity matching.
-export function compactReviewValue(value: string): string {
-  const tokens = /\b(?:[GC][A-Z2-7]{55}|M[A-Z2-7]{68}|[0-9a-fA-F]{64}(?:[0-9a-fA-F]{8})?)\b/g;
-  const identities = new Map<string, string>();
+const addressToken = /^(?:[GC][A-Z2-7]{55}|M[A-Z2-7]{68})$/;
+const reviewToken = /\b(?:[GC][A-Z2-7]{55}|M[A-Z2-7]{68}|[0-9a-fA-F]{64}(?:[0-9a-fA-F]{8})?)\b/g;
+
+function compactReviewToken(value: string): string {
+  return addressToken.test(value) ? formatPublicAddress(value) : formatPublicIdentifier(value, 6);
+}
+
+export function findReviewValueCollisions(values: readonly (string | undefined)[]): ReadonlySet<string> {
+  const firstBySummary = new Map<string, string>();
   const collisions = new Set<string>();
-  for (const match of value.matchAll(tokens)) {
-    const full = match[0];
-    const short = formatPublicAddress(full, 6);
-    const previous = identities.get(short);
-    if (previous !== undefined && previous !== full) collisions.add(short);
-    identities.set(short, full);
+  for (const value of values) {
+    for (const [full] of (value ?? '').matchAll(reviewToken)) {
+      const summary = compactReviewToken(full);
+      const previous = firstBySummary.get(summary);
+      if (previous === undefined) firstBySummary.set(summary, full);
+      else if (previous !== full) {
+        collisions.add(previous);
+        collisions.add(full);
+      }
+    }
   }
-  return value.replace(tokens, full => {
-    const short = formatPublicAddress(full, 6);
-    return collisions.has(short) ? full : short;
-  });
+  return collisions;
+}
+
+export function hasReviewValueCollision(value: string, collisions: ReadonlySet<string>): boolean {
+  for (const [token] of value.matchAll(reviewToken)) {
+    if (collisions.has(token)) return true;
+  }
+  return false;
+}
+
+export function compactReviewValue(value: string): string {
+  const collisions = findReviewValueCollisions([value]);
+  return value.replace(reviewToken, full => collisions.has(full) ? full : compactReviewToken(full));
 }
 
 export function reviewNetworkLabel(networkId: string): string {

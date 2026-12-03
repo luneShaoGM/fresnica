@@ -2069,9 +2069,9 @@ describe('Classic dApp transaction review', () => {
   });
 
   it('shows different recipients with the same abbreviation in full across a payment batch', () => {
-    const first = 'GABCDE' + 'A'.repeat(44) + 'ABCDEF';
-    const second = 'GABCDE' + 'B'.repeat(44) + 'ABCDEF';
-    const third = 'GBCDEF' + 'C'.repeat(44) + 'CDEFAB';
+    const first = 'GABC' + 'A'.repeat(48) + 'CDEF';
+    const second = 'GABC' + 'B'.repeat(48) + 'CDEF';
+    const third = 'GBCD' + 'C'.repeat(48) + 'EFAB';
     expect(compactReviewValue(first)).toBe(compactReviewValue(second));
     const source = 'GSOURCE';
     const reviewed = DappSignSheet({
@@ -2099,6 +2099,34 @@ describe('Classic dApp transaction review', () => {
     expect(destinationRow(second, true)).toBeDefined();
     expect(destinationRow(third, false)).toBeDefined();
     expect(find(reviewed, node => node.type === PassphrasePrompt)).toBeUndefined();
+  });
+
+  it('shows a destination and a colliding issuer in different operations in full', () => {
+    const destination = 'GABC' + 'A'.repeat(48) + 'CDEF';
+    const issuer = 'GABC' + 'B'.repeat(48) + 'CDEF';
+    const source = 'G' + 'D'.repeat(55);
+    const tree = DappSignSheet({
+      intent: {
+        hash: 'abc', source, sequence: '7', fee: '200', memo: null,
+        operations: [
+          { type: 'payment', source, destination, amount: '1', assetCode: 'XLM' },
+          { type: 'payment', source, destination: source, amount: '2', assetCode: 'USD', assetIssuer: issuer },
+        ],
+      },
+      origin: 'https://demo.example.org',
+      network: 'Mainnet',
+      visible: true,
+      passphraseRequired: true,
+      failed: false,
+      onConfirm: jest.fn(),
+      onReject: jest.fn(),
+    });
+    for (const value of ['dapps.sign.destination: ' + destination, 'dapps.sign.issuer: ' + issuer]) {
+      expect(find(tree, node => node.type === ReviewPublicValue &&
+        (node.props as React.ComponentProps<typeof ReviewPublicValue>).value === value &&
+        (node.props as React.ComponentProps<typeof ReviewPublicValue>).forceFull === true,
+      )).toBeDefined();
+    }
   });
 
   it('discloses the 10-claimant reserve and its release before requesting the passphrase', () => {

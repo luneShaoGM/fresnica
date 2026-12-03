@@ -9,7 +9,7 @@ import { assetKey } from '@capabilities/stellar/classicAmounts';
 import { Screen } from '@ui/components';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { NativeButton } from '@ui/components/NativeButton';
-import { compactReviewValue, ReviewDetails, ReviewPublicValue, reviewNetworkLabel } from '@ui/components/ReviewDetails/ReviewDetails';
+import { findReviewValueCollisions, hasReviewValueCollision, ReviewDetails, ReviewPublicValue, reviewNetworkLabel } from '@ui/components/ReviewDetails/ReviewDetails';
 import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { useReviewAuthorization } from '@ui/components/PassphrasePrompt/useReviewAuthorization';
@@ -18,6 +18,14 @@ import { useLocalization } from '../../locale';
 import { createStyles } from './styles';
 
 type Data = Awaited<ReturnType<Markets['list']>>;
+type ListScope = Readonly<{ key: string; product: Markets }>;
+type ListTrigger = 'passive' | 'manual' | 'reconcile';
+type ListState = ListScope & { data?: Data; pending?: 'initial' | 'manual'; failed?: true };
+type ListRequest = ListScope & { trigger: ListTrigger; queued: boolean };
+
+function sameListScope(previous: ListScope | undefined, next: ListScope): boolean {
+  return previous?.key === next.key && previous.product === next.product;
+}
 type Position = Data['positions'][number];
 type Result = Readonly<{ status: string; hash?: string; code?: string }>;
 type Flow =
@@ -95,15 +103,23 @@ export function MarketsScreen({
   const activeRef = useRef(active);
   activeRef.current = active;
   const epoch = useRef(0),
-    readEpoch = useRef(0),
     running = useRef(false);
+  const readScopeKey = JSON.stringify([account.id, account.address, account.networkId, kind, selectionRevision]);
+  const currentReadScope = useRef({ key: readScopeKey, product, isCurrentAccount });
+  currentReadScope.current = { key: readScopeKey, product, isCurrentAccount };
+  const latestList = useRef<ListState | undefined>(undefined);
+  const readRequest = useRef<ListRequest | undefined>(undefined);
+  const lastRefreshSignal = useRef(refreshSignal);
   const reviewSession = useRef<(() => boolean) | undefined>(undefined);
   const password = useRef<PassphraseInputHandle>(null);
   const [present, setPresent] = useState(false);
   const { ticket, open: openAuthorization, clear: clearAuthorization, owns: ownsAuthorization } = useReviewAuthorization(password, setPresent);
-  const [busy, setBusy] = useState(false),
-    [loading, setLoading] = useState(false);
-  const [data, setData] = useState<Data>();
+  const [busy, setBusy] = useState(false);
+  const [listState, setListState] = useState<ListState>();
+  const scopedList = sameListScope(listState, currentReadScope.current) ? listState : undefined;
+  const data = scopedList?.data;
+  const coldLoading = scopedList?.pending === 'initial' || (!scopedList && active);
+  const manualLoading = scopedList?.pending === 'manual';
   const [flow, setFlow] = useState<Flow>({ kind: 'list' });
   const [error, setError] = useState('');
   const [quantity, setQuantity] = useState(''),
@@ -117,7 +133,7 @@ export function MarketsScreen({
   const retire = useCallback(() => {
     activeRef.current = false;
     epoch.current += 1;
-    readEpoch.current += 1;
+    readRequest.current = undefined;
     running.current = false;
     reviewSession.current = undefined;
     clearAuthorization();
@@ -149,23 +165,52 @@ export function MarketsScreen({
     setError('');
     setFlow({ kind: 'list' });
   };
-  const refresh = useCallback(() => {
-    if (!activeRef.current || !isCurrentAccount()) return;
-    const lease = ++readEpoch.current;
-    setLoading(true);
-    setError('');
-    product
-      .list(account.id, kind)
+  const refresh = useCallback(function loadList(trigger: ListTrigger = 'passive') {
+    const scope = { key: readScopeKey, product };
+    const isCurrent = () =>
+      activeRef.current && sameListScope(currentReadScope.current, scope) && currentReadScope.current.isCurrentAccount();
+    if (!isCurrent()) return;
+    const existing = readRequest.current;
+    if (existing && sameListScope(existing, scope)) {
+      // Shared account invalidations must not interrupt a manual request. Coalesce
+      // intervening invalidations into one follow-up after this owner settles.
+      if (trigger === 'passive' || existing.trigger === 'manual') {
+        if (trigger !== 'manual') existing.queued = true;
+        return;
+      }
+    }
+    const request: ListRequest = { ...scope, trigger, queued: false };
+    readRequest.current = request;
+    const owns = () => readRequest.current === request && isCurrent();
+    const publish = (value: ListState) => {
+      latestList.current = value;
+      setListState(value);
+    };
+    const prior = sameListScope(latestList.current, scope) ? latestList.current : undefined;
+    const pending = trigger === 'manual' ? 'manual' : prior?.data ? undefined : 'initial';
+    if (!prior || prior.pending !== pending) publish({ ...scope, data: prior?.data, failed: prior?.failed, pending });
+
+    void Promise.resolve()
+      .then(() => (owns() ? product.list(account.id, kind) : undefined))
       .then(value => {
-        if (activeRef.current && lease === readEpoch.current && isCurrentAccount()) setData(value);
+        if (!value || !owns()) return;
+        const current = latestList.current;
+        const unchanged = current?.data && JSON.stringify(current.data) === JSON.stringify(value);
+        if (unchanged && !current.pending && !current.failed) return;
+        publish({ ...scope, data: unchanged ? current.data : value });
       })
       .catch(() => {
-        if (activeRef.current && lease === readEpoch.current) setError('market.loadError');
+        if (!owns()) return;
+        // A passive failure must not displace the last verified list or move
+        // the rows underneath the user. An explicit failed refresh is visible.
+        if (pending) publish({ ...scope, data: prior?.data, failed: true });
       })
       .finally(() => {
-        if (activeRef.current && lease === readEpoch.current) setLoading(false);
+        if (readRequest.current !== request) return;
+        readRequest.current = undefined;
+        if (request.queued && isCurrent()) loadList('passive');
       });
-  }, [account.id, isCurrentAccount, kind, product]);
+  }, [account.id, kind, product, readScopeKey]);
   useEffect(() => {
     if (!active) {
       retire();
@@ -175,10 +220,9 @@ export function MarketsScreen({
       return;
     }
     activeRef.current = true;
-    refresh();
-    return () => {
-      readEpoch.current += 1;
-    };
+    const trigger = lastRefreshSignal.current === refreshSignal ? 'passive' : 'manual';
+    lastRefreshSignal.current = refreshSignal;
+    refresh(trigger);
   }, [active, invalidationRevision, refresh, refreshSignal, retire]);
   const onError = (failure: unknown) => {
     const code = failure instanceof Error ? failure.message : '';
@@ -298,6 +342,12 @@ export function MarketsScreen({
       </Text>
     </View>
   );
+  const reviewValueCollisions = findReviewValueCollisions(
+    flow.kind === 'review' ? [
+      flow.review.source,
+      ...flow.review.facts.filter(fact => publicReviewFacts.has(fact.key)).map(fact => fact.value),
+    ] : [],
+  );
   const reviewFact = (fact: MarketReview['facts'][number]) => {
     const text = fact.key === 'operations'
       ? t('market.op.' + fact.value)
@@ -313,10 +363,7 @@ export function MarketsScreen({
             value={text}
             style={styles.reviewValue}
             inRow
-            forceFull={flow.kind === 'review' && flow.review.facts.some(other =>
-              publicReviewFacts.has(other.key) && other.value !== fact.value &&
-              compactReviewValue(other.value) === compactReviewValue(fact.value)
-            )}
+            forceFull={hasReviewValueCollision(text, reviewValueCollisions)}
           />
         ) : (
           <Text selectable style={styles.reviewValue}>{text}</Text>
@@ -366,7 +413,12 @@ export function MarketsScreen({
     <>
       {onBack ? null : <Text style={styles.heading}>{t('market.' + kind)}</Text>}
       {!canSign ? <Text style={styles.label}>{t('market.readOnly')}</Text> : null}
-      {loading ? <ActivityIndicator color={theme.colors.actionPrimary} /> : null}
+      {coldLoading || (!onBack && manualLoading) ? <ActivityIndicator color={theme.colors.actionPrimary} /> : null}
+      {flow.kind === 'list' && scopedList?.failed ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {t('market.loadError')}
+        </Text>
+      ) : null}
       {flow.kind === 'list' && error ? (
         <Text accessibilityRole="alert" style={styles.error}>
           {t(error)}
@@ -436,7 +488,12 @@ export function MarketsScreen({
             backLabel={t('common.back')}
             title={t('market.' + kind)}
             onBack={onBack}
-            action={{ label: t('market.refresh'), onPress: refresh, disabled: !active || loading }}
+            action={{
+              label: t('market.refresh'),
+              onPress: () => refresh('manual'),
+              disabled: !active || coldLoading,
+              busy: manualLoading,
+            }}
           />
           <ScrollView contentContainerStyle={styles.pageContent}>
             <View style={styles.content}>{content}</View>
@@ -621,7 +678,7 @@ export function MarketsScreen({
                     </View>
                     <View style={styles.reviewRow}>
                       <Text style={styles.reviewLabel}>{t('market.source')}</Text>
-                      <ReviewPublicValue value={flow.review.source} style={styles.reviewValue} inRow />
+                      <ReviewPublicValue value={flow.review.source} style={styles.reviewValue} inRow forceFull={reviewValueCollisions.has(flow.review.source)} />
                     </View>
                     {flow.review.facts.filter(fact => !technicalReviewFacts.has(fact.key) &&
                       !summaryReviewFacts.has(fact.key)).map(reviewFact)}
@@ -731,7 +788,7 @@ export function MarketsScreen({
                 disabled={flow.kind === 'review' && (busy || ticket !== undefined)}
                 onPress={() => {
                   reset();
-                  refresh();
+                  refresh('reconcile');
                 }}
                 variant="secondary"
               />
