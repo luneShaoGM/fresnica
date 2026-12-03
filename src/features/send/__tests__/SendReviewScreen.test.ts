@@ -201,3 +201,28 @@ describe('SendReviewScreen gutters', () => {
     },
   );
 });
+
+it('shows the source and issued asset identity in full when their 4+4 abbreviations match', () => {
+  const source = 'GABC' + 'A'.repeat(48) + 'CDEF';
+  const issuer = 'GABC' + 'B'.repeat(48) + 'CDEF';
+  const sourceCard = React.createElement(View, { accessibilityLabel: 'fixture:compact-source-card' });
+  const root = renderReview({
+    review: { ...review, source, asset: { kind: 'credit', code: 'USD', issuer } },
+    sourceCard,
+  });
+  const publicRows: Array<{ label?: string; value?: string; forceFull?: boolean }> = [];
+  let heroForcesFull: boolean | undefined;
+  let compactSourceShown = false;
+  visit(root, node => {
+    const props = node.props as typeof node.props & { forceFull?: boolean; forceFullIssuer?: boolean };
+    if (node.type === ReviewAssetSummary) heroForcesFull = props.forceFullIssuer;
+    if (props.value === source || props.value === review.destination) publicRows.push(props);
+    if (props.accessibilityLabel === 'fixture:compact-source-card') compactSourceShown = true;
+  });
+  expect(heroForcesFull).toBe(true);
+  expect(compactSourceShown).toBe(false);
+  expect(publicRows).toEqual(expect.arrayContaining([
+    expect.objectContaining({ value: source, forceFull: true }),
+    expect.objectContaining({ value: review.destination, forceFull: false }),
+  ]));
+});

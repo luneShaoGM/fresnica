@@ -3,7 +3,7 @@ import { AccessibilityInfo, Platform, Pressable, Text, View, type StyleProp, typ
 
 import { SmallCopy } from '@ui/components/SmallIcons';
 import { FeedbackContext } from '@ui/feedback';
-import { formatPublicAddress } from '@ui/formatPublicAddress';
+import { formatPublicAddress, formatPublicIdentifier } from '@ui/formatPublicAddress';
 import { useAppTheme, useThemedStyles } from '@ui/theme';
 
 import { useLocalization } from '../../locale';
@@ -29,6 +29,8 @@ export function CopyAddressButton({
   const theme = useAppTheme();
   const feedback = useContext(FeedbackContext);
   const isHash = kind === 'transaction-hash';
+  const compact = !isHash && numberOfLines === 1;
+  const display = isHash ? formatPublicIdentifier(address) : compact ? formatPublicAddress(address) : address;
   const [status, setStatus] = useState<'idle' | 'copying' | 'copied' | 'error'>('idle');
   const mounted = useRef(true);
   useEffect(() => {
@@ -64,12 +66,11 @@ export function CopyAddressButton({
       <View style={[styles.copyAddressRow, isHash ? styles.copyAddressRowEnd : undefined]}>
         <Text
           numberOfLines={numberOfLines}
-          ellipsizeMode="middle"
-          accessibilityLabel={isHash ? address : undefined}
-          selectable={!isHash && (Platform.OS !== 'android' || numberOfLines !== 1)}
+          accessibilityLabel={display === address ? undefined : address}
+          selectable={!isHash && !compact}
           style={[styles.address, styles.copyAddressText, addressStyle]}
         >
-          {isHash ? formatPublicAddress(address) : address}
+          {display}
         </Text>
         <Pressable
           accessibilityRole="button"

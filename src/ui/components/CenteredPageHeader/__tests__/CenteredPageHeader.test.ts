@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { defaultTheme } from '@ui/theme';
 import { CenteredPageHeader } from '../CenteredPageHeader';
 import { createStyles } from '../styles';
@@ -36,4 +36,20 @@ it('reserves equal slots around a flexible title and keeps localized Back access
   expect(right.props.style).toEqual(styles.side);
   const cancel = React.Children.toArray(right.props.children)[0] as React.ReactElement;
   expect(cancel.props).toMatchObject({ disabled: true, onPress: action });
+});
+
+it('only replaces the action label with progress while the explicit action is busy', () => {
+  const root = CenteredPageHeader({
+    title: 'Orders',
+    backLabel: 'Back',
+    action: { label: 'Refresh', onPress: jest.fn(), busy: true },
+  });
+  const right = React.Children.toArray(root.props.children)[2] as React.ReactElement<{ children: React.ReactNode }>;
+  const refresh = React.Children.toArray(right.props.children)[0] as React.ReactElement<{ children: React.ReactNode }>;
+  expect(refresh.props).toMatchObject({
+    accessibilityLabel: 'Refresh',
+    accessibilityState: { busy: true, disabled: true },
+    disabled: true,
+  });
+  expect(React.Children.toArray(refresh.props.children)[0]).toMatchObject({ type: ActivityIndicator });
 });

@@ -3,6 +3,7 @@ import { AppState, TextInput, type AppStateStatus } from 'react-native';
 import { NativeButton } from '@ui/components/NativeButton';
 import { PassphraseInput } from '@ui/components/PassphraseInput';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
+import { compactReviewValue, ReviewPublicValue } from '@ui/components/ReviewDetails/ReviewDetails';
 import type { Markets } from '@capabilities/markets/createMarkets';
 import type { MarketReview } from '@capabilities/markets/types';
 import { account, pool, poolId, native, usd } from '@platform/stellar/__tests__/marketFixtures';
@@ -322,4 +323,34 @@ it('hides pool holdings and issuer in Home discreet mode but leaves intentional 
   const row = list.find(node => node.props.accessibilityRole === 'button' && node.props.onPress)!;
   press(row);
   expect(render(true, true).some(node => node.props.children === 'market.exit' || node.props.label === 'market.exit')).toBe(true);
+});
+
+it.each([false, true])('reviews the cancellation source and issuer without ambiguous abbreviations (collision=%s)', async collides => {
+  mockKind = 'orders';
+  const source = 'GABC' + 'A'.repeat(48) + 'CDEF';
+  const issuer = (collides ? 'GABC' : 'GXYZ') + 'B'.repeat(48) + 'CDEF';
+  const buying = { ...usd, issuer };
+  const offer = { id: '123', seller: source, selling: native, buying, amount: '2', price: { n: 3, d: 1 } };
+  jest.mocked(product.list).mockResolvedValueOnce({ ...list, offers: [offer] });
+  const buyingFact = 'USD:' + issuer;
+  prepare.mockResolvedValueOnce({
+    ...review,
+    source,
+    kind: 'offer',
+    operation: { type: 'sell', selling: native, buying, amount: '0', price: { n: 3, d: 1 }, offerId: offer.id },
+    facts: [{ key: 'action', value: 'cancel' }, { key: 'buying', value: buyingFact }],
+  } as MarketReview);
+  render();
+  mockEffects.forEach(effect => effect());
+  await settle();
+  const row = render().find(node => node.key === offer.id && node.props.accessibilityRole === 'button')!;
+  press(row);
+  press(button(render(), 'market.cancelOffer'));
+  await settle();
+  expect(prepare).toHaveBeenCalledWith(account.id, expect.objectContaining({ action: 'cancel', offerId: offer.id }), expect.any(Function));
+  const values = render().filter(node => node.type === ReviewPublicValue);
+  expect(values.find(node => node.props.value === source)?.props.forceFull).toBe(collides);
+  expect(values.find(node => node.props.value === buyingFact)?.props.forceFull).toBe(collides);
+  expect(compactReviewValue(source)).toBe('GABC...CDEF');
+  expect(submit).not.toHaveBeenCalled();
 });

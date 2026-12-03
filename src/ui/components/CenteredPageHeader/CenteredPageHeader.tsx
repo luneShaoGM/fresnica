@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { useThemedStyles } from '@ui/theme';
 import { createStyles } from './styles';
 
@@ -9,7 +9,7 @@ type Props = Readonly<{
   onBack?: () => void;
   backDisabled?: boolean;
   close?: boolean;
-  action?: Readonly<{ label: string; onPress: () => void; disabled?: boolean }>;
+  action?: Readonly<{ label: string; onPress: () => void; disabled?: boolean; busy?: boolean }>;
 }>;
 
 export function CenteredPageHeader({ title, backLabel, onBack, backDisabled = false, close = false, action }: Props) {
@@ -37,15 +37,18 @@ export function CenteredPageHeader({ title, backLabel, onBack, backDisabled = fa
       <View style={styles.side}>
         {action ? (
           <Pressable
+            accessibilityLabel={action.label}
             accessibilityRole="button"
-            accessibilityState={{ disabled: !!action.disabled }}
-            disabled={action.disabled}
+            accessibilityState={{ disabled: !!(action.disabled || action.busy), busy: !!action.busy }}
+            disabled={action.disabled || action.busy}
             onPress={action.onPress}
             style={styles.action}
           >
-            <Text style={styles.actionText}>
-              {action.label}
-            </Text>
+            {action.busy ? (
+              <ActivityIndicator color={styles.actionText.color} />
+            ) : (
+              <Text style={styles.actionText}>{action.label}</Text>
+            )}
           </Pressable>
         ) : null}
       </View>

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, Text } from 'react-native';
-import { compactReviewValue, ReviewDetails, ReviewPublicValue, reviewNetworkLabel } from '../ReviewDetails';
+import { compactReviewValue, findReviewValueCollisions, hasReviewValueCollision, ReviewDetails, ReviewPublicValue, reviewNetworkLabel } from '../ReviewDetails';
 
 let mockExpanded = false;
 jest.mock('react', () => ({
@@ -34,7 +34,7 @@ function flatten(node: React.ReactNode): React.ReactElement<Props>[] {
   return [node, ...React.Children.toArray(node.props.children).flatMap(flatten)];
 }
 const address = 'G' + 'A'.repeat(55);
-const short = 'GAAAAA...AAAAAA';
+const short = 'GAAA...AAAA';
 
 beforeEach(() => {
   mockExpanded = false;
@@ -42,18 +42,23 @@ beforeEach(() => {
 
 it('compacts only public identifiers and retains amounts and codes', () => {
   expect(compactReviewValue('USD · ' + address + ' / 0.1234567')).toBe('USD · ' + short + ' / 0.1234567');
-  expect(compactReviewValue('C' + 'B'.repeat(55))).toBe('CBBBBB...BBBBBB');
+  expect(compactReviewValue('C' + 'B'.repeat(55))).toBe('CBBB...BBBB');
   expect(compactReviewValue('a'.repeat(64))).toBe('aaaaaa...aaaaaa');
-  expect(compactReviewValue('M' + 'B'.repeat(68))).toBe('MBBBBB...BBBBBB');
+  expect(compactReviewValue('M' + 'B'.repeat(68))).toBe('MBBB...BBBB');
   expect(compactReviewValue('XLM / 0.1234567')).toBe('XLM / 0.1234567');
   expect(reviewNetworkLabel('stellar-mainnet')).toBe('Mainnet');
   expect(reviewNetworkLabel('stellar-testnet')).toBe('Testnet');
 });
 
 it('never conflates identifiers with the same abbreviated display', () => {
-  const other = 'GAAAAA' + 'B'.repeat(44) + 'AAAAAA';
+  const other = 'GAAA' + 'B'.repeat(48) + 'AAAA';
   const pair = address + ' / ' + other;
   expect(compactReviewValue(pair)).toBe(pair);
+  const collisions = findReviewValueCollisions([address, 'EUR · ' + other, address]);
+  expect([...collisions]).toEqual([address, other]);
+  expect(hasReviewValueCollision('different asset · ' + address, collisions)).toBe(true);
+  expect(hasReviewValueCollision('G' + 'D'.repeat(55), collisions)).toBe(false);
+  expect(findReviewValueCollisions([address, 'USD · ' + address]).size).toBe(0);
   const full = flatten(ReviewPublicValue({ value: address, forceFull: true }));
   expect(full.some(node => node.type === Text && node.props.selectable && node.props.children === address)).toBe(true);
 });

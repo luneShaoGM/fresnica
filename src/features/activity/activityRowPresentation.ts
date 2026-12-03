@@ -1,7 +1,7 @@
 import type { StellarPaymentMemo } from '@capabilities/stellar/types';
 import { isPathSwap } from '@capabilities/history/pathPaymentHistory';
 import type { HistoryAsset, HistoryEntry } from '@capabilities/history/types';
-import { formatPublicAddress } from '@ui/formatPublicAddress';
+import { formatPublicAddress, formatPublicIdentifier } from '@ui/formatPublicAddress';
 import { activityEntryPresentation, type ActivityTone } from './activityList';
 
 type Translate = (key: string, params?: Readonly<Record<string, string | number>>) => string;
@@ -129,7 +129,7 @@ export function activityRowPresentation(
         };
       }
       return {
-        title: formatPublicAddress(entry.balanceId),
+        title: formatPublicIdentifier(entry.balanceId),
         operation: detail.title,
         subject: { kind: 'account', address: entry.sourceAccount },
       };

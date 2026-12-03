@@ -8,7 +8,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 
 
 import { AccountIdentityCard, Screen } from '@ui/components';
 import { NativeButton } from '@ui/components/NativeButton';
-import { compactReviewValue, ReviewDetails, ReviewPublicValue, reviewNetworkLabel } from '@ui/components/ReviewDetails/ReviewDetails';
+import { findReviewValueCollisions, hasReviewValueCollision, ReviewDetails, ReviewPublicValue, reviewNetworkLabel } from '@ui/components/ReviewDetails/ReviewDetails';
 import { ReviewAssetSummary } from '../assets/ReviewAssetSummary';
 import { useThemedStyles } from '../../ui/theme';
 import { useLocalization } from '../../locale';
@@ -94,6 +94,15 @@ export function SwapPreviewScreen({
   // Stellar defaults to 0.5%; basis points are the S10 Capability unit.
   const [slippageInput, setSlippageInput] = useState('50');
   const [view, setView] = useState<ViewState>({ kind: 'form' });
+  const reviewCollisions = findReviewValueCollisions(
+    view.kind === 'review' ? [
+      view.review.source,
+      view.review.destination,
+      assetLabel(view.review.sourceAsset),
+      assetLabel(view.review.destinationAsset),
+      fullPath(view.review.path),
+    ] : [],
+  );
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [passphraseRequired, setPassphraseRequired] = useState(true);
@@ -930,22 +939,22 @@ export function SwapPreviewScreen({
               asset={view.review.sourceAsset}
               amount={view.review.quotedSourceAmount}
               active={active && foreground && !submitting}
-              forceFullIssuer={assetLabelsCollide(view.review.sourceAsset, view.review.destinationAsset)}
+              forceFullIssuer={hasReviewValueCollision(assetLabel(view.review.sourceAsset), reviewCollisions)}
             />
             <ReviewAssetSummary
               label={t('swap.preview.destinationAmount')}
               asset={view.review.destinationAsset}
               amount={view.review.quotedDestinationAmount}
               active={active && foreground && !submitting}
-              forceFullIssuer={assetLabelsCollide(view.review.sourceAsset, view.review.destinationAsset)}
+              forceFullIssuer={hasReviewValueCollision(assetLabel(view.review.destinationAsset), reviewCollisions)}
             />
             <ReviewLine label={t('swap.preview.mode')} value={t('swap.preview.' + view.review.mode)} />
             {view.review.source === view.review.destination ? (
-              <ReviewLine label={t('review.fromTo')} value={view.review.source} publicIdentity />
+              <ReviewLine label={t('review.fromTo')} value={view.review.source} publicIdentity forceFull={reviewCollisions.has(view.review.source)} />
             ) : (
               <>
-                <ReviewLine label={t('swap.preview.from')} value={view.review.source} publicIdentity forceFull={compactReviewValue(view.review.source) === compactReviewValue(view.review.destination)} />
-                <ReviewLine label={t('swap.preview.to')} value={view.review.destination} publicIdentity forceFull={compactReviewValue(view.review.source) === compactReviewValue(view.review.destination)} />
+                <ReviewLine label={t('swap.preview.from')} value={view.review.source} publicIdentity forceFull={reviewCollisions.has(view.review.source)} />
+                <ReviewLine label={t('swap.preview.to')} value={view.review.destination} publicIdentity forceFull={reviewCollisions.has(view.review.destination)} />
               </>
             )}
             <ReviewLine label={t('review.network')} value={reviewNetworkLabel(view.review.networkId)} />
@@ -961,7 +970,7 @@ export function SwapPreviewScreen({
               value={new Date(view.review.expiresAtUnixSeconds * 1000).toLocaleString()}
             />
             <ReviewDetails>
-              <ReviewLine label={t('swap.preview.path')} value={fullPath(view.review.path)} publicIdentity />
+              <ReviewLine label={t('swap.preview.path')} value={fullPath(view.review.path)} publicIdentity forceFull={hasReviewValueCollision(fullPath(view.review.path), reviewCollisions)} />
             </ReviewDetails>
             {unresolved ? <View style={styles.notice}><Text style={styles.error}>{t('swap.error.pending')}</Text></View> : null}
           </>
@@ -1056,12 +1065,6 @@ export function SwapPreviewScreen({
       </View>
     </Screen>
   );
-}
-
-function assetLabelsCollide(a: StellarPaymentAsset, b: StellarPaymentAsset): boolean {
-  const first = assetLabel(a);
-  const second = assetLabel(b);
-  return first !== second && compactReviewValue(first) === compactReviewValue(second);
 }
 
 function ReviewLine({ label, value, publicIdentity = false, forceFull = false }: Readonly<{ label: string; value: string; publicIdentity?: boolean; forceFull?: boolean }>) {

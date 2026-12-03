@@ -238,8 +238,8 @@ describe('AccountsScreen sort controls', () => {
         copies.push(element as React.ReactElement<{ address: string; copyPublicText: typeof copyPublicText }>);
     });
     expect(copies.map(element => element.props)).toEqual([
-      { address: 'Gfirst', copyPublicText },
-      { address: 'Ghidden', copyPublicText },
+      { address: 'Gfirst', copyPublicText, numberOfLines: 1 },
+      { address: 'Ghidden', copyPublicText, numberOfLines: 1 },
     ]);
     visit(root, element => {
       if (element.props.onPress) {
@@ -248,6 +248,28 @@ describe('AccountsScreen sort controls', () => {
         });
       }
     });
+  });
+
+  it('does not truncate distinct account addresses with the same display abbreviation', () => {
+    const first = 'GABC' + 'A'.repeat(48) + 'CDEF';
+    const second = 'GABC' + 'B'.repeat(48) + 'CDEF';
+    const root = AccountsScreen({
+      accounts: [{ ...account('first'), address: first }, { ...account('second'), address: second }],
+      copyPublicText: jest.fn(),
+      onOpenAccount: jest.fn(),
+      onAddAccount: jest.fn(),
+      onMoveAccount: jest.fn(),
+      onBack: jest.fn(),
+    });
+    const copies: Array<React.ComponentProps<typeof CopyAddressButton>> = [];
+    visit(root, element => {
+      if (element.type === CopyAddressButton)
+        copies.push(element.props as React.ComponentProps<typeof CopyAddressButton>);
+    });
+    expect(copies).toEqual([
+      expect.objectContaining({ address: first, numberOfLines: 0 }),
+      expect.objectContaining({ address: second, numberOfLines: 0 }),
+    ]);
   });
 
   it('announces an asynchronous reorder failure', async () => {

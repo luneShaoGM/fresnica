@@ -5,6 +5,7 @@ import { AccessibilityInfo, Pressable, ScrollView, Text, View } from 'react-nati
 import type { AccountMoveDirection } from '@capabilities/account/accountOrder';
 import { Screen } from '@ui/components';
 import { NativeButton } from '@ui/components/NativeButton';
+import { findReviewValueCollisions } from '@ui/components/ReviewDetails/ReviewDetails';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 
 import type { AccountRecord } from '../../capabilities/account/types';
@@ -37,6 +38,8 @@ export function AccountsScreen({
   const [movingAccountId, setMovingAccountId] = useState<string | undefined>();
   const [moveError, setMoveError] = useState(false);
   const [sorting, setSorting] = useState(false);
+
+  const collisions = findReviewValueCollisions(accounts.map(account => account.address));
 
   const reorder = async (accountId: string, direction: AccountMoveDirection) => {
     if (movingAccountId !== undefined) return;
@@ -96,7 +99,7 @@ export function AccountsScreen({
                 </View>
                 <Text style={styles.network}>{account.networkId}</Text>
               </Pressable>
-              <CopyAddressButton key={account.address} address={account.address} copyPublicText={copyPublicText} />
+              <CopyAddressButton key={account.address} address={account.address} numberOfLines={collisions.has(account.address) ? 0 : 1} copyPublicText={copyPublicText} />
             </View>
             {sorting ? (
               <View style={styles.sortControls}>

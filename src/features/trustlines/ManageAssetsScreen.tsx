@@ -1,5 +1,5 @@
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
-import { ReviewPublicValue, reviewNetworkLabel } from '@ui/components/ReviewDetails/ReviewDetails';
+import { findReviewValueCollisions, ReviewPublicValue, reviewNetworkLabel } from '@ui/components/ReviewDetails/ReviewDetails';
 import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { useReviewAuthorization } from '@ui/components/PassphrasePrompt/useReviewAuthorization';
@@ -334,6 +334,7 @@ export function ManageAssetsScreen({
 
   if (flow.kind === 'review') {
     const review = flow.review;
+    const collisions = findReviewValueCollisions([review.source, review.asset.issuer]);
     return (
       <Screen scrollable={false} contentInset="none">
         <Header
@@ -353,11 +354,11 @@ export function ManageAssetsScreen({
             </View>
             <Text style={styles.reviewAction}>{reviewActionLabel(review.operation, t)}</Text>
             <Text style={styles.reviewAsset}>{review.asset.code}</Text>
-            <ReviewPublicValue value={review.asset.issuer} style={styles.reviewIssuer} />
+            <ReviewPublicValue value={review.asset.issuer} style={styles.reviewIssuer} forceFull={collisions.has(review.asset.issuer)} />
           </View>
 
           <View style={styles.rows}>
-            <ReviewRow label={t('trustlines.review.source')} value={review.source} publicIdentity />
+            <ReviewRow label={t('trustlines.review.source')} value={review.source} publicIdentity forceFull={collisions.has(review.source)} />
             <ReviewRow label={t('review.network')} value={reviewNetworkLabel(review.networkId)} />
             <ReviewRow
               label={t('trustlines.review.resultingLimit')}
@@ -769,13 +770,13 @@ function MessageScreen({
   );
 }
 
-function ReviewRow({ label, value, mono = false, publicIdentity = false }: Readonly<{ label: string; value: string; mono?: boolean; publicIdentity?: boolean }>) {
+function ReviewRow({ label, value, mono = false, publicIdentity = false, forceFull = false }: Readonly<{ label: string; value: string; mono?: boolean; publicIdentity?: boolean; forceFull?: boolean }>) {
   const styles = useThemedStyles(createManageAssetsStyles);
 
   return (
     <View style={styles.reviewRow}>
       <Text style={styles.reviewLabel}>{label}</Text>
-      {publicIdentity ? <ReviewPublicValue value={value} style={styles.reviewValue} inRow /> : (
+      {publicIdentity ? <ReviewPublicValue value={value} style={styles.reviewValue} inRow forceFull={forceFull} /> : (
         <Text selectable style={[styles.reviewValue, mono ? styles.mono : undefined]}>{value}</Text>
       )}
     </View>

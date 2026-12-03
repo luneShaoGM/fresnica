@@ -32,7 +32,7 @@ export function AccountIdentityCard({
       <View style={styles.compact}>
         {avatar ?? <AccountAvatarImage seed={address} />}
         <View style={[styles.identity, styles.compactIdentity]}>
-          <Text numberOfLines={1} ellipsizeMode="middle" style={styles.name}>
+          <Text numberOfLines={1} ellipsizeMode="middle" accessibilityLabel={name.trim() ? undefined : address} style={styles.name}>
             {name.trim() || formatPublicAddress(address)}
           </Text>
           <Text numberOfLines={1} ellipsizeMode="tail" style={styles.label}>
@@ -47,7 +47,7 @@ export function AccountIdentityCard({
       <View style={styles.card}>
         {avatar ?? <AccountAvatarImage seed={address} />}
         <View style={styles.identity}>
-          <Text numberOfLines={2} style={styles.name}>
+          <Text numberOfLines={2} accessibilityLabel={name.trim() ? undefined : address} style={styles.name}>
             {name.trim() || formatPublicAddress(address)}
           </Text>
           {name.trim() ? (
