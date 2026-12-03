@@ -144,6 +144,38 @@ describe('RequestFormScreen', () => {
     expect(inputs[1]?.props.keyboardType).toBe('number-pad');
   });
 
+  it('shows an explicitly applied fiat preview and no QR or enabled sharing during conversion', () => {
+    const onApply = jest.fn();
+    const onCancel = jest.fn();
+    const { root } = renderForm({
+      canonicalUri: undefined,
+      fiatEditor: {
+        currency: 'USD',
+        value: '15.00',
+        rate: '0.20000000',
+        previewXlm: '75.0000000',
+        canUseNewQuote: false,
+        onChange: jest.fn(),
+        onUseNewQuote: jest.fn(),
+        onCancel,
+        onApply,
+      },
+    });
+    const nodes: React.ReactElement<NodeProps>[] = [];
+    visit(root, node => { nodes.push(node); });
+    expect(nodes.find(node => node.type === TextInput)?.props).toMatchObject({
+      accessibilityLabel: 'request.fiat.input',
+      value: '15.00',
+    });
+    expect(nodes.some(node => node.type === QRCode)).toBe(false);
+    expect(nodes.find(node => node.props.label === 'request.copy')?.props.disabled).toBe(true);
+    expect(nodes.find(node => node.props.label === 'request.share')?.props.disabled).toBe(true);
+    nodes.find(node => node.props.label === 'request.fiat.apply')?.props.onPress?.();
+    nodes.find(node => node.props.label === 'request.fiat.cancel')?.props.onPress?.();
+    expect(onApply).toHaveBeenCalledTimes(1);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
   it('selects the exact issuer when two request assets share a code', () => {
     const issuerA = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
     const issuerB = 'GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';

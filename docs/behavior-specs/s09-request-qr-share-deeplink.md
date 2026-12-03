@@ -50,6 +50,12 @@ Home opens Receive in the shared bottom sheet for the active visible Classic acc
 
 This adapts the address, QR and request-link roles of Stellar's ShareAccount overlay using Fresnica components, the existing account-selection guard and the public clipboard port.
 
+## Mainnet XLM fiat entry (R02 / Phase 7 Request follow-up)
+
+Clean-room Adapt of the Stellar Request amount-entry role. Request owns the draft UI; the existing valuation capability and CoinGecko port own quote input, and Request still owns all URI generation. This slice does not promote native-device acceptance or enable fiat input in Send.
+
+A fixed native XLM Request on Mainnet can open a fiat amount draft in the existing display currency (USD/EUR/CNY). The draft snapshots one fresh quote. Later background quote updates do not alter that draft. An expired quote (five minutes from the provider timestamp) blocks conversion until an explicit new-quote choice; returning to XLM keeps the previously committed XLM amount. Fiat text supports up to two decimal places and is converted directly from the quoted rate using integer arithmetic and nearest-stroop rounding. Zero or values above the Stellar amount limit are rejected. The user sees the exact XLM preview before applying it. While the fiat draft is open, QR, Copy and Share are unavailable. Applying the preview writes only the exact XLM amount into the existing Request form. No quote or fiat amount becomes a URI field. Testnet and issued assets retain their existing input contract.
+
 ## Canonical outbound SEP-7 pay request
 
 The canonical outbound URI uses `web+stellar:pay` and contains only fields owned by this product slice.

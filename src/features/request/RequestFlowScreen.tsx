@@ -1,4 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  XLM_QUOTE_TTL_MS,
+  xlmAmountFromFiat,
+  type FiatCurrency,
+  type XlmQuote,
+  type XlmQuotePort,
+} from '@capabilities/valuation/xlmQuote';
+import { useXlmQuote } from '@features/valuation/useXlmQuote';
 
 import type { AccountRecord } from '../../capabilities/account/types';
 import type { StellarPaymentAsset, StellarPaymentMemo } from '../../capabilities/stellar/types';
@@ -35,6 +43,7 @@ type Props = Readonly<{
   account: AccountRecord;
   activeAccountId: string;
   dependencies: RequestProductDependencies;
+  xlmQuotes?: XlmQuotePort;
   ScannerView: RequestScannerViewComponent;
   onDone: () => void;
   initialScan?: boolean;
@@ -53,6 +62,7 @@ export function RequestFlowScreen({
   account,
   activeAccountId,
   dependencies,
+  xlmQuotes,
   ScannerView,
   onDone,
   onContinueSend,
@@ -62,12 +72,26 @@ export function RequestFlowScreen({
   onScannedWebsite,
   captureScanSession,
 }: Props) {
-  const { t } = useLocalization();
+  const { t, displayPreferences } = useLocalization();
+  const currency = displayPreferences?.currency ?? 'USD';
   const [assets, setAssets] = useState<readonly StellarPaymentAsset[]>([NATIVE_ASSET]);
   const [selectedAsset, setSelectedAsset] = useState<StellarPaymentAsset>(NATIVE_ASSET);
   const [assetWarning, setAssetWarning] = useState<string>();
   const [amountEnabled, setAmountEnabled] = useState(false);
   const [amount, setAmount] = useState('');
+  const [fiatDraft, setFiatDraft] = useState<Readonly<{
+    id: symbol;
+    currency: FiatCurrency;
+    text: string;
+    quote?: XlmQuote;
+    scope: string;
+    source: XlmQuotePort;
+  }>>();
+  const fiatOwner = useRef<symbol | undefined>(undefined);
+  const closeFiatEditor = () => {
+    fiatOwner.current = undefined;
+    setFiatDraft(undefined);
+  };
   const [memoType, setMemoType] = useState<'none' | StellarPaymentMemo['type']>('none');
   const [memoValue, setMemoValue] = useState('');
   const [message, setMessage] = useState('');
@@ -94,6 +118,30 @@ export function RequestFlowScreen({
   const ingressSession = useRef(0);
   const initialIngressStarted = useRef(false);
   const cameraSession = useRef<() => boolean>(() => false);
+  const showFiat = xlmQuotes !== undefined &&
+    account.identityKind === 'classic' && account.id === activeAccountId && account.networkId === 'stellar-mainnet' &&
+    dependencies.network.id === 'stellar-mainnet' && selectedAsset.kind === 'native' &&
+    amountEnabled && ingressCarrier === undefined && !initialScan && !initialPaste;
+  const quote = useXlmQuote(xlmQuotes, currency, showFiat && foreground);
+  const fiatScope = JSON.stringify([account.id, account.address, account.networkId, activeAccountId, currency]);
+  const editingFiat =
+    showFiat && fiatDraft?.scope === fiatScope && fiatDraft.source === xlmQuotes ? fiatDraft : undefined;
+  const pinnedQuote = editingFiat?.quote;
+  const previewXlm = editingFiat && pinnedQuote
+    ? xlmAmountFromFiat(editingFiat.text, pinnedQuote, currency, Date.now())
+    : undefined;
+  useEffect(() => {
+    fiatOwner.current = undefined;
+    setFiatDraft(undefined);
+  }, [fiatScope, xlmQuotes]);
+
+  useEffect(() => {
+    if (!pinnedQuote) return;
+    const timer = setTimeout(() => {
+      setFiatDraft(current => current?.quote === pinnedQuote ? { ...current, quote: undefined } : current);
+    }, Math.max(0, pinnedQuote.updatedAt + XLM_QUOTE_TTL_MS - Date.now()));
+    return () => clearTimeout(timer);
+  }, [pinnedQuote]);
 
   useEffect(() => {
     return () => {
@@ -146,13 +194,16 @@ export function RequestFlowScreen({
     }
   }, [account, amount, amountEnabled, assets, dependencies, memoType, memoValue, message, selectedAsset, t]);
 
+  const visibleUri = useRef<string | undefined>(undefined);
+  visibleUri.current = editingFiat ? undefined : projection.uri;
+
   const clearOutputFeedback = () => {
     setOutputError(undefined);
     setStatus(undefined);
   };
 
   const runOutput = async (operation: 'copy' | 'share') => {
-    if (!projection.uri || busy) return;
+    if (!projection.uri || visibleUri.current !== projection.uri || busy || fiatOwner.current !== undefined) return;
     setBusy(true);
     setOutputError(undefined);
     setStatus(undefined);
@@ -455,8 +506,47 @@ export function RequestFlowScreen({
       assetWarning={assetWarning}
       assets={assets}
       busy={busy}
-      canonicalUri={projection.uri}
-      error={outputError ?? projection.error}
+      canonicalUri={editingFiat ? undefined : projection.uri}
+      error={editingFiat ? undefined : outputError ?? projection.error}
+      fiatEntry={showFiat && xlmQuotes && !editingFiat ? {
+        currency,
+        available: foreground && quote?.currency === currency,
+        onOpen: () => {
+          if (!busy && fiatOwner.current === undefined && foreground && quote?.currency === currency &&
+              Date.now() < quote.updatedAt + XLM_QUOTE_TTL_MS) {
+            const id = Symbol('request-fiat');
+            fiatOwner.current = id;
+            setFiatDraft({ id, currency, text: '', quote, source: xlmQuotes, scope: fiatScope });
+            clearOutputFeedback();
+          }
+        },
+      } : undefined}
+      fiatEditor={editingFiat ? {
+        currency: editingFiat.currency,
+        value: editingFiat.text,
+        rate: pinnedQuote?.rate,
+        previewXlm,
+        canUseNewQuote: foreground && quote?.currency === currency && quote !== pinnedQuote,
+        onChange: text => setFiatDraft(current => current?.id === editingFiat.id ? { ...current, text } : current),
+        onUseNewQuote: () => {
+          if (!busy && foreground && quote?.currency === currency && quote !== pinnedQuote &&
+              Date.now() < quote.updatedAt + XLM_QUOTE_TTL_MS) {
+            setFiatDraft(current => current?.id === editingFiat.id ? { ...current, quote } : current);
+          }
+        },
+        onCancel: () => {
+          if (fiatOwner.current === editingFiat.id) closeFiatEditor();
+        },
+        onApply: () => {
+          if (busy || fiatOwner.current !== editingFiat.id || !foreground || !pinnedQuote) return;
+          const exact = xlmAmountFromFiat(editingFiat.text, pinnedQuote, currency, Date.now());
+          if (!exact) return;
+          visibleUri.current = undefined;
+          setAmount(exact);
+          closeFiatEditor();
+          clearOutputFeedback();
+        },
+      } : undefined}
       memoType={memoType}
       memoValue={memoValue}
       message={message}
@@ -475,6 +565,7 @@ export function RequestFlowScreen({
       }}
       onCopy={() => runOutput('copy')}
       onSelectAsset={asset => {
+        closeFiatEditor();
         setSelectedAsset(asset);
         clearOutputFeedback();
       }}
@@ -485,7 +576,10 @@ export function RequestFlowScreen({
       }}
       onSetAmountEnabled={enabled => {
         setAmountEnabled(enabled);
-        if (!enabled) setAmount('');
+        if (!enabled) {
+          setAmount('');
+          closeFiatEditor();
+        }
         clearOutputFeedback();
       }}
       onShare={() => runOutput('share')}
