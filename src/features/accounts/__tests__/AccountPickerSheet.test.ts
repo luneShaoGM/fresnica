@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AccessibilityInfo, ScrollView } from 'react-native';
+import { AccessibilityInfo, ScrollView, Text } from 'react-native';
 
 import type { AccountRecord } from '@capabilities/account/types';
 import { BottomSheet } from '@ui/components/BottomSheet';
@@ -105,6 +105,23 @@ describe('AccountPickerSheet', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it('masks displayed and spoken addresses, including labels derived from the public address', async () => {
+    const first = { ...account('one', 0), label: '' };
+    const second = { ...account('two', 1), label: 'Gtwo account' };
+    const { root, onSelectAccount } = renderPicker({ accounts: [first, second], hideAddresses: true });
+    const row = findByLabel(root, 'Account 2, Watch-only account');
+    visit(root, element => {
+      expect(element.props.accessibilityLabel ?? '').not.toContain(first.address);
+      expect(element.props.accessibilityLabel ?? '').not.toContain(second.address);
+      if (element.type === Text) {
+        expect(React.Children.toArray(element.props.children).join('')).not.toContain(first.address);
+        expect(React.Children.toArray(element.props.children).join('')).not.toContain(second.address);
+      }
+    });
+    await (row.props.onPress as () => Promise<void>)();
+    expect(onSelectAccount).toHaveBeenCalledWith(second.id);
   });
 
   it('marks the selected account and allows direct selection of another account', async () => {

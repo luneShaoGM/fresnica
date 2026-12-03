@@ -6,6 +6,7 @@ import { DEFAULT_NETWORK_PREFERENCES } from '@capabilities/network/networkPrefer
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
 import { SettingsSubpage } from './SettingsSubpage';
+import { useGeneralPreferences } from './generalPreferences';
 import { createStyles } from './SettingsSubpage.styles';
 
 const FALLBACK = Object.freeze({
@@ -31,10 +32,21 @@ export function PrivacySettingsScreen({
     settings?.subscribe ?? noopSubscribe,
     settings?.getSnapshot ?? (() => FALLBACK),
   );
+  const { controller, preferences } = useGeneralPreferences();
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [avatarPrompt, setAvatarPrompt] = useState(false);
   const avatarFlight = useRef(false);
+
+  const setDiscreetHome = (value: boolean) => {
+    if (!controller) return;
+    setSaveFailed(false);
+    try {
+      controller.update({ discreetHome: value });
+    } catch {
+      setSaveFailed(true);
+    }
+  };
 
   const setExternalDappLogos = (value: boolean) => {
     if (!settings || !dappLogosAvailable || saving || snapshot.busy) return;
@@ -115,6 +127,16 @@ export function PrivacySettingsScreen({
             <Text style={styles.label}>{t('settings.privacy.dappLogosInfo')}</Text>
           </>
         ) : null}
+        <View style={styles.toggleRow}>
+          <Text style={styles.toggleTitle}>{t('settings.privacy.discreetHome')}</Text>
+          <Switch
+            accessibilityLabel={t('settings.privacy.discreetHome')}
+            disabled={!controller}
+            onValueChange={setDiscreetHome}
+            value={preferences.discreetHome === true}
+          />
+        </View>
+        <Text style={styles.label}>{t('settings.privacy.discreetHomeInfo')}</Text>
         {!settings ? <Text style={styles.label}>{t('settings.controlsUnavailable')}</Text> : null}
         {saveFailed ? <Text style={styles.label}>{t('settings.privacy.saveFailed')}</Text> : null}
       </View>

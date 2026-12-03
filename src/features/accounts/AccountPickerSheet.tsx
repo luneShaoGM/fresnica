@@ -9,12 +9,14 @@ import { NativeButton } from '@ui/components/NativeButton';
 import { useThemedStyles } from '@ui/theme';
 
 import { createStyles } from './AccountPickerSheet.styles';
+import { discreetAccountLabel } from './discreetAccountLabel';
 
 type Props = Readonly<{
   accounts: readonly AccountRecord[];
   selectedAccountId: string;
   visible: boolean;
   active?: boolean;
+  hideAddresses?: boolean;
   isWatchOnlyAccount: (accountId: string) => boolean;
   onAddAccount?: () => void;
   onRequestClose: () => void;
@@ -26,6 +28,7 @@ export function AccountPickerSheet({
   selectedAccountId,
   visible,
   active = true,
+  hideAddresses = false,
   isWatchOnlyAccount,
   onAddAccount,
   onRequestClose,
@@ -92,9 +95,11 @@ export function AccountPickerSheet({
         {status === 'error' ? <Text style={styles.error}>{t('accounts.select.error')}</Text> : null}
         <ScrollView contentContainerStyle={styles.list}>
           {visible
-            ? accounts.map(account => {
+            ? accounts.map((account, index) => {
                 const selected = account.id === selectedAccountId;
-                const label = account.label || account.address;
+                const label = hideAddresses
+                  ? discreetAccountLabel(account) ?? t('home.privacy.numberedAccount', { index: index + 1 })
+                  : account.label || account.address;
                 const kindLabel = t(
                   account.identityKind === 'contract'
                     ? 'accounts.select.kind.contract'
@@ -123,9 +128,11 @@ export function AccountPickerSheet({
                         {label}
                       </Text>
                       <Text style={styles.kind}>{kindLabel}</Text>
-                      <Text numberOfLines={1} style={styles.address}>
-                        {account.address}
-                      </Text>
+                      {hideAddresses ? null : (
+                        <Text numberOfLines={1} style={styles.address}>
+                          {account.address}
+                        </Text>
+                      )}
                     </View>
                     {selected ? <Text style={styles.current}>{t('accounts.select.current')}</Text> : null}
                   </Pressable>

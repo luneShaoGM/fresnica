@@ -120,7 +120,7 @@ const product = {
 } as unknown as ClaimableProduct;
 const transaction = {} as ClaimableTransactionDependencies;
 
-function renderReview(isCurrentAccount: () => boolean = () => true) {
+function renderReview(isCurrentAccount: () => boolean = () => true, discreet = false) {
   mockStateCursor = 0;
   mockRefCursor = 0;
   mockEffectIndex = 0;
@@ -129,6 +129,7 @@ function renderReview(isCurrentAccount: () => boolean = () => true) {
     product,
     transaction,
     active: true,
+    discreet,
     canSign: true,
     invalidationRevision: 0,
     onRecover: jest.fn(),
@@ -204,6 +205,30 @@ describe('S11 Claimable final review and captured route lifetime', () => {
       ),
     ).toBe(true);
     expect(elements.some(element => element.type === AppModal)).toBe(false);
+  });
+
+  it('does not render or announce claimable amounts or issuer addresses in discreet Home lists', () => {
+    mockFlow = { kind: 'list' };
+    mockRecords = [
+      {
+        id: creditReview.id,
+        asset: creditReview.asset,
+        amount: creditReview.amount,
+        sponsor: address,
+        claimant: address,
+        predicate: { unconditional: true },
+        risk: 'SUSPECT',
+        riskFlags: ['untrusted-credit-asset'],
+      },
+    ];
+    const props = renderReview(() => true, true).map(node => node.props as {
+      children?: React.ReactNode;
+      accessibilityLabel?: string;
+    });
+    expect(props.some(node => node.accessibilityLabel?.startsWith('USD home.privacy.balanceHidden'))).toBe(true);
+    expect(props.some(node => node.children === '••••')).toBe(true);
+    expect(props.some(node => node.accessibilityLabel?.includes(creditReview.amount))).toBe(false);
+    expect(props.some(node => typeof node.children === 'string' && node.children.startsWith(issuer.slice(0, 4)))).toBe(false);
   });
 
   it('opens a centered dialog and keeps Claim disabled when the displayed account has an unknown predicate', () => {

@@ -129,7 +129,7 @@ function renderHome(
   currentAccount: AccountRecord = account,
   categoryOptions: Pick<
     React.ComponentProps<typeof HomeScreen>,
-    'assetCategory' | 'claimableContent' | 'onClaimablePullRefresh' | 'onOpenAssetCategory'
+    'assetCategory' | 'claimableContent' | 'onClaimablePullRefresh' | 'onOpenAssetCategory' | 'discreet'
   > = {},
 ) {
   const setBalanceState = jest.fn();
@@ -214,6 +214,21 @@ describe('Home native balance-state presentation', () => {
     const props = summary?.props as React.ComponentProps<typeof AccountSummary>;
     props.onOpenAccountPicker();
     expect(setAccountPickerVisible).toHaveBeenCalledWith(true);
+  });
+
+  it('does not pass public address copy or fallback strings to Home display in discreet mode', () => {
+    const { root } = renderHome({
+      kind: 'ready',
+      stale: false,
+      refreshing: false,
+      refreshFailed: false,
+      snapshot: { status: 'inactive', address: account.address },
+    }, { ...account, label: account.address }, { discreet: true });
+    const summary = findElement(root, node => node.type === AccountSummary);
+    expect(summary?.props).toMatchObject({ label: 'home.privacy.accountHidden', maskedAddress: undefined });
+    const panel = findElement(root, node => node.type === InactiveAccountPanel);
+    expect(panel?.props).toMatchObject({ address: undefined });
+    expect(findElement(root, node => node.type === AccountPickerSheet)?.props).toMatchObject({ hideAddresses: true });
   });
 
   it('keeps read-only status inside the account card and leaves bottom safe-area inset to the tab bar', () => {

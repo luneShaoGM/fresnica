@@ -33,6 +33,7 @@ type Props = Readonly<{
   captureSession: (isCurrentFocusEpoch: () => boolean) => () => boolean;
   kind: 'orders' | 'pools';
   active: boolean;
+  discreet?: boolean;
   canSign: boolean;
   invalidationRevision: number;
   refreshSignal?: number;
@@ -40,6 +41,9 @@ type Props = Readonly<{
   onRecover: () => Promise<unknown>;
   onBack?: () => void;
 }>;
+function assetCode(asset: Parameters<typeof assetKey>[0]): string {
+  return asset.kind === 'native' ? 'XLM' : asset.code;
+}
 const technicalReviewFacts = new Set(['poolId', 'snapshot', 'ledger']);
 const publicReviewFacts = new Set(['poolId', 'sponsor', 'base', 'counter', 'selling', 'buying', 'assetA', 'assetB']);
 const summaryReviewFacts = new Set(['action', 'side', 'mode', 'amount', 'shares', 'selling', 'buying', 'assetA', 'assetB']);
@@ -72,6 +76,7 @@ export function MarketsScreen({
   captureSession,
   kind,
   active: foreground,
+  discreet = false,
   canSign,
   invalidationRevision,
   refreshSignal = 0,
@@ -403,10 +408,16 @@ export function MarketsScreen({
               style={styles.card}
             >
               <Text style={styles.text}>
-                {position.pool ? assetKey(position.pool.assetA) + ' / ' + assetKey(position.pool.assetB) : position.id}
+                {discreet
+                  ? position.pool
+                    ? assetCode(position.pool.assetA) + ' / ' + assetCode(position.pool.assetB)
+                    : t('market.pools')
+                  : position.pool ? assetKey(position.pool.assetA) + ' / ' + assetKey(position.pool.assetB) : position.id}
               </Text>
-              <Text style={styles.text}>{t('market.shares') + ': ' + shownAmount(position.shares)}</Text>
-              {position.underlyingA !== undefined && position.underlyingB !== undefined ? (
+              <Text style={styles.text} accessibilityLabel={discreet ? t('home.privacy.balanceHidden') : undefined}>
+                {t('market.shares') + ': ' + (discreet ? '••••' : shownAmount(position.shares))}
+              </Text>
+              {discreet ? null : position.underlyingA !== undefined && position.underlyingB !== undefined ? (
                 <Text style={styles.label}>
                   {shownAmount(position.underlyingA) + ' / ' + shownAmount(position.underlyingB)}
                 </Text>

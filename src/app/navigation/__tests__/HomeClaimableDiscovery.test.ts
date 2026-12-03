@@ -29,6 +29,11 @@ type HookHost = {
 };
 let mockHost: HookHost;
 const mockHosts: HookHost[] = [];
+let mockDiscreetHome = false;
+
+jest.mock('../../../locale', () => ({
+  useLocalization: () => ({ displayPreferences: { discreetHome: mockDiscreetHome } }),
+}));
 
 // Execute only the actual composition components. State, memoized callbacks
 // and effect cleanups retain their normal lifetime across explicit renders.
@@ -265,6 +270,7 @@ function fixture(seedEmpty = true, watchOnly = false) {
 }
 
 afterEach(() => {
+  mockDiscreetHome = false;
   for (const current of mockHosts.splice(0)) {
     current.mounted = false;
     current.slots.forEach(slot => slot.cleanup?.());
@@ -272,6 +278,19 @@ afterEach(() => {
 });
 
 describe('Home Receive navigation', () => {
+  it('applies the display preference to Home without obscuring a deliberately opened Receive address', async () => {
+    const f = fixture(true, true);
+    expect(f.renderHome().home.discreet).toBe(false);
+    mockDiscreetHome = true;
+    const current = f.renderHome();
+    expect(current.home.discreet).toBe(true);
+    current.home.onReceive?.();
+    const receive = f.renderHome().receive!;
+    expect(receive.address).toBe(account.address);
+    await receive.copyPublicText(account.address);
+    expect(f.copyPublicText).toHaveBeenCalledWith(account.address);
+  });
+
   it('opens the watch-only account sheet before navigating with the selected account', async () => {
     const f = fixture(true, true);
     const initial = f.renderHome();

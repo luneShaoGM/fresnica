@@ -351,3 +351,37 @@ it('applies the selected display formatter to pinned XLM without changing the va
   expect(formatAmount).toHaveBeenCalledWith('12.0000000');
   expect(texts(root)).toContain('formatted:12.0000000');
 });
+
+it('does not render, announce or toggle a saved fiat estimate, reserve or native amount in discreet mode', () => {
+  const onOpenAsset = jest.fn();
+  mockFiatVisible = true;
+  try {
+    const root = PinnedNativeAssetRow({
+      discreet: true,
+      line: native,
+      breakdown: { available: '10.0000000', reserved: '2.0000000' } as Parameters<typeof PinnedNativeAssetRow>[0]['breakdown'],
+      onOpenAsset,
+      t: key => key,
+      currency: 'USD',
+      availableFiat: '5.00',
+      reserveFiat: '1.00',
+    });
+    const [details, amount] = elements(root, Pressable);
+    expect(texts(root)).toEqual(['XLM', 'home.asset.available', '••••']);
+    expect(amount.props).toMatchObject({ disabled: true, accessibilityLabel: 'home.privacy.balanceHidden', accessibilityHint: undefined });
+    (details.props as { onPress: () => void }).onPress();
+    expect(onOpenAsset).toHaveBeenCalledWith(native.asset);
+  } finally {
+    mockFiatVisible = false;
+  }
+});
+
+it('keeps token identity on deliberate details navigation but does not render or announce its issuer or amount', () => {
+  const onOpenAsset = jest.fn();
+  const root = AssetList({ balances: [credit], discreet: true, hiddenLiquidityPoolShareCount: 0, onOpenAsset });
+  expect(texts(root)).toEqual(['USD', '••••']);
+  const [token] = elements(root, Pressable);
+  expect(token.props).toMatchObject({ accessibilityLabel: 'USD, home.privacy.balanceHidden' });
+  (token.props as { onPress: () => void }).onPress();
+  expect(onOpenAsset).toHaveBeenCalledWith(credit.asset);
+});
