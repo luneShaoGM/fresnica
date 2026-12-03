@@ -1,149 +1,276 @@
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null }));
 import React from 'react';
-import { AppState, Platform, type AppStateStatus } from 'react-native';
+import { AppState, Platform, Switch, type AppStateStatus } from 'react-native';
+import { AppModal } from '@ui/components';
+import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { SecuritySettingsScreen } from '../SecuritySettingsScreen';
 import {
   DEFAULT_SECURITY_PREFERENCES,
   type SecuritySettings,
 } from '@capabilities/application-security/securitySettings';
-let mockRefs: Array<{ current: unknown }> = [];
-let mockCleanup: (() => void) | undefined;
-let mockStateIndex = 0;
-let mockPatch: Partial<typeof DEFAULT_SECURITY_PREFERENCES> = { biometricUnlock: false };
+
+const mockRefs: Array<{ current: unknown }> = [];
+const mockStates: unknown[] = [];
+let mockEffects: Array<() => (() => void) | undefined> = [];
+let mockStateIndex = 0,
+  mockRefIndex = 0;
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
-  useState: (initial: unknown) => [mockStateIndex++ === 0 ? mockPatch : initial, jest.fn()],
-  useRef: (initial: unknown) => {
-    const ref = { current: initial };
-    mockRefs.push(ref);
-    return ref;
+  useState: (initial: unknown) => {
+    const index = mockStateIndex++;
+    if (!(index in mockStates)) mockStates[index] = initial;
+    return [
+      mockStates[index],
+      (value: unknown) => {
+        mockStates[index] = typeof value === 'function' ? value(mockStates[index]) : value;
+      },
+    ];
   },
+  useRef: (initial: unknown) => {
+    const index = mockRefIndex++;
+    return (mockRefs[index] ??= { current: initial });
+  },
+  useCallback: (callback: unknown) => callback,
   useSyncExternalStore: (_subscribe: unknown, get: () => unknown) => get(),
   useEffect: (effect: () => (() => void) | undefined) => {
-    mockCleanup = effect();
+    mockEffects.push(effect);
   },
 }));
 jest.mock('@ui/components', () => ({ AppModal: () => null, Button: () => null, ListRow: () => null }));
-jest.mock('@ui/components/PassphraseInput', () => ({ PassphraseInput: () => null }));
+jest.mock('@ui/components/PassphrasePrompt/PassphrasePrompt', () => ({ PassphrasePrompt: () => null }));
 jest.mock('../../../locale', () => ({ useLocalization: () => ({ t: (key: string) => key }) }));
 jest.mock('@ui/theme', () => {
   const actual = jest.requireActual('@ui/theme');
   return { ...actual, useThemedStyles: (factory: (theme: unknown) => unknown) => factory(actual.defaultTheme) };
 });
+
+type NodeProps = {
+  children?: React.ReactNode;
+  label?: string;
+  title?: string;
+  onPress?: () => void;
+  disabled?: boolean;
+  trailing?: React.ReactElement<React.ComponentProps<typeof Switch>>;
+  visible?: boolean;
+};
+
+function setup({ requiresPassphrase = true, developerMode = false } = {}) {
+  let lifecycle!: (state: AppStateStatus) => void;
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+    lifecycle = listener;
+    return { remove: jest.fn() };
+  });
+  const update = jest
+    .fn<ReturnType<SecuritySettings['update']>, Parameters<SecuritySettings['update']>>()
+    .mockResolvedValue(undefined);
+  const settings: SecuritySettings = {
+    subscribe: jest.fn(),
+    getSnapshot: () => DEFAULT_SECURITY_PREFERENCES,
+    requiresPassphrase: () => requiresPassphrase,
+    update,
+    close: jest.fn(),
+  };
+  const input = {
+    consume: jest.fn<string | undefined, []>(),
+    clear: jest.fn(),
+  };
+  const props = { onClose: jest.fn(), onChangePassphrase: jest.fn(), settings, active: true, developerMode };
+  function render(overrides?: Partial<typeof props>) {
+    mockEffects = [];
+    mockStateIndex = mockRefIndex = 0;
+    const root = SecuritySettingsScreen({ ...props, ...overrides });
+    const nodes: React.ReactElement<NodeProps>[] = [];
+    let prompt!: React.ComponentProps<typeof PassphrasePrompt>;
+    const visit = (node: React.ReactNode) => {
+      if (!React.isValidElement<NodeProps>(node)) return;
+      nodes.push(node);
+      if (node.type === PassphrasePrompt) prompt = node.props as React.ComponentProps<typeof PassphrasePrompt>;
+      React.Children.forEach(node.props.children, visit);
+    };
+    visit(root);
+    return {
+      root,
+      nodes,
+      prompt,
+      save: nodes.find(n => n.props.label === 'security.settings.save')?.props,
+      toggle: (name: string) => nodes.find(n => n.props.title === name)?.props.trailing?.props,
+      warning: nodes.find(n => n.type === AppModal)?.props,
+    };
+  }
+  render();
+  mockRefs[0].current = input;
+  const cleanups = mockEffects.map(effect => effect());
+  function changeAndOpen() {
+    render().toggle('security.settings.biometric')!.onValueChange!(false);
+    const changed = render();
+    expect(changed.save?.disabled).toBe(false);
+    expect(changed.prompt.visible).toBe(false);
+    changed.save!.onPress!();
+    return render().prompt;
+  }
+  return { input, update, render, settings, changeAndOpen, lifecycle, cleanup: () => cleanups.forEach(fn => fn?.()) };
+}
+
+beforeEach(() => {
+  Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active' });
+  mockRefs.length = mockStates.length = 0;
+});
+afterEach(() => jest.restoreAllMocks());
+
+it('opens password only from Save; cancel preserves the exact unsaved edits and retires the old action', async () => {
+  const h = setup();
+  expect(h.render().save).toBeUndefined();
+  expect(h.render().nodes.some(n => n.props.title === 'recovery.change')).toBe(true);
+  expect(h.render().nodes.some(n => n.props.label?.startsWith('recovery.title'))).toBe(false);
+  const opened = h.changeAndOpen();
+  expect(opened.visible).toBe(true);
+  expect(opened.title).toBe('security.settings.save');
+  expect(h.update).not.toHaveBeenCalled();
+  expect(h.input.consume).not.toHaveBeenCalled();
+  opened.onPresenceChange(true);
+  h.input.clear.mockClear();
+  opened.onCancel();
+  await opened.onConfirm();
+  const after = h.render();
+  expect(after.prompt).toMatchObject({ visible: false, hasValue: false });
+  expect(after.toggle('security.settings.biometric')?.value).toBe(false);
+  expect(after.save?.disabled).toBe(false);
+  expect(h.input.clear).toHaveBeenCalled();
+  expect(h.update).not.toHaveBeenCalled();
+
+  after.save!.onPress!();
+  h.input.consume.mockReturnValueOnce('fresh-test-password');
+  await h.render().prompt.onConfirm();
+  expect(h.update).toHaveBeenCalledWith({ biometricUnlock: false }, 'fresh-test-password', expect.any(AbortSignal));
+  expect(h.render().prompt.visible).toBe(false);
+  h.cleanup();
+});
+
+it('keeps failure in the prompt and permits retry only with a new wallet password', async () => {
+  const h = setup();
+  h.update.mockRejectedValueOnce(new Error('bad password'));
+  const prompt = h.changeAndOpen();
+  prompt.onPresenceChange(true);
+  h.input.consume.mockImplementationOnce(() => {
+    prompt.onPresenceChange(false);
+    return 'wrong-test-password';
+  });
+  await prompt.onConfirm();
+  expect(h.render().prompt).toMatchObject({ visible: true, hasValue: false, error: 'security.settings.error' });
+  await h.render().prompt.onConfirm();
+  expect(h.update).toHaveBeenCalledTimes(1);
+  h.input.consume.mockReturnValueOnce('second-test-password');
+  await h.render().prompt.onConfirm();
+  expect(h.update).toHaveBeenLastCalledWith(
+    { biometricUnlock: false },
+    'second-test-password',
+    expect.any(AbortSignal),
+  );
+  expect(h.render().prompt.visible).toBe(false);
+  h.cleanup();
+});
+
+it('cancels a running save when its prompt closes and preserves the unsaved draft on late completion', async () => {
+  const h = setup();
+  let finish!: () => void;
+  h.update.mockImplementationOnce(() => new Promise(resolve => {
+    finish = resolve;
+  }));
+  const first = h.changeAndOpen();
+  h.input.consume.mockReturnValueOnce('fresh-test-password');
+  const pending = first.onConfirm();
+  first.onCancel();
+  expect(h.update.mock.calls[0][2].aborted).toBe(true);
+  const cancelled = h.render();
+  expect(cancelled.prompt).toMatchObject({ visible: false, busy: false });
+  expect(cancelled.toggle('security.settings.biometric')?.value).toBe(false);
+  expect(cancelled.save?.disabled).toBe(false);
+
+  cancelled.save!.onPress!();
+  first.onExpire();
+  finish();
+  await pending;
+  const reopened = h.render();
+  expect(reopened.prompt.visible).toBe(true);
+  expect(reopened.toggle('security.settings.biometric')?.value).toBe(false);
+  expect(h.update).toHaveBeenCalledTimes(1);
+  h.cleanup();
+});
+
 it.each(['inactive', 'unmount'] as const)(
   'clears transient credentials and cancels an outstanding save on %s',
   async reason => {
-    mockRefs = [];
-    mockStateIndex = 0;
-    mockPatch = { biometricUnlock: false };
-    let lifecycle!: (state: AppStateStatus) => void;
-    const subscription = jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
-      lifecycle = listener;
-      return { remove: jest.fn() };
-    });
+    const h = setup();
     let finish!: () => void;
-    const update = jest.fn(
+    h.update.mockImplementation(
       () =>
-        new Promise<void>(resolve => {
+        new Promise(resolve => {
           finish = resolve;
         }),
     );
-    const settings = {
-      subscribe: jest.fn(),
-      getSnapshot: () => DEFAULT_SECURITY_PREFERENCES,
-      requiresPassphrase: () => true,
-      update,
-    } as unknown as SecuritySettings;
-    const root = SecuritySettingsScreen({ onClose: jest.fn(), settings, active: true });
-    const input = { consume: jest.fn(() => 'transient-test-credential'), clear: jest.fn() };
-    mockRefs[0].current = input;
-    let save!: () => Promise<void>;
-    const visit = (node: React.ReactNode) => {
-      if (!React.isValidElement<{ label?: string; onPress?: () => Promise<void>; children?: React.ReactNode }>(node))
-        return;
-      if (node.props.label === 'security.settings.save') save = node.props.onPress!;
-      React.Children.forEach(node.props.children, visit);
-    };
-    visit(root);
-    const pending = save();
-    const signal = jest.mocked(settings.update).mock.calls[0][2];
-    expect(input.consume).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(root)).not.toContain('transient-test-credential');
-    if (reason === 'inactive') lifecycle('inactive');
-    else mockCleanup?.();
+    const prompt = h.changeAndOpen();
+    h.input.consume.mockReturnValueOnce('transient-test-credential');
+    const pending = prompt.onConfirm();
+    const signal = h.update.mock.calls[0][2];
+    expect(JSON.stringify(h.render().root)).not.toContain('transient-test-credential');
+    if (reason === 'inactive') h.lifecycle('inactive');
+    else h.cleanup();
     expect(signal.aborted).toBe(true);
-    expect(input.clear).toHaveBeenCalled();
+    expect(h.input.clear).toHaveBeenCalled();
     finish();
     await pending;
-    mockCleanup?.();
-    subscription.mockRestore();
   },
 );
 
-it('shows fresh passphrase only for a changed protected setting and omits per-account Recovery', () => {
-  const settings = {
-    subscribe: jest.fn(),
-    getSnapshot: () => DEFAULT_SECURITY_PREFERENCES,
-    requiresPassphrase: () => true,
-    update: jest.fn(),
-  } as unknown as SecuritySettings;
-  const nodes = (patch: typeof mockPatch) => {
-    mockStateIndex = 0;
-    mockPatch = patch;
-    const root = SecuritySettingsScreen({ onClose: jest.fn(), settings, active: true, onChangePassphrase: jest.fn() });
-    const found: React.ReactElement<{ label?: string; title?: string; children?: React.ReactNode }>[] = [];
-    const visit = (node: React.ReactNode) => {
-      if (!React.isValidElement<{ label?: string; title?: string; children?: React.ReactNode }>(node)) return;
-      found.push(node);
-      React.Children.forEach(node.props.children, visit);
-    };
-    visit(root);
-    return found;
-  };
-  expect(nodes({}).some(node => node.props.label === 'recovery.current')).toBe(false);
-  expect(nodes({}).some(node => node.props.label === 'security.settings.save')).toBe(false);
-  expect(nodes({ biometricUnlock: false }).some(node => node.props.label === 'security.settings.save')).toBe(true);
-  expect(nodes({ biometricUnlock: false }).some(node => node.props.label === 'recovery.current')).toBe(true);
-  expect(nodes({ biometricUnlock: true }).some(node => node.props.label === 'recovery.current')).toBe(false);
-  expect(nodes({}).some(node => node.props.title === 'recovery.change')).toBe(true);
-  expect(nodes({}).some(node => node.props.label?.startsWith('recovery.title'))).toBe(false);
+it('revokes an old prompt on route blur before cleanup and skips verification when not required', async () => {
+  const protectedWallet = setup();
+  const prompt = protectedWallet.changeAndOpen();
+  protectedWallet.render({ active: false });
+  await prompt.onConfirm();
+  expect(protectedWallet.input.consume).not.toHaveBeenCalled();
+  expect(protectedWallet.update).not.toHaveBeenCalled();
+  protectedWallet.cleanup();
+  mockRefs.length = mockStates.length = 0;
+
+  const unprotectedWallet = setup({ requiresPassphrase: false });
+  expect(unprotectedWallet.changeAndOpen().visible).toBe(false);
+  expect(unprotectedWallet.update).toHaveBeenCalledWith({ biometricUnlock: false }, '', expect.any(AbortSignal));
+  expect(unprotectedWallet.input.consume).not.toHaveBeenCalled();
+  unprotectedWallet.cleanup();
+});
+
+it('requires the existing capture warning before prompting for a password', () => {
+  const platform = Object.getOwnPropertyDescriptor(Platform, 'OS');
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  try {
+    const h = setup({ developerMode: true });
+    h.render().toggle('security.settings.capture')!.onValueChange!(false);
+    const warning = h.render();
+    expect(warning.warning?.visible).toBe(true);
+    expect(warning.prompt.visible).toBe(false);
+    expect(warning.save).toBeUndefined();
+    warning.nodes.find(n => n.props.label === 'security.settings.allowCapture')!.props.onPress!();
+    const accepted = h.render();
+    expect(accepted.warning?.visible).toBe(false);
+    accepted.save!.onPress!();
+    expect(h.render().prompt.visible).toBe(true);
+    expect(h.update).not.toHaveBeenCalled();
+    h.cleanup();
+  } finally {
+    if (platform) Object.defineProperty(Platform, 'OS', platform);
+  }
 });
 
 it.each([false, true])('labels the iOS setting as recording protection, with Developer Mode %s', developerMode => {
   const platform = Object.getOwnPropertyDescriptor(Platform, 'OS');
   Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
-  const subscription = jest.spyOn(AppState, 'addEventListener').mockReturnValue({ remove: jest.fn() });
   try {
-    mockStateIndex = 0;
-    mockPatch = {};
-    const settings = {
-      subscribe: jest.fn(),
-      getSnapshot: () => DEFAULT_SECURITY_PREFERENCES,
-      requiresPassphrase: () => true,
-    } as unknown as SecuritySettings;
-    const root = SecuritySettingsScreen({ onClose: jest.fn(), settings, developerMode });
-    const labels: string[] = [];
-    let captureSwitch: { disabled?: boolean; value?: boolean } | undefined;
-    const visit = (node: React.ReactNode) => {
-      if (
-        !React.isValidElement<{
-          title?: string;
-          children?: React.ReactNode;
-          trailing?: React.ReactElement<{ disabled?: boolean; value?: boolean }>;
-        }>(node)
-      )
-        return;
-      if (node.props.title) labels.push(node.props.title);
-      if (node.props.title === 'security.settings.captureIOS') captureSwitch = node.props.trailing?.props;
-      React.Children.forEach(node.props.children, visit);
-    };
-    visit(root);
-    expect(labels).toContain('security.settings.captureIOS');
-    expect(labels).not.toContain('security.settings.capture');
-    expect(captureSwitch).toMatchObject({ value: true, disabled: !developerMode });
+    const h = setup({ developerMode });
+    const ios = h.render();
+    expect(ios.toggle('security.settings.captureIOS')).toMatchObject({ value: true, disabled: !developerMode });
+    expect(ios.toggle('security.settings.capture')).toBeUndefined();
+    h.cleanup();
   } finally {
-    mockCleanup?.();
-    subscription.mockRestore();
     if (platform) Object.defineProperty(Platform, 'OS', platform);
   }
 });

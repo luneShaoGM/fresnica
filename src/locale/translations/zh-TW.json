@@ -1550,6 +1550,7 @@
   "passphrase.review.continue": "繼續",
   "passphrase.review.submitting": "正在提交…",
   "passphrase.review.expired": "檢視已過期，請返回並重新檢視。",
+  "passphrase.prompt.confirm": "確認",
   "passphrase.prompt.title": "輸入 App Passphrase",
   "passphrase.prompt.sign": "確認並簽名",
   "accounts.copy.action": "複製地址",

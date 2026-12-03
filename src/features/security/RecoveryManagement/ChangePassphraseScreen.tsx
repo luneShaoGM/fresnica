@@ -1,6 +1,6 @@
 import { assessNewProtectionPassphrase } from '../../../capabilities/application-security/newPassphrasePolicy';
 import { NewPassphraseGuidance } from '../NewPassphraseGuidance/NewPassphraseGuidance';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Text, View } from 'react-native';
 import {
   changeWalletPassphrase,
@@ -9,6 +9,8 @@ import {
 import { Button, Screen } from '@ui/components';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { PassphraseInput, type PassphraseInputHandle } from '@ui/components/PassphraseInput';
+import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
+import { useReviewAuthorization } from '@ui/components/PassphrasePrompt/useReviewAuthorization';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../../locale';
 import { createStyles } from './styles';
@@ -30,26 +32,45 @@ export function ChangePassphraseScreen({
   const next = useRef<PassphraseInputHandle>(null);
   const confirmation = useRef<PassphraseInputHandle>(null);
   const request = useRef<AbortController | undefined>(undefined);
-  const foreground = useRef(true);
-  const [presence, setPresence] = useState([false, false, false]);
+  const foreground = useRef(AppState.currentState == null || AppState.currentState === 'active');
+  const committedDependencies = useRef(dependencies);
+  const scope = useRef({ active, dependencies });
+  scope.current = { active, dependencies };
+  const promptEpoch = useRef(0);
+  const promptEpochAtRender = promptEpoch.current;
+  const pending = useRef<{ dependencies: RecoveryManagementDependencies; shortRiskAccepted: boolean } | undefined>(
+    undefined,
+  );
+  const [currentPresent, setCurrentPresent] = useState(false);
+  const { ticket, open, clear: clearAuthorization, owns } = useReviewAuthorization(current, setCurrentPresent);
+  const [presence, setPresence] = useState([false, false]);
   const [assessment, setAssessment] = useState(assessNewProtectionPassphrase(''));
   const [shortRiskAccepted, setShortRiskAccepted] = useState(false);
   const [status, setStatus] = useState<'idle' | 'busy' | 'error'>('idle');
-  const clear = (resetState = true) => {
-    request.current?.abort();
-    request.current = undefined;
-    current.current?.clear();
-    next.current?.clear();
-    confirmation.current?.clear();
-    if (resetState) {
-      setPresence([false, false, false]);
-      setShortRiskAccepted(false);
-      setAssessment(assessNewProtectionPassphrase(''));
-      setStatus('idle');
-    }
-  };
+  const closePrompt = useCallback(() => {
+    pending.current = undefined;
+    clearAuthorization();
+  }, [clearAuthorization]);
+  const clear = useCallback(
+    (resetState = true) => {
+      promptEpoch.current += 1;
+      request.current?.abort();
+      request.current = undefined;
+      closePrompt();
+      next.current?.clear();
+      confirmation.current?.clear();
+      if (resetState) {
+        setPresence([false, false]);
+        setShortRiskAccepted(false);
+        setAssessment(assessNewProtectionPassphrase(''));
+        setStatus('idle');
+      }
+    },
+    [closePrompt],
+  );
   useEffect(() => {
-    if (!active) clear();
+    if (!active || committedDependencies.current !== dependencies) clear();
+    committedDependencies.current = dependencies;
     const subscription = AppState.addEventListener('change', state => {
       foreground.current = state === 'active';
       if (!foreground.current) clear();
@@ -58,12 +79,31 @@ export function ChangePassphraseScreen({
       clear(false);
       subscription.remove();
     };
-  }, [active, dependencies]);
+  }, [active, dependencies, clear]);
+  const ready = presence.every(Boolean) && !assessment.rejection && (assessment.meetsMinimum || shortRiskAccepted);
+  const isActive = () =>
+    scope.current.active &&
+    scope.current.dependencies === dependencies &&
+    foreground.current &&
+    (AppState.currentState == null || AppState.currentState === 'active');
+  const beginChange = () => {
+    if (!isActive() || promptEpochAtRender !== promptEpoch.current || request.current || pending.current || !ready)
+      return;
+    pending.current = { dependencies, shortRiskAccepted };
+    setStatus('idle');
+    open();
+  };
   const change = async () => {
-    if (!active || !foreground.current || request.current) return;
-    const currentPassphrase = current.current?.consume() ?? '';
+    const approved = pending.current;
+    if (!isActive() || request.current || !owns(ticket) || approved?.dependencies !== dependencies) return;
+    const currentPassphrase = current.current?.consume();
+    if (!currentPassphrase) return;
     const newPassphrase = next.current?.consume() ?? '';
     const confirm = confirmation.current?.consume() ?? '';
+    closePrompt();
+    setPresence([false, false]);
+    setShortRiskAccepted(false);
+    setAssessment(assessNewProtectionPassphrase(''));
     const owner = new AbortController();
     request.current = owner;
     setStatus('busy');
@@ -73,11 +113,11 @@ export function ChangePassphraseScreen({
         newPassphrase,
         confirmation: confirm,
         signal: owner.signal,
-        shortPassphraseRiskAccepted: shortRiskAccepted,
+        shortPassphraseRiskAccepted: approved.shortRiskAccepted,
       });
-      if (!owner.signal.aborted) onChanged();
+      if (!owner.signal.aborted && isActive() && request.current === owner) onChanged();
     } catch {
-      if (!owner.signal.aborted) setStatus('error');
+      if (!owner.signal.aborted && isActive() && request.current === owner) setStatus('error');
     } finally {
       if (request.current === owner) {
         request.current = undefined;
@@ -85,13 +125,20 @@ export function ChangePassphraseScreen({
       }
     }
   };
+  const locked = status === 'busy' || ticket !== undefined;
   return (
     <Screen>
-      <CenteredPageHeader title={t('recovery.change')} backLabel={t('common.back')} onBack={() => { clear(); onBack(); }} />
+      <CenteredPageHeader
+        title={t('recovery.change')}
+        backLabel={t('common.back')}
+        onBack={() => {
+          clear();
+          onBack();
+        }}
+      />
       <View style={styles.content}>
         <Text style={styles.body}>{t('recovery.changeNote')}</Text>
         {[
-          { ref: current, label: 'recovery.current' },
           { ref: next, label: 'recovery.new' },
           { ref: confirmation, label: 'recovery.confirm' },
         ].map((field, index) => (
@@ -101,16 +148,15 @@ export function ChangePassphraseScreen({
               ref={field.ref}
               label={t(field.label)}
               hint={t('recovery.fresh')}
-              disabled={status === 'busy'}
+              disabled={locked}
               style={styles.input}
-              onTextChange={
-                index === 1
-                  ? value => {
-                      setAssessment(assessNewProtectionPassphrase(value));
-                      setShortRiskAccepted(false);
-                    }
-                  : undefined
-              }
+              onTextChange={value => {
+                if (pending.current) closePrompt();
+                if (index === 0) {
+                  setAssessment(assessNewProtectionPassphrase(value));
+                  setShortRiskAccepted(false);
+                }
+              }}
               onPresenceChange={value => setPresence(previous => previous.map((p, i) => (i === index ? value : p)))}
             />
           </View>
@@ -118,7 +164,7 @@ export function ChangePassphraseScreen({
         <NewPassphraseGuidance
           assessment={assessment}
           accepted={shortRiskAccepted}
-          disabled={status === 'busy'}
+          disabled={locked}
           onAccept={setShortRiskAccepted}
         />
         {status === 'error' ? (
@@ -126,16 +172,7 @@ export function ChangePassphraseScreen({
             {t('recovery.changeError')}
           </Text>
         ) : null}
-        <Button
-          label={t('recovery.change')}
-          disabled={
-            status === 'busy' ||
-            presence.some(p => !p) ||
-            !!assessment.rejection ||
-            (!assessment.meetsMinimum && !shortRiskAccepted)
-          }
-          onPress={change}
-        />
+        <Button label={t('recovery.change')} disabled={!active || locked || !ready} onPress={beginChange} />
         <Button
           label={t('common.cancel')}
           onPress={() => {
@@ -145,6 +182,22 @@ export function ChangePassphraseScreen({
           variant="secondary"
         />
       </View>
+      <PassphrasePrompt
+        visible={ticket !== undefined}
+        active={active}
+        title={t('recovery.change')}
+        label={t('recovery.current')}
+        hint={t('recovery.fresh')}
+        confirmLabel={t('passphrase.prompt.confirm')}
+        cancelLabel={t('common.cancel')}
+        inputRef={current}
+        busy={status === 'busy'}
+        hasValue={currentPresent}
+        onPresenceChange={setCurrentPresent}
+        onConfirm={change}
+        onCancel={closePrompt}
+        onExpire={closePrompt}
+      />
     </Screen>
   );
 }

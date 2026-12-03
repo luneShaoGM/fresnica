@@ -1550,6 +1550,7 @@
   "passphrase.review.continue": "Continue",
   "passphrase.review.submitting": "Submitting…",
   "passphrase.review.expired": "This review expired. Go back and create a new review.",
+  "passphrase.prompt.confirm": "Confirm",
   "passphrase.prompt.title": "Enter App Passphrase",
   "passphrase.prompt.sign": "Confirm and sign",
   "accounts.copy.action": "Copy address",
