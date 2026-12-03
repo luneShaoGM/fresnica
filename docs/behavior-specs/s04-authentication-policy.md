@@ -1,5 +1,30 @@
 # S04 / signing authentication policy
 
+## 2026-12-03 candidate: whole-transaction biometrics, not enabled in the shipping build
+
+S04/S15, Phase 2e/9. Clean-room **Adapt**: use the existing wallet Review, FEX-style single
+Classic create/update/cancel offer and sign-only reply. The dApp, not the wallet, submits its transaction.
+No new native method. No change to detached Soroban authorization, message signing, recovery, or App unlock.
+
+- The shipping v0.4.0 SDK/adapter and non-attested adapters remain wallet-passphrase-only.
+  No adapter is opted in by this change. The candidate seam requires **same-build** exact
+  ciphertext/public-key enrollment **and biometric-only native signing**, not the old key-only lookup,
+  availability probe, App-unlock proof or device PIN. A candidate permitting iOS device passcode cannot qualify.
+- A single approved order in either network is eligible only if the user enabled biometrics.
+  Inspection does not open an OS prompt. Review holds an opaque in-memory handle bound to the protected
+  signer ID, original ciphertext, selected account, exact transaction XDR and network. A new signed attempt
+  reruns normal order preflight, hash, expiry, page/session and selection checks.
+- Continue performs one fresh native authorization for that envelope. The shared non-queued protection
+  lease spans the exact enrollment check and native call; stale results never go to the page. Cancel
+  declines the request. Only explicitly typed unavailable/not-enrolled/lockout opens the wallet password
+  prompt; a busy, invalidated or unknown error does not. Password submission repeats order preflight
+  and is a separate user action, never an automatic signature.
+- **Release gate:** verify matched official SDK + RN adapter, strict biometry only on real iPhone/Android,
+  typed lockout distinct from generic failure, upgrade/re-enrollment and successful/failed password rotation,
+  cancellation, unchanged transaction body and correct originating-page reply. Exercise Face ID's transient
+  inactive versus actual background, navigation and account/network changes while a prompt is open.
+  Current foreground retirement is unchanged; do not weaken it just to make the prompt succeed.
+
 ## 2026-12-02 owner decision and delivery boundary
 
 S04, Phase 2e session access / Phase 9 security, clean-room Adapt of Fresnica's

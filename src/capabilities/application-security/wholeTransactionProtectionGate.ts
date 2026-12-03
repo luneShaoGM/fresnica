@@ -42,7 +42,12 @@ export function createWholeTransactionProtectionGate() {
         rotating = false;
       }
     },
-    bind(sdk: FresnicaSdkPort, repository: Pick<AccountSignerRepository, 'listSigners'>): FresnicaSdkPort {
+    bind(
+      sdk: FresnicaSdkPort,
+      repository: Pick<AccountSignerRepository, 'listSigners'>,
+      // Supply only for a matched, verified biometric-only adapter; never use the old key-only query.
+      strict?: { hasExactEnrollment(envelopeJson: string, expectedSignerPublicKey: string): Promise<boolean> },
+    ): FresnicaSdkPort {
       const assertCurrentSigner = (input: Readonly<{ expectedSignerPublicKey: string; envelopeJson: string }>) => {
         if (
           !repository
@@ -71,6 +76,27 @@ export function createWholeTransactionProtectionGate() {
           if (key === 'signWithPassphrase') {
             return (input: Parameters<FresnicaSdkPort['signWithPassphrase']>[0]) =>
               guarded(input, target.signWithPassphrase);
+          }
+          if (key === 'signReviewedWithStrictBiometrics') {
+            if (!strict) return undefined;
+            return (input: Parameters<FresnicaSdkPort['signWithSystemAuth']>[0], isCurrent: () => boolean) =>
+              authenticate(() =>
+                sign(async () => {
+                  const check = () => {
+                    assertCurrentSigner(input);
+                    if (!isCurrent()) throw new Error('review-retired');
+                  };
+                  check();
+                  const enrolled = await strict.hasExactEnrollment(input.envelopeJson, input.expectedSignerPublicKey);
+                  check();
+                  if (enrolled === false)
+                    throw Object.assign(new Error('system-auth-not-enrolled'), { code: 'system-auth-not-enrolled' });
+                  if (enrolled !== true) throw new Error('invalid-enrollment-response');
+                  const signed = await target.signWithSystemAuth(input);
+                  check();
+                  return signed;
+                }),
+              );
           }
           if (key === 'signWithSystemAuth') {
             return (input: Parameters<FresnicaSdkPort['signWithSystemAuth']>[0]) =>

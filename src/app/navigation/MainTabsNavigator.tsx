@@ -305,6 +305,7 @@ function MainTabsWithSelection({
     () =>
       createDappTransactionSigner({
         sdk: services.send.sdk,
+        prefersBiometrics: () => services.securitySettings?.getSnapshot().biometricUnlock === true,
         loadMemoAccount: address => services.send.gateway.loadAccountState(address),
         loadLedgerParameters: () => services.send.gateway.loadLedgerParameters(),
         loadOwnedOffer: services.markets?.readOwnedOffer,
@@ -312,7 +313,7 @@ function MainTabsWithSelection({
         loadLiquidityPool: id => services.trustline.gateway.loadLiquidityPool(id),
         repository: services.onboarding.repository,
       }),
-    [services.send, services.markets, services.onboarding.repository, services.claimables, services.trustline.gateway],
+    [services.send, services.markets, services.onboarding.repository, services.claimables, services.trustline.gateway, services.securitySettings],
   );
   const dappAuthorizationSigner = useMemo(
     () => createDappAuthorizationSigner(services.send.sdk, services.onboarding.repository),
