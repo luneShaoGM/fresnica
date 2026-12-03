@@ -1,4 +1,5 @@
 import React from 'react';
+import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { SelectableChip } from '@ui/components/SelectableChip';
 import { defaultTheme } from '@ui/theme';
 import { createStyles } from '../styles';
@@ -1161,12 +1162,13 @@ describe('catalog and browser lifecycle', () => {
       expect(load).not.toHaveBeenCalled();
       const loading = elements(await renderCatalog(catalog, true, true, true));
       expect(load).toHaveBeenCalledTimes(1);
+      expect(loading.find(node => node.type === ListLoadingPlaceholder)?.props.title).toBe('dapps.catalog.loading');
       expect(loading.some(node => node.props.accessibilityLabel === 'dapps.catalog.loading')).toBe(true);
       resolve(kind === 'ready' ? { kind, entries: [entry] } : { kind });
       await settle();
       const recovered = elements(await renderCatalog(catalog, true, true, true));
       expect(recovered.some(node => node.props.title === 'dapps.catalog.offline')).toBe(false);
-      expect(recovered.some(node => node.props.accessibilityLabel === 'dapps.catalog.loading')).toBe(false);
+      expect(recovered.some(node => node.type === ListLoadingPlaceholder)).toBe(false);
       expect(
         recovered.some(node =>
           kind === 'ready' ? node.props.children === entry.title : node.props.title === 'dapps.catalog.unavailable',

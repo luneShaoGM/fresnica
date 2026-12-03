@@ -4,7 +4,6 @@ import { estimateFiat } from '@capabilities/valuation/xlmQuote';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
-  ActivityIndicator,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -14,6 +13,7 @@ import {
 } from 'react-native';
 
 import { Screen } from '@ui/components';
+import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { NativeStateView } from '@ui/components/NativeStateView';
 import { useAppTheme, useThemedStyles } from '@ui/theme';
 
@@ -117,7 +117,7 @@ export function HomeScreen({
     hasFreshInactiveSnapshot,
   } = useBalanceDisplay(account, balanceDependencies, active, invalidationRevision);
   const [accountPickerVisible, setAccountPickerVisible] = useState(false);
-  const [manualRefreshing, setManualRefreshing] = useState(false);
+  const [manualRefreshSource, setManualRefreshSource] = useState<'button' | 'pull'>();
   const manualRefreshPending = useRef(false);
   const [friendbotStateByAccount, setFriendbotStateByAccount] = useState<Record<string, FriendbotFundingState>>({});
   const currentAccountId = useRef(account.id);
@@ -127,17 +127,17 @@ export function HomeScreen({
     assetCategory === 'tokens' ||
     (assetCategory === 'pools' && !!poolsContent && !!onClaimablePullRefresh) ||
     (assetCategory === 'claimable' && !!claimableContent && !!onClaimablePullRefresh);
-  const manualRefresh = () => {
+  const manualRefresh = (source: 'button' | 'pull') => {
     if (!active || !canRefreshCategory || manualRefreshPending.current) return;
     if (assetCategory !== 'tokens') {
       onClaimablePullRefresh?.();
       return;
     }
     manualRefreshPending.current = true;
-    setManualRefreshing(true);
+    setManualRefreshSource(source);
     void Promise.resolve(refreshBalances(onManualRefresh)).finally(() => {
       manualRefreshPending.current = false;
-      setManualRefreshing(false);
+      setManualRefreshSource(undefined);
       onBalanceReload?.();
     });
   };
@@ -262,12 +262,6 @@ export function HomeScreen({
                 Fresnica
               </Text>
             </View>
-            <RefreshAction
-              label={t('preferences.refresh')}
-              onPress={manualRefresh}
-              busy={manualRefreshing}
-              disabled={!active || !canRefreshCategory || (assetCategory === 'tokens' && balanceState.kind === 'loading')}
-            />
             <NetworkStatus networkLabel={viewModel.networkLabel} onPress={onSwitchNetwork} />
           </View>
 
@@ -320,23 +314,38 @@ export function HomeScreen({
                 </Pressable>
               ) : null}
             </View>
-            {onOrders ? (
-              <Pressable accessibilityRole="button" onPress={onOrders} style={styles.sectionLinkButton}>
-                <Text style={styles.sectionLink}>{t('market.orders')}</Text>
-              </Pressable>
-            ) : null}
-            {assetCategory === 'tokens' ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ disabled: !viewModel.canManageAssets }}
-                disabled={!viewModel.canManageAssets}
-                onPress={viewModel.canManageAssets ? onManageAssets : undefined}
-                style={({ pressed }) => [styles.sectionLinkButton, pressed ? styles.pressed : undefined]}
-              >
-                <Text style={[styles.sectionLink, !viewModel.canManageAssets ? styles.sectionLinkDisabled : undefined]}>
-                  Add asset
-                </Text>
-              </Pressable>
+            {onOrders || assetCategory === 'tokens' || canRefreshCategory ? (
+              <View style={styles.sectionActions}>
+                {onOrders ? (
+                  <Pressable accessibilityRole="button" onPress={onOrders} style={styles.sectionLinkButton}>
+                    <Text style={styles.sectionLink}>{t('market.orders')}</Text>
+                  </Pressable>
+                ) : null}
+                {assetCategory === 'tokens' ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: !viewModel.canManageAssets }}
+                    disabled={!viewModel.canManageAssets}
+                    onPress={viewModel.canManageAssets ? onManageAssets : undefined}
+                    style={({ pressed }) => [styles.sectionLinkButton, pressed ? styles.pressed : undefined]}
+                  >
+                    <Text style={[styles.sectionLink, !viewModel.canManageAssets ? styles.sectionLinkDisabled : undefined]}>
+                      Add asset
+                    </Text>
+                  </Pressable>
+                ) : null}
+                {canRefreshCategory ? (
+                  <RefreshAction
+                    subtle
+                    label={t('preferences.refresh')}
+                    onPress={() => manualRefresh('button')}
+                    busy={assetCategory === 'tokens' && manualRefreshSource === 'button'}
+                    disabled={!active || (assetCategory === 'tokens' && (
+                      balanceState.kind === 'loading' || manualRefreshSource === 'pull'
+                    ))}
+                  />
+                ) : null}
+              </View>
             ) : null}
           </View>
         </ScrollView>
@@ -344,13 +353,13 @@ export function HomeScreen({
         <ScrollView
           style={styles.tokenScroll}
           contentContainerStyle={styles.tokenContent}
-          refreshControl={assetCategory === 'contracts' ? undefined : (
+          refreshControl={canRefreshCategory ? (
             <RefreshControl
-              onRefresh={manualRefresh}
-              refreshing={manualRefreshing}
+              onRefresh={() => manualRefresh('pull')}
+              refreshing={assetCategory === 'tokens' && manualRefreshSource === 'pull'}
               tintColor={theme.colors.actionPrimary}
             />
-          )}
+          ) : undefined}
           showsVerticalScrollIndicator={false}
         >
           {largeText ? freshnessNotice : null}
@@ -371,8 +380,6 @@ export function HomeScreen({
                   fundWithFriendbot,
                   refreshBalances,
                   onOpenAsset,
-                  theme.colors.actionPrimary,
-                  styles,
                   formatNumber ? value => formatNumber(value, 7) : undefined,
                   discreet,
                 )}
@@ -432,18 +439,11 @@ function renderPortfolio(
   onFundWithFriendbot: () => void,
   onRefresh: () => void,
   onOpenAsset: (asset: BalanceAsset) => void,
-  loadingColor: string,
-  styles: ReturnType<typeof createStyles>,
   formatAmount?: (value: string) => string,
   discreet?: boolean,
 ): React.ReactNode {
   if (state.kind === 'loading') {
-    return (
-      <View style={styles.stateBox}>
-        <ActivityIndicator color={loadingColor} />
-        <Text style={styles.stateText}>{t('home.loadingAssets')}</Text>
-      </View>
-    );
+    return <ListLoadingPlaceholder title={t('home.loadingAssets')} />;
   }
 
   if (state.kind === 'error') {

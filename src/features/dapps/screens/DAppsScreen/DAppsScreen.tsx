@@ -20,6 +20,7 @@ import { SelectableChip } from '@ui/components/SelectableChip';
 import { NativeButton } from '@ui/components/NativeButton';
 import { NativeField } from '@ui/components/NativeField';
 import { NativeStateView } from '@ui/components/NativeStateView';
+import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { RefreshAction } from '@ui/components/RefreshAction';
 import { useThemedStyles } from '@ui/theme';
 
@@ -729,10 +730,7 @@ export function DAppsScreen({
               ) : state.kind === 'offline' ? (
                 <EmptyCatalog message={t('dapps.catalog.offline')} styles={styles} />
               ) : state.kind === 'loading' ? (
-                <View style={styles.emptyCatalog}>
-                  <ActivityIndicator accessibilityLabel={t('dapps.catalog.loading')} />
-                  <Text style={styles.emptyText}>{t('dapps.catalog.loading')}</Text>
-                </View>
+                <ListLoadingPlaceholder title={t('dapps.catalog.loading')} />
               ) : state.kind === 'unavailable' ? (
                 <>
                   <EmptyCatalog message={t('dapps.catalog.unavailable')} styles={styles} />

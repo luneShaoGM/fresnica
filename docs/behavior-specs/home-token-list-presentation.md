@@ -140,3 +140,24 @@ clears the Settings estimate so the existing unavailable message remains visible
 Home may retain a still-fresh quote. The same deadline gates Home balance
 interaction, main fiat rendering and Reserved-row fiat rendering even when the
 child updates before its parent.
+
+## Asset refresh placement and initial collection loading — 2026-12-03
+
+S05/S06 Home presentation maintenance with shared cold-list feedback in S13
+Activity and S14 dApp directory. Clean-room Adapt using Fresnica AppTheme;
+Capability read, cache, invalidation, retry, and authorization contracts stay
+authoritative. Ownership stays with each feature; the new shared placeholder is
+presentation only.
+
+- Keep the Home brand/network bar free of refresh controls. The existing manual
+  action is a quiet icon in the asset section with a 44-point hit target. Pull
+  refresh and manual feedback remain available wherever aggregate refresh is
+  supported; do not offer an inert aggregate action in the Contracts category.
+- Without accepted data, Home Tokens, Activity, and the dApp directory use one
+  static row placeholder and one localized loading status. Skeleton decoration
+  is hidden from assistive technology, with no shimmer or other perpetual
+  animation. Existing or cached rows, offline/error states, explicit refresh,
+  pagination, browser resume and async action feedback keep their current
+  flows; no new polling or artificial delay.
+- Native narrow layout, dynamic text, theme contrast and TalkBack/VoiceOver
+  announcements are separate acceptance evidence.

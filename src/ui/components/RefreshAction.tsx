@@ -8,7 +8,8 @@ export function RefreshAction({
   onPress,
   busy = false,
   disabled = false,
-}: Readonly<{ label: string; onPress: () => void; busy?: boolean; disabled?: boolean }>) {
+  subtle = false,
+}: Readonly<{ label: string; onPress: () => void; busy?: boolean; disabled?: boolean; subtle?: boolean }>) {
   const theme = useAppTheme();
   const styles = useThemedStyles(createStyles);
   return (
@@ -20,12 +21,12 @@ export function RefreshAction({
       focusable
       hitSlop={4}
       onPress={onPress}
-      style={styles.button}
+      style={subtle ? [styles.button, styles.subtleButton] : styles.button}
     >
       {busy ? (
-        <ActivityIndicator color={theme.colors.actionPrimary} />
+        <ActivityIndicator color={subtle ? theme.colors.textSecondary : theme.colors.actionPrimary} />
       ) : (
-        <Text style={styles.glyph} accessible={false}>
+        <Text style={subtle ? [styles.glyph, styles.subtleGlyph] : styles.glyph} accessible={false}>
           ↻
         </Text>
       )}

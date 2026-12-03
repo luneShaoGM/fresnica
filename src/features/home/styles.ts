@@ -173,6 +173,15 @@ export function createStyles(theme: AppTheme) {
       gap: theme.spacing.sm,
       marginBottom: 0,
     },
+    sectionActions: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'flex-end',
+      alignItems: 'center',
+      marginStart: 'auto',
+      maxWidth: '100%',
+      columnGap: theme.spacing.xs,
+    },
     sectionTitle: {
       flexShrink: 1,
       ...theme.typography.sectionTitle,
