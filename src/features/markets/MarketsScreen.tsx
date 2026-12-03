@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Modal, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import type { AccountRecord } from '@capabilities/account/types';
+import { poolWithdrawalPresetAmount, poolWithdrawalPresets } from '@capabilities/liquidity-pool/exitPolicy';
 import type { Markets } from '@capabilities/markets/createMarkets';
 import type { Asset, MarketRequest, MarketReview, Offer } from '@capabilities/markets/types';
 import { editPrice, editPriceText, offerLiabilities } from '@capabilities/sdex/offerPolicy';
@@ -572,8 +573,15 @@ export function MarketsScreen({
                     <>
                       {value('assetA', assetKey(poolDetails.pool.assetA))}
                       {value('assetB', assetKey(poolDetails.pool.assetB))}
-                      {value('expectedA', poolDetails.underlyingA ?? '—')}
-                      {value('expectedB', poolDetails.underlyingB ?? '—')}
+                      {value(
+                        'shareOfPool',
+                        (poolDetails.ownership.belowPrecision ? '<' : '') +
+                          shownAmount(poolDetails.ownership.percent) + '%',
+                      )}
+                      {value('ownedUnderlyingA', shownAmount(poolDetails.underlyingA) + ' ' + assetCode(poolDetails.pool.assetA))}
+                      {value('ownedUnderlyingB', shownAmount(poolDetails.underlyingB) + ' ' + assetCode(poolDetails.pool.assetB))}
+                      {value('poolReserveA', shownAmount(poolDetails.pool.reserveA) + ' ' + assetCode(poolDetails.pool.assetA))}
+                      {value('poolReserveB', shownAmount(poolDetails.pool.reserveB) + ' ' + assetCode(poolDetails.pool.assetB))}
                     </>
                   ) : (
                     <Text style={styles.error}>{t('market.poolUnavailable')}</Text>
@@ -586,6 +594,31 @@ export function MarketsScreen({
                       setClose(false);
                     })}
                   </View>
+                  {poolDetails.pool && canSign ? (
+                    <>
+                      <Text style={styles.label}>{t('market.withdrawalPresets')}</Text>
+                      <View style={styles.row}>
+                        {poolWithdrawalPresets.map(percent => {
+                          const shares = poolWithdrawalPresetAmount(poolDetails.shares, percent);
+                          return (
+                            <NativeButton
+                              key={percent}
+                              label={`${percent}%`}
+                              variant="secondary"
+                              size="sm"
+                              disabled={busy || !shares}
+                              onPress={() => {
+                                if (!shares) return;
+                                setAll(percent === 100);
+                                setQuantity(percent === 100 ? '' : shares);
+                                if (percent !== 100) setClose(false);
+                              }}
+                            />
+                          );
+                        })}
+                      </View>
+                    </>
+                  ) : null}
                   {!all ? decimal('shares', quantity, setQuantity) : null}
                   {decimal('slippage', slippage, setSlippage)}
                   <Text style={styles.label}>{t('market.slippageHint')}</Text>

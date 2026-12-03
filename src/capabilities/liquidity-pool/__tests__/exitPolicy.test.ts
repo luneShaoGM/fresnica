@@ -1,10 +1,35 @@
 import vectors from '../../../../spec/test-vectors/liquidity-pool-exit-v1.json';
-import { exitAmounts, preflightExit } from '../exitPolicy';
+import { exitAmounts, poolPositionAmounts, poolWithdrawalPresetAmount, preflightExit } from '../exitPolicy';
 import { amount, stroops } from '../../stellar/classicAmounts';
 import { exit, pool, state, issuer } from '@platform/stellar/__tests__/marketFixtures';
 import type { StellarAccountState } from '../../stellar/types';
 
 const ledger = { baseFeeStroops: 100, baseReserveStroops: 5000000 };
+
+describe('pool detail arithmetic', () => {
+  it('uses exact reserve fractions and floors the ownership display instead of rounding up', () => {
+    expect(poolPositionAmounts({ ...pool, totalShares: '3' }, '1')).toEqual({
+      ownership: { percent: '33.3333333', belowPrecision: false },
+      underlyingA: '33.3333333',
+      underlyingB: '66.6666666',
+    });
+    expect(poolPositionAmounts({ ...pool, totalShares: '1000000' }, '0.0000001').ownership).toEqual({
+      percent: '0.0000001',
+      belowPrecision: true,
+    });
+    expect(() => poolPositionAmounts({ ...pool, totalShares: '0' }, '1')).toThrow('pool_state_unavailable');
+    expect(() => poolPositionAmounts(pool, '50.0000001')).toThrow('pool_state_unavailable');
+  });
+
+  it('floors partial presets to a whole stroop without losing large balance precision', () => {
+    expect(poolWithdrawalPresetAmount('0.0000007', 25)).toBe('0.0000001');
+    expect(poolWithdrawalPresetAmount('0.0000007', 75)).toBe('0.0000005');
+    expect(poolWithdrawalPresetAmount('0.0000001', 25)).toBeUndefined();
+    expect(poolWithdrawalPresetAmount('922337203685.4775807', 75)).toBe('691752902764.1081855');
+    expect(poolWithdrawalPresetAmount('922337203685.4775807', 100)).toBe('922337203685.4775807');
+  });
+});
+
 describe('upstream 85d6cdf liquidity-pool-exit-v1', () => {
   it.each(vectors.calculations)('$name', row => {
     const result = exitAmounts(
