@@ -16,7 +16,7 @@ Real background immediately retires the sensitive SDK result generation and unmo
 
 Deep-link intake/resolution is disabled while locked and pre-lock continuation is dismissed. Sensitive material cannot be restored from navigation. Existing generated pending-backup metadata survives; foreground resolves bootstrap again so the user must re-enter App Passphrase for the genuine recovery reveal path. Dropping JS references reduces lifetime but is not a guarantee of physical string memory wiping.
 
-Android wallet activity uses FLAG_SECURE (including ordinary wallet screens); iOS places a native opaque window above React/native modals before resignation and keeps it until JavaScript commits a foreground-safe loading/lock/wallet surface. No promise of universally preventing iOS screenshots. The minimal native bridge only acknowledges foreground visibility; authentication remains in SDK/Core.
+Android wallet activity uses FLAG_SECURE (including ordinary wallet screens); iOS places a native opaque window above React/native modals before resignation and keeps it until JavaScript commits a foreground-safe loading/lock/wallet surface. On iOS the same cover also hides the wallet during detected recording or mirroring. Ending capture never reveals a backgrounded, inactive, or unacknowledged session; a valid foreground acknowledgement never reveals content while capture is active and protection is enabled. This does not block individual iOS screenshots or guarantee that no frame reaches a recording before UIKit reports capture. Authentication remains in SDK/Core.
 
 ## Validation and boundaries
 
