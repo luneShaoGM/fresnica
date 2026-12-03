@@ -15,6 +15,7 @@ export type RequestPayerSelection =
   | Readonly<{ kind: 'blocked'; reason: RequestPayerBlockedReason }>;
 
 type Dependencies = Pick<PreparePaymentDependencies, 'network' | 'gateway'>;
+type PayerRequirements = Pick<RequestPaymentIntent, 'networkId' | 'networkPassphrase' | 'asset' | 'amount'>;
 type AccountLookup = Pick<AccountSignerRepository, 'getAccount' | 'listSignersForAccount'>;
 
 export function isRequestPayerSupported(repository: Pick<AccountLookup, 'listSignersForAccount'>, id: string) {
@@ -22,7 +23,7 @@ export function isRequestPayerSupported(repository: Pick<AccountLookup, 'listSig
   return signers.length === 1 && signers[0].kind === 'protected-software' && !!signers[0].envelopeJson;
 }
 
-function isCandidate(deps: Dependencies, intent: RequestPaymentIntent, account: AccountRecord) {
+function isCandidate(deps: Dependencies, intent: PayerRequirements, account: AccountRecord) {
   return !account.hidden &&
     account.identityKind === 'classic' &&
     account.networkId === deps.network.id &&
@@ -32,7 +33,7 @@ function isCandidate(deps: Dependencies, intent: RequestPaymentIntent, account: 
 
 async function checkPayer(
   deps: Dependencies,
-  intent: RequestPaymentIntent,
+  intent: PayerRequirements,
   account: AccountRecord,
   canSign: (id: string) => boolean,
 ): Promise<'eligible' | 'ineligible' | 'lookup-failed'> {
@@ -50,7 +51,7 @@ async function checkPayer(
 
 export async function resolveRequestPayers(
   deps: Dependencies,
-  intent: RequestPaymentIntent,
+  intent: PayerRequirements,
   accounts: readonly AccountRecord[],
   canSign: (id: string) => boolean,
   isCurrent: () => boolean = () => true,
@@ -78,7 +79,7 @@ export async function resolveRequestPayers(
 
 export async function recheckRequestPayer(
   deps: Dependencies & { repository: AccountLookup },
-  intent: RequestPaymentIntent,
+  intent: PayerRequirements,
   selection: RequestPayer,
   isCurrent: () => boolean,
 ): Promise<

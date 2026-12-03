@@ -569,6 +569,7 @@
   "request.deepLink.blocked.no-account": "目前網路上沒有可見的 Classic 帳戶。",
   "request.deepLink.blocked.account-ineligible": "目前網路上沒有經驗證可支付此請求的帳戶。",
   "request.deepLink.blocked.lookup-failed": "暫時無法驗證付款帳戶。請檢查網路連線後重試。",
+  "send.step.payerUnavailable": "這個帳戶目前無法支付所選資產。付款帳戶未變更。",
   "request.payers.title": "選擇付款帳戶",
   "request.payers.body": "請選擇用於付款的帳戶。簽名前還會請你審核付款詳情。",
   "request.payers.incomplete": "有些其他帳戶暫時無法驗證。",

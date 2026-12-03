@@ -1,8 +1,10 @@
 import type { AccountSignerRepository } from '../../capabilities/account/AccountSignerRepository';
 import type { AccountRecord } from '../../capabilities/account/types';
 import type { BalanceGatewayPort } from '../../capabilities/balance/BalanceGateway';
-import type { BalanceAsset } from '../../capabilities/balance/types';
+import { sendAssetAvailability } from '../assets/assetSelection';
+import type { BalanceAsset, BalanceLine } from '../../capabilities/balance/types';
 import { stroops } from '../../capabilities/stellar/classicAmounts';
+import { isRequestPayerSupported } from '../../capabilities/request/requestPayers';
 import type { NetworkContext } from '../../capabilities/network/types';
 import type { StellarPaymentMemo } from '../../capabilities/stellar/types';
 import type { PaymentGatewayPort } from '../../capabilities/payment/PaymentGateway';
@@ -127,6 +129,27 @@ export function sendAmountError(
   } catch {
     return 'assets.availability.send.unknown';
   }
+}
+
+export function ordinaryPayerAccounts(
+  accounts: readonly AccountRecord[],
+  dependencies: Pick<SendProductDependencies, 'network' | 'repository'>,
+): readonly AccountRecord[] {
+  return accounts.filter(candidate => {
+    if (candidate.hidden || candidate.networkId !== dependencies.network.id || candidate.identityKind !== 'classic') return false;
+    try { return isRequestPayerSupported(dependencies.repository, candidate.id); } catch { return false; }
+  });
+}
+
+// Reuse the same live payment limits as Continue; there is no new balance or fee formula.
+export function maxSendAmount(
+  snapshot: { balances: readonly BalanceLine[]; nativeAvailable: string; canPayFee: boolean },
+  asset: BalanceAsset,
+): string | undefined {
+  const availability = sendAssetAvailability(snapshot.balances.find(line => sendAssetKey(line.asset) === sendAssetKey(asset)));
+  if (availability.blockedReason) return undefined;
+  const maximum = asset.kind === 'native' ? snapshot.nativeAvailable : availability.available;
+  return maximum && !sendAmountError(maximum, maximum, snapshot.canPayFee) ? maximum : undefined;
 }
 
 export function sendAssetKey(asset: BalanceAsset | PaymentReviewAsset): string {

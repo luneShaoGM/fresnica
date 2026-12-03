@@ -1,3 +1,5 @@
+import { SelectField } from '@ui/components/SelectField';
+import { recheckRequestPayer } from '@capabilities/request/requestPayers';
 import { PassphrasePrompt } from '../../../ui/components/PassphrasePrompt/PassphrasePrompt';
 import React, { useEffect, useRef, useState } from 'react';
 import type { AccountRecord } from '@capabilities/account/types';
@@ -10,8 +12,11 @@ import { SendFlowScreen } from '../SendFlowScreen';
 import { SendEntryScreen, SendFormScreen } from '../SendFormScreen';
 import { SendEntryStatus } from '../SendEntryStatus';
 import { SendReviewScreen } from '../SendReviewScreen';
-import { buildSendReview, submitSendReview, type SendProductDependencies } from '../sendProductFlow';
+import { buildSendReview, ordinaryPayerAccounts, submitSendReview, type SendProductDependencies } from '../sendProductFlow';
 
+jest.mock('@capabilities/request/requestPayers', () => ({
+  ...jest.requireActual('@capabilities/request/requestPayers'), recheckRequestPayer: jest.fn(),
+}));
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null }));
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
@@ -54,11 +59,11 @@ let references: { current: unknown }[] = [];
 let stateIndex = 0;
 let refIndex = 0;
 
-function draw(intent: Parameters<typeof SendFlowScreen>[0]['requestIntent']) {
+function draw(intent: Parameters<typeof SendFlowScreen>[0]['requestIntent'], overrides: Partial<Parameters<typeof SendFlowScreen>[0]> = {}) {
   stateIndex = 0;
   refIndex = 0;
   return SendFlowScreen({
-    account, dependencies, requestIntent: intent, active: true, onDone: jest.fn(),
+    account, dependencies, requestIntent: intent, active: true, onDone: jest.fn(), ...overrides,
   });
 }
 
@@ -407,4 +412,141 @@ it('does not restart a cancelled entry through a stale retry callback', async ()
   retry?.();
   expect(screen(draw(intent), SendEntryStatus).props.state.kind).toBe('blocked');
   expect(read).toHaveBeenCalledTimes(1);
+});
+
+const settle = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+const other = { ...account, id: 'other', address: 'GOTHER', label: 'Other' };
+const switchProps = () => {
+  const input = {
+  onChangePayer: jest.fn(),
+  destinationAccounts: [account, other, { ...other, id: 'hidden', hidden: true }, { ...other, id: 'watch' },
+    { ...other, id: 'other-net', networkId: 'another' }, { ...other, id: 'contract', identityKind: 'contract' as const }],
+  dependencies: { ...dependencies, repository: { ...dependencies.repository, listSignersForAccount: (id: string) =>
+    id === 'watch' ? [] : [{ kind: 'protected-software', envelopeJson: 'opaque-test-envelope' }] } } as SendProductDependencies,
+  };
+  return { ...input, payerAccounts: ordinaryPayerAccounts(input.destinationAccounts, input.dependencies) };
+};
+async function startOrdinary(overrides: Partial<Parameters<typeof SendFlowScreen>[0]> = {}) {
+  draw(undefined, overrides);
+  jest.mocked(useEffect).mock.calls[0][0]();
+  await settle();
+  return () => screen(draw(undefined, overrides), SendFormScreen).props;
+}
+
+it('offers same-network visible signable payers only; live-verifies the chosen payer and carries public fields, not review authority', async () => {
+  const overrides = switchProps();
+  const form = await startOrdinary(overrides);
+  form().onChangeAmount('2.75');
+  form().onContinue();
+  form().onChangeDestination(destination);
+  form().onSelectMemoType('id');
+  form().onChangeMemoValue('9');
+  screen(draw(undefined, overrides), SendEntryScreen).props.onBack?.();
+  const select = screen(form().payerPicker, SelectField).props;
+  expect(select.options.map(option => option.value)).toEqual(['sender', 'other']);
+  jest.mocked(recheckRequestPayer).mockResolvedValueOnce({ kind: 'ready', account: other });
+  select.onValueChange(other.id);
+  await settle();
+  expect(recheckRequestPayer).toHaveBeenCalledWith(overrides.dependencies, {
+    asset: native, networkId: network.id, networkPassphrase: network.networkPassphrase,
+  }, other, expect.any(Function));
+  expect(overrides.onChangePayer).toHaveBeenCalledWith(other, {
+    asset: native, amount: '2.75', destination, memoType: 'id', memoValue: '9', pickedRecipient: undefined,
+  });
+  expect(buildSendReview).not.toHaveBeenCalled();
+  expect(submitSendReview).not.toHaveBeenCalled();
+});
+
+it('does not switch if the new source loses eligibility or a late choice returns after the draft changed', async () => {
+  const overrides = switchProps();
+  const form = await startOrdinary(overrides);
+  form().onChangeAmount('7');
+  jest.mocked(recheckRequestPayer).mockResolvedValueOnce({ kind: 'blocked', reason: 'account-ineligible' });
+  screen(form().payerPicker, SelectField).props.onValueChange(other.id);
+  await settle();
+  expect(form().error).toBe('send.step.payerUnavailable');
+  expect(form().amount).toBe('7');
+  let finish!: (value: Awaited<ReturnType<typeof recheckRequestPayer>>) => void;
+  jest.mocked(recheckRequestPayer).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  screen(form().payerPicker, SelectField).props.onValueChange(other.id);
+  form().onChangeAmount('3');
+  finish({ kind: 'ready', account: other });
+  await settle();
+  expect(overrides.onChangePayer).not.toHaveBeenCalled();
+  expect(form().amount).toBe('3');
+});
+
+it('rehydrates only public draft fields under the new payer and builds the existing review for that payer', async () => {
+  const form = await startOrdinary({ account: other,
+    payerDraft: { asset: native, destination, amount: '2', memoType: 'text', memoValue: 'hello' } });
+  expect(form()).toMatchObject({ accountLabel: other.label, amount: '2', destination, memoValue: 'hello', step: 'details' });
+  form().onContinue();
+  form().onContinue();
+  await settle();
+  expect(buildSendReview).toHaveBeenCalledWith(dependencies, other, {
+    asset: native, amount: '2', destination, memo: { type: 'text', value: 'hello' },
+  });
+  expect(submitSendReview).not.toHaveBeenCalled();
+});
+
+it('never exposes a source switch or Max on a verified payment-link draft', async () => {
+  const intent = await mount();
+  const form = screen(draw(intent, switchProps()), SendFormScreen).props;
+  expect(form.payerPicker).toBeUndefined();
+  expect(form.onMax).toBeUndefined();
+});
+
+it('Max uses a fresh snapshot; a late read cannot overwrite manual input', async () => {
+  const form = await startOrdinary();
+  const snapshot = { status: 'active' as const, address: account.address, balances: [{ asset: native, balance: '999' }],
+    nativeAvailable: '3.0000001', canPayFee: true, hiddenLiquidityPoolShareCount: 0 };
+  jest.mocked(loadPaymentSourceBalance).mockResolvedValueOnce(snapshot);
+  form().onMax?.();
+  await settle();
+  expect(form().amount).toBe('3.0000001');
+  let finish!: (value: typeof snapshot) => void;
+  jest.mocked(loadPaymentSourceBalance).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  form().onMax?.();
+  form().onChangeAmount('0.1');
+  finish(snapshot);
+  await settle();
+  expect(form().amount).toBe('0.1');
+  expect(buildSendReview).not.toHaveBeenCalled();
+});
+
+it('blocks a previously prepared ordinary review when its captured account/route no longer owns it', async () => {
+  let owns = true;
+  const props = { captureSession: () => () => owns };
+  const form = await startOrdinary(props);
+  form().onChangeAmount('1');
+  form().onContinue();
+  form().onChangeDestination(destination);
+  form().onContinue();
+  await settle();
+  const review = screen(draw(undefined, props), SendReviewScreen);
+  review.props.passphraseInput.current = { consume: jest.fn(() => 'test'), clear: jest.fn() };
+  owns = false;
+  review.props.onConfirm();
+  expect(review.props.passphraseInput.current.consume).not.toHaveBeenCalled();
+  expect(submitSendReview).not.toHaveBeenCalled();
+});
+
+it('a delayed confirmation cannot sign a superseded review even when it belongs to the same account and route', async () => {
+  const form = await startOrdinary();
+  form().onChangeAmount('1');
+  form().onContinue();
+  form().onChangeDestination(destination);
+  form().onContinue();
+  await settle();
+  const first = screen(draw(undefined), SendReviewScreen).props;
+  first.onBack();
+  form().onChangeDestination('GSECOND');
+  form().onContinue();
+  await settle();
+  const second = screen(draw(undefined), SendReviewScreen).props;
+  expect(second.review.destination).toBe('GSECOND');
+  second.passphraseInput.current = { consume: jest.fn(() => 'fixture only'), clear: jest.fn() };
+  first.onConfirm();
+  expect(second.passphraseInput.current.consume).not.toHaveBeenCalled();
+  expect(submitSendReview).not.toHaveBeenCalled();
 });

@@ -34,7 +34,8 @@ import {
 } from './homeAssetCategorySession';
 import { CLAIMABLE_TTL_MS, displayedClaimable } from '@capabilities/claimable/records';
 import type { ClaimableState } from '@capabilities/claimable/createClaimableProduct';
-import { SendFlowScreen } from '@features/send/SendFlowScreen';
+import { SendFlowScreen, type SendPayerDraft } from '@features/send/SendFlowScreen';
+import { ordinaryPayerAccounts } from '@features/send/sendProductFlow';
 import { RequestFlowScreen } from '@features/request/RequestFlowScreen';
 import { ReceiveSheet } from '@features/request/ReceiveSheet';
 import { requestAvailableForAccount } from '@features/request/requestProductFlow';
@@ -294,7 +295,7 @@ export function HomeStackNavigator({
               copyPublicText={services.copyPublicText}
               openExternalUrl={services.externalUrl.open}
               account={account}
-              key={JSON.stringify([account.id, account.networkId])}
+              key={JSON.stringify([account.id, account.address, account.networkId, marketSelectionRevision])}
               contacts={services.contacts}
               scanner={{ ScannerView: ReactNativeRequestQrScannerView, ingress: reactNativeRequestIngress }}
               destinationAccounts={accounts}
@@ -898,10 +899,21 @@ function SendRoute({
     focusLifetime.focus();
     return () => focusLifetime.blur();
   }, [focusLifetime]));
-  return <SendFlowScreen {...props} active={focused && foreground} captureSession={() => {
+  const [chosen, setChosen] = useState<{ id: string; address: string; draft: SendPayerDraft }>();
+  const ordinary = !props.requestIntent && !props.initialAsset;
+  const account = ordinary && chosen ? props.destinationAccounts?.find(candidate =>
+    candidate.id === chosen.id && candidate.address === chosen.address && !candidate.hidden &&
+    candidate.networkId === props.dependencies.network.id && candidate.identityKind === 'classic',
+  ) : props.account;
+  if (!account) return <AssetAccountUnavailable onBack={props.onDone} />;
+  return <SendFlowScreen {...props} key={JSON.stringify([account.id, account.address])} account={account}
+    payerDraft={ordinary ? chosen?.draft : undefined}
+    payerAccounts={ordinary ? ordinaryPayerAccounts(props.destinationAccounts ?? [], props.dependencies) : undefined}
+    onChangePayer={ordinary ? (payer, draft) => setChosen({ id: payer.id, address: payer.address, draft }) : undefined}
+    active={focused && foreground} captureSession={() => {
     const currentFocus = focusLifetime.capture();
     return captureAccountRouteSession({
-      account: props.account,
+      account,
       network: props.dependencies.network,
       getCurrentSelection,
       isCurrentFocusEpoch: () => currentFocus() && isForeground(),
