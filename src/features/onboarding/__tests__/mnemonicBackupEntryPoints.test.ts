@@ -810,3 +810,115 @@ it('drops a reveal from replaced dependencies and completes only the current rep
   expect(next.repository.getSigner(currentSigner.id)?.backupState).toBe('confirmed');
   current.close(); h.close();
 });
+
+function typeFirstRunMnemonicImport(h: ReturnType<typeof screenHarness>, mnemonicPassphrase: string) {
+  h.field('Recovery phrase').type(mnemonic);
+  h.field('accounts.add.import.mnemonicPassphrase').type(mnemonicPassphrase);
+  h.field('App passphrase').type(passphrase);
+  h.field('Confirm app passphrase').type(passphrase);
+}
+
+it.each([
+  ['  exact BIP39 passphrase  ', '429', ' spanish ', 429, 'spanish'],
+  ['', '0', '', 0, undefined],
+] as const)('previews and restores the first-run SDK identity once, with BIP39 phrase %p and index %p',
+  async (bip39, index, language, expectedIndex, expectedLanguage) => {
+    const f = realFirstProtectionFixture('first-run');
+    const onComplete = jest.fn();
+    const h = mountProtectedEntry('first-run', f.dependencies, onComplete);
+    h.press('Import recovery phrase');
+    h.render();
+    typeFirstRunMnemonicImport(h, bip39);
+    const typeOption = (label: string, value: string) => {
+      const input = nodes(h.root()).find(node => node.props.label === label);
+      (input?.props.onChangeText as (next: string) => void)(value);
+    };
+    typeOption('accounts.add.import.mnemonicIndex', index);
+    typeOption('accounts.add.import.mnemonicLanguage', language);
+    h.render();
+    h.press('Continue');
+    await settle();
+    expect(f.protectMnemonic).toHaveBeenCalledTimes(1);
+    expect(f.protectMnemonic).toHaveBeenCalledWith({
+      mnemonic,
+      mnemonicPassphrase: bip39,
+      appPassphrase: passphrase,
+      index: expectedIndex,
+      language: expectedLanguage,
+    });
+    expect(h.field('Recovery phrase').native.read()).toBe('');
+    expect(h.field('accounts.add.import.mnemonicPassphrase').native.read()).toBe('');
+    expect(h.field('App passphrase').native.read()).toBe('');
+    expect(f.repository.listAccounts()).toHaveLength(0);
+    f.importing.resolve(f.imported);
+    await settle();
+    h.render();
+    expect(nodes(h.root()).some(node => node.props.children === f.imported.signerPublicKey)).toBe(true);
+    expect(JSON.stringify(h.h.states)).not.toContain(f.imported.envelopeJson);
+    expect(JSON.stringify(h.h.states)).not.toContain(mnemonic);
+    expect(f.repository.listSigners()).toHaveLength(0);
+    expect(onComplete).not.toHaveBeenCalled();
+
+    const approve = h.callback('onboarding.restoreReview.confirm');
+    approve();
+    approve();
+    await settle();
+    expect(f.protectMnemonic).toHaveBeenCalledTimes(1);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(f.repository.listAccounts()).toMatchObject([{ address: f.imported.signerPublicKey }]);
+    expect(f.repository.listSigners()).toMatchObject([{
+      publicKey: f.imported.signerPublicKey,
+      envelopeJson: f.imported.envelopeJson,
+    }]);
+    h.close();
+  }
+);
+
+it.each(['back', 'background', 'approve-then-background'] as const)(
+  'does not write a first-run mnemonic review retired by %s',
+  async reason => {
+    const f = realFirstProtectionFixture('first-run');
+    const h = mountProtectedEntry('first-run', f.dependencies, jest.fn());
+    h.press('Import recovery phrase');
+    h.render();
+    typeFirstRunMnemonicImport(h, 'fixture BIP39');
+    h.render();
+    h.press('Continue');
+    f.importing.resolve(f.imported);
+    await settle();
+    h.render();
+    const staleApprove = h.callback('onboarding.restoreReview.confirm');
+    if (reason === 'back') h.back();
+    else {
+      if (reason === 'approve-then-background') staleApprove();
+      lifecycle.change('background');
+      lifecycle.change('active');
+    }
+    staleApprove();
+    await settle();
+    expect(f.repository.listAccounts()).toHaveLength(0);
+    expect(f.repository.listSigners()).toHaveLength(0);
+    expect(JSON.stringify(h.h.states)).not.toContain(f.imported.signerPublicKey);
+    h.close();
+  },
+);
+
+it.each(['-1', '2.5', '2147483648', ''])('rejects invalid first-run mnemonic index %p before the SDK',
+  async index => {
+    const f = realFirstProtectionFixture('first-run');
+    const h = mountProtectedEntry('first-run', f.dependencies, jest.fn());
+    h.press('Import recovery phrase');
+    h.render();
+    typeFirstRunMnemonicImport(h, '');
+    const field = nodes(h.root()).find(node => node.props.label === 'accounts.add.import.mnemonicIndex');
+    (field?.props.onChangeText as (next: string) => void)(index);
+    h.render();
+    h.press('Continue');
+    await settle();
+    h.render();
+    expect(nodes(h.root()).some(node => node.props.message === 'accounts.add.import.invalidIndex')).toBe(true);
+    expect(f.protectMnemonic).not.toHaveBeenCalled();
+    expect(f.repository.listAccounts()).toHaveLength(0);
+    h.close();
+  },
+);

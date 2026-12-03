@@ -47,8 +47,15 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
   const [method, setMethod] = useState<OnboardingMethod>();
   const [label, setLabel] = useState('');
   const [address, setAddress] = useState('');
+  const [mnemonicIndex, setMnemonicIndex] = useState('0');
+  const [mnemonicLanguage, setMnemonicLanguage] = useState('');
+  const [mnemonicReview, setMnemonicReview] = useState<Readonly<{ address: string }>>();
+  const pendingMnemonicReview = useRef<
+    { review: Readonly<{ address: string }>; owner: SensitiveFlowRequest; resolve?: (approved: boolean) => void } | undefined
+  >(undefined);
   const secretInput = useRef<SensitiveTextInputHandle>(null);
   const mnemonicInput = useRef<SensitiveTextInputHandle>(null);
+  const mnemonicPassphraseInput = useRef<SensitiveTextInputHandle>(null);
   const passphraseInput = useRef<SensitiveTextInputHandle>(null);
   const confirmationInput = useRef<SensitiveTextInputHandle>(null);
   const verifier = useRef<MnemonicBackupVerificationHandle>(null);
@@ -77,6 +84,8 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
     lifetime.retire();
     setGeneratedBackup(undefined);
     setError(undefined);
+    setMnemonicIndex('0');
+    setMnemonicLanguage('');
     setMethod(nextMethod);
   }
 
@@ -88,10 +97,16 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
   }
 
   function clearOwnedMaterial(updateUi: boolean) {
-    for (const input of [secretInput, mnemonicInput, passphraseInput, confirmationInput]) input.current?.clear(false);
+    for (const input of [secretInput, mnemonicInput, mnemonicPassphraseInput, passphraseInput, confirmationInput]) {
+      input.current?.clear(false);
+    }
+    const pendingReview = pendingMnemonicReview.current;
+    pendingMnemonicReview.current = undefined;
+    pendingReview?.resolve?.(false);
     pendingPhrase.current = undefined;
     verifier.current?.clear(updateUi);
     if (updateUi) {
+      setMnemonicReview(undefined);
       setPassphraseAssessment(assessNewProtectionPassphrase(''));
       setPassphraseConfirmationMatches(false);
       setShortRiskAccepted(false);
@@ -120,6 +135,32 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
     }
   }
 
+  async function reviewMnemonicAddress(publicAddress: string, owner: SensitiveFlowRequest) {
+    const assertCurrent = () => {
+      if (!lifetime.isCurrent(owner)) throw new Error('mnemonic-address-review-retired');
+    };
+    assertCurrent();
+    const approved = await new Promise<boolean>(resolve => {
+      const review = { address: publicAddress };
+      pendingMnemonicReview.current = { review, owner, resolve };
+      setMnemonicReview(review);
+    });
+    if (!approved) throw new Error('mnemonic-address-review-retired');
+    return assertCurrent;
+  }
+
+  function confirmMnemonicAddress() {
+    const pending = pendingMnemonicReview.current;
+    if (!pending?.resolve || pending.review !== mnemonicReview) return;
+    pendingMnemonicReview.current = { review: pending.review, owner: pending.owner };
+    setMnemonicReview(undefined);
+    pending.resolve(true);
+  }
+
+  function cancelMnemonicReview() {
+    if (mnemonicReview && pendingMnemonicReview.current?.review === mnemonicReview) lifetime.retire();
+  }
+
   async function submit() {
     if (!method) return;
     const owner = lifetime.begin();
@@ -127,6 +168,7 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
     const riskAccepted = shortRiskAccepted;
     const secret = secretInput.current?.consume() ?? '';
     const mnemonic = mnemonicInput.current?.consume() ?? '';
+    const mnemonicPassphrase = mnemonicPassphraseInput.current?.consume() ?? '';
     const appPassphrase = passphraseInput.current?.consume() ?? '';
     const confirmPassphrase = confirmationInput.current?.consume() ?? '';
     let reconcileProvisioning = false;
@@ -154,14 +196,20 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
       }
 
       if (method === 'import-mnemonic') {
-        await runMnemonicImportOnboarding(dependencies, {
-          mnemonic,
-          mnemonicPassphrase: '',
-          index: 0,
-          appPassphrase,
-          shortPassphraseRiskAccepted: riskAccepted,
-          label,
-        });
+        const language = mnemonicLanguage.trim();
+        await runMnemonicImportOnboarding(
+          dependencies,
+          {
+            mnemonic,
+            mnemonicPassphrase,
+            index: parseMnemonicIndex(mnemonicIndex),
+            ...(language ? { language } : {}),
+            appPassphrase,
+            shortPassphraseRiskAccepted: riskAccepted,
+            label,
+          },
+          publicAddress => reviewMnemonicAddress(publicAddress, owner),
+        );
         if (lifetime.isCurrent(owner)) onComplete();
         return;
       }
@@ -182,9 +230,14 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
       }
     } catch (caught) {
       reconcileProvisioning = caught instanceof AccountProvisioningInProgressError;
-      if (lifetime.isCurrent(owner)) setError(readableError(caught));
+      if (lifetime.isCurrent(owner)) {
+        setError(caught instanceof Error && caught.message === 'invalid-derivation-index'
+          ? t('accounts.add.import.invalidIndex')
+          : readableError(caught));
+      }
     } finally {
       const retired = !lifetime.isCurrent(owner);
+      if (pendingMnemonicReview.current?.owner === owner) pendingMnemonicReview.current = undefined;
       lifetime.finish(owner);
       if (retired || method === 'generate-mnemonic' || reconcileProvisioning) {
         lifetime.resume(reconcileProvisioning ? 'provisioning' : undefined);
@@ -235,6 +288,20 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
         </View>
         <MnemonicBackupVerification ref={attachVerifier} disabled={busy} onVerified={confirmGeneratedBackup} />
         {error ? <ErrorText message={error} /> : null}
+      </FlowShell>
+    );
+  }
+
+  if (mnemonicReview) {
+    return (
+      <FlowShell title={t('onboarding.restoreReview.title')} onBack={cancelMnemonicReview}>
+        <View style={styles.formContent}>
+          <Text style={styles.formIntro}>{t('onboarding.restoreReview.description')}</Text>
+          <Text selectable style={styles.formIntro}>{mnemonicReview.address}</Text>
+        </View>
+        <View style={styles.footer}>
+          <PrimaryButton label={t('onboarding.restoreReview.confirm')} onPress={confirmMnemonicAddress} />
+        </View>
       </FlowShell>
     );
   }
@@ -326,14 +393,43 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
         ) : null}
 
         {method === 'import-mnemonic' ? (
-          <SensitiveField
-            label={t('accounts.add.import.mnemonic')}
-            inputRef={mnemonicInput}
-            editable={!busy}
-            placeholder={t('accounts.add.import.mnemonicPlaceholder')}
-            multiline
-            autoCapitalize="none"
-          />
+          <>
+            <SensitiveField
+              label={t('accounts.add.import.mnemonic')}
+              inputRef={mnemonicInput}
+              editable={!busy}
+              placeholder={t('accounts.add.import.mnemonicPlaceholder')}
+              multiline
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            <SensitiveField
+              label={t('accounts.add.import.mnemonicPassphrase')}
+              inputRef={mnemonicPassphraseInput}
+              editable={!busy}
+              placeholder={t('accounts.add.import.mnemonicPassphrasePlaceholder')}
+              secureTextEntry
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            <Field
+              label={t('accounts.add.import.mnemonicIndex')}
+              value={mnemonicIndex}
+              onChangeText={setMnemonicIndex}
+              editable={!busy}
+              keyboardType="number-pad"
+              placeholder="0"
+            />
+            <Field
+              label={t('accounts.add.import.mnemonicLanguage')}
+              value={mnemonicLanguage}
+              onChangeText={setMnemonicLanguage}
+              editable={!busy}
+              placeholder={t('accounts.add.import.mnemonicLanguagePlaceholder')}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+          </>
         ) : null}
 
         {method !== 'watch-only' ? (
@@ -578,6 +674,16 @@ function methodDescription(method: OnboardingMethod, t: ReturnType<typeof useLoc
     case 'watch-only':
       return t('accounts.add.watchOnly.subtitle');
   }
+}
+
+function parseMnemonicIndex(value: string): number {
+  const normalized = value.trim();
+  const index = Number(normalized);
+  // SEP-5 uses the non-hardened integer range as input to its hardened path.
+  if (!/^\d+$/u.test(normalized) || !Number.isSafeInteger(index) || index > 0x7fff_ffff) {
+    throw new Error('invalid-derivation-index');
+  }
+  return index;
 }
 
 function submitLabel(method: OnboardingMethod): string {
