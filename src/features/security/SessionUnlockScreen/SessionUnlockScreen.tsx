@@ -20,7 +20,6 @@ export function SessionUnlockScreen({ unlock, cancel, canUseBiometrics, unlockWi
   const flight = useRef(false);
   const attempted = useRef(false);
   const passwordSelected = useRef(false);
-  const [biometrics, setBiometrics] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -56,7 +55,6 @@ export function SessionUnlockScreen({ unlock, cancel, canUseBiometrics, unlockWi
     void canUseBiometrics()
       .then(available => {
         if (!current) return;
-        setBiometrics(available);
         if (available && !attempted.current && !passwordSelected.current) void submitBiometrics();
       })
       .catch(() => undefined);
@@ -88,10 +86,6 @@ export function SessionUnlockScreen({ unlock, cancel, canUseBiometrics, unlockWi
         <Text accessibilityRole="header" style={styles.title}>
           {t('session.locked')}
         </Text>
-        <Text style={styles.body}>{t('session.explanation')}</Text>
-        {biometrics ? (
-          <Button label={t('session.biometricUnlock')} disabled={busy} onPress={() => void submitBiometrics()} />
-        ) : null}
         <View style={styles.field}>
           <Text style={styles.body}>{t('session.passphrase')}</Text>
           <TextInput

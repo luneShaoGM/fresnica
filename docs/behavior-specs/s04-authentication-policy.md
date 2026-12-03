@@ -40,8 +40,9 @@ No new credential, stored setting, SDK call, native bridge or donor code.
 - **Delivered here:** one automatic App-access biometric prompt per mounted lock
   screen when the existing setting and OS availability permit it. If the user
   focuses the password before the availability response, that choice wins.
-  Cancel/failure leaves the App locked with a password field and optional manual
-  retry, without automatically reopening the system prompt. The current native
+  The lock screen has no separate biometric instruction or button. Cancel/failure
+  leaves the App locked with the password field, without automatically reopening
+  the system prompt on that lock screen. The current native
   App-access bridge returns a Boolean, so the UI does not label cancellation as
   a failed password or invent a retry count. Background timeout and privacy
   behavior are unchanged; this is not foreground idle locking.
