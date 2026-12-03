@@ -118,7 +118,7 @@ export function HomeScreen({
   } = useBalanceDisplay(account, balanceDependencies, active, invalidationRevision);
   const [accountPickerVisible, setAccountPickerVisible] = useState(false);
   const [manualRefreshSource, setManualRefreshSource] = useState<'button' | 'pull'>();
-  const manualRefreshPending = useRef(false);
+  const manualTokenRefreshPending = useRef(false);
   const [friendbotStateByAccount, setFriendbotStateByAccount] = useState<Record<string, FriendbotFundingState>>({});
   const currentAccountId = useRef(account.id);
   const friendbotRequestAccountIds = useRef<Set<string>>(new Set());
@@ -128,15 +128,16 @@ export function HomeScreen({
     (assetCategory === 'pools' && !!poolsContent && !!onClaimablePullRefresh) ||
     (assetCategory === 'claimable' && !!claimableContent && !!onClaimablePullRefresh);
   const manualRefresh = (source: 'button' | 'pull') => {
-    if (!active || !canRefreshCategory || manualRefreshPending.current) return;
+    if (!active || !canRefreshCategory) return;
     if (assetCategory !== 'tokens') {
       onClaimablePullRefresh?.();
       return;
     }
-    manualRefreshPending.current = true;
+    if (manualTokenRefreshPending.current) return;
+    manualTokenRefreshPending.current = true;
     setManualRefreshSource(source);
     void Promise.resolve(refreshBalances(onManualRefresh)).finally(() => {
-      manualRefreshPending.current = false;
+      manualTokenRefreshPending.current = false;
       setManualRefreshSource(undefined);
       onBalanceReload?.();
     });

@@ -1,6 +1,6 @@
 import { NetworkStatus } from '../components/NetworkStatus';
 import { InMemoryBalanceCacheRepository } from '../../../platform/persistence/memory/InMemoryBalanceCacheRepository';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { StateView } from '@fresnica/ui-native';
 
 import { NativeButton } from '@ui/components/NativeButton';
@@ -41,7 +41,7 @@ jest.mock('react', () => {
     useCallback: (callback: unknown) => callback,
     useEffect: jest.fn(),
     useMemo: (factory: () => unknown) => factory(),
-    useRef: (initial: unknown) => ({ current: initial }),
+    useRef: jest.fn(),
     useState: jest.fn(),
   };
 });
@@ -123,6 +123,7 @@ const balanceDependencies: BalanceProductDependencies = {
 const friendbotDependencies = {} as FriendbotDependencies;
 const mockedUseState = useState as unknown as jest.Mock;
 const mockedUseEffect = useEffect as unknown as jest.Mock;
+const mockedUseRef = useRef as unknown as jest.Mock;
 const mockedLoadBalanceSnapshot = loadBalanceSnapshot as jest.MockedFunction<typeof loadBalanceSnapshot>;
 
 function renderHome(
@@ -130,9 +131,17 @@ function renderHome(
   currentAccount: AccountRecord = account,
   categoryOptions: Pick<
     React.ComponentProps<typeof HomeScreen>,
-    'assetCategory' | 'claimableContent' | 'onClaimablePullRefresh' | 'onOpenAssetCategory' | 'discreet'
+    | 'assetCategory'
+    | 'claimableContent'
+    | 'poolsContent'
+    | 'onClaimablePullRefresh'
+    | 'onOpenAssetCategory'
+    | 'discreet'
   > = {},
+  refs: { current: unknown }[] = [],
 ) {
+  let refIndex = 0;
+  mockedUseRef.mockImplementation((initial: unknown) => (refs[refIndex++] ??= { current: initial }));
   const setBalanceState = jest.fn();
   const onSelectAccount = jest.fn();
   const onAddAccount = jest.fn();
@@ -537,6 +546,55 @@ describe('Home native balance-state presentation', () => {
     refresh.props.onRefresh();
     expect(refreshClaimable).toHaveBeenCalledTimes(1);
   });
+
+  it.each(['claimable', 'pools'] as const)(
+    'runs a %s manual refresh while the token refresh is still pending',
+    async assetCategory => {
+      const state: HomeBalanceState = {
+        kind: 'ready',
+        stale: false,
+        refreshing: false,
+        refreshFailed: false,
+        snapshot: {
+          status: 'active',
+          address: account.address,
+          balances: [{ asset: { kind: 'native', code: 'XLM' }, balance: '10.0000000' }],
+          hiddenLiquidityPoolShareCount: 0,
+        },
+      };
+      const refs: { current: unknown }[] = [];
+      const requestEmbeddedRefresh = jest.fn();
+      let finishTokenRequest!: (snapshot: Awaited<ReturnType<typeof loadBalanceSnapshot>>) => void;
+      mockedLoadBalanceSnapshot.mockReturnValueOnce(new Promise(resolve => {
+        finishTokenRequest = resolve;
+      }));
+      const tokens = renderHome(state, account, { assetCategory: 'tokens' }, refs);
+      const tokenRefresh = findElement(tokens.root, node => node.type === RefreshAction)!;
+      tokenRefresh.props.onPress?.();
+      await Promise.resolve();
+
+      const embedded = renderHome(
+        state,
+        account,
+        {
+          assetCategory,
+          ...(assetCategory === 'claimable'
+            ? { claimableContent: React.createElement(View) }
+            : { poolsContent: React.createElement(View) }),
+          onClaimablePullRefresh: requestEmbeddedRefresh,
+        },
+        refs,
+      );
+      const button = findElement(embedded.root, node => node.type === RefreshAction)!;
+      expect(button.props).toMatchObject({ busy: false, disabled: false });
+      button.props.onPress?.();
+      tokenRefresh.props.onPress?.();
+      finishTokenRequest(state.snapshot);
+
+      expect(requestEmbeddedRefresh).toHaveBeenCalledTimes(1);
+      expect(tokens.onManualRefresh).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('forwards optional description and action through the native state facade', () => {
     const action = React.createElement(NativeButton, { label: 'Retry', onPress: jest.fn() });
