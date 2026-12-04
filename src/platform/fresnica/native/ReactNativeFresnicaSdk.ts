@@ -152,8 +152,8 @@ export class ReactNativeFresnicaSdk implements FresnicaSdkPort {
     );
   }
 
-  hasSignerSystemAuth(envelopeJson: string, expectedSignerPublicKey: string) {
-    return this.invoke(() => this.native.hasSignerSystemAuth(envelopeJson, expectedSignerPublicKey));
+  hasSignerSystemAuth(expectedSignerPublicKey: string) {
+    return this.invoke(() => this.native.hasSignerSystemAuth(expectedSignerPublicKey));
   }
 
   removeSignerSystemAuth(expectedSignerPublicKey: string) {

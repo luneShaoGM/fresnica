@@ -9,22 +9,22 @@ describe('Fresnica adapter compatibility', () => {
     schemaVersion: 1,
     framework: 'react-native',
     frameworkVersion: '0.87.0',
-    adapterSourceVersion: '0.5.1',
-    fresnicaNativeSdkVersion: '0.5.1',
-    nativeBindingApiVersion: 5,
+    adapterSourceVersion: '0.4.0',
+    fresnicaNativeSdkVersion: '0.4.0',
+    nativeBindingApiVersion: 4,
     jsModuleName: 'FresnicaCore',
     protectedSoftwareTransactionSigningContract: 'fresnica-protected-software-transaction-signing-v1',
-    protectedSorobanAuthorizationSigningContract: 'fresnica-protected-soroban-authorization-signing-v2',
+    protectedSorobanAuthorizationSigningContract: 'fresnica-protected-soroban-authorization-signing-v1',
   } as const;
 
   it('records every separately versioned Mobile consumer contract', () => {
     expect(FRESNICA_SDK_COMPATIBILITY).toEqual({
-      nativeSdkVersion: '0.5.1',
-      nativeBindingApiVersion: 5,
+      nativeSdkVersion: '0.4.0',
+      nativeBindingApiVersion: 4,
       universalSdkApiVersion: 5,
       coreClientApiVersion: 5,
-      adapterSourceVersion: '0.5.1',
-      adapterSourceRevision: '44dd42ca58891b2d0764fe098b4f88b0a4a1006b',
+      adapterSourceVersion: '0.4.0',
+      adapterSourceRevision: '5a48aa56c0119cf75175f07bc533380e014aa749',
       reactNativeVersion: '0.87.0',
     });
     expect(Object.isFrozen(FRESNICA_SDK_COMPATIBILITY)).toBe(true);

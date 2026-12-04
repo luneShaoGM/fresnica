@@ -36,7 +36,7 @@ export async function getSystemAuthStatus(dependencies: ApplicationSecurityDepen
   }
 
   const enrollment = await Promise.all(
-    protectedSigners.map(signer => dependencies.sdk.hasSignerSystemAuth(signer.envelopeJson!, signer.publicKey)),
+    protectedSigners.map(signer => dependencies.sdk.hasSignerSystemAuth(signer.publicKey)),
   );
 
   return {

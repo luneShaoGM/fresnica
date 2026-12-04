@@ -36,7 +36,7 @@ export interface FresnicaSdkPort {
   initializeSystemAuth(reason: string): Promise<boolean>;
   registerSignerSystemAuth(input: RegisterSignerSystemAuthInput): Promise<boolean>;
   verifyProtectedSignerPassphrase(input: VerifyProtectedSignerPassphraseInput): Promise<boolean>;
-  hasSignerSystemAuth(envelopeJson: string, expectedSignerPublicKey: string): Promise<boolean>;
+  hasSignerSystemAuth(expectedSignerPublicKey: string): Promise<boolean>;
   removeSignerSystemAuth(expectedSignerPublicKey: string): Promise<boolean>;
   removeSystemAuthDomain(): Promise<boolean>;
   signMessageWithSystemAuth(input: SignMessageWithSystemAuthInput): Promise<string>;

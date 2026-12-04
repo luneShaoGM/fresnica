@@ -23,23 +23,12 @@ function createNativeModule(): jest.Mocked<NativeFresnicaModule> {
     signMessageWithSystemAuth: jest.fn(),
     signMessageWithPasscode: jest.fn(),
     signWithSystemAuth: jest.fn(),
-    signSorobanAuthorizationXdrWithSystemAuth: jest.fn(),
     signSorobanAuthorizationXdrWithPasscode: jest.fn(),
     signWithPasscode: jest.fn(),
   };
 }
 
 describe('ReactNativeFresnicaSdk', () => {
-  it('passes the byte-for-byte stored envelope and expected key to the API 5 enrollment check', async () => {
-    const native = createNativeModule();
-    const sdk = new ReactNativeFresnicaSdk(native);
-    const persisted = '{ "v" : 1 }';
-    native.hasSignerSystemAuth.mockResolvedValueOnce(false);
-    await expect(sdk.hasSignerSystemAuth(persisted, 'GSIGNER')).resolves.toBe(false);
-    expect(native.hasSignerSystemAuth).toHaveBeenCalledWith(persisted, 'GSIGNER');
-    expect(native.registerSignerSystemAuth).not.toHaveBeenCalled();
-  });
-
   it('passes the exact reviewed authorization entry to the canonical passcode-only bridge', async () => {
     const native = createNativeModule();
     const sdk = new ReactNativeFresnicaSdk(native);
