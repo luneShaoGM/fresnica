@@ -1,3 +1,4 @@
+import type { WalletReviewAuthentication } from '@capabilities/transaction/walletReviewAuthentication';
 import type { AccountSignerRepository } from '../account/AccountSignerRepository';
 import type { NetworkContext } from '../network/types';
 import type { FresnicaSdkPort } from '../ports/FresnicaSdkPort';
@@ -76,6 +77,7 @@ export type MarketDependencies = Readonly<{
   gateway: MarketGateway;
   repository: AccountSignerRepository;
   sdk: FresnicaSdkPort;
+  walletAuthentication?: WalletReviewAuthentication;
   recovery: PendingSubmissionDependencies;
   now: () => number;
   monotonic: () => number;

@@ -1,3 +1,4 @@
+import type { WalletReviewAuthentication } from '@capabilities/transaction/walletReviewAuthentication';
 import type { AccountRecord } from '../account/types';
 import type { NetworkContext } from '../network/types';
 import type { StellarAccountStateResult, StellarLedgerParameters, BuiltTransaction } from '../stellar/types';
@@ -43,6 +44,7 @@ export type ClaimableTransactionDependencies = Readonly<{
   gateway: ClaimableTransactionGateway;
   repository: AccountSignerRepository;
   sdk: FresnicaSdkPort;
+  walletAuthentication?: WalletReviewAuthentication;
   recovery: PendingSubmissionDependencies;
 }>;
 
@@ -200,6 +202,7 @@ export async function submitClaimableReview(
   return submitReviewedTransaction({
     gateway: dependencies.gateway,
     sdk: dependencies.sdk,
+    walletReview: { auth: dependencies.walletAuthentication, displayed: review },
     review,
     accountId: account.id,
     intent: createTransactionIntentIdentity('claimable', [review.id]),

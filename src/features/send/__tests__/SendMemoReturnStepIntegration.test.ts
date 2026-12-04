@@ -2,6 +2,8 @@ import { SelectField } from '@ui/components/SelectField';
 import { recheckRequestPayer } from '@capabilities/request/requestPayers';
 import { PassphrasePrompt } from '../../../ui/components/PassphrasePrompt/PassphrasePrompt';
 import React, { useEffect, useRef, useState } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
+import type { WalletReviewAuthentication } from '@capabilities/transaction/walletReviewAuthentication';
 import type { AccountRecord } from '@capabilities/account/types';
 import { loadPaymentSourceBalance } from '@capabilities/payment/preparePayment';
 import type { PaymentReview } from '@capabilities/payment/buildPaymentReview';
@@ -531,6 +533,56 @@ it('blocks a previously prepared ordinary review when its captured account/route
   expect(review.props.passphraseInput.current.consume).not.toHaveBeenCalled();
   expect(submitSendReview).not.toHaveBeenCalled();
 });
+
+it.each(['inactive', 'background'] as const)(
+  'guards an in-flight biometric Send when Face ID becomes inactive and the app reaches %s',
+  async transition => {
+    let onAppState!: (state: AppStateStatus) => void;
+    const subscription = jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+      onAppState = listener;
+      return { remove: jest.fn() };
+    });
+    try {
+      let signing = false;
+      const walletAuthentication = {
+        prepare: jest.fn(),
+        offered: () => true,
+        isBiometricSigning: () => signing,
+      } as unknown as WalletReviewAuthentication;
+      const props = { dependencies: { ...dependencies, walletAuthentication } };
+      const form = await startOrdinary(props);
+      // Mount the native lifecycle effect after the ordinary flow's initial render.
+      jest.mocked(useEffect).mock.calls[2][0]();
+      form().onChangeAmount('1');
+      form().onContinue();
+      form().onChangeDestination(destination);
+      form().onContinue();
+      await settle();
+      const review = screen(draw(undefined, props), SendReviewScreen).props;
+      let complete!: (value: Awaited<ReturnType<typeof submitSendReview>>) => void;
+      jest.mocked(submitSendReview).mockImplementationOnce(() => {
+        signing = true;
+        return new Promise(resolve => { complete = resolve; });
+      });
+
+      expect(review.passphraseRequired).toBe(false);
+      review.onConfirm();
+      const current = jest.mocked(submitSendReview).mock.calls[0][4]!;
+      expect(current()).toBe(true);
+      onAppState('inactive');
+      expect(current()).toBe(true);
+      if (transition === 'background') onAppState('background');
+      onAppState('active');
+      expect(current()).toBe(transition !== 'background');
+      signing = false;
+      complete({ status: 'submitted', hash: 'original-hash', authorization: 'system-auth' });
+      await settle();
+      expect(draw(undefined, props).type === SendReviewScreen).toBe(transition === 'background');
+    } finally {
+      subscription.mockRestore();
+    }
+  },
+);
 
 it('a delayed confirmation cannot sign a superseded review even when it belongs to the same account and route', async () => {
   const form = await startOrdinary();

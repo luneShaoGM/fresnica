@@ -1,3 +1,4 @@
+import type { WalletReviewBinding } from '../transaction/walletReviewAuthentication';
 import type { FresnicaSdkPort } from '../ports/FresnicaSdkPort';
 import type { TransactionGatewayPort } from '../transaction/TransactionGateway';
 import { createTransactionIntentIdentity, type PendingSubmissionDependencies } from '../transaction/pendingSubmission';
@@ -13,6 +14,7 @@ export type SubmitReviewedPaymentResult = SubmitReviewedTransactionResult;
 export async function submitReviewedPayment(input: {
   gateway: TransactionGatewayPort;
   sdk: FresnicaSdkPort;
+  walletReview?: WalletReviewBinding;
   review: PaymentReview;
   accountId: string;
   recovery: PendingSubmissionDependencies;
@@ -25,6 +27,7 @@ export async function submitReviewedPayment(input: {
   return submitReviewedTransaction({
     gateway: input.gateway,
     sdk: input.sdk,
+    walletReview: input.walletReview,
     review: input.review,
     accountId: input.accountId,
     intent: paymentSubmissionIntent(input.review),

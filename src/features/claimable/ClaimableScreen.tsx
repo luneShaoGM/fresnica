@@ -1,3 +1,4 @@
+import { isWalletBiometricCancellation } from '@capabilities/transaction/walletReviewAuthentication';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
@@ -89,14 +90,7 @@ export function ClaimableScreen({
   onSnapshotUpdated,
 }: Props) {
   const focused = useIsFocused();
-  const active =
-    foreground &&
-    focused &&
-    isCurrentAccount() &&
-    AppState.currentState !== 'background' &&
-    AppState.currentState !== 'inactive';
-  const activeRef = useRef(active);
-  activeRef.current = active;
+  const activeRef = useRef(false);
   const { t } = useLocalization();
   const theme = useAppTheme();
   const styles = useThemedStyles(createClaimableStyles);
@@ -121,6 +115,13 @@ export function ClaimableScreen({
   const operationGeneration = useRef(0);
   const lastLoad = useRef(0);
   const lastRefreshSignal = useRef(refreshSignal);
+  const [appActive, setAppActive] = useState(
+    AppState.currentState !== 'background' && AppState.currentState !== 'inactive',
+  );
+  const displayedReview = useRef<ClaimableReview | undefined>(undefined);
+  displayedReview.current = flow.kind === 'review' ? flow.review : undefined;
+  const active = foreground && focused && isCurrentAccount() && appActive;
+  activeRef.current = active;
 
   // A navigation blur must invalidate in-flight authorization even if React
   // has not rerendered this screen yet; returning to the route is a new epoch.
@@ -139,6 +140,9 @@ export function ClaimableScreen({
   // foreground prop update; a short inactive/active round trip cannot revive it.
   useEffect(() => {
     const subscription = AppState.addEventListener('change', state => {
+      const review = displayedReview.current;
+      if (state === 'inactive' && review && transaction.walletAuthentication?.isBiometricSigning(review)) return;
+      setAppActive(state === 'active');
       if (state === 'active') return;
       activeRef.current = false;
       generation.current += 1;
@@ -150,7 +154,7 @@ export function ClaimableScreen({
       setFlow(current => (current.kind === 'review' || current.kind === 'preparing' ? { kind: 'list' } : current));
     });
     return () => subscription.remove();
-  }, [clearAuthorization]);
+  }, [clearAuthorization, transaction.walletAuthentication]);
 
   const refresh = useCallback(
     (force: boolean) => {
@@ -263,6 +267,7 @@ export function ClaimableScreen({
       const review = await prepareClaimableReview(transaction, account, row);
       if (!activeRef.current || !isCurrentAccount() || operationGeneration.current !== requestVersion) return;
       clearAuthorization();
+      transaction.walletAuthentication?.prepare(review, account.id);
       setFlow({ kind: 'review', review });
     } catch {
       if (activeRef.current && operationGeneration.current === requestVersion) {
@@ -284,11 +289,12 @@ export function ClaimableScreen({
       return;
     }
     setOperationError('');
-    openAuthorization();
+    if (transaction.walletAuthentication?.offered(review)) void submit(review, reviewedEpoch, undefined, true);
+    else openAuthorization();
   };
-  const submit = async (review: ClaimableReview, reviewedEpoch: number, authorization: symbol | undefined) => {
+  const submit = async (review: ClaimableReview, reviewedEpoch: number, authorization: symbol | undefined, biometric = false) => {
     if (!activeRef.current || !isCurrentAccount() || !canSign || running.current ||
-        operationGeneration.current !== reviewedEpoch || !ownsAuthorization(authorization)) return;
+        operationGeneration.current !== reviewedEpoch || (!biometric && !ownsAuthorization(authorization))) return;
     const requestVersion = reviewedEpoch;
     const isCurrent = () => activeRef.current && isCurrentAccount() && operationGeneration.current === requestVersion;
     if (!isCurrent()) return;
@@ -297,8 +303,8 @@ export function ClaimableScreen({
       setOperationError(t('passphrase.review.expired'));
       return;
     }
-    const passphrase = passphraseInput.current?.consume();
-    if (!passphrase) return;
+    const passphrase = biometric ? undefined : passphraseInput.current?.consume();
+    if (!biometric && !passphrase) return;
     setHasPassphrase(false);
     running.current = true;
     setSubmitting(true);
@@ -314,7 +320,8 @@ export function ClaimableScreen({
       );
       if (!isCurrent()) return;
       if (result.status === 'passphrase-required') {
-        setOperationError(t('claimable.submitError'));
+        if (biometric) openAuthorization();
+        else setOperationError(t('claimable.submitError'));
       } else {
         operationGeneration.current += 1;
         running.current = false;
@@ -323,8 +330,15 @@ export function ClaimableScreen({
         setFlow({ kind: 'result', result });
         if (result.status === 'submitted') refresh(true);
       }
-    } catch {
-      if (isCurrent()) setOperationError(t('claimable.submitError'));
+    } catch (caught) {
+      if (isCurrent()) {
+        if (biometric) {
+          clearAuthorization();
+          setFlow({ kind: 'list' });
+          if (isWalletBiometricCancellation(caught)) return;
+        }
+        setOperationError(t('claimable.submitError'));
+      }
     } finally {
       if (operationGeneration.current === requestVersion) running.current = false;
       if (isCurrent()) setSubmitting(false);

@@ -27,6 +27,7 @@ export async function signReviewedTransaction(input: {
   authorizationPolicy?: SigningAuthorizationPolicy;
   // Only the consumer holding the exact biometric review may opt in.
   strictBiometricAttempt?: () => boolean;
+  setBiometricSigningPending?: (pending: boolean) => void;
   networkPassphrase: string;
   isCurrent?: () => boolean;
 }): Promise<ReviewedTransactionSigningResult> {
@@ -55,6 +56,7 @@ export async function signReviewedTransaction(input: {
   ) {
     const live = () => current() && input.strictBiometricAttempt?.() === true;
     try {
+      input.setBiometricSigningPending?.(true);
       const signedTransactionXdrBase64 = await sdk.signReviewedWithStrictBiometrics(
         {
           envelopeJson: signer.envelopeJson,
@@ -74,6 +76,8 @@ export async function signReviewedTransaction(input: {
         return { status: 'passphrase-required' };
       }
       throw error;
+    } finally {
+      input.setBiometricSigningPending?.(false);
     }
   }
   if (!input.appPassphrase) {
