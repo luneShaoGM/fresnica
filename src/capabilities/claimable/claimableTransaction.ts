@@ -46,6 +46,21 @@ export type ClaimableTransactionDependencies = Readonly<{
   recovery: PendingSubmissionDependencies;
 }>;
 
+// Reconciliation is read-only. A matching durable terminal record, not a
+// successful refresh or disappearance of a balance, is the source of truth.
+export function readClaimableRecoveryOutcome(
+  dependencies: ClaimableTransactionDependencies,
+  account: AccountRecord,
+  hash: string,
+): 'confirmed' | 'rejected' | undefined {
+  if (dependencies.network.id !== account.networkId) return;
+  const record = dependencies.recovery.repository.get(account.networkId, hash);
+  if (record?.intentKind === 'claimable' && record.accountId === account.id &&
+      record.sourceAddress === account.address && record.networkId === account.networkId &&
+      record.transactionHash === hash && (record.state === 'confirmed' || record.state === 'rejected'))
+    return record.state;
+}
+
 function assertAccount(account: AccountRecord, network: NetworkContext): void {
   if (account.networkId !== network.id || account.hidden || account.identityKind !== 'classic')
     throw new Error('claimable-network-account-mismatch');

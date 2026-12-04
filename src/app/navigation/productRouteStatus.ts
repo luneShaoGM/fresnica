@@ -61,7 +61,7 @@ export const PRODUCT_ROUTE_STATUS: Readonly<Record<ProductRoute, ProductRouteSta
   },
   dapps: {
     readiness: 'implemented',
-    note: 'dApps has catalog/details/cache, Recent, disclaimer/custom URL, browser origin controls, scoped account-read permissions/revocation, Freighter account/network replies, reviewed plain-payment XDR signing and SEP-53 messages. Soroban auth-entry/token requests and WalletConnect remain unavailable; native acceptance is incomplete.',
+    note: 'dApps has catalog/details/cache, Recent, disclaimer/custom URL, browser origin controls, scoped account-read permissions/revocation, Freighter account/network replies, reviewed Classic transaction families (including payments and SDEX orders), bounded Soroban transaction and AddressV2 authorization-entry signing, SEP-53 messages, and reviewed asset requests. Unknown transactions and arbitrary contract authorizations are not signed. WalletConnect is intentionally excluded; native acceptance is incomplete.',
   },
   'settings-home': {
     readiness: 'implemented',

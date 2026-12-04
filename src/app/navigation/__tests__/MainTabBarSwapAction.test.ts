@@ -84,7 +84,7 @@ function renderSwap(
   node: Partial<
     Pick<
       MainTabBarProps,
-      'nodePhase' | 'nodeFailure' | 'onRetryNode' | 'selectedAccountId' | 'recentHistory' | 'catalog' | 'foreground'
+      'nodePhase' | 'nodeFailure' | 'onRetryNode' | 'selectedAccountId' | 'recentHistory' | 'catalog' | 'foreground' | 'prepareFeaturedLaunch'
     >
   > = {},
   actionState?: MainTabBarProps['actionState'],
@@ -129,7 +129,7 @@ function renderSwap(
 }
 
 describe('Swap action uses the current account route', () => {
-  it('closes before an untrusted featured handoff and retires section work when the retained overlay hides', () => {
+  it.each([true, false])('uses the catalog browser only after live verification (%s) and retires hidden cards', verified => {
     const catalog: DappCatalogPort = { load: async () => ({ kind: 'ready', entries: [] }) };
     const entry: DappCatalogEntry = {
       id: 'demo',
@@ -138,11 +138,11 @@ describe('Swap action uses the current account route', () => {
       description: 'Public',
       websiteUrl: 'https://demo.example.org/testnet',
     };
-    const { overlay, navigate } = renderSwap(true, undefined, { catalog });
+    const { overlay, navigate } = renderSwap(true, undefined, { catalog, prepareFeaturedLaunch: (_entry, fresh) => verified && fresh });
     function findSection(
       node: React.ReactNode,
     ):
-      | React.ReactElement<{ catalog: DappCatalogPort; onOpen: (value: DappCatalogEntry) => void; foreground: boolean }>
+      | React.ReactElement<{ catalog: DappCatalogPort; onOpen: (value: DappCatalogEntry, fresh: boolean) => void; foreground: boolean }>
       | undefined {
       if (!React.isValidElement<{ children?: React.ReactNode; catalog?: DappCatalogPort }>(node)) return;
       if (node.props.catalog === catalog) return node as ReturnType<typeof findSection>;
@@ -166,15 +166,17 @@ describe('Swap action uses the current account route', () => {
     expect(renderVisibility().props.inVerticalViewport).toBe(false);
     expect(typeof renderVisibility().props.onLayout).toBe('function');
     expect(typeof renderVisibility().props.onCardsLayout).toBe('function');
-    section.props.onOpen(entry);
-    expect(navigate).toHaveBeenCalledWith('dapps', { screen: 'dapps', params: { scannedUrl: entry.websiteUrl } });
+    section.props.onOpen(entry, true);
+    expect(navigate).toHaveBeenCalledWith('dapps', verified
+      ? { screen: 'dapp-browser', initial: false, params: { url: entry.websiteUrl } }
+      : { screen: 'dapps', params: { scannedUrl: entry.websiteUrl } });
     expect(mockDismissOverlay.mock.invocationCallOrder[0]).toBeLessThan(navigate.mock.invocationCallOrder[0]);
     mockActiveOverlayId = undefined;
     mockRetireOverlay = undefined;
     expect(renderVisibility().props.active).toBe(false);
     navigate.mockClear();
     renderSwap(true, undefined, { catalog, selectedAccountId: 'different-account' }, undefined, false);
-    section.props.onOpen(entry);
+    section.props.onOpen(entry, true);
     expect(navigate).not.toHaveBeenCalled();
   });
 

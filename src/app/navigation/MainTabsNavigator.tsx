@@ -22,6 +22,9 @@ import {
 import { ActivityStackNavigator } from './ActivityStackNavigator';
 import { TokenIconContext } from '../../features/assets/tokenIconContext';
 import type { DappNetworkNavigation } from './dappNetworkResume';
+import type { DappCatalogEntry } from '@capabilities/dapp-catalog/catalog';
+import { createCatalogBrowserLaunch } from './catalogBrowserLaunch';
+import { canMountDappWebView } from '../../platform/dapp-browser/browserAvailability';
 import { DAppsStackNavigator } from './DAppsStackNavigator';
 import { createDappMessageSigner } from '../../capabilities/dapp-interaction/dappMessageSigner';
 import { createDappAssetRequest } from './createDappAssetRequest';
@@ -346,10 +349,17 @@ function MainTabsWithSelection({
       services.contractAssets && createDappContractTracking(services.contractAssets, services.onboarding.repository),
     [services.contractAssets, services.onboarding.repository],
   );
+  const catalogLaunch = useMemo(() => createCatalogBrowserLaunch(services.dappCatalog), [services.dappCatalog]);
+  const prepareFeaturedLaunch = useCallback((entry: DappCatalogEntry, fresh: boolean) => {
+    const now = services.ledgerReadRuntime.getSnapshot();
+    return canMountDappWebView() && now.foreground && now.connectivity !== 'offline' &&
+      catalogLaunch.prepare(entry, currentDappSelection, fresh, true) === 'verified';
+  }, [catalogLaunch, currentDappSelection, services.ledgerReadRuntime]);
   const renderDApps = useCallback(
     () => (
       <DAppsStackNavigator
         dappNetworkNavigation={dappNetworkNavigation}
+        catalogLaunch={catalogLaunch}
         catalog={services.dappCatalog}
         recentHistory={services.dappRecent}
         openExternalUrl={services.externalUrl.open}
@@ -369,6 +379,7 @@ function MainTabsWithSelection({
       />
     ),
     [
+      catalogLaunch,
       services.dappCatalog,
       services.dappRecent,
       services.externalUrl,
@@ -461,6 +472,7 @@ function MainTabsWithSelection({
           selectedAccountId={effectiveSelectedAccountId}
           recentHistory={services.dappRecent}
           catalog={services.dappCatalog}
+          prepareFeaturedLaunch={prepareFeaturedLaunch}
           foreground={readRuntime.foreground}
           online={readRuntime.connectivity !== 'offline'}
         />

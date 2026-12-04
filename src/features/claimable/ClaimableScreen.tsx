@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
+import { TransactionResult } from '@ui/components/TransactionResult';
 import { AppModal, Screen } from '@ui/components';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { NativeButton } from '@ui/components/NativeButton';
@@ -17,6 +18,7 @@ import { CLAIMABLE_TTL_MS, displayedClaimable } from '../../capabilities/claimab
 import { claimableTiming } from '../../capabilities/claimable/claimableTiming';
 import type { ClaimableProduct, ClaimableState } from '../../capabilities/claimable/createClaimableProduct';
 import {
+  readClaimableRecoveryOutcome,
   prepareClaimableReview,
   submitClaimableReview,
   type ClaimableReview,
@@ -33,7 +35,7 @@ type Flow =
   | { kind: 'list' }
   | { kind: 'preparing' }
   | { kind: 'review'; review: ClaimableReview }
-  | { kind: 'result'; result: Result };
+  | { kind: 'result'; result: Result; recovered?: 'confirmed' | 'rejected' };
 
 type Props = Readonly<{
   account: AccountRecord;
@@ -100,7 +102,7 @@ export function ClaimableScreen({
   const styles = useThemedStyles(createClaimableStyles);
   const [data, setData] = useState<ClaimableState | undefined>(() => product.readCached(account));
   const [loadError, setLoadError] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState<false | 'manual' | 'passive'>(false);
   const [clock, setClock] = useState(() => Date.now());
   const [selectedId, setSelectedId] = useState<string>();
   const [suspectsOpen, setSuspectsOpen] = useState(true);
@@ -154,9 +156,9 @@ export function ClaimableScreen({
     (force: boolean) => {
       if (!activeRef.current || !isCurrentAccount()) return;
       const id = ++generation.current;
-      setLoading(true);
+      setLoading(force ? 'manual' : 'passive');
       setLoadError(false);
-      setData(current => (current ? { ...current, stale: true } : current));
+
       void product
         .refresh(account, force)
         .then(result => {
@@ -167,7 +169,10 @@ export function ClaimableScreen({
           onSnapshotUpdated?.(result);
         })
         .catch(() => {
-          if (activeRef.current && generation.current === id && isCurrentAccount()) setLoadError(true);
+          if (activeRef.current && generation.current === id && isCurrentAccount()) {
+            setLoadError(true);
+            setData(current => (current ? { ...current, stale: true } : current));
+          }
         })
         .finally(() => {
           if (generation.current === id && activeRef.current) setLoading(false);
@@ -226,6 +231,7 @@ export function ClaimableScreen({
   const selected = displayed.find(row => row.id === selectedId);
   const dataStale =
     !data || data.stale || clock < data.snapshot.savedAt || clock - data.snapshot.savedAt >= CLAIMABLE_TTL_MS;
+  const displayedGeneration = generation.current;
   const canClaim =
     !!selected &&
     selected.availability === 'claimable' &&
@@ -247,7 +253,7 @@ export function ClaimableScreen({
     }
   };
   const prepare = async (row: Display) => {
-    if (!canClaim || running.current || !activeRef.current || !isCurrentAccount()) return;
+    if (generation.current !== displayedGeneration || !canClaim || running.current || !activeRef.current || !isCurrentAccount()) return;
     running.current = true;
     const requestVersion = ++operationGeneration.current;
     setOperationError('');
@@ -434,18 +440,41 @@ export function ClaimableScreen({
         : 'hash' in flow.result
           ? flow.result.hash
           : undefined;
+    const status = flow.recovered === 'confirmed' ? 'submitted' : (flow.recovered ?? flow.result.status);
+    const lease = operationGeneration.current;
+    const checkStatus = async () => {
+      const current = () => activeRef.current && operationGeneration.current === lease && isCurrentAccount();
+      if (!current() || running.current || status !== 'uncertain' || !hash) return;
+      running.current = true;
+      setSubmitting(true);
+      setOperationError('');
+      try {
+        await onRecover();
+        if (!current()) return;
+        const recovered = readClaimableRecoveryOutcome(transaction, account, hash);
+        if (recovered) setFlow({ ...flow, recovered });
+      } catch {
+        if (current()) setOperationError(t('claimable.error'));
+      } finally {
+        if (current()) {
+          running.current = false;
+          setSubmitting(false);
+        }
+      }
+    };
     return wrapFlow(
       <Screen scrollable={false} contentInset="none">
-        <CenteredPageHeader title={t('claimable.result')} backLabel={t('common.back')} onBack={leave} />
-        <ScrollView contentContainerStyle={styles.content}>
-          <Text style={styles.title}>{t('claimable.result.' + flow.result.status)}</Text>
-          {hash ? <ClaimablePair styles={styles} label={t('claimable.hash')} value={hash} /> : null}
-          <Text style={styles.helper}>{t('claimable.resultAdvice')}</Text>
-          {flow.result.status === 'uncertain' ? (
-            <NativeButton label={t('claimable.checkStatus')} onPress={() => void onRecover()} variant="secondary" />
-          ) : null}
-          <NativeButton label={t('claimable.done')} onPress={leave} />
-        </ScrollView>
+        <TransactionResult
+          tone={status === 'submitted' ? 'success' : status === 'uncertain' ? 'unverified' : 'failed'}
+          title={t('claimable.result.' + status)}
+          subtitle={t('claimable.resultAdvice')}
+          details={hash ? [{ label: t('claimable.hash'), value: hash }] : []}
+          actions={status === 'uncertain' && hash ? [
+            { label: t('claimable.checkStatus'), disabled: submitting, onPress: () => void checkStatus() },
+          ] : []}
+          notice={operationError || undefined}
+          primaryAction={{ label: t('claimable.done'), onPress: leave }}
+        />
       </Screen>,
     );
   }
@@ -512,7 +541,7 @@ export function ClaimableScreen({
     <>
       {dataStale && data ? <Text style={styles.error}>{t('claimable.stale')}</Text> : null}
       {loadError && !data ? <Text style={styles.error}>{t('claimable.loadError')}</Text> : null}
-      {loading ? <ActivityIndicator color={theme.colors.actionPrimary} /> : null}
+      {loading && (loading === 'manual' || !displayed.length) ? <ActivityIndicator color={theme.colors.actionPrimary} /> : null}
       {data && displayed.length === 0 ? <Text style={styles.helper}>{t('claimable.empty')}</Text> : null}
       {safe.map(renderRow)}
       {suspect.length ? (

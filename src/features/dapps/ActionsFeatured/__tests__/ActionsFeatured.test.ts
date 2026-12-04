@@ -181,6 +181,12 @@ describe('Actions featured lifecycle', () => {
     expect(onOpen).toHaveBeenCalledTimes(2);
   });
 
+  it('does not mark a cached recommendation fresh, even when the cache omits its stale flag', () => {
+    const { render, onOpen } = setup({ readCached: () => ready([entry]), load: jest.fn() });
+    pressRow(render())();
+    expect(onOpen).toHaveBeenCalledWith(entry, false);
+  });
+
   it('uses only canonical listed recommendations, excluding a changed path and a featured-only entry', async () => {
     const other = { ...entry, id: 'other' };
     const catalog: DappCatalogPort = {
@@ -201,7 +207,7 @@ describe('Actions featured lifecycle', () => {
     const tree = render();
     expect(items(tree)).toEqual([entry]);
     pressRow(tree)();
-    expect(onOpen).toHaveBeenCalledWith(entry);
+    expect(onOpen).toHaveBeenCalledWith(entry, true);
   });
 
   it('keeps cached entries on failure and recovers on explicit retry', async () => {
