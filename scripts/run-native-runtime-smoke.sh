@@ -24,6 +24,10 @@ ENTRY="$ROOT/scripts/native-runtime-smoke-entry.js"
 INDEX="$ROOT/index.js"
 RESULT="$ROOT/native-runtime-smoke-result.json"
 SMOKE_PORT="${FRESNICA_SMOKE_PORT:-8765}"
+if [[ ! "$SMOKE_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || (( SMOKE_PORT > 65535 )); then
+  echo 'Invalid callback port' >&2
+  exit 2
+fi
 METRO_PORT="${FRESNICA_METRO_PORT:-8081}"
 BUNDLE_ID="com.fresnica.mobile"
 if [[ "$PLATFORM" == "android" ]]; then
@@ -45,7 +49,8 @@ cleanup() {
     kill "$METRO_PID" 2>/dev/null || true
     wait "$METRO_PID" 2>/dev/null || true
   fi
-  git checkout -- "$INDEX" 2>/dev/null || true
+  cp "$ORIGINAL_INDEX" "$INDEX"
+  rm -f "$ORIGINAL_INDEX"
   reload_metro || true
   exit "$status"
 }
@@ -53,7 +58,11 @@ cleanup() {
 reload_metro() {
   curl --silent --fail "http://127.0.0.1:${METRO_PORT}/reload" >/dev/null 2>&1 || true
 }
-trap cleanup EXIT INT TERM
+ORIGINAL_INDEX="$(mktemp)"
+cp "$INDEX" "$ORIGINAL_INDEX"
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 if [[ ! -x "$ROOT/node_modules/.bin/react-native" ]]; then
   echo "react-native CLI not found. Run npm ci in $ROOT first." >&2
@@ -64,7 +73,7 @@ if [[ ! -f "$ENTRY" ]]; then
   exit 1
 fi
 
-cp "$ENTRY" "$INDEX"
+sed "s#http://127.0.0.1:8765#http://127.0.0.1:${SMOKE_PORT}#" "$ENTRY" > "$INDEX"
 rm -f "$RESULT"
 
 if curl --silent --fail "http://127.0.0.1:${METRO_PORT}/status" 2>/dev/null | grep -q 'packager-status:running'; then
@@ -96,17 +105,19 @@ fi
 reload_metro
 sleep 1
 
-echo "Starting smoke callback server on 127.0.0.1:${SMOKE_PORT}"
-FRESNICA_SMOKE_PORT="$SMOKE_PORT" \
-  FRESNICA_SMOKE_RESULT="$RESULT" \
-  FRESNICA_SMOKE_TIMEOUT_MS="$TIMEOUT_MS" \
-  node "$ROOT/scripts/native-runtime-smoke-server.mjs" &
-SMOKE_PID=$!
-sleep 0.4
-if ! kill -0 "$SMOKE_PID" 2>/dev/null; then
-  echo "Smoke server failed to start" >&2
-  exit 1
-fi
+start_callback() {
+  echo "Starting smoke callback server on 127.0.0.1:${SMOKE_PORT}"
+  FRESNICA_SMOKE_PORT="$SMOKE_PORT" \
+    FRESNICA_SMOKE_RESULT="$RESULT" \
+    FRESNICA_SMOKE_TIMEOUT_MS="$TIMEOUT_MS" \
+    node "$ROOT/scripts/native-runtime-smoke-server.mjs" &
+  SMOKE_PID=$!
+  sleep 0.4
+  if ! kill -0 "$SMOKE_PID" 2>/dev/null; then
+    echo "Smoke server failed to start" >&2
+    exit 1
+  fi
+}
 
 launch_android() {
   if ! command -v adb >/dev/null 2>&1; then
@@ -128,6 +139,7 @@ launch_android() {
     adb install -r "$ROOT/android/app/build/outputs/apk/debug/app-debug.apk"
   fi
   adb shell am force-stop "$BUNDLE_ID"
+  start_callback
   adb shell am start -W -n "$BUNDLE_ID/com.fresnica.wallet.MainActivity" >/dev/null
 }
 
@@ -164,6 +176,8 @@ launch_ios() {
     xcrun simctl install "$udid" "$derived/Build/Products/Debug-iphonesimulator/Fresnica.app"
   fi
   xcrun simctl terminate "$udid" "$BUNDLE_ID" || true
+  bash "$ROOT/scripts/prewarm-apple-smoke-bundle.sh" "$METRO_PORT"
+  start_callback
   xcrun simctl launch "$udid" "$BUNDLE_ID"
 }
 
