@@ -75,14 +75,9 @@ export function createStyles(theme: AppTheme) {
     actionsScroll: { flexShrink: 1 },
     actionsContent: {
       paddingHorizontal: theme.spacing.lg,
-      paddingTop: theme.spacing.lg,
+      paddingTop: theme.spacing.xs,
       paddingBottom: theme.spacing.lg,
       gap: theme.spacing.md,
-    },
-    actionsTitle: {
-      flex: 1,
-      ...theme.typography.sectionTitle,
-      color: theme.colors.textPrimary,
     },
     actionRow: {
       flexDirection: 'row',
@@ -116,13 +111,6 @@ export function createStyles(theme: AppTheme) {
       ...theme.typography.caption,
       color: theme.colors.textSecondary,
       textAlign: 'center',
-    },
-    actionsHeader: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm },
-    closeButton: {
-      minHeight: 48,
-      minWidth: 48,
-      justifyContent: 'center',
-      paddingHorizontal: theme.spacing.sm,
     },
     scanAction: {
       flex: 1,

@@ -191,7 +191,7 @@ export function ContactEditor({ book, initial, id, onClose, isCurrent = () => tr
       ) : null}
       <View style={styles.actions}>
         <NativeButton label={t('contacts.save')} onPress={save} variant="primary" />
-        <NativeButton label={t('common.cancel')} onPress={close} variant="quiet" />
+        <NativeButton label={t('common.cancel')} onPress={close} variant="secondary" />
         {id ? (
           <NativeButton
             label={t('contacts.share')}
@@ -277,7 +277,7 @@ export function ContactEditor({ book, initial, id, onClose, isCurrent = () => tr
             ) : null}
             <NativeButton
               label={t('common.cancel')}
-              variant="quiet"
+              variant="secondary"
               onPress={() => {
                 if (scanGeneration === scanSession.current) closeScanner();
               }}

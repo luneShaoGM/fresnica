@@ -221,19 +221,6 @@ export function MainTabBar({
     present(
       ACTIONS_OVERLAY_ID,
       <ActionsScrollView bounces={false} style={styles.actionsScroll} contentContainerStyle={styles.actionsContent}>
-        <View style={styles.actionsHeader}>
-          <Text accessibilityRole="header" style={styles.actionsTitle}>
-            {t('nav.actions')}
-          </Text>
-          <Pressable
-            accessibilityLabel={t('nav.actionsClose')}
-            accessibilityRole="button"
-            onPress={dismiss}
-            style={styles.closeButton}
-          >
-            <Text style={styles.actionLabel}>{t('nav.actionsClose')}</Text>
-          </Pressable>
-        </View>
         {recent.origins.length > 0 || recent.unavailable ? (
           <View style={styles.recentSection}>
             <Text accessibilityRole="header" style={styles.sectionTitle}>

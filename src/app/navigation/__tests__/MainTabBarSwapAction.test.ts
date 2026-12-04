@@ -355,10 +355,10 @@ describe('Swap action uses the current account route', () => {
     expect(first.navigate).not.toHaveBeenCalled();
   });
 
-  it('retires a queued Swap press synchronously on Close before any render', () => {
+  it('retires a queued Swap press synchronously when the host dismisses Actions', () => {
     const { overlay, navigate } = renderSwap(true);
     const late = findPressable(overlay, 'nav.swap')?.props.onPress;
-    findPressable(overlay, 'nav.actionsClose')?.props.onPress?.();
+    mockDismissOverlay();
     late?.();
     expect(navigate).not.toHaveBeenCalled();
   });
@@ -409,7 +409,7 @@ describe('Swap action uses the current account route', () => {
     expect(textValues(overlay)).toContain('nav.accountInactive');
   });
 
-  it('uses the scrollable sheet and closes explicitly without dispatching an action', () => {
+  it('uses a scrollable sheet with no visible title or close button', () => {
     const { overlay, navigate } = renderSwap(true);
     expect(React.isValidElement(overlay) && overlay.type).toBe(ActionsScrollView);
     const measuredScroll = ActionsScrollView({ children: null });
@@ -423,7 +423,9 @@ describe('Swap action uses the current account route', () => {
       onRetire: expect.any(Function),
     });
     expect(textValues(overlay)).toContain('nav.quickActions');
-    findPressable(overlay, 'nav.actionsClose')?.props.onPress?.();
+    expect(textValues(overlay)).not.toContain('nav.actions');
+    expect(findPressable(overlay, 'nav.actionsClose')).toBeUndefined();
+    mockDismissOverlay();
     expect(mockDismissOverlay).toHaveBeenCalledTimes(1);
     expect(navigate).not.toHaveBeenCalled();
   });

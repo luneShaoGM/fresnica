@@ -97,7 +97,13 @@ describe('content-sized Actions sheet', () => {
     expect(content.props.edges).toEqual(['right', 'bottom', 'left']);
     expect(StyleSheet.flatten(content.props.style)).toMatchObject({ flex: 0, flexShrink: 1 });
     expect(nodes.some(node => node.type === ScrollView)).toBe(true);
-    nodes.find(node => node.type === Pressable && node.props.accessibilityLabel === 'Close Actions')?.props.onPress?.();
+    expect(nodes.some(node => node.type === Text)).toBe(false);
+    const dragRegion = nodes.find(node => node.type === GestureDetector);
+    expect(elements(dragRegion).map(node => node.props.accessibilityLabel).filter(Boolean)).toEqual(['Drag Actions']);
+    const scrim = nodes.filter(node => node.type === Pressable);
+    expect(scrim).toHaveLength(1);
+    expect(scrim[0]?.props.accessibilityLabel).toBe('Close Actions');
+    scrim[0]?.props.onPress?.();
     content.props.onAccessibilityEscape?.();
     root.props.onRequestClose?.({} as never);
     expect(close).toHaveBeenCalledTimes(3);

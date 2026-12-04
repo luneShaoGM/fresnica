@@ -18,6 +18,7 @@ jest.mock('@fresnica/ui-native', () => ({ Field: () => null, Button: () => null 
 type Props = {
   children?: React.ReactNode;
   label?: string;
+  variant?: string;
   accessibilityLabel?: string;
   onPress?: () => void;
   onClose?: () => void;
@@ -79,7 +80,10 @@ it('keeps choices compact and cancelling discards draft changes', () => {
   h.select('Type', 'payments');
   h.select('Asset', usd);
   all = nodes(h.draw());
-  all.find(node => node.type === BottomSheet)?.props.onClose?.();
+  const cancel = all.find(node => node.type === NativeButton && node.props.label === 'Cancel');
+  expect(cancel?.props.variant).toBe('secondary');
+  expect(cancel?.props.onPress).toBe(all.find(node => node.type === BottomSheet)?.props.onClose);
+  cancel?.props.onPress?.();
   expect(h.onClose).toHaveBeenCalledTimes(1);
   expect(h.onApply).not.toHaveBeenCalled();
   expect(h.initial).toEqual(defaults);
