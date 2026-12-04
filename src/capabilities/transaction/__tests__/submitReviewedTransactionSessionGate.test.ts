@@ -1,3 +1,4 @@
+import { createWalletReviewAuthentication } from "../walletReviewAuthentication";
 import type { FresnicaSdkPort } from '../../ports/FresnicaSdkPort';
 import type { SignerRecord } from '../../signer/types';
 import { InMemoryPendingSubmissionRepository } from '../../../platform/persistence/memory/InMemoryPendingSubmissionRepository';
@@ -189,5 +190,106 @@ describe('Claimable lifetime guard through shared authorization / signing / subm
     );
     expect(f.gateway.submitTransaction).toHaveBeenCalledWith('signed-original-xdr');
     expect(f.gateway.submitTransaction).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('native wallet: reviewed, preference-bound biometrics', () => {
+  function approved() {
+    const f = fixture();
+    const strict = jest.fn(async (_input: unknown, _valid: () => boolean) => 'strict-signed');
+    const sdk = { ...f.sdk, signReviewedWithStrictBiometrics: strict } as unknown as FresnicaSdkPort;
+    const attached = jest.fn(() => [signer]);
+    let enabled = true;
+    const wallet = createWalletReviewAuthentication(sdk, { listSignersForAccount: attached },
+      { id: networkId, networkPassphrase }, () => enabled);
+    const displayed = { ...review };
+    wallet.prepare(displayed, 'wallet-A');
+    const run = (password?: string, live: () => boolean = () => true, exact = displayed) =>
+      submitReviewedTransaction({ gateway: f.gateway, sdk, recovery: { repository: f.repository,
+        readInvalidation: { invalidate: jest.fn() }, now: () => new Date() }, review: exact, accountId: 'wallet-A',
+        signer, thresholdLevel: 'medium', intent, networkPassphrase, walletReview: { auth: wallet, displayed },
+        systemAuthReason: 'Approve this test transaction', isCurrent: live, appPassphrase: password });
+    return { ...f, strict, attached, run, wallet, displayed, disable: () => { enabled = false; } };
+  }
+
+  it('signs the displayed XDR with the attested bridge, never generic system auth or wallet password', async () => {
+    const f = approved();
+    await expect(f.run()).resolves.toMatchObject({ status: 'submitted', authorization: 'system-auth' });
+    expect(f.strict).toHaveBeenCalledWith(expect.objectContaining({ expectedSignerPublicKey: signer.publicKey,
+      envelopeJson: signer.envelopeJson, transactionXdrBase64: review.transactionXdrBase64, networkPassphrase }), expect.any(Function));
+    expect(f.sdk.signWithPassphrase).not.toHaveBeenCalled();
+    expect(f.sdk.signWithSystemAuth).not.toHaveBeenCalled();
+    await expect(f.run()).rejects.toThrow('retired');
+    expect(f.gateway.submitTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['system-auth-lockout', 'system-auth-not-enrolled', 'system-auth-unavailable'])(
+    '%s only requests fallback; an explicit wallet password is a separate submit', async code => {
+      const f = approved();
+      f.strict.mockRejectedValueOnce(Object.assign(new Error(code), { code }));
+      await expect(f.run()).resolves.toEqual({ status: 'passphrase-required' });
+      expectNoBroadcast(f);
+      await expect(f.run('explicit')).resolves.toMatchObject({ authorization: 'passphrase' });
+      expect(f.strict).toHaveBeenCalledTimes(1);
+    });
+
+  it.each(['user-cancel', 'system-auth-failed', 'system-auth-invalidated'])(
+    '%s does not authorize fallback, persist or broadcast', async code => {
+      const f = approved();
+      f.strict.mockRejectedValueOnce(Object.assign(new Error(code), { code }));
+      await expect(f.run()).rejects.toThrow(code);
+      await expect(f.run('explicit-late')).rejects.toThrow('retired');
+      expectNoBroadcast(f);
+      expect(f.sdk.signWithPassphrase).not.toHaveBeenCalled();
+    });
+
+  it.each(['active', 'retired'] as const)('tracks only the exact pending strict signing call: %s', async outcome => {
+    const f = approved();
+    const entered = deferred<void>();
+    const signed = deferred<string>();
+    let current = true;
+    f.strict.mockImplementationOnce(async () => {
+      entered.resolve(undefined);
+      return signed.promise;
+    });
+    const running = f.run(undefined, () => current);
+    // Ledger preflight is outside the native biometric signing interval.
+    expect(f.wallet.hasBiometricSigning()).toBe(false);
+    await entered.promise;
+    expect(f.wallet.hasBiometricSigning()).toBe(true);
+    expect(f.wallet.isBiometricSigning(f.displayed)).toBe(true);
+    expect(f.wallet.isBiometricSigning({ ...f.displayed })).toBe(false);
+    current = outcome === 'active';
+    signed.resolve('strict-signed');
+    if (current) await expect(running).resolves.toMatchObject({ status: 'submitted' });
+    else {
+      await expect(running).rejects.toThrow('retired');
+      expectNoBroadcast(f);
+    }
+    expect(f.wallet.hasBiometricSigning()).toBe(false);
+  });
+
+  it('rejects an XDR substitution before calling a signer', async () => {
+    const f = approved();
+    await expect(f.run(undefined, () => true, { ...review, transactionXdrBase64: 'different' })).rejects.toThrow('retired');
+    expect(f.strict).not.toHaveBeenCalled();
+    expectNoBroadcast(f);
+  });
+
+  it('discards an in-flight signed result after the account signer is rotated', async () => {
+    const f = approved();
+    f.strict.mockImplementationOnce(async () => {
+      f.attached.mockReturnValue([{ ...signer, envelopeJson: 'new' }]);
+      return 'old';
+    });
+    await expect(f.run()).rejects.toThrow('retired');
+    expectNoBroadcast(f);
+  });
+
+  it('honors disabling biometrics before approval', async () => {
+    const f = approved(); f.disable();
+    await expect(f.run()).resolves.toEqual({ status: 'passphrase-required' });
+    expect(f.strict).not.toHaveBeenCalled();
+    expectNoBroadcast(f);
   });
 });

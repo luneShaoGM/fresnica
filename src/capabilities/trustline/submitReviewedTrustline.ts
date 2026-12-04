@@ -1,3 +1,4 @@
+import type { WalletReviewBinding } from '../transaction/walletReviewAuthentication';
 import type { NetworkContext } from '../network/types';
 import type { FresnicaSdkPort } from '../ports/FresnicaSdkPort';
 import type { TrustlineGatewayPort } from './TrustlineGateway';
@@ -17,6 +18,7 @@ export type SubmitReviewedTrustlineResult = SubmitReviewedTransactionResult;
 export async function submitReviewedTrustline(input: {
   gateway: TrustlineGatewayPort;
   sdk: FresnicaSdkPort;
+  walletReview?: WalletReviewBinding;
   review: TrustlineReview;
   accountId: string;
   recovery: PendingSubmissionDependencies;
@@ -44,6 +46,7 @@ export async function submitReviewedTrustline(input: {
   return submitReviewedTransaction({
     gateway: input.gateway,
     sdk: input.sdk,
+    walletReview: input.walletReview,
     review: exactReview,
     accountId: input.accountId,
     intent: createTransactionIntentIdentity('trustline', [

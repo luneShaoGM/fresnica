@@ -1,5 +1,5 @@
 import { TextDecoder } from '@exodus/bytes/encoding-lite.js';
-import { Asset, LiquidityPoolAsset, Networks, StrKey, Transaction, xdr } from '@stellar/stellar-sdk';
+import { Asset, type Claimant, LiquidityPoolAsset, Networks, StrKey, Transaction, xdr } from '@stellar/stellar-sdk';
 
 import type {
   DappOperationIntent,
@@ -14,6 +14,28 @@ function describeAsset(asset: Asset): DappPathAsset {
   return asset.isNative()
     ? Object.freeze({ code: 'XLM' })
     : Object.freeze({ code: asset.getCode(), issuer: asset.getIssuer() });
+}
+
+// A common two-claimant escrow shape: one recipient before an absolute cutoff,
+// and the original source at/after exactly the same cutoff, in either XDR order.
+function claimRefundWindow(claimants: readonly Claimant[], source: string, maxTime: string | undefined) {
+  if (claimants.length !== 2 || !maxTime) return undefined;
+  const before = claimants.find(c => c.predicate.type === 'claimPredicateBeforeAbsoluteTime');
+  const after = claimants.find(c => c.predicate.type === 'claimPredicateNot');
+  if (before?.predicate.type !== 'claimPredicateBeforeAbsoluteTime' ||
+      after?.predicate.type !== 'claimPredicateNot' ||
+      after.predicate.notPredicate?.type !== 'claimPredicateBeforeAbsoluteTime' ||
+      after.destination !== source) return undefined;
+  const cutoff = before.predicate.absBefore;
+  // In particular, don't return a signature the site could first submit after
+  // the recipient's entire claiming window has elapsed.
+  if (cutoff !== after.predicate.notPredicate.absBefore || cutoff <= 0n ||
+      cutoff > 253402300799n || BigInt(maxTime) <= 0n || BigInt(maxTime) >= cutoff) return undefined;
+  return Object.freeze({
+    recipient: before.destination,
+    refundAccount: after.destination,
+    cutoffUtc: new Date(Number(cutoff) * 1000).toISOString(),
+  });
 }
 
 function positiveAmount(amount: string): boolean {
@@ -230,15 +252,19 @@ export function readReviewableDappTransaction(
           !positiveAmount(operation.amount) ||
           operation.claimants.length === 0 ||
           operation.claimants.length > 10 ||
-          operation.claimants.some(
-            c => c.predicate.type !== 'claimPredicateUnconditional' || !StrKey.isValidEd25519PublicKey(c.destination),
-          ) ||
+          operation.claimants.some(c => !StrKey.isValidEd25519PublicKey(c.destination)) ||
           new Set(operation.claimants.map(c => c.destination)).size !== operation.claimants.length
         )
           return undefined;
+        const unconditional = operation.claimants.every(c => c.predicate.type === 'claimPredicateUnconditional');
+        const refundWindow = unconditional
+          ? undefined
+          : claimRefundWindow(operation.claimants, expectedSource, transaction.timeBounds?.maxTime);
+        if (!unconditional && !refundWindow) return undefined;
         operations.push(
           Object.freeze({
             type: 'create-claimable-balance',
+            ...(refundWindow ? { refundWindow } : {}),
             amount: operation.amount,
             asset: describeAsset(operation.asset),
             claimants: Object.freeze(operation.claimants.map(c => c.destination)),

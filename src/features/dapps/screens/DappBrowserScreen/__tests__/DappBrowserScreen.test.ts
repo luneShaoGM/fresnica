@@ -1,6 +1,10 @@
 import { compactReviewValue, ReviewPublicValue } from '@ui/components/ReviewDetails/ReviewDetails';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { AccountPickerSheet } from '@features/accounts/AccountPickerSheet';
+import { Account, Memo, Networks, Operation, StrKey, TransactionBuilder } from '@stellar/stellar-sdk';
+import type { AccountSignerRepository } from '@capabilities/account/AccountSignerRepository';
+import type { FresnicaSdkPort } from '@capabilities/ports/FresnicaSdkPort';
+import { createDappTransactionSigner } from '../../../../../app/navigation/createDappTransactionSigner';
 import type { DappAuthorizationSigner } from '@capabilities/dapp-interaction/dappAuthorizationSigner';
 import type { DappContractTracking } from '@capabilities/dapp-interaction/dappContractTracking';
 import type { DappCatalogEntry } from '@capabilities/dapp-catalog/catalog';
@@ -148,6 +152,7 @@ function render(
   signMessage?: DappMessageSigner,
   addAsset?: DappAssetRequest,
   signAuthorization?: DappAuthorizationSigner,
+  publicSelection = selection,
 ) {
   si = 0;
   ri = 0;
@@ -162,7 +167,7 @@ function render(
     catalogEntry: testCatalogEntry,
     onSwitchAccount: testSwitch,
     accountChoices: testAccounts,
-    currentSelection: () => selection,
+    currentSelection: () => publicSelection,
     subscribeSelection: callback => {
       subscriber = callback;
       return () => {
@@ -779,6 +784,39 @@ describe('S15 browser product bridge is real but explicitly consent-gated', () =
       expect.objectContaining({ signedTransaction: 'BBBB', signerAddress: 'GSOURCE', messagedId: 4 }),
       { replyId: '74f3db5b-10b8-4abd-8198-cfc869980742' },
     );
+  });
+
+  it.each(['user-cancel', 'system-auth-failed'])('closes a reviewed biometric transaction on %s without prompting for a password', async code => {
+    const sign = jest.fn<ReturnType<DappTransactionSigner>, Parameters<DappTransactionSigner>>(async input => {
+      if (input.phase === 'inspect') return {
+        status: 'ready', biometricReview: Object.freeze({}),
+        intent: { hash: 'mockhash', source: 'GSOURCE', sequence: '7', fee: '100', memo: null, operations: [] },
+      };
+      throw Object.assign(new Error(code), { code });
+    });
+    const origin = 'https://demo.example.org/start';
+    const show = () => render(true, sign);
+    const sheet = () => find(show(), node => node.type === DappSignSheet);
+    show();
+    refs[1].current = { reply: replies };
+    const web = find(show(), node => node.type === BrowserSurface);
+    web?.props.onMessage?.(request('REQUEST_ACCESS', 2), origin);
+    find(show(), node => node.type === DappConnectSheet)?.props.onAllowOnce?.();
+    replies.mockClear();
+    web?.props.onMessage?.(JSON.stringify({
+      source: 'FREIGHTER_EXTERNAL_MSG_REQUEST', token, messageId: 8, type: 'SUBMIT_TRANSACTION', transactionXdr: 'AAAA',
+    }), origin, '74f3db5b-10b8-4abd-8198-cfc869980742');
+    await Promise.resolve(); await Promise.resolve();
+    const initial = sheet();
+    expect(initial?.props).toMatchObject({ passphraseRequired: false });
+    expect(sign).toHaveBeenCalledTimes(1);
+    initial?.props.onConfirm?.('');
+    await Promise.resolve(); await Promise.resolve();
+    expect(sheet()).toBeUndefined();
+    initial?.props.onConfirm?.('');
+    expect(sign).toHaveBeenCalledTimes(2);
+    expect(replies).toHaveBeenCalledTimes(1);
+    expect(replies.mock.calls[0]?.[0]?.signedTransaction).toBeUndefined();
   });
 
   it('keeps the exact biometric review on wallet-password fallback without sending the ticket to the website', async () => {
@@ -2176,6 +2214,54 @@ describe('Classic dApp transaction review', () => {
     expect(onConfirm).not.toHaveBeenCalled();
   });
 
+  it('shows both UTC claim windows beside their corresponding accounts before entering a password', () => {
+    const cutoffUtc = '2030-01-01T09:00:00.000Z';
+    const tree = DappSignSheet({
+      intent: {
+        hash: 'hash',
+        source: 'GSOURCE',
+        sequence: '7',
+        fee: '100',
+        memo: null,
+        operations: [
+          {
+            type: 'create-claimable-balance',
+            amount: '2.0000000',
+            asset: { code: 'XLM' },
+            claimants: ['GSOURCE', 'GDEST'],
+            refundWindow: { recipient: 'GDEST', refundAccount: 'GSOURCE', cutoffUtc },
+            reserveXlm: '1.0000000',
+          },
+        ],
+      },
+      origin: 'https://example.org',
+      network: 'Testnet',
+      visible: true,
+      passphraseRequired: true,
+      failed: false,
+      onConfirm: jest.fn(),
+      onReject: jest.fn(),
+    });
+    for (const [label, value] of [
+      ['claimCutoffUtc', cutoffUtc],
+      ['claimBeforeCutoff', 'GDEST'],
+      ['reclaimFromCutoff', 'GSOURCE'],
+      ['claimableReserve', '1.0000000 XLM'],
+    ]) {
+      expect(
+        find(
+          tree,
+          n =>
+            Array.isArray(n.props.children) &&
+            n.props.children[0] === 'dapps.sign.' + label &&
+            n.props.children[1] === ': ' + value,
+        ),
+      ).toBeDefined();
+    }
+    expect(find(tree, n => n.props.children === 'dapps.sign.refundWindowWarning')).toBeDefined();
+    expect(find(tree, n => n.props.children === 'dapps.sign.claimableWarning')).toBeUndefined();
+  });
+
   it.each([
     ['soroban-supply-collateral', 2, true],
     ['soroban-borrow', 4, false],
@@ -2218,6 +2304,59 @@ describe('Classic dApp transaction review', () => {
     expect(Boolean(hasTransfer)).toBe(intoPool);
   });
 
+  it.each([
+    ['soroban-supply-collateral', 2, 'dapps.sign.supplyCollateral', undefined],
+    ['soroban-withdraw-collateral', 3, 'dapps.sign.blendWithdrawCollateral', 'dapps.sign.blendCollateralWarning'],
+    ['soroban-borrow', 4, 'dapps.sign.blendBorrow', 'dapps.sign.blendBorrowWarning'],
+  ] as const)('reviews detached %s as a contract authorization, not as a payment', (type, code, title, warning) => {
+    const debit = code === 2;
+    const operation = {
+      type,
+      contract: 'CPOOL',
+      destination: debit ? 'CPOOL' : 'GSOURCE',
+      amount: '1.2345678',
+      assetCode: 'XLM',
+      blendAuthorization: {
+        account: 'GSOURCE',
+        assetContract: 'CTOKEN',
+        requestType: code,
+        transfersXlmToPool: debit,
+      },
+    };
+    const tree = DappSignSheet({
+      authorizationIntent: {
+        functionName: 'submit',
+        operation,
+        assetCode: 'XLM',
+        amount: operation.amount,
+        signerAddress: 'GSOURCE',
+        destination: operation.destination,
+        contract: operation.contract,
+        preimageHash: 'fixed-hash',
+        expiresAtLedger: 120,
+        nonce: '751',
+      },
+      origin: 'https://example.org',
+      network: 'Testnet',
+      visible: true,
+      passphraseRequired: true,
+      failed: false,
+      onConfirm: jest.fn(),
+      onReject: jest.fn(),
+    });
+    expect(find(tree, n => n.props.children === 'dapps.signAuth.notice')).toBeDefined();
+    expect(find(tree, n => n.props.children === title)).toBeDefined();
+    if (warning) expect(find(tree, n => n.props.children === warning)).toBeDefined();
+    expect(
+      find(tree, n => n.props.children === (code === 3 ? 'dapps.sign.maximumAmount' : 'dapps.sign.amount')),
+    ).toBeDefined();
+    const section = find(tree, n => (n.props as { operation?: unknown }).operation === operation);
+    if (!section) throw new Error('missing authorized invocation');
+    const effects = (section.type as (props: { operation: typeof operation }) => React.ReactElement)({ operation });
+    expect(Boolean(find(effects, n => n.props.children === 'dapps.signAuth.authorizedTransfer'))).toBe(debit);
+    expect(find(effects, n => n.props.label === 'dapps.signAuth.callTree')).toBeDefined();
+    expect(find(tree, n => n.type === PassphrasePrompt)).toBeUndefined();
+  });
   it.each([true, false])('warns before signing and blocks only known missing Memo (%s)', known => {
     const tree = DappSignSheet({
       intent: {
@@ -2354,6 +2493,164 @@ describe('Classic dApp transaction review', () => {
       expect.not.objectContaining({ reviewedClassicCombination: expect.anything() }),
       { replyId: '74f3db5b-10b8-4abd-8198-cfc869980742' },
     );
+  });
+
+  describe('Classic approval expiry with the real signing port', () => {
+    const origin = 'https://demo.example.org';
+    const firstReply = '74f3db5b-10b8-4abd-8198-cfc869980742';
+    const nextReply = '74f3db5b-10b8-4abd-8198-cfc869980743';
+
+    beforeEach(() => jest.useFakeTimers({ now: Date.UTC(2030, 0, 1) }));
+    afterEach(() => jest.useRealTimers());
+
+    function deferred<T>() {
+      let resolveValue: (value: T) => void = () => undefined;
+      let rejectValue: (reason: Error) => void = () => undefined;
+      const promise = new Promise<T>((resolve, reject) => {
+        resolveValue = resolve;
+        rejectValue = reject;
+      });
+      return { promise, resolve: resolveValue, reject: rejectValue };
+    }
+
+    function classicBrowser(useBiometrics = false) {
+      const source = StrKey.encodeEd25519PublicKey(new Uint8Array(32).fill(121));
+      const accountId = 'fixture-source';
+      const txSelection = { ...selection, address: source, accountId };
+      const ledger = { baseFeeStroops: 100, baseReserveStroops: 5_000_000 };
+      const loadLedgerParameters = jest.fn(async () => ledger);
+      const nativeSigner = jest.fn().mockResolvedValue('MOCKED_SIGNATURE');
+      const sign = createDappTransactionSigner({
+        sdk: {
+          signWithPassphrase: nativeSigner,
+          signReviewedWithStrictBiometrics: nativeSigner,
+        } as unknown as FresnicaSdkPort,
+        prefersBiometrics: () => useBiometrics,
+        repository: {
+          getAccount: () => ({ id: accountId, address: source, networkId: txSelection.networkId }),
+          listSignersForAccount: () => [{ id: 'fixture', kind: 'protected-software', publicKey: source, envelopeJson: '{}' }],
+        } as unknown as AccountSignerRepository,
+        loadMemoAccount: async address => address !== source ? { status: 'inactive', address } : {
+          status: 'active', account: {
+            address, memoRequired: false, subentryCount: 0, numSponsoring: 0, numSponsored: 0,
+            flags: { authRequired: false, authClawbackEnabled: false },
+            balances: [{ kind: 'native', balance: '100', sellingLiabilities: '0' }],
+          },
+        },
+        loadLedgerParameters,
+      });
+      const show = () => render(true, sign, undefined, undefined, undefined, undefined, undefined, txSelection);
+      const sheet = () => find(show(), node => node.type === DappSignSheet);
+      show();
+      refs[1].current = { reply: replies };
+      const browser = find(show(), node => node.type === BrowserSurface);
+      if (!browser?.props.onMessage) throw new Error('Missing browser');
+      browser.props.onMessage(request('REQUEST_ACCESS', 2), origin);
+      find(show(), node => node.type === DappConnectSheet)?.props.onAllowOnce?.();
+      replies.mockClear();
+
+      const inspect = async (id: number, replyId: string, expiresAt: number) => {
+        const fresh = StrKey.encodeEd25519PublicKey(new Uint8Array(32).fill(id));
+        const other = StrKey.encodeEd25519PublicKey(new Uint8Array(32).fill(id + 1));
+        const transactionXdr = new TransactionBuilder(new Account(source, '10'), {
+          fee: '100', networkPassphrase: Networks.TESTNET,
+        })
+          .addOperation(Operation.createAccount({ destination: fresh, startingBalance: '2' }))
+          .addOperation(Operation.createAccount({ destination: other, startingBalance: '2' }))
+          .addMemo(Memo.text('test fixture'))
+          .setTimeout(30)
+          .build()
+          .toXDR();
+        browser.props.onMessage?.(JSON.stringify({
+          source: 'FREIGHTER_EXTERNAL_MSG_REQUEST', token, messageId: id, type: 'SUBMIT_TRANSACTION', transactionXdr,
+        }), origin, replyId, expiresAt);
+        await jest.advanceTimersByTimeAsync(0);
+        expect(sheet()?.props).toMatchObject({ intent: { classicCombination: { kind: 'account-funding' } } });
+        return transactionXdr;
+      };
+      return { browser, inspect, ledger, loadLedgerParameters, nativeSigner, sheet };
+    }
+
+    it.each([false, true])('releases only the old read lock at expiry (native event=%s)', async nativeExpiry => {
+      const fixture = classicBrowser();
+      const expiry = Date.now() + 1_000;
+      const firstXdr = await fixture.inspect(20, firstReply, expiry);
+      const lateLedger = deferred<typeof fixture.ledger>();
+      fixture.loadLedgerParameters.mockImplementationOnce(() => lateLedger.promise);
+      const approveOld = fixture.sheet()?.props.onConfirm;
+      approveOld?.('first fake wallet password');
+      approveOld?.('duplicate click');
+      await jest.advanceTimersByTimeAsync(999);
+      expect(fixture.sheet()?.props.busy).toBe(true);
+      expect(fixture.loadLedgerParameters).toHaveBeenCalledTimes(2);
+      expect(fixture.nativeSigner).not.toHaveBeenCalled();
+
+      if (nativeExpiry) {
+        // Native can report expiry before JS wall time agrees (for example after a clock correction).
+        jest.setSystemTime(Date.now() - 10_000);
+        fixture.browser.props.onReplyExpired?.(firstReply, origin);
+      } else {
+        await jest.advanceTimersByTimeAsync(1);
+      }
+      await jest.advanceTimersByTimeAsync(0);
+      expect(fixture.sheet()).toBeUndefined();
+      expect(replies).toHaveBeenCalledWith(expect.objectContaining({ messagedId: 20, error: 'request-expired' }), {
+        replyId: firstReply, expiresAt: expiry,
+      });
+
+      const secondXdr = await fixture.inspect(30, nextReply, Date.now() + 20_000);
+      expect(secondXdr).not.toBe(firstXdr);
+      const pendingNative = deferred<string>();
+      fixture.nativeSigner.mockImplementationOnce(() => pendingNative.promise);
+      const approveNext = fixture.sheet()?.props.onConfirm;
+      approveNext?.('next fake wallet password');
+      await jest.advanceTimersByTimeAsync(0);
+      expect(fixture.nativeSigner).toHaveBeenCalledTimes(1);
+      expect(fixture.nativeSigner).toHaveBeenLastCalledWith(expect.objectContaining({ transactionXdrBase64: secondXdr }));
+
+      if (nativeExpiry) lateLedger.reject(new Error('late Horizon error'));
+      else lateLedger.resolve(fixture.ledger);
+      approveOld?.('stale consent');
+      await jest.advanceTimersByTimeAsync(0);
+      expect(fixture.sheet()?.props.busy).toBe(true);
+      approveNext?.('wait for the existing native operation');
+      expect(fixture.nativeSigner).toHaveBeenCalledTimes(1);
+      pendingNative.resolve('MOCKED_SECOND_SIGNATURE');
+      await jest.advanceTimersByTimeAsync(0);
+      expect(replies).toHaveBeenCalledTimes(2);
+      expect(replies).toHaveBeenLastCalledWith(
+        expect.objectContaining({ messagedId: 30, signedTransaction: 'MOCKED_SECOND_SIGNATURE' }),
+        expect.objectContaining({ replyId: nextReply }),
+      );
+    });
+
+    it.each([false, true])('awaits a native signer already started when the request expires (biometrics=%s)', async useBiometrics => {
+      const fixture = classicBrowser(useBiometrics);
+      const approval = useBiometrics ? '' : 'fake wallet password';
+      await fixture.inspect(20, firstReply, Date.now() + 1_000);
+      const nativeInProgress = deferred<string>();
+      fixture.nativeSigner.mockImplementationOnce(() => nativeInProgress.promise);
+      fixture.sheet()?.props.onConfirm?.(approval);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(fixture.nativeSigner).toHaveBeenCalledTimes(1);
+      expect(Boolean(fixture.nativeSigner.mock.calls[0]?.[0]?.reason)).toBe(useBiometrics);
+      fixture.browser.props.onReplyExpired?.(firstReply, origin);
+      await fixture.inspect(30, nextReply, Date.now() + 20_000);
+      expect(fixture.sheet()?.props.busy).toBe(true);
+      fixture.sheet()?.props.onConfirm?.(approval);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(fixture.nativeSigner).toHaveBeenCalledTimes(1);
+
+      nativeInProgress.resolve('EXPIRED_NATIVE_RESULT');
+      await jest.advanceTimersByTimeAsync(0);
+      expect(fixture.sheet()?.props.busy).toBe(false);
+      fixture.sheet()?.props.onConfirm?.(approval);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(replies).toHaveBeenCalledTimes(2);
+      expect(replies.mock.calls[0]?.[0]).toMatchObject({ messagedId: 20, error: 'request-expired' });
+      expect(replies.mock.calls[1]?.[0]).toMatchObject({ messagedId: 30, signedTransaction: 'MOCKED_SIGNATURE' });
+      expect(fixture.nativeSigner).toHaveBeenCalledTimes(2);
+    });
   });
 
   it.each([
@@ -2765,6 +3062,33 @@ describe('AddressV2 authorization in the embedded browser', () => {
       source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE', messagedId: 5, signedAuthEntry: signature, signature, signerAddress: selection.address,
     }, { replyId });
     expect(t.sheet()).toBeUndefined();
+  });
+
+  it('uses one user-approved detached biometric step and returns only the detached signature on password fallback', async () => {
+    const t = setup();
+    t.connect();
+    const biometricReview = Object.freeze({});
+    t.inspect.mockResolvedValueOnce({ ...intent, biometricReview });
+    t.sign.mockResolvedValueOnce({ status: 'passphrase-required' });
+    t.send(7, replyId);
+    await settle();
+    expect(t.sign).not.toHaveBeenCalled();
+    const initial = t.sheet();
+    expect(initial?.props).toMatchObject({ passphraseRequired: false });
+    initial?.props.onConfirm?.('');
+    await settle();
+    expect(t.sign.mock.calls[0]?.[0]).toMatchObject({ biometricReview, reviewedHash: intent.preimageHash, preimage: 'AAAA', appPassphrase: '' });
+    expect(replies).not.toHaveBeenCalled();
+    const fallback = t.sheet();
+    expect(fallback?.props).toMatchObject({ passphraseRequired: true, startWithPassphrase: true });
+    initial?.props.onConfirm?.('');
+    expect(t.sign).toHaveBeenCalledTimes(1);
+    fallback?.props.onConfirm?.('wallet password');
+    await settle();
+    expect(t.sign).toHaveBeenCalledTimes(2);
+    expect(replies).toHaveBeenCalledWith({
+      source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE', messagedId: 7, signedAuthEntry: signature, signature, signerAddress: selection.address,
+    }, { replyId });
   });
 
   it('tells the originating website to regenerate a legacy request before showing any signing prompt', async () => {

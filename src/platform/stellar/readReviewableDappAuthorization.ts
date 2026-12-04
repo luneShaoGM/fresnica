@@ -1,6 +1,7 @@
 import { Address, Asset, hash, Networks, StrKey, xdr } from '@stellar/stellar-sdk';
 import { Buffer } from 'buffer';
 
+import { readReviewableBlendInvocation } from './readReviewableSorobanOperation';
 import { wrapDappAuthorizationPreimage } from './dappAuthorizationXdr';
 
 import type { DappAuthorizationIntent } from '../../capabilities/dapp-interaction/dappAuthorizationSigner';
@@ -22,9 +23,30 @@ export function readReviewableDappAuthorization(
     // wrapper can round-trip legacy input but legacy does not commit to the address.
     if (entry.credentials.type !== 'sorobanCredentialsAddressV2') return undefined;
     const root = entry.rootInvocation;
-    if (root.subInvocations.length !== 0 || root.function.type !== 'sorobanAuthorizedFunctionTypeContractFn') {
-      return undefined;
+    if (root.function.type !== 'sorobanAuthorizedFunctionTypeContractFn') return undefined;
+    const common = {
+      signerAddress,
+      assetCode: 'XLM' as const,
+      nonce: entry.credentials.addressV2.nonce.toString(),
+      expiresAtLedger: entry.credentials.addressV2.signatureExpirationLedger,
+      preimageHash: Buffer.from(hash(Buffer.from(preimage, 'base64'))).toString('hex'),
+    };
+    if (root.function.contractFn.functionName.toString() === 'submit') {
+      const operation = readReviewableBlendInvocation(root, signerAddress, networkPassphrase);
+      if (!operation) return undefined;
+      return Object.freeze({
+        unsignedEntry,
+        intent: Object.freeze({
+          ...common,
+          functionName: 'submit' as const,
+          contract: operation.contract,
+          destination: operation.destination,
+          amount: operation.amount,
+          operation,
+        }),
+      });
     }
+    if (root.subInvocations.length !== 0) return undefined;
     const { contractAddress, functionName, args } = root.function.contractFn;
     const contract = Address.fromScAddress(contractAddress).toString();
     if (contract !== Asset.native().contractId(networkPassphrase) || functionName.toString() !== 'transfer') {
@@ -49,15 +71,11 @@ export function readReviewableDappAuthorization(
     const digits = units.toString().padStart(8, '0');
     return Object.freeze({
       intent: Object.freeze({
+        ...common,
         contract,
         functionName: 'transfer',
-        assetCode: 'XLM',
-        signerAddress,
         destination,
         amount: digits.slice(0, -7) + '.' + digits.slice(-7),
-        nonce: entry.credentials.addressV2.nonce.toString(),
-        expiresAtLedger: entry.credentials.addressV2.signatureExpirationLedger,
-        preimageHash: Buffer.from(hash(Buffer.from(preimage, 'base64'))).toString('hex'),
       }),
       unsignedEntry,
     });

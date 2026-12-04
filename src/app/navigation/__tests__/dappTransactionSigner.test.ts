@@ -1,4 +1,4 @@
-import { createReviewedOrderBiometrics } from '../../../platform/fresnica/native/reviewedOrderBiometrics';
+import { createReviewedTransactionBiometrics } from '../../../platform/fresnica/native/reviewedTransactionBiometrics';
 import { createWholeTransactionProtectionGate } from '../../../capabilities/application-security/wholeTransactionProtectionGate';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -118,6 +118,41 @@ describe('createDappTransactionSigner', () => {
     } finally {
       clock.mockRestore();
     }
+  });
+
+  it('binds the same strict authentication to an already-reviewable Soroban envelope, never an auth-entry signer', async () => {
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-02T02:09:38Z'));
+    try {
+      const transactionXdrBase64 = readFileSync(join(__dirname, '../../../platform/stellar/__tests__/fixtures/blend-mainnet-v21-supply.xdr'), 'utf8').trim();
+      const tx = TransactionBuilder.fromXDR(transactionXdrBase64, Networks.PUBLIC);
+      if (!('source' in tx)) throw new Error('expected ordinary envelope');
+      const sender = { ...signer, publicKey: tx.source };
+      const signWithSystemAuth = jest.fn(async () => 'paired-transaction');
+      const signAuthorization = jest.fn();
+      const signWithPassphrase = jest.fn();
+      const sign = createDappTransactionSigner({
+        sdk: createWholeTransactionProtectionGate().bind(
+          { signWithPassphrase, signSorobanAuthorizationWithPassphrase: signAuthorization } as unknown as FresnicaSdkPort,
+          { listSigners: () => [sender] },
+          createReviewedTransactionBiometrics({ hasSignerSystemAuth: async () => true, signWithSystemAuth }),
+        ),
+        prefersBiometrics: () => true,
+        repository: {
+          getAccount: () => ({ ...account, networkId: 'stellar-mainnet', address: tx.source }),
+          listSignersForAccount: () => [sender],
+        } as unknown as AccountSignerRepository,
+        loadMemoAccount: loadNoMemoAccount,
+      });
+      const input = { accountId: account.id, accountAddress: tx.source, networkId: 'stellar-mainnet', networkPassphrase: Networks.PUBLIC, transactionXdrBase64 };
+      const review = await sign({ ...input, phase: 'inspect' });
+      if (review.status !== 'ready' || !review.biometricReview) throw new Error('expected paired envelope review');
+      expect(signWithSystemAuth).not.toHaveBeenCalled();
+      await expect(sign({ ...input, phase: 'sign', reviewedHash: review.intent.hash, biometricReview: review.biometricReview,
+        isCurrent: () => true })).resolves.toMatchObject({ status: 'signed' });
+      expect(signWithSystemAuth).toHaveBeenCalledWith(signer.envelopeJson, tx.source, transactionXdrBase64, Networks.PUBLIC, 'Sign dApp transaction');
+      expect(signAuthorization).not.toHaveBeenCalled();
+      expect(signWithPassphrase).not.toHaveBeenCalled();
+    } finally { clock.mockRestore(); }
   });
 
   it('checks exact Classic destinations once, skips muxed recipients, and refuses a known missing Memo', async () => {
@@ -596,7 +631,7 @@ describe('dApp Classic order signing', () => {
     // The ordinary SDK's biometric method stays blocked even in the paired-adapter fixture.
     const genericSystemAuth = jest.fn().mockRejectedValue(new Error('app-passphrase-required'));
     const native = { signWithPassphrase, signWithSystemAuth: genericSystemAuth } as unknown as FresnicaSdkPort;
-    const strict = options.strict && createReviewedOrderBiometrics({
+    const strict = options.strict && createReviewedTransactionBiometrics({
       hasSignerSystemAuth: options.strict.hasExactEnrollment,
       signWithSystemAuth,
     });
@@ -746,6 +781,20 @@ describe('dApp Classic order signing', () => {
     },
   );
 
+  it('permits an explicit retry of a wrong wallet password, never a second biometric attempt or duplicate successful fallback', async () => {
+    const f = await biometricOrder();
+    f.signWithSystemAuth.mockRejectedValueOnce({ code: 'system-auth-lockout' });
+    expect(await f.sign(f.approval)).toEqual({ status: 'passphrase-required' });
+    f.signWithPassphrase.mockRejectedValueOnce({ code: 'invalid-passcode' });
+    await expect(f.sign({ ...f.approval, appPassphrase: 'wrong' })).rejects.toMatchObject({ code: 'invalid-passcode' });
+    const correct = { ...f.approval, appPassphrase: 'correct' };
+    const results = await Promise.all([f.sign(correct), f.sign(correct)]);
+    expect(results.filter(result => result.status === 'signed')).toHaveLength(1);
+    expect(results.filter(result => result.status === 'invalid')).toHaveLength(1);
+    expect(f.signWithPassphrase).toHaveBeenCalledTimes(2);
+    expect(f.signWithSystemAuth).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['auth-in-progress', 'user-cancel', 'system-auth-failed', 'system-auth-invalidated', 'other'])(
     'does not downgrade %s to a password attempt',
     async code => {
@@ -756,13 +805,33 @@ describe('dApp Classic order signing', () => {
     },
   );
 
-  it('does not advertise biometric signing for a different operation profile or when the setting is off', async () => {
+  it.each([
+    ['ordinary payment', [Operation.payment({ destination, asset: Asset.native(), amount: '2' })]],
+    ['mixed payment batch', [
+      Operation.payment({ destination, asset: Asset.native(), amount: '1' }),
+      Operation.pathPaymentStrictSend({ sendAsset: Asset.native(), sendAmount: '1', destination, destAsset: asset, destMin: '0.1', path: [] }),
+    ]],
+    ['account creation', [Operation.createAccount({ destination, startingBalance: '5' })]],
+  ] as const)('uses the same one-use reviewed biometric step for %s', async (_label, operations) => {
     const strict = { hasExactEnrollment: jest.fn(async () => true) };
-    const payment = Operation.payment({ destination, asset: Asset.native(), amount: '2' });
-    const transfer = setup('stellar-mainnet', [payment], '100', { strict });
-    const review = await transfer.sign({ ...transfer.input, phase: 'inspect' });
-    expect(review.status).toBe('ready');
-    expect(review).not.toHaveProperty('biometricReview');
+    const f = setup('stellar-mainnet', [...operations], '100', { strict });
+    const review = await f.sign({ ...f.input, phase: 'inspect' });
+    if (review.status !== 'ready' || !review.biometricReview) throw new Error('missing biometric review');
+    expect(strict.hasExactEnrollment).not.toHaveBeenCalled();
+    const input = { ...f.input, phase: 'sign' as const, reviewedHash: review.intent.hash, biometricReview: review.biometricReview, isCurrent: () => true };
+    await expect(f.sign({ ...input, appPassphrase: 'not an approved fallback' })).resolves.toEqual({ status: 'invalid' });
+    const results = await Promise.all([f.sign(input), f.sign(input)]);
+    expect(results.filter(result => result.status === 'signed')).toHaveLength(1);
+    expect(results.filter(result => result.status === 'invalid')).toHaveLength(1);
+    await expect(f.sign(input)).resolves.toEqual({ status: 'invalid' });
+    expect(f.signWithSystemAuth).toHaveBeenCalledTimes(1);
+    expect(f.signWithPassphrase).not.toHaveBeenCalled();
+  });
+
+  it('does not advertise a ticket for unsupported XDR or when the user preference is off', async () => {
+    const strict = { hasExactEnrollment: jest.fn(async () => true) };
+    const unsupported = setup('stellar-mainnet', [Operation.accountMerge({ destination })], '100', { strict });
+    expect(await unsupported.sign({ ...unsupported.input, phase: 'inspect' })).toEqual({ status: 'invalid' });
     const order = setup('stellar-mainnet', [buy], '100', { strict });
     order.disableBiometrics();
     expect(await order.sign({ ...order.input, phase: 'inspect' })).not.toHaveProperty('biometricReview');
@@ -1388,6 +1457,90 @@ describe('expanded dApp transaction review', () => {
   ] as const)('reviews the complete standalone effect', async (op, fields) => {
     const { inspect } = setup([op]);
     await expect(inspect()).resolves.toMatchObject({ status: 'ready', intent: { operations: [fields] } });
+  });
+
+  it('reviews a dated claim and exact reclaim rights in either XDR order; preserves both base reserves', async () => {
+    const cutoff = Math.floor(Date.now() / 1000) + 3600;
+    const before = Claimant.predicateBeforeAbsoluteTime(String(cutoff));
+    const recipient = new Claimant(destination, before);
+    const refund = new Claimant(address, Claimant.predicateNot(before));
+    for (const claimants of [
+      [recipient, refund],
+      [refund, recipient],
+    ]) {
+      const x = setup([Operation.createClaimableBalance({ asset: credit, amount: '1', claimants })]);
+      const review = await x.inspect();
+      expect(review).toMatchObject({
+        status: 'ready',
+        intent: {
+          operations: [
+            {
+              type: 'create-claimable-balance',
+              reserveXlm: '1.0000000',
+              refundWindow: {
+                recipient: destination,
+                refundAccount: address,
+                cutoffUtc: new Date(cutoff * 1000).toISOString(),
+              },
+            },
+          ],
+        },
+      });
+      if (review.status !== 'ready') throw new Error('expected reviewed claim');
+      expect(await x.approve(review.intent.hash, undefined, '1.0000000')).toMatchObject({ status: 'signed' });
+      expect(x.signWithPassphrase).toHaveBeenCalledWith(
+        expect.objectContaining({ transactionXdrBase64: x.tx.toXDR() }),
+      );
+    }
+  });
+
+  it('requires maxTime strictly before the refund cutoff and rechecks it after the final reserve read', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2030-01-01T09:00:00Z'));
+    try {
+      const now = Date.now();
+      const creation = (cutoff: number) => {
+        const before = Claimant.predicateBeforeAbsoluteTime(String(cutoff));
+        return Operation.createClaimableBalance({
+          asset: credit, amount: '1',
+          claimants: [new Claimant(destination, before), new Claimant(address, Claimant.predicateNot(before))],
+        });
+      };
+      const end = Math.floor(now / 1000) + 180;
+      const equal = setup([creation(end)]);
+      expect(Number(equal.tx.timeBounds?.maxTime)).toBe(end);
+      await expect(equal.inspect()).resolves.toEqual({ status: 'invalid' });
+      let expireInReserveRead = false;
+      const oneSecondLater = setup([creation(end + 1)], {
+        loadLedgerParameters: async () => {
+          if (expireInReserveRead) jest.setSystemTime(end * 1000);
+          return { baseFeeStroops: 100, baseReserveStroops: 5_000_000 };
+        },
+      });
+      const review = await oneSecondLater.inspect();
+      if (review.status !== 'ready') throw new Error('expected reviewed claim before cutoff');
+      expireInReserveRead = true;
+      await expect(oneSecondLater.approve(review.intent.hash, undefined, '1.0000000')).resolves.toEqual({ status: 'invalid' });
+      expect(oneSecondLater.signWithPassphrase).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('refuses ambiguous, unmatched or already elapsed claimant windows', async () => {
+    const cutoff = Math.floor(Date.now() / 1000) + 3600;
+    const before = (seconds: number) => Claimant.predicateBeforeAbsoluteTime(String(seconds));
+    const atOrAfter = (seconds: number) => Claimant.predicateNot(before(seconds));
+    for (const claimants of [
+      [new Claimant(destination, before(cutoff))],
+      [new Claimant(address, before(cutoff)), new Claimant(destination, atOrAfter(cutoff))],
+      [new Claimant(destination, before(cutoff)), new Claimant(address, atOrAfter(cutoff + 1))],
+      [new Claimant(destination, before(cutoff)), new Claimant(address, atOrAfter(cutoff - 1))],
+      [new Claimant(destination, before(cutoff - 3590)), new Claimant(address, atOrAfter(cutoff - 3590))],
+    ]) {
+      const x = setup([Operation.createClaimableBalance({ asset: credit, amount: '1', claimants })]);
+      await expect(x.inspect()).resolves.toEqual({ status: 'invalid' });
+      expect(x.signWithPassphrase).not.toHaveBeenCalled();
+    }
   });
 
   it('reviews 10 base reserves separately from a one-stroop debit and rechecks the approved reserve', async () => {

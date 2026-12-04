@@ -360,6 +360,13 @@ export function DappBrowserScreen({
 
   const transactionTarget = useRef<DappMessageReplyTarget | undefined>(undefined);
   const transactionDeadline = useRef(0);
+  const classicPreflight = useRef<Readonly<{ target: DappMessageReplyTarget; controller: AbortController }> | undefined>(
+    undefined,
+  );
+  const abortClassicPreflight = (target = transactionTarget.current) => {
+    const preflight = classicPreflight.current;
+    if (preflight && target === preflight.target) preflight.controller.abort();
+  };
   const transactionExpired = (target: DappMessageReplyTarget, reviewExpiresAt = target.expiresAt) =>
     performance.now() >= transactionDeadline.current ||
     (reviewExpiresAt !== undefined && Date.now() >= reviewExpiresAt);
@@ -371,7 +378,8 @@ export function DappBrowserScreen({
     documentEpoch.current === epoch;
 
   const expireTransaction = (target: DappMessageReplyTarget) => {
-    if (!currentSession() || transactionTarget.current?.replyId !== target.replyId) return;
+    if (!currentSession() || transactionTarget.current !== target) return;
+    abortClassicPreflight(target);
     transactionTarget.current = undefined;
     clearContract();
     signGeneration.current += 1;
@@ -603,11 +611,12 @@ export function DappBrowserScreen({
           setSignError(false);
           setPendingSign({
             authorization: { preimage: decision.preimage, intent },
+            biometricReview: intent.biometricReview,
             origin: decision.origin,
             target,
             documentEpoch: epoch,
             generation,
-            passphraseRequired: true,
+            passphraseRequired: !intent.biometricReview,
           });
         });
       return;
@@ -708,6 +717,7 @@ export function DappBrowserScreen({
   };
 
   const rejectSignature = () => {
+    abortClassicPreflight();
     clearContract();
     signGeneration.current += 1;
     setPendingSign(undefined);
@@ -798,6 +808,12 @@ export function DappBrowserScreen({
       request.documentEpoch === documentEpoch.current &&
       request.target !== undefined &&
       !transactionExpired(request.target, request.reviewExpiresAt);
+    const preflight =
+      request.intent?.classicCombination && request.target
+        ? { target: request.target, controller: new AbortController() }
+        : undefined;
+    const deadlineMonotonicMs = transactionDeadline.current;
+    if (preflight) classicPreflight.current = preflight;
     signing.current = true;
     setSigningNow(true);
     setSignError(false);
@@ -827,7 +843,7 @@ export function DappBrowserScreen({
         return;
       }
       if (request.authorization) {
-        if (!appPassphrase || !signAuthorization) return;
+        if ((!appPassphrase && !request.biometricReview) || !signAuthorization) return;
         const isAuthorizationCurrent = () =>
           isCurrent() &&
           isAuthorizationDocumentCurrent(request.origin, request.documentEpoch) &&
@@ -840,12 +856,16 @@ export function DappBrowserScreen({
           networkPassphrase: current.selection.networkPassphrase,
           preimage: request.authorization.preimage,
           reviewedHash: request.authorization.intent.preimageHash,
+          ...(request.biometricReview ? { biometricReview: request.biometricReview } : {}),
           appPassphrase,
           isCurrent: isAuthorizationCurrent,
         });
         if (!isAuthorizationCurrent()) return;
         if (result.status === 'passphrase-required') {
-          setSignError(true);
+          if (!request.passphraseRequired) {
+            const generation = ++signGeneration.current;
+            setPendingSign({ ...request, generation, passphraseRequired: true, biometricPasswordFallback: true });
+          } else setSignError(true);
           return;
         }
         transactionTarget.current = undefined;
@@ -873,10 +893,24 @@ export function DappBrowserScreen({
         reviewedClaimableReserveXlm: request.intent.operations.find(op => op.type === 'create-claimable-balance')
           ?.reserveXlm,
         reviewedClassicCombination: request.intent.classicCombination,
+        ...(preflight
+          ? {
+              classicPreflightLifetime: {
+                deadlineMonotonicMs,
+                expiresAtUnixMs: request.reviewExpiresAt ?? preflight.target.expiresAt,
+                signal: preflight.controller.signal,
+              },
+            }
+          : {}),
         isCurrent,
         appPassphrase,
       });
-      if (!isCurrent()) return;
+      if (!isCurrent()) {
+        if (preflight && transactionExpired(preflight.target, request.reviewExpiresAt)) {
+          expireTransaction(preflight.target);
+        }
+        return;
+      }
       if (signed.status === 'memo-review-required') {
         signGeneration.current += 1;
         setPendingSign({
@@ -924,10 +958,17 @@ export function DappBrowserScreen({
         transactionTarget.current = undefined;
         setPendingSign(undefined);
         if (declined) reply(declined, request.target);
+      } else if (request.biometricReview && !request.passphraseRequired) {
+        // The attempt is spent. Only a typed availability result above may open the password step.
+        const failed = current.session.finishSign({ status: 'failed', error: request.authorization ? 'invalid-authorization' : 'invalid-transaction' });
+        transactionTarget.current = undefined;
+        setPendingSign(undefined);
+        if (failed) reply(failed, request.target);
       } else {
         setSignError(true);
       }
     } finally {
+      if (preflight && classicPreflight.current === preflight) classicPreflight.current = undefined;
       signing.current = false;
       setSigningNow(false);
     }
@@ -1044,6 +1085,7 @@ export function DappBrowserScreen({
   };
 
   const retireInvalidNavigation = () => {
+    abortClassicPreflight();
     clearContract();
     // A navigation bypassing the normal URL gate must synchronously revoke
     // the bridge. Do not keep showing the previous, trusted address.
@@ -1094,6 +1136,7 @@ export function DappBrowserScreen({
     clearNotification();
     settlePermission();
     messageReplyTarget.current = undefined;
+    abortClassicPreflight();
     transactionTarget.current = undefined;
     documentEpoch.current += 1;
     originChanging.current = false;

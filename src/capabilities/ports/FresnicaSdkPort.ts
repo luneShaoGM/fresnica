@@ -16,6 +16,7 @@ import type {
   RevealInput,
   SignMessageWithPassphraseInput,
   SignSorobanAuthorizationWithPassphraseInput,
+  SignSorobanAuthorizationWithSystemAuthInput,
   SignMessageWithSystemAuthInput,
   SignWithPassphraseInput,
   SignWithSystemAuthInput,
@@ -42,6 +43,10 @@ export interface FresnicaSdkPort {
   signMessageWithSystemAuth(input: SignMessageWithSystemAuthInput): Promise<string>;
   signMessageWithPassphrase(input: SignMessageWithPassphraseInput): Promise<string>;
   signSorobanAuthorizationWithPassphrase?(input: SignSorobanAuthorizationWithPassphraseInput): Promise<string>;
+  signReviewedAuthorizationWithStrictBiometrics?(
+    input: SignSorobanAuthorizationWithSystemAuthInput,
+    isCurrent: () => boolean,
+  ): Promise<string>;
   // Mobile capability synthesized by the protection gate only for an attested strict adapter.
   // Not a Native SDK method. The native call remains signWithSystemAuth.
   signReviewedWithStrictBiometrics?(input: SignWithSystemAuthInput, isCurrent: () => boolean): Promise<string>;

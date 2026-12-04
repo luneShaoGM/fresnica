@@ -226,6 +226,7 @@ export function App() {
           getAccounts: () => created.onboarding.repository.listAccounts(),
           onFailure: error => created.diagnostics.warn('ledger-read-lifecycle-recovery-failed', { details: { error } }),
           currentAppState: AppState.currentState,
+          hasWalletBiometricSigning: created.send.walletAuthentication?.hasBiometricSigning,
           subscribeAppState: listener => {
             const subscription = AppState.addEventListener('change', listener);
             return () => subscription.remove();

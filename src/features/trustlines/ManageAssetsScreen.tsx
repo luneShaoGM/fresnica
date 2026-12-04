@@ -1,3 +1,4 @@
+import { isWalletBiometricCancellation } from '@capabilities/transaction/walletReviewAuthentication';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { findReviewValueCollisions, ReviewPublicValue, reviewNetworkLabel } from '@ui/components/ReviewDetails/ReviewDetails';
 import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
@@ -95,6 +96,8 @@ export function ManageAssetsScreen({
   const openedForReviewRef = useRef(requestedAdd !== undefined);
   const [loadState, setLoadState] = useState<LoadState>({ kind: 'loading' });
   const [flow, setFlow] = useState<FlowState>(requestedAdd ? { kind: 'preparing' } : { kind: 'manage' });
+  const displayedReview = useRef<TrustlineReview | undefined>(undefined);
+  displayedReview.current = flow.kind === 'review' ? flow.review : undefined;
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [limitEditor, setLimitEditor] = useState<LimitEditorState>();
   const [building, setBuilding] = useState(false);
@@ -152,11 +155,13 @@ export function ManageAssetsScreen({
   ]);
   useEffect(() => {
     const subscription = AppState.addEventListener('change', next => {
+      const review = displayedReview.current;
+      if (next === 'inactive' && review && dependencies.walletAuthentication?.isBiometricSigning(review)) return;
       if (next !== 'active') retire();
       setAppActive(next === 'active');
     });
     return () => subscription.remove();
-  }, [retire]);
+  }, [dependencies.walletAuthentication, retire]);
 
   const loadTrustlines = useCallback(() => {
     const version = loadVersion.current + 1;
@@ -216,7 +221,8 @@ export function ManageAssetsScreen({
         });
         if (!isCurrent()) return;
         clearAuthorization();
-        setPassphraseRequired(true);
+        dependencies.walletAuthentication?.prepare(review, account.id);
+        setPassphraseRequired(!dependencies.walletAuthentication?.offered(review));
         setFlow({ kind: 'review', review, isCurrent });
       } catch (caught) {
         if (!isCurrent()) return;
@@ -274,6 +280,7 @@ export function ManageAssetsScreen({
       if (!flow.isCurrent()) return;
       if (result.status === 'passphrase-required') {
         setPassphraseRequired(true);
+        openAuthorization();
         AccessibilityInfo.announceForAccessibility(t('trustlines.authorization.passphraseRequired'));
         return;
       }
@@ -285,6 +292,11 @@ export function ManageAssetsScreen({
       setFlow({ kind: 'result', result });
     } catch (caught) {
       if (!flow.isCurrent()) return;
+      if (!passphraseRequired) {
+        clearAuthorization();
+        setFlow({ kind: 'manage' });
+        if (isWalletBiometricCancellation(caught)) return;
+      }
       const message = readableError(caught, t);
       setError(message);
       AccessibilityInfo.announceForAccessibility(message);
@@ -294,7 +306,7 @@ export function ManageAssetsScreen({
         setSubmitting(false);
       }
     }
-  }, [account, clearAuthorization, dependencies, flow, ownsAuthorization, passphraseRequired, t]);
+  }, [account, clearAuthorization, dependencies, flow, openAuthorization, ownsAuthorization, passphraseRequired, t]);
 
   const leaveReview = () => {
     prepareVersion.current += 1;

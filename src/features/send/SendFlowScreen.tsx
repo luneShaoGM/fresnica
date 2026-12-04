@@ -1,3 +1,4 @@
+import { isWalletBiometricCancellation } from '@capabilities/transaction/walletReviewAuthentication';
 import type { XlmQuotePort } from '@capabilities/valuation/xlmQuote';
 import { SendFiatAmount } from './SendFiatAmount';
 import { sendAssetAvailability, sendSelectableBalances } from '../assets/assetSelection';
@@ -312,7 +313,9 @@ export function SendFlowScreen({
       });
 
       if (loadVersion.current !== version || generation !== buildGeneration.current || !activeRef.current) return;
-      setPassphraseRequired(true);
+      dependencies.walletAuthentication?.prepare(review, account.id,
+        t(review.operation === 'create-account' ? 'send.review.createAccount' : 'send.review.payment'));
+      setPassphraseRequired(!dependencies.walletAuthentication?.offered(review));
       passphraseInput.current?.clear();
       setHasPassphrase(false);
       if (ownsRoute && !ownsRoute()) {
@@ -382,6 +385,8 @@ export function SendFlowScreen({
       passphraseInput.current?.clear();
     };
     const listener = AppState.addEventListener('change', state => {
+      const review = reviewAuthority.current?.review;
+      if (state === 'inactive' && review && dependencies.walletAuthentication?.isBiometricSigning(review)) return;
       if (state !== 'active') {
         retire();
         retireBalanceRefresh();
@@ -391,7 +396,7 @@ export function SendFlowScreen({
       retire();
       listener.remove();
     };
-  }, [retireBalanceRefresh]);
+  }, [dependencies.walletAuthentication, retireBalanceRefresh]);
   const submitReview = useCallback(async () => {
     if (flow.kind !== 'review' || !activeRef.current || submitting || submitLocked.current) {
       return;
@@ -433,7 +438,16 @@ export function SendFlowScreen({
       reviewAuthority.current = undefined;
       setFlow({ kind: 'result', result, recipient: { address: flow.review.destination, memo: flow.review.memo } });
     } catch (caught) {
-      if (current()) setError(readableError(caught, t));
+      if (current()) {
+        if (!passphraseRequired) {
+          // Cancellation or an unclassified authentication failure ends this review.
+          reviewAuthority.current = undefined;
+          setFlow({ kind: 'form' });
+          setEntryStep('recipient');
+          if (isWalletBiometricCancellation(caught)) return;
+        }
+        setError(readableError(caught, t));
+      }
     } finally {
       submitLocked.current = false;
       setSubmitting(false);

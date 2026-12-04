@@ -10,6 +10,12 @@ export type DappTransactionSignResult =
   | Readonly<{ status: 'invalid' }>
   | Readonly<{ status: 'unsupported-signer' }>;
 
+export type DappClassicPreflightLifetime = Readonly<{
+  deadlineMonotonicMs: number;
+  expiresAtUnixMs?: number;
+  signal: AbortSignal;
+}>;
+
 type DappSignerContext = Readonly<{
   accountId: string;
   accountAddress: string;
@@ -31,6 +37,7 @@ export type DappTransactionSigner = (
           reviewedClaim?: DappClaimIntent;
           reviewedClaimableReserveXlm?: string;
           reviewedClassicCombination?: DappClassicCombinationReview;
+          classicPreflightLifetime?: DappClassicPreflightLifetime;
           isCurrent: () => boolean;
           appPassphrase?: string;
         }>

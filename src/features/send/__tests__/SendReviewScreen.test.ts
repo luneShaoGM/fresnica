@@ -2,8 +2,11 @@ import React from 'react';
 import { ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { PassphrasePrompt } from '../../../ui/components/PassphrasePrompt/PassphrasePrompt';
 let mockAuthorizing = false;
+let mockPrevious: { current: boolean } | undefined;
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
+  useRef: (initial: boolean) => (mockPrevious ??= { current: initial }),
+  useEffect: (callback: () => void) => callback(),
   useState: () => [
     mockAuthorizing,
     (v: boolean) => {
@@ -13,6 +16,7 @@ jest.mock('react', () => ({
 }));
 beforeEach(() => {
   mockAuthorizing = false;
+  mockPrevious = undefined;
 });
 
 import type { PaymentReview } from '../../../capabilities/payment/buildPaymentReview';
@@ -225,4 +229,11 @@ it('shows the source and issued asset identity in full when their 4+4 abbreviati
     expect.objectContaining({ value: source, forceFull: true }),
     expect.objectContaining({ value: review.destination, forceFull: false }),
   ]));
+});
+
+it('presents explicit wallet-password input after a typed biometric fallback, not on first render', () => {
+  renderReview({ passphraseRequired: false });
+  expect(mockAuthorizing).toBe(false);
+  renderReview({ passphraseRequired: true });
+  expect(mockAuthorizing).toBe(true);
 });

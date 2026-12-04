@@ -152,8 +152,12 @@ export function DappSignSheet(props: Props) {
         authorizationIntent.contract,
         authorizationIntent.destination,
         authorizationIntent.preimageHash,
+        authorizationIntent.operation?.blendAuthorization.assetContract,
       ])
     : transactionValueCollisions(intent);
+  const blend = authorizationIntent?.operation;
+  const blendDetails = blend && dappOperationDetails(blend);
+  const cappedWithdrawal = blend?.type === 'soroban-withdraw' || blend?.type === 'soroban-withdraw-collateral';
   const memoCheck = intent?.memoCheck;
   const memoRequired = Boolean(memoCheck?.required.length);
   const needsMemoAcknowledgement =
@@ -271,6 +275,12 @@ export function DappSignSheet(props: Props) {
             {authorizationIntent ? (
               <>
                 <Text style={styles.message}>{t('dapps.signAuth.notice')}</Text>
+                {blend ? (
+                  <>
+                    <Text style={styles.title}>{t(blendDetails?.title ?? 'dapps.sign.supplyCollateral')}</Text>
+                    {blendDetails?.warning ? <Text style={styles.hint}>{t(blendDetails.warning)}</Text> : null}
+                  </>
+                ) : null}
                 {(
                   [
                     ['dapps.permission.network', props.network],
@@ -278,7 +288,10 @@ export function DappSignSheet(props: Props) {
                     ['dapps.sign.contract', authorizationIntent.contract],
                     ['dapps.signAuth.function', authorizationIntent.functionName],
                     ['dapps.sign.destination', authorizationIntent.destination],
-                    ['dapps.sign.amount', authorizationIntent.amount + ' ' + authorizationIntent.assetCode],
+                    [
+                      cappedWithdrawal ? 'dapps.sign.maximumAmount' : 'dapps.sign.amount',
+                      authorizationIntent.amount + ' ' + authorizationIntent.assetCode,
+                    ],
                     ['dapps.signAuth.expires', String(authorizationIntent.expiresAtLedger)],
                   ] as const
                 ).map(([label, value]) => (
@@ -291,6 +304,7 @@ export function DappSignSheet(props: Props) {
                     )}
                   </View>
                 ))}
+                {blend ? <BlendAuthorizationDetails operation={blend} /> : null}
                 <ReviewDetails>
                   <View style={styles.card}>
                     <Text style={styles.cardLabel}>{t('dapps.signAuth.nonce')}</Text>

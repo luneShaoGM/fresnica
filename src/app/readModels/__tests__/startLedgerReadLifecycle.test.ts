@@ -18,7 +18,7 @@ const account = (id: string, networkId = 'stellar-testnet', hidden = false): Acc
   updatedAt: new Date(0),
 });
 
-function setup(currentAppState = 'active') {
+function setup(currentAppState = 'active', hasWalletBiometricSigning?: () => boolean) {
   const runtime = createLedgerReadRuntime();
   const invalidation = createLedgerReadInvalidationStore();
   const reconcile = jest.fn().mockResolvedValue([]);
@@ -34,6 +34,7 @@ function setup(currentAppState = 'active') {
     coordinator: { reconcile },
     networkId: 'stellar-testnet',
     currentAppState,
+    hasWalletBiometricSigning,
     getAccounts: () => accounts,
     onFailure: failure,
     subscribeAppState: listener => {
@@ -125,6 +126,28 @@ describe('ledger read lifecycle', () => {
     expect(current.stopAppState).toHaveBeenCalledTimes(1);
     expect(current.stopConnectivity).toHaveBeenCalledTimes(1);
     expect(current.reconcile).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the wallet foreground through biometric inactivity but retires on actual background', () => {
+    let signing = true;
+    const current = setup('active', () => signing);
+    current.appState('inactive');
+    expect(current.runtime.getSnapshot().foreground).toBe(true);
+    current.appState('active');
+    expect(current.reconcile).toHaveBeenCalledTimes(1);
+
+    current.appState('inactive');
+    current.appState('background');
+    expect(current.runtime.getSnapshot().foreground).toBe(false);
+    current.appState('inactive');
+    expect(current.runtime.getSnapshot().foreground).toBe(false);
+    current.appState('active');
+    expect(current.reconcile).toHaveBeenCalledTimes(2);
+
+    signing = false;
+    current.appState('inactive');
+    expect(current.runtime.getSnapshot().foreground).toBe(false);
+    current.stop();
   });
 
   it('does not wait for pending-transaction lookup before invalidating reads', async () => {

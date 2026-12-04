@@ -31,6 +31,12 @@ export type DappSorobanIntent = Readonly<{
   }>;
 }>;
 
+export type DappBlendIntent = DappSorobanIntent &
+  Readonly<{
+    type: Exclude<DappSorobanIntent['type'], 'soroban-transfer'>;
+    blendAuthorization: NonNullable<DappSorobanIntent['blendAuthorization']>;
+  }>;
+
 export type DappPathAsset = Readonly<{ code: string; issuer?: string }>;
 
 export type DappPathPaymentIntent = Readonly<{
@@ -87,6 +93,8 @@ export type DappOperationIntent =
       amount: string;
       asset: DappPathAsset;
       claimants: readonly string[];
+      // The sender may reclaim only if the balance remains unclaimed after the exclusive cutoff.
+      refundWindow?: Readonly<{ recipient: string; refundAccount: string; cutoffUtc: string }>;
       reserveXlm?: string;
     }>
   | Readonly<{ type: 'manage-data'; name: string; valueHex: string | null }>

@@ -667,3 +667,64 @@ it.each([false, true])('reviews the cancellation source and issuer without ambig
   expect(compactReviewValue(source)).toBe('GABC...CDEF');
   expect(submit).not.toHaveBeenCalled();
 });
+
+it.each(['success', 'fallback', 'cancel'] as const)(
+  'after a native order cancellation review, one confirmation starts exactly one strict attempt: %s',
+  async outcome => {
+    product = { ...product, biometricOffered: () => true };
+    const shown = { ...review, kind: 'offer', operation: {
+      type: 'sell', selling: native, buying: usd, amount: '0', price: { n: 1, d: 3 }, offerId: existingOffer.id,
+    }, facts: [{ key: 'action', value: 'cancel' }] } as MarketReview;
+    prepare.mockResolvedValueOnce(shown);
+    if (outcome === 'cancel') submit.mockRejectedValueOnce(Object.assign(new Error('cancelled'), { code: 'user-cancel' }));
+    if (outcome === 'fallback') submit.mockResolvedValueOnce({ status: 'passphrase-required' });
+    const order = await openExistingOrder();
+    press(button(order, 'market.cancelOffer'));
+    await settle();
+    const screen = render();
+    expect(prompt(screen).visible).toBe(false);
+    expect(submit).not.toHaveBeenCalled();
+    const approve = button(screen, 'passphrase.review.continue');
+    press(approve); press(approve);
+    await settle();
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit).toHaveBeenCalledWith(shown, undefined, expect.any(Function), 'market.cancelOffer');
+    if (outcome === 'fallback') {
+      expect(prompt(render()).visible).toBe(true);
+      expect(submit).toHaveBeenCalledTimes(1);
+    } else {
+      expect(render().some(n => n.type === PassphrasePrompt && n.props.visible)).toBe(false);
+    }
+  },
+);
+
+it.each(['inactive', 'background'] as const)(
+  'preserves a confirmed biometric order only through transient inactivity: %s',
+  async transition => {
+    let signing = false;
+    product = { ...product, biometricOffered: () => true, isBiometricSigning: () => signing };
+    const order = await openExistingOrder();
+    press(button(order, 'market.cancelOffer'));
+    await settle();
+    let complete!: (result: unknown) => void;
+    submit.mockImplementationOnce(() => {
+      signing = true;
+      return new Promise(resolve => { complete = resolve; });
+    });
+    press(button(render(), 'passphrase.review.continue'));
+    expect(submit).toHaveBeenCalledTimes(1);
+    const current = submit.mock.calls[0][2] as () => boolean;
+    background?.('inactive');
+    expect(current()).toBe(true);
+    if (transition === 'background') background?.('background');
+    background?.('active');
+    expect(current()).toBe(transition !== 'background');
+    signing = false;
+    complete({ status: 'submitted', hash: 'original-hash' });
+    await settle();
+    const result = render().find(node => node.type === TransactionResult);
+    expect(result?.props.details).toEqual(
+      transition === 'background' ? undefined : [{ label: 'market.hash', value: 'original-hash' }],
+    );
+  },
+);

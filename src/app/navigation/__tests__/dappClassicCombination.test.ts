@@ -94,6 +94,7 @@ function rig(
     loadMemoAccount,
     loadLedgerParameters,
   });
+  const lifetime = { deadlineMonotonicMs: performance.now() + 120_000, signal: new AbortController().signal };
   const context = { accountId: account.id, accountAddress: user, networkId, networkPassphrase, transactionXdrBase64 };
   const inspect = () => sign({ ...context, phase: 'inspect' });
   async function ready() {
@@ -110,6 +111,7 @@ function rig(
       phase: 'sign',
       reviewedHash: intent.hash,
       reviewedClassicCombination: intent.classicCombination,
+      classicPreflightLifetime: lifetime,
       isCurrent: () => true,
       appPassphrase: 'test-passphrase',
       ...changes,
@@ -356,6 +358,73 @@ describe('Classic dApp reviewed combinations', () => {
     release?.();
     await expect(sign).resolves.toEqual({ status: 'invalid' });
     expect(setup.signWithPassphrase).not.toHaveBeenCalled();
+  });
+
+  it('does not restart the request budget between the fresh Memo lookup and the final ledger lookup', async () => {
+    jest.useFakeTimers({ now: Date.UTC(2030, 0, 1) });
+    try {
+      const setup = rig([create(), pay()]);
+      const review = await setup.ready();
+      let finishMemo: (value: Awaited<ReturnType<LoadDappMemoAccount>>) => void = () => undefined;
+      let finishLedger: (value: typeof setup.ledger) => void = () => undefined;
+      const memo = new Promise<Awaited<ReturnType<LoadDappMemoAccount>>>(resolve => {
+        finishMemo = resolve;
+      });
+      const ledger = new Promise<typeof setup.ledger>(resolve => {
+        finishLedger = resolve;
+      });
+      setup.loadMemoAccount.mockImplementationOnce(() => memo);
+      setup.loadLedgerParameters.mockImplementationOnce(() => ledger);
+      const result = setup.approve(review, {
+        classicPreflightLifetime: {
+          // Request already consumed time before the user's final confirmation.
+          deadlineMonotonicMs: performance.now() + 1_000,
+          signal: new AbortController().signal,
+        },
+      });
+      let finished = false;
+      void result.then(() => {
+        finished = true;
+      });
+      await jest.advanceTimersByTimeAsync(750);
+      finishMemo({ status: 'active', account: ledgerAccount(existing) });
+      await jest.advanceTimersByTimeAsync(249);
+      expect(finished).toBe(false);
+      expect(setup.loadLedgerParameters).toHaveBeenCalledTimes(2);
+      await jest.advanceTimersByTimeAsync(1);
+      await expect(result).resolves.toEqual({ status: 'invalid' });
+      finishLedger(setup.ledger);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(setup.signWithPassphrase).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('enforces envelope maxTime if shorter, even if the wall clock moves backwards while a read is pending', async () => {
+    jest.useFakeTimers({ now: Date.UTC(2030, 0, 1) });
+    try {
+      const setup = rig([line(), strictReceive()], { duration: 2, memo: 'fixture' });
+      const review = await setup.ready();
+      let lateFailure: (error: Error) => void = () => undefined;
+      setup.loadLedgerParameters.mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            lateFailure = reject;
+          }),
+      );
+      const result = setup.approve(review);
+      await jest.advanceTimersByTimeAsync(1_999);
+      jest.setSystemTime(Date.now() - 2_000);
+      // Retain the original monotonic envelope cap; a wall-clock correction cannot grant more time.
+      await jest.advanceTimersByTimeAsync(1);
+      await expect(result).resolves.toEqual({ status: 'invalid' });
+      lateFailure(new Error('late ledger error'));
+      await jest.advanceTimersByTimeAsync(0);
+      expect(setup.signWithPassphrase).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('requires a newly requested Memo and cannot re-use expired approval after ledger reads', async () => {

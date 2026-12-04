@@ -16,6 +16,7 @@ type Dependencies = Readonly<{
   networkId: string;
   getAccounts: () => readonly AccountRecord[];
   currentAppState: string | null | undefined;
+  hasWalletBiometricSigning?: () => boolean;
   subscribeAppState: (listener: (state: string) => void) => () => void;
   subscribeConnectivity: (listener: (state: InternetConnectivity) => void) => () => void;
   onFailure: (error: unknown) => void;
@@ -55,6 +56,8 @@ export function startLedgerReadLifecycle(dependencies: Dependencies): () => void
 
   const stopAppState = dependencies.subscribeAppState(state => {
     if (stopped) return;
+    // Face ID can make iOS inactive while the wallet's reviewed signing call is pending.
+    if (state === 'inactive' && dependencies.hasWalletBiometricSigning?.()) return;
     const wasForeground = foreground;
     foreground = state === 'active';
     updateRuntime();
