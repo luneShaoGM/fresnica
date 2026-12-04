@@ -23,11 +23,13 @@ import type { DappAuthorizationSigner } from '../../capabilities/dapp-interactio
 import type { DappTransactionSigner } from '../../capabilities/dapp-interaction/dappTransactionSigner';
 import type { DappRecentHistory } from '../../capabilities/dapp-interaction/dappRecentHistory';
 import type { DappCatalogEntry, DappCatalogPort } from '@capabilities/dapp-catalog/catalog';
-import { createCuratedSessionLaunch } from '../../capabilities/dapp-interaction/curatedSessionLaunch';
+import type { createCuratedSessionLaunch } from '../../capabilities/dapp-interaction/curatedSessionLaunch';
 import { DAppsScreen } from '@features/dapps/screens/DAppsScreen';
 
 import type { DappBrowserReturnTarget, DappNetworkNavigation } from './dappNetworkResume';
 import type { DAppsStackParamList } from './navigationTypes';
+
+import { createCatalogBrowserLaunch, type CatalogBrowserLaunch } from './catalogBrowserLaunch';
 
 type CatalogDisplayLaunch = { revision: number; entry: DappCatalogEntry };
 type CatalogDisplayRef = React.RefObject<CatalogDisplayLaunch | undefined>;
@@ -37,6 +39,7 @@ const FEX_WEBSITE = 'https://fex.fresnica.com';
 
 export function DAppsStackNavigator({
   catalog,
+  catalogLaunch: sharedLaunch,
   recentHistory,
   openExternalUrl,
   runtime,
@@ -55,6 +58,7 @@ export function DAppsStackNavigator({
   dappNetworkNavigation,
 }: Readonly<{
   catalog: DappCatalogPort;
+  catalogLaunch?: CatalogBrowserLaunch;
   recentHistory?: DappRecentHistory;
   openExternalUrl: (url: string) => Promise<void>;
   runtime: LedgerReadRuntime;
@@ -73,15 +77,16 @@ export function DAppsStackNavigator({
   dappNetworkNavigation?: DappNetworkNavigation;
 }>) {
   const reads = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot, runtime.getSnapshot);
-  const launchRef = useRef<ReturnType<typeof createCuratedSessionLaunch> | undefined>(undefined);
-  if (!launchRef.current) launchRef.current = createCuratedSessionLaunch();
-  const trustedLaunch = launchRef.current;
-  const catalogDisplay = useRef<CatalogDisplayLaunch | undefined>(undefined);
+  const localLaunch = useRef<CatalogBrowserLaunch | undefined>(undefined);
+  const existing = sharedLaunch ?? localLaunch.current;
+  const launch = existing?.catalog === catalog ? existing : (localLaunch.current = createCatalogBrowserLaunch(catalog));
+  const { trustedLaunch, catalogDisplay } = launch;
   return (
     <Stack.Navigator initialRouteName="dapps" screenOptions={{ headerShown: false }}>
       <Stack.Screen name="dapps">
         {({ route, navigation }) => (
           <DAppsRoute
+            catalogLaunch={launch}
             scannedUrl={route?.params?.scannedUrl ?? (route?.params?.confirmFex ? FEX_WEBSITE : undefined)}
             shortcutUrl={route?.params?.openFex === true ? FEX_WEBSITE : undefined}
             clearShortcut={() => navigation?.setParams?.({ openFex: undefined })}
@@ -139,6 +144,7 @@ export function DAppsStackNavigator({
 }
 
 function DAppsRoute({
+  catalogLaunch,
   dappNetworkNavigation,
   scannedUrl,
   clearScannedUrl,
@@ -154,6 +160,7 @@ function DAppsRoute({
   trustedLaunch,
   catalogDisplay,
 }: Readonly<{
+  catalogLaunch: CatalogBrowserLaunch;
   dappNetworkNavigation?: DappNetworkNavigation;
   scannedUrl?: string;
   clearScannedUrl: () => void;
@@ -231,21 +238,8 @@ function DAppsRoute({
       openCatalogInApp={
         canMountDappWebView()
           ? (entry: DappCatalogEntry, fresh: boolean, resumed?: true) => {
-              let selected: DappPublicSelection | undefined;
-              let verified = false;
-              try {
-                selected = currentSelection();
-                verified = !resumed && fresh && online && catalog.isTrustedLiveEntry?.(entry) === true;
-              } catch {
-                // A closed/throwing selection/catalog adapter never mints trust.
-              }
-              if (!selected) {
-                trustedLaunch.clear();
-                catalogDisplay.current = undefined;
+              if (!catalogLaunch.prepare(entry, currentSelection, !resumed && fresh && focused && foreground && online))
                 return false;
-              }
-              trustedLaunch.prepare(entry.websiteUrl, selected, verified);
-              catalogDisplay.current = { entry, revision: trustedLaunch.revision() };
               navigation.navigate('dapp-browser', { url: entry.websiteUrl, ...(resumed ? { resumed: true } : {}) });
             }
           : undefined
@@ -344,7 +338,7 @@ function DappBrowserRoute({
     const entry =
       display?.revision === trustedLaunch.revision() && display.entry.websiteUrl === url ? display.entry : undefined;
     catalogDisplay.current = undefined;
-    const origin = trustedLaunch.consume(url, selected);
+    const origin = trustedLaunch.consume(url, focused && foreground && online ? selected : undefined);
     proofRef.current = { url, revision: trustedLaunch.revision(), origin, entry };
   }
   const choices = browserAccounts?.filter(account => account.identityKind === 'classic' && !account.hidden);

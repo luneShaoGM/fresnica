@@ -21,13 +21,14 @@ export function createCuratedSessionLaunch(now: () => number = Date.now) {
     revision += 1;
   };
 
-  const prepare = (url: string, selection: DappPublicSelection | undefined, liveVerified: boolean): void => {
+  const prepare = (url: string, selection: DappPublicSelection | undefined, liveVerified: boolean): boolean => {
     clear();
-    if (!liveVerified || !selection) return;
+    if (!liveVerified || !selection) return false;
     const target = readPublicDappNavigation(url);
     const createdAt = now();
-    if (!target || target.url !== url || !Number.isSafeInteger(createdAt) || createdAt < 0) return;
+    if (!target || target.url !== url || !Number.isSafeInteger(createdAt) || createdAt < 0) return false;
     pending = { url, origin: target.origin, selection: Object.freeze({ ...selection }), createdAt };
+    return true;
   };
 
   const consume = (url: string, selection: DappPublicSelection | undefined): string | undefined => {

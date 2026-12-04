@@ -1094,3 +1094,11 @@ per-account online selection under existing global consent, shared presentation.
 No maturity promotion or native acceptance implied.
 
 S14 / S16 / S17 discovery and browser controls: [behavior and acceptance specification](behavior-specs/s14-s17-dapp-discovery-and-connection-controls.md). No Stage 9 promotion.
+
+
+### S11/S12 result and S14/S15 Actions consistency (Phase 2b, clean-room Adapt)
+
+- **S11 Claimable**: passive refresh with retained rows stays quiet; an in-flight or stale balance cannot be claimed. Manual refresh retains feedback; an expired/failed snapshot remains visible as stale. The shared result screen checks the original hash against a terminal record matching the claim, account and network. Reconciliation is never resubmission.
+- **S12 Markets**: Orders/LP results now use the same safe-area layout and status affordances as Send, Swap and Claimable. An uncertain result reuses Markets recovery and the original hash; no generic submission handler was introduced.
+- **S14/S15 dApps**: Actions suggestions share the directory’s one-use live-list launch proof. Unverified/custom/Recent/QR paths retain the warning. The UI-only contract does not change authorization, signing or supported transaction kinds; see the [Actions behavior contract](behavior-specs/actions-stellar-alignment.md).
+- Owners: features/claimable, features/markets, features/dapps, app/navigation; transaction/recovery and dApp capabilities retain business authority. Existing strict scopes apply. Exact-HEAD independent review, Android/iOS safe area, screen reader and browser-return device acceptance remain separate gates.

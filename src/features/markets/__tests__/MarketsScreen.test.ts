@@ -4,6 +4,7 @@ import { NativeButton } from '@ui/components/NativeButton';
 import { PassphraseInput } from '@ui/components/PassphraseInput';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { compactReviewValue, ReviewPublicValue } from '@ui/components/ReviewDetails/ReviewDetails';
+import { TransactionResult } from '@ui/components/TransactionResult';
 import type { Markets } from '@capabilities/markets/createMarkets';
 import type { MarketReview, Offer } from '@capabilities/markets/types';
 import { account, pool, poolId, native, usd } from '@platform/stellar/__tests__/marketFixtures';
@@ -108,6 +109,7 @@ const existingOffer: Offer = {
   amount: '9',
   price: { n: 1, d: 3 },
 };
+const recover = jest.fn(async () => undefined);
 let product: Markets;
 let prepare: jest.Mock, submit: jest.Mock, clear: jest.Mock;
 let background: ((state: AppStateStatus) => void) | undefined;
@@ -130,7 +132,7 @@ function render(canSign = true, discreet = false) {
       discreet,
       invalidationRevision: 0,
       isCurrentAccount: () => true,
-      onRecover: jest.fn(async () => undefined),
+      onRecover: recover,
     }),
   );
   return result;
@@ -205,6 +207,7 @@ async function openReview() {
   return authorize(render());
 }
 beforeEach(() => {
+  recover.mockClear();
   mockStates = [];
   mockRefs = [];
   mockEffects = [];
@@ -349,6 +352,27 @@ describe('S12 product lifetime and native input boundary', () => {
     authorization.onConfirm();
     await settle();
     expect(submit).toHaveBeenCalledWith(offerReview, 'transient', expect.any(Function));
+  });
+  it('reconciles an uncertain result only by the submitted hash without signing again', async () => {
+    const authorization = await openReview();
+    submit.mockResolvedValueOnce({ status: 'uncertain', transactionHash: 'original-hash' });
+    const outcome = jest.fn(() => 'confirmed' as const);
+    product = { ...product, outcome };
+    authorization.onConfirm();
+    await settle();
+    const receipt = () => render().find(node => node.type === TransactionResult)?.props as
+      React.ComponentProps<typeof TransactionResult>;
+    expect(receipt()).toMatchObject({ tone: 'unverified', details: [{ label: 'market.hash', value: 'original-hash' }] });
+    const check = receipt().actions[0];
+    check.onPress();
+    check.onPress();
+    await settle();
+    expect(recover).toHaveBeenCalledTimes(1);
+    expect(outcome).toHaveBeenCalledWith('original-hash');
+    expect(receipt()).toMatchObject({ tone: 'success', actions: [], details: [{ value: 'original-hash' }] });
+    expect(submit).toHaveBeenCalledTimes(1);
+    receipt().primaryAction.onPress();
+    expect(receipt()).toBeUndefined();
   });
   it('cancel clears the credential and retires old prompt callbacks even when reopened for the same review', async () => {
     const first = await openReview();

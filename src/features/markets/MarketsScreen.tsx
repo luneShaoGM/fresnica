@@ -8,6 +8,7 @@ import type { Markets } from '@capabilities/markets/createMarkets';
 import type { Asset, MarketRequest, MarketReview, Offer } from '@capabilities/markets/types';
 import { editPrice, editPriceText, offerLiabilities } from '@capabilities/sdex/offerPolicy';
 import { amount, assetKey } from '@capabilities/stellar/classicAmounts';
+import { TransactionResult } from '@ui/components/TransactionResult';
 import { Screen } from '@ui/components';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { NativeButton } from '@ui/components/NativeButton';
@@ -447,6 +448,32 @@ export function MarketsScreen({
       // The user can temporarily leave either input blank or enter an incomplete decimal.
     }
   }
+  const resultHash = flow.kind === 'result' ? flow.result.hash : undefined;
+  function closeResult() {
+    reset();
+    refresh('reconcile');
+  }
+  async function checkOriginalResult(hash: string, lease: number) {
+    const current = captureSession(() => activeRef.current && epoch.current === lease);
+    if (!current() || !isCurrentAccount() || running.current) return;
+    running.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await onRecover();
+      if (!current() || !isCurrentAccount()) return;
+      const outcome = product.outcome(hash);
+      if (outcome === 'confirmed' || outcome === 'rejected')
+        setFlow({ kind: 'result', result: { status: outcome === 'confirmed' ? 'submitted' : 'rejected', hash } });
+    } catch (failure) {
+      if (current()) onError(failure);
+    } finally {
+      if (current()) {
+        running.current = false;
+        setBusy(false);
+      }
+    }
+  }
   const presentedEpoch = epoch.current;
   const content = (
     <>
@@ -541,7 +568,26 @@ export function MarketsScreen({
       ) : (
         <View style={styles.content}>{content}</View>
       )}
-      {active && flow.kind !== 'list' ? (
+      {active && flow.kind === 'result' ? (
+        <Modal visible animationType="slide" onRequestClose={closeResult}>
+          <Screen scrollable={false} contentInset="none">
+            <TransactionResult
+              tone={flow.result.status === 'submitted' ? 'success' : flow.result.status === 'uncertain' ? 'unverified' : 'failed'}
+              title={t('market.status.' + flow.result.status)}
+              subtitle={t(flow.result.status === 'uncertain' ? 'market.uncertainAdvice' :
+                flow.result.status === 'rejected' ? (flow.result.code && knownErrors.has(flow.result.code) ?
+                  'market.error.' + flow.result.code : 'market.rejectedAdvice') : 'market.result')}
+              details={flow.result.hash ? [{ label: t('market.hash'), value: flow.result.hash }] : []}
+              actions={flow.result.status === 'uncertain' && resultHash ? [{
+                label: t('market.check'), disabled: busy,
+                onPress: () => void checkOriginalResult(resultHash, presentedEpoch),
+              }] : []}
+              notice={error ? t(error) : undefined}
+              primaryAction={{ label: t('common.close'), onPress: closeResult }}
+            />
+          </Screen>
+        </Modal>
+      ) : active && flow.kind !== 'list' ? (
         <Modal
           visible
           animationType="slide"
@@ -555,9 +601,7 @@ export function MarketsScreen({
               'market.' +
                 (flow.kind === 'review'
                   ? 'review'
-                  : flow.kind === 'result'
-                    ? 'result'
-                    : flow.kind === 'pool'
+                  : flow.kind === 'pool'
                       ? 'poolDetails'
                       : 'orderDetails'),
             )}
@@ -771,52 +815,6 @@ export function MarketsScreen({
                     <ReviewDetails>
                       {flow.review.facts.filter(fact => technicalReviewFacts.has(fact.key)).map(reviewFact)}
                     </ReviewDetails>
-                  ) : null}
-                </>
-              ) : null}
-              {flow.kind === 'result' ? (
-                <>
-                  <Text style={styles.heading}>{t('market.status.' + flow.result.status)}</Text>
-                  {flow.result.hash ? value('hash', flow.result.hash) : null}
-                  {flow.result.status === 'rejected' ? (
-                    <Text style={styles.error}>
-                      {flow.result.code && knownErrors.has(flow.result.code)
-                        ? t('market.error.' + flow.result.code)
-                        : t('market.rejectedAdvice')}
-                    </Text>
-                  ) : null}
-                  {flow.result.status === 'uncertain' ? (
-                    <>
-                      <Text style={styles.label}>{t('market.uncertainAdvice')}</Text>
-                      <NativeButton
-                        label={t('market.check')}
-                        disabled={busy}
-                        onPress={() => {
-                          const lease = epoch.current;
-                          setBusy(true);
-                          onRecover()
-                            .then(() => {
-                              if (activeRef.current && lease === epoch.current && flow.result.hash) {
-                                const outcome = product.outcome(flow.result.hash);
-                                if (outcome === 'confirmed' || outcome === 'rejected')
-                                  setFlow({
-                                    kind: 'result',
-                                    result: {
-                                      status: outcome === 'confirmed' ? 'submitted' : 'rejected',
-                                      hash: flow.result.hash,
-                                    },
-                                  });
-                              }
-                            })
-                            .catch(failure => {
-                              if (activeRef.current && lease === epoch.current) onError(failure);
-                            })
-                            .finally(() => {
-                              if (activeRef.current && lease === epoch.current) setBusy(false);
-                            });
-                        }}
-                      />
-                    </>
                   ) : null}
                 </>
               ) : null}

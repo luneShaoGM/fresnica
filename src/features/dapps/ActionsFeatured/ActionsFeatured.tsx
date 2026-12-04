@@ -41,12 +41,12 @@ export function ActionsFeatured({
   inVerticalViewport: boolean;
   onLayout?: (event: LayoutChangeEvent) => void;
   onCardsLayout?: (event: LayoutChangeEvent) => void;
-  onOpen: (entry: DappCatalogEntry) => boolean;
+  onOpen: (entry: DappCatalogEntry, fresh: boolean) => boolean;
 }>) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   const initial = useMemo(() => cached(catalog), [catalog]);
-  const [state, setState] = useState<{ owner: DappCatalogPort; value: Result; refreshFailed?: boolean }>({
+  const [state, setState] = useState<{ owner: DappCatalogPort; value: Result; refreshFailed?: boolean; fromLoad?: true }>({
     owner: catalog,
     value: initial ?? LOADING,
   });
@@ -70,10 +70,10 @@ export function ActionsFeatured({
     () => ({ horizontal: visibility, vertical: inVerticalViewport }),
     [visibility, inVerticalViewport],
   );
-  const live = useRef<{ owner: DappCatalogPort; active: boolean; entries: readonly DappCatalogEntry[] } | undefined>(
+  const live = useRef<{ owner: DappCatalogPort; active: boolean; fresh: boolean; entries: readonly DappCatalogEntry[] } | undefined>(
     undefined,
   );
-  live.current = { owner: catalog, active, entries };
+  live.current = { owner: catalog, active, entries, fresh: online && state.owner === catalog && !!state.fromLoad && shown.kind === 'ready' && !shown.stale };
   useEffect(
     () => () => {
       live.current = undefined;
@@ -108,7 +108,7 @@ export function ActionsFeatured({
       .then(value => {
         if (!current || !value) return;
         if (value.kind === 'unavailable') failed();
-        else setState({ owner: catalog, value, refreshFailed: value.stale === true });
+        else setState({ owner: catalog, value, refreshFailed: value.stale === true, fromLoad: true });
       })
       .catch(failed);
     return () => {
@@ -119,7 +119,7 @@ export function ActionsFeatured({
   const hideEmpty = shown.kind === 'ready' && entries.length === 0 && !shown.stale;
   const open = (entry: DappCatalogEntry) => {
     if (!live.current?.active || live.current.owner !== catalog || !live.current.entries.includes(entry)) return;
-    if (onOpen(entry)) live.current = undefined;
+    if (onOpen(entry, live.current.fresh)) live.current = undefined;
   };
   if (hideEmpty) return null;
   return (

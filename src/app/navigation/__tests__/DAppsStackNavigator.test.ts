@@ -52,6 +52,7 @@ jest.spyOn(react, 'useRef').mockImplementation(((initial: unknown) => {
   return (renderRefs[i] ??= { current: initial });
 }) as typeof react.useRef);
 
+const { createCatalogBrowserLaunch } = require('../catalogBrowserLaunch') as typeof import('../catalogBrowserLaunch');
 const { DAppsStackNavigator } = require('../DAppsStackNavigator') as typeof import('../DAppsStackNavigator');
 
 const liveEntry: DappCatalogEntry = {
@@ -77,14 +78,16 @@ function catalogRoute(
   chooseBrowserAccount?: (id: string) => Promise<void>,
   network?: { settings: NetworkSettings; navigation: DappNetworkNavigation },
   browserParams: DAppsStackParamList['dapp-browser'] = { url: liveEntry.websiteUrl },
+  catalogLaunch?: ReturnType<typeof createCatalogBrowserLaunch>,
 ) {
   routeState = [];
-  const catalog: DappCatalogPort = {
+  const catalog: DappCatalogPort = catalogLaunch?.catalog ?? {
     load: async () => ({ kind: 'ready', entries: [liveEntry] }),
     isTrustedLiveEntry: () => verified,
   };
   const stack = DAppsStackNavigator({
     catalog,
+    catalogLaunch,
     recentHistory,
     chooseBrowserAccount,
     browserNetworks: network?.settings,
@@ -304,6 +307,24 @@ describe('dApps navigation availability by platform', () => {
     resumed.renderListing({ openFex: true }).props.openInApp?.(url, true, true);
     expect(resumed.browserSurface().props.trustedCatalogOrigin).toBeUndefined();
   });
+
+  it.each(['live', 'cache', 'removed', 'account-changed', 'different-url', 'no-click'])(
+    'requires the in-memory, exact catalog proof when opening from Actions: %s', kind => {
+      Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
+      const catalogLaunch = createCatalogBrowserLaunch({
+        load: async () => ({ kind: 'unavailable' }),
+        isTrustedLiveEntry: () => kind !== 'removed',
+      });
+      let selection = selectedWallet;
+      const url = kind === 'different-url' ? liveEntry.websiteUrl + '/other' : liveEntry.websiteUrl;
+      const route = catalogRoute(true, () => selection, undefined, undefined, undefined, { url }, catalogLaunch);
+      if (kind !== 'no-click') catalogLaunch.prepare(liveEntry, () => selection, kind !== 'cache', true);
+      if (kind === 'account-changed') selection = { ...selection, revision: selection.revision + 1 };
+      expect(route.browserSurface().props.trustedCatalogOrigin).toBe(
+        kind === 'live' ? new URL(liveEntry.websiteUrl).origin : undefined,
+      );
+    },
+  );
 
   it('retires the FEX launch proof if the selected account or network revision changes', () => {
     Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });

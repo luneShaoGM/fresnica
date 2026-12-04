@@ -1,6 +1,7 @@
 import type { AccountRecord } from '../../account/types';
 import type { ClaimableRecord } from '../records';
 import {
+  readClaimableRecoveryOutcome,
   prepareClaimableReview,
   submitClaimableReview,
   type ClaimableTransactionDependencies,
@@ -73,6 +74,24 @@ function fixtures(): {
   } as unknown as ClaimableTransactionDependencies;
   return { deps, current, inspect, signers };
 }
+describe('claim recovery evidence', () => {
+  const record = { networkId: account.networkId, accountId: account.id, sourceAddress: account.address,
+    intentKind: 'claimable', transactionHash: 'original', state: 'confirmed' };
+  it.each([
+    [record, 'confirmed'], [{ ...record, state: 'rejected' }, 'rejected'],
+    [{ ...record, state: 'submitting' }, undefined], [{ ...record, state: 'uncertain' }, undefined],
+    [{ ...record, intentKind: 'payment' }, undefined], [{ ...record, transactionHash: 'different' }, undefined],
+    [{ ...record, accountId: 'other' }, undefined], [{ ...record, sourceAddress: issuer }, undefined],
+    [{ ...record, networkId: 'stellar-mainnet' }, undefined], [undefined, undefined],
+  ])('uses only a matching terminal claim record (%j)', (row, expected) => {
+    const { deps } = fixtures();
+    const get = jest.fn(() => row);
+    const scoped = { ...deps, recovery: { repository: { get } } } as unknown as ClaimableTransactionDependencies;
+    expect(readClaimableRecoveryOutcome(scoped, account, 'original')).toBe(expected);
+    expect(get).toHaveBeenCalledWith(account.networkId, 'original');
+  });
+});
+
 beforeEach(() => jest.clearAllMocks());
 
 describe('S11 exact-XDR claim preflight and approval boundary', () => {

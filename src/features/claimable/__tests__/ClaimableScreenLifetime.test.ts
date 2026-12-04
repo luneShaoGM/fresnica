@@ -1,19 +1,20 @@
 import { ReviewAssetSummary } from '@features/assets/ReviewAssetSummary';
 import { ReviewDetails } from '@ui/components/ReviewDetails/ReviewDetails';
 import React from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import { ActivityIndicator, AppState, type AppStateStatus } from 'react-native';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import type { AccountRecord } from '../../../capabilities/account/types';
 import type { ClaimableProduct } from '../../../capabilities/claimable/createClaimableProduct';
 import type { ClaimableRecord } from '../../../capabilities/claimable/records';
 import { AppModal } from '@ui/components';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
+import { TransactionResult } from '@ui/components/TransactionResult';
 import { NativeButton } from '@ui/components/NativeButton';
 import type {
   ClaimableReview,
   ClaimableTransactionDependencies,
 } from '../../../capabilities/claimable/claimableTransaction';
-import { submitClaimableReview } from '../../../capabilities/claimable/claimableTransaction';
+import { readClaimableRecoveryOutcome, submitClaimableReview } from '../../../capabilities/claimable/claimableTransaction';
 import { createLocalization as mockCreateLocalization } from '../../../locale/localization';
 import { ClaimableScreen } from '../ClaimableScreen';
 
@@ -26,7 +27,7 @@ let mockActiveEffect: (() => void | (() => void)) | undefined;
 let mockNativeEffect = false;
 let mockEffectIndex = 0;
 let mockStateSetters: jest.Mock[] = [];
-let mockFlow: { kind: 'review'; review: ClaimableReview } | { kind: 'list' };
+let mockFlow: { kind: 'review'; review: ClaimableReview } | { kind: 'list' } | { kind: 'result'; result: { status: 'uncertain'; transactionHash: string } };
 let mockSelectedId: string | undefined;
 let mockRecords: readonly ClaimableRecord[] = [];
 let mockTimingLocale = 'en';
@@ -86,6 +87,7 @@ jest.mock('../../../locale', () => ({
 }));
 jest.mock('../../../capabilities/claimable/claimableTransaction', () => ({
   prepareClaimableReview: jest.fn(),
+  readClaimableRecoveryOutcome: jest.fn(),
   submitClaimableReview: jest.fn(),
 }));
 
@@ -126,6 +128,7 @@ const product = {
 } as unknown as ClaimableProduct;
 const transaction = {} as ClaimableTransactionDependencies;
 
+const recover = jest.fn(async () => undefined);
 function renderReview(isCurrentAccount: () => boolean = () => true, discreet = false) {
   mockStateCursor = 0;
   mockRefCursor = 0;
@@ -138,7 +141,7 @@ function renderReview(isCurrentAccount: () => boolean = () => true, discreet = f
     discreet,
     canSign: true,
     invalidationRevision: 0,
-    onRecover: jest.fn(),
+    onRecover: recover,
     isCurrentAccount,
   });
   const elements: React.ReactElement[] = [];
@@ -166,6 +169,47 @@ describe('S11 Claimable final review and captured route lifetime', () => {
     mockStateSetters = [];
     mockStateValues = [];
     mockRefs = [];
+  });
+
+  it('renders and rechecks the original uncertain result without a resubmit', async () => {
+    mockFlow = { kind: 'result', result: { status: 'uncertain', transactionHash: 'original' } };
+    jest.mocked(readClaimableRecoveryOutcome).mockReturnValueOnce('confirmed');
+    const result = () => renderReview().find(node => node.type === TransactionResult)?.props as
+      React.ComponentProps<typeof TransactionResult>;
+    expect(result()).toMatchObject({ tone: 'unverified', details: [{ value: 'original' }] });
+    const check = result().actions[0];
+    check.onPress();
+    check.onPress();
+    await Promise.resolve();
+    expect(recover).toHaveBeenCalledTimes(1);
+    expect(readClaimableRecoveryOutcome).toHaveBeenCalledWith(transaction, account, 'original');
+    expect(result()).toMatchObject({ tone: 'success', actions: [], details: [{ value: 'original' }] });
+    expect(submitClaimableReview).not.toHaveBeenCalled();
+  });
+
+  it('keeps retained rows silent but non-actionable during passive refresh, then signals a real failure', async () => {
+    mockFlow = { kind: 'list' };
+    mockSelectedId = creditReview.id;
+    mockRecords = [{ ...creditReview, claimant: address, riskFlags: [] }] as unknown as ClaimableRecord[];
+    jest.mocked(product.refresh).mockRejectedValueOnce(new Error('offline'));
+    const first = renderReview();
+    const claim = (tree: ReturnType<typeof renderReview>) => tree.find(node =>
+      node.type === NativeButton && (node.props as { label?: string }).label === 'claimable.claim')?.props as
+      React.ComponentProps<typeof NativeButton>;
+    expect(claim(first).disabled).toBe(false);
+    const cleanup = mockActiveEffect?.();
+    const during = renderReview();
+    expect(during.some(node => node.type === ActivityIndicator)).toBe(false);
+    expect(during.some(node => (node.props as { children?: string }).children === 'claimable.stale')).toBe(false);
+    // Focus resets the selected detail; reopening a retained row cannot start a claim.
+    const row = during.find(node => node.key === creditReview.id);
+    (row?.props as { onPress: () => void }).onPress();
+    expect(claim(renderReview()).disabled).toBe(true);
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+    const failed = renderReview();
+    expect(claim(failed).disabled).toBe(true);
+    expect(failed.some(node => (node.props as { children?: string }).children === 'claimable.stale')).toBe(true);
+    if (typeof cleanup === 'function') cleanup();
   });
 
   it('clears retired submission controls on a new foreground/focus activation', () => {

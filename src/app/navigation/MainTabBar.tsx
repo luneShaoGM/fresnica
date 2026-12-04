@@ -1,4 +1,4 @@
-import { uniqueCatalogTitlesByOrigin, type DappCatalogPort } from '@capabilities/dapp-catalog/catalog';
+import { uniqueCatalogTitlesByOrigin, type DappCatalogPort, type DappCatalogEntry } from '@capabilities/dapp-catalog/catalog';
 import { prefersActivityFexShortcut } from '@capabilities/preferences/generalPreferences';
 import { ActionsFeatured } from '@features/dapps/ActionsFeatured/ActionsFeatured';
 import type { DappRecentHistory } from '@capabilities/dapp-interaction/dappRecentHistory';
@@ -41,6 +41,7 @@ export type MainTabBarProps = BottomTabBarProps &
     selectedAccountId?: string;
     recentHistory?: DappRecentHistory;
     catalog?: DappCatalogPort;
+    prepareFeaturedLaunch?: (entry: DappCatalogEntry, fresh: boolean) => boolean;
     foreground?: boolean;
     online?: boolean;
     syncMode?: AccountSyncMode;
@@ -58,6 +59,7 @@ export function MainTabBar({
   selectedAccountId,
   recentHistory,
   catalog,
+  prepareFeaturedLaunch,
   foreground = true,
   online = true,
   actionAvailability,
@@ -286,15 +288,23 @@ export function MainTabBar({
             catalog={catalog}
             foreground={foreground}
             online={online}
-            onOpen={entry => {
+            onOpen={(entry, fresh) => {
               if (
+                !currentPresentation ||
+                !recentSession.current?.foreground ||
+                recentSession.current.routeKey !== activeRoute.key ||
                 !selectedAccountId ||
                 recentSession.current?.accountId !== selectedAccountId ||
                 recentSession.current?.catalog !== catalog
               )
                 return false;
               dismiss();
-              navigation.navigate('dapps', { screen: 'dapps', params: { scannedUrl: entry.websiteUrl } });
+              if (prepareFeaturedLaunch?.(entry, fresh)) {
+                // Keep the directory below the browser even on a cold tab.
+                navigation.navigate('dapps', { screen: 'dapp-browser', initial: false, params: { url: entry.websiteUrl } });
+              } else {
+                navigation.navigate('dapps', { screen: 'dapps', params: { scannedUrl: entry.websiteUrl } });
+              }
               return true;
             }}
           />
@@ -397,6 +407,7 @@ export function MainTabBar({
     recent,
     recentHistory,
     catalog,
+    prepareFeaturedLaunch,
     foreground,
     online,
     showFex,
