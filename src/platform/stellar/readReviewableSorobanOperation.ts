@@ -1,6 +1,6 @@
 import { Address, Asset, Networks, StrKey, xdr } from '@stellar/stellar-sdk';
 
-import type { DappSorobanIntent } from '../../capabilities/dapp-interaction/dappTransactionIntent';
+import type { DappBlendIntent, DappSorobanIntent } from '../../capabilities/dapp-interaction/dappTransactionIntent';
 
 const BLEND_V21_POOL_BY_NETWORK = new Map<string, string>([
   [Networks.TESTNET, 'CB3447A446DY3USGWPIDXTNQHF5EX24XDQA2EN6TAZP62JTPBTNOA52Q'],
@@ -101,7 +101,21 @@ export function readReviewableSorobanOperation(
     });
   }
 
-  if (contract !== BLEND_V21_POOL_BY_NETWORK.get(networkPassphrase) || method !== 'submit') return undefined;
+  return readReviewableBlendInvocation(root, source, networkPassphrase);
+}
+
+// Reuse only the typed invocation projection. Envelope and AddressV2 checks
+// (including their distinct preimages, credentials and signers) stay separate.
+export function readReviewableBlendInvocation(
+  root: xdr.SorobanAuthorizedInvocation,
+  source: string,
+  networkPassphrase: string,
+): DappBlendIntent | undefined {
+  if (root.function.type !== 'sorobanAuthorizedFunctionTypeContractFn') return undefined;
+  const call = root.function.contractFn;
+  const contract = Address.fromScAddress(call.contractAddress).toString();
+  if (contract !== BLEND_V21_POOL_BY_NETWORK.get(networkPassphrase) || call.functionName.toString() !== 'submit')
+    return undefined;
   const [from, spender, to, requests] = call.args;
   if (
     call.args.length !== 4 ||

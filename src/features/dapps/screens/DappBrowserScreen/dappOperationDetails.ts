@@ -44,12 +44,18 @@ export function dappOperationDetails(op: DappOperationIntent):
   if (op.type === 'create-claimable-balance' && op.reserveXlm) {
     return {
       title: 'dapps.sign.createClaimableBalance',
-      warning: 'dapps.sign.claimableWarning',
+      warning: op.refundWindow ? 'dapps.sign.refundWindowWarning' : 'dapps.sign.claimableWarning',
       rows: [
         ['dapps.sign.amount', `${op.amount} ${assetName(op.asset)}`],
         ['dapps.sign.claimableReserve', `${op.reserveXlm} XLM`],
         ['dapps.sign.claimableReserveRelease', ''],
-        ...op.claimants.map(claimant => ['dapps.sign.claimant', claimant] as const),
+        ...(op.refundWindow
+          ? [
+              ['dapps.sign.claimCutoffUtc', op.refundWindow.cutoffUtc] as const,
+              ['dapps.sign.claimBeforeCutoff', op.refundWindow.recipient] as const,
+              ['dapps.sign.reclaimFromCutoff', op.refundWindow.refundAccount] as const,
+            ]
+          : op.claimants.map(claimant => ['dapps.sign.claimant', claimant] as const)),
       ],
     };
   }

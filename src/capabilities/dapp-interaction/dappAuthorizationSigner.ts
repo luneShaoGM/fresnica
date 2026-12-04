@@ -1,6 +1,7 @@
+import type { DappBlendIntent } from './dappTransactionIntent';
+
 export type DappAuthorizationIntent = Readonly<{
   contract: string;
-  functionName: 'transfer';
   assetCode: 'XLM';
   signerAddress: string;
   destination: string;
@@ -8,7 +9,11 @@ export type DappAuthorizationIntent = Readonly<{
   nonce: string;
   expiresAtLedger: number;
   preimageHash: string;
-}>;
+}> &
+  (
+    | Readonly<{ functionName: 'transfer'; operation?: never }>
+    | Readonly<{ functionName: 'submit'; operation: DappBlendIntent }>
+  );
 
 type Input = {
   networkId: string;

@@ -2176,6 +2176,54 @@ describe('Classic dApp transaction review', () => {
     expect(onConfirm).not.toHaveBeenCalled();
   });
 
+  it('shows both UTC claim windows beside their corresponding accounts before entering a password', () => {
+    const cutoffUtc = '2030-01-01T09:00:00.000Z';
+    const tree = DappSignSheet({
+      intent: {
+        hash: 'hash',
+        source: 'GSOURCE',
+        sequence: '7',
+        fee: '100',
+        memo: null,
+        operations: [
+          {
+            type: 'create-claimable-balance',
+            amount: '2.0000000',
+            asset: { code: 'XLM' },
+            claimants: ['GSOURCE', 'GDEST'],
+            refundWindow: { recipient: 'GDEST', refundAccount: 'GSOURCE', cutoffUtc },
+            reserveXlm: '1.0000000',
+          },
+        ],
+      },
+      origin: 'https://example.org',
+      network: 'Testnet',
+      visible: true,
+      passphraseRequired: true,
+      failed: false,
+      onConfirm: jest.fn(),
+      onReject: jest.fn(),
+    });
+    for (const [label, value] of [
+      ['claimCutoffUtc', cutoffUtc],
+      ['claimBeforeCutoff', 'GDEST'],
+      ['reclaimFromCutoff', 'GSOURCE'],
+      ['claimableReserve', '1.0000000 XLM'],
+    ]) {
+      expect(
+        find(
+          tree,
+          n =>
+            Array.isArray(n.props.children) &&
+            n.props.children[0] === 'dapps.sign.' + label &&
+            n.props.children[1] === ': ' + value,
+        ),
+      ).toBeDefined();
+    }
+    expect(find(tree, n => n.props.children === 'dapps.sign.refundWindowWarning')).toBeDefined();
+    expect(find(tree, n => n.props.children === 'dapps.sign.claimableWarning')).toBeUndefined();
+  });
+
   it.each([
     ['soroban-supply-collateral', 2, true],
     ['soroban-borrow', 4, false],
@@ -2218,6 +2266,59 @@ describe('Classic dApp transaction review', () => {
     expect(Boolean(hasTransfer)).toBe(intoPool);
   });
 
+  it.each([
+    ['soroban-supply-collateral', 2, 'dapps.sign.supplyCollateral', undefined],
+    ['soroban-withdraw-collateral', 3, 'dapps.sign.blendWithdrawCollateral', 'dapps.sign.blendCollateralWarning'],
+    ['soroban-borrow', 4, 'dapps.sign.blendBorrow', 'dapps.sign.blendBorrowWarning'],
+  ] as const)('reviews detached %s as a contract authorization, not as a payment', (type, code, title, warning) => {
+    const debit = code === 2;
+    const operation = {
+      type,
+      contract: 'CPOOL',
+      destination: debit ? 'CPOOL' : 'GSOURCE',
+      amount: '1.2345678',
+      assetCode: 'XLM',
+      blendAuthorization: {
+        account: 'GSOURCE',
+        assetContract: 'CTOKEN',
+        requestType: code,
+        transfersXlmToPool: debit,
+      },
+    };
+    const tree = DappSignSheet({
+      authorizationIntent: {
+        functionName: 'submit',
+        operation,
+        assetCode: 'XLM',
+        amount: operation.amount,
+        signerAddress: 'GSOURCE',
+        destination: operation.destination,
+        contract: operation.contract,
+        preimageHash: 'fixed-hash',
+        expiresAtLedger: 120,
+        nonce: '751',
+      },
+      origin: 'https://example.org',
+      network: 'Testnet',
+      visible: true,
+      passphraseRequired: true,
+      failed: false,
+      onConfirm: jest.fn(),
+      onReject: jest.fn(),
+    });
+    expect(find(tree, n => n.props.children === 'dapps.signAuth.notice')).toBeDefined();
+    expect(find(tree, n => n.props.children === title)).toBeDefined();
+    if (warning) expect(find(tree, n => n.props.children === warning)).toBeDefined();
+    expect(
+      find(tree, n => n.props.children === (code === 3 ? 'dapps.sign.maximumAmount' : 'dapps.sign.amount')),
+    ).toBeDefined();
+    const section = find(tree, n => (n.props as { operation?: unknown }).operation === operation);
+    if (!section) throw new Error('missing authorized invocation');
+    const effects = (section.type as (props: { operation: typeof operation }) => React.ReactElement)({ operation });
+    expect(Boolean(find(effects, n => n.props.children === 'dapps.signAuth.authorizedTransfer'))).toBe(debit);
+    expect(find(effects, n => n.props.label === 'dapps.signAuth.callTree')).toBeDefined();
+    expect(find(tree, n => n.type === PassphrasePrompt)).toBeUndefined();
+  });
   it.each([true, false])('warns before signing and blocks only known missing Memo (%s)', known => {
     const tree = DappSignSheet({
       intent: {

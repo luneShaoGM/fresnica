@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   Address,
   Asset,
@@ -193,4 +195,54 @@ it('returns an AddressV2 regeneration hint for a canonical legacy request withou
   ).resolves.toEqual({ status: 'invalid-authorization' });
   expect(context.readLedger).not.toHaveBeenCalled();
   expect(context.native).not.toHaveBeenCalled();
+});
+
+it('only sends the exact approved detached Blend call to the auth SDK; another nonce cannot reuse approval', async () => {
+  const raw = readFileSync(
+    join(__dirname, '../../../platform/stellar/__tests__/fixtures/blend-testnet-v21-supply.xdr'),
+    'utf8',
+  ).trim();
+  const tx = xdr.TransactionEnvelope.fromXDR(raw, 'base64');
+  if (tx.type !== 'envelopeTypeTx') throw new Error('fixture tx');
+  const body = tx.v1.tx.operations[0].body;
+  if (body.type !== 'invokeHostFunction') throw new Error('fixture invoke');
+  const root = body.invokeHostFunctionOp.auth[0].rootInvocation;
+  if (
+    root.function.type !== 'sorobanAuthorizedFunctionTypeContractFn' ||
+    root.subInvocations[0].function.type !== 'sorobanAuthorizedFunctionTypeContractFn'
+  )
+    throw new Error('fixture transfer');
+  // Synthetic, deterministic test signer; no real credentials, wallet calls or broadcasts.
+  for (const index of [0, 1, 2]) root.function.contractFn.args[index] = Address.fromString(accountAddress).toScVal();
+  root.subInvocations[0].function.contractFn.args[0] = Address.fromString(accountAddress).toScVal();
+  const base = setup();
+  const entry = new xdr.SorobanAuthorizationEntry({ credentials: base.entry.credentials, rootInvocation: root });
+  const preimage = buildAuthorizationEntryPreimage(entry, expiry, networkPassphrase).toXDR('base64');
+  const input = { ...base.input, preimage };
+  const reviewed = await base.signer.inspect(input);
+  expect(reviewed).toMatchObject({
+    functionName: 'submit',
+    operation: { type: 'soroban-supply-collateral', blendAuthorization: { transfersXlmToPool: true } },
+  });
+  if (!reviewed || 'status' in reviewed || entry.credentials.type !== 'sorobanCredentialsAddressV2')
+    throw new Error('missing auth');
+  const nonce = entry.credentials.addressV2.nonce;
+  Object.assign(entry.credentials.addressV2, { nonce: nonce + 1n });
+  const changed = buildAuthorizationEntryPreimage(entry, expiry, networkPassphrase).toXDR('base64');
+  const approved = { ...input, reviewedHash: reviewed.preimageHash, appPassphrase: 'test-only' };
+  await expect(base.signer.sign({ ...approved, preimage: changed })).resolves.toEqual({
+    status: 'invalid-authorization',
+  });
+  expect(base.native).not.toHaveBeenCalled();
+  Object.assign(entry.credentials.addressV2, { nonce });
+  base.native.mockImplementation(async () =>
+    (await authorizeEntry(entry, key, expiry, networkPassphrase)).toXDR('base64'),
+  );
+  const result = await base.signer.sign(approved);
+  if (result.status !== 'signed') throw new Error('missing detached signature');
+  expect(base.native).toHaveBeenCalledTimes(1);
+  expect(base.native).toHaveBeenCalledWith(
+    expect.objectContaining({ authorizationEntryXdrBase64: entry.toXDR('base64') }),
+  );
+  expect(key.verify(hash(Buffer.from(preimage, 'base64')), Buffer.from(result.signature, 'base64'))).toBe(true);
 });
