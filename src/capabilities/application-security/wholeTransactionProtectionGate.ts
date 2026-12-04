@@ -1,9 +1,10 @@
 import type { AccountSignerRepository } from '../account/AccountSignerRepository';
 import type { FresnicaSdkPort } from '../ports/FresnicaSdkPort';
 
-export type ReviewedOrderBiometrics = Readonly<{
+export type ReviewedTransactionBiometrics = Readonly<{
   hasExactEnrollment(envelopeJson: string, expectedSignerPublicKey: string): Promise<boolean>;
   signReviewedTransaction: FresnicaSdkPort['signWithSystemAuth'];
+  signReviewedAuthorization?: (input: Parameters<NonNullable<FresnicaSdkPort['signReviewedAuthorizationWithStrictBiometrics']>>[0]) => Promise<string>;
 }>;
 
 export type WalletProtectionUpdateGate = Readonly<{
@@ -52,7 +53,7 @@ export function createWholeTransactionProtectionGate() {
       sdk: FresnicaSdkPort,
       repository: Pick<AccountSignerRepository, 'listSigners'>,
       // Supply only for a matched, verified biometric-only adapter; never use the old key-only query.
-      strict?: ReviewedOrderBiometrics,
+      strict?: ReviewedTransactionBiometrics,
     ): FresnicaSdkPort {
       const assertCurrentSigner = (input: Readonly<{ expectedSignerPublicKey: string; envelopeJson: string }>) => {
         if (
@@ -77,6 +78,27 @@ export function createWholeTransactionProtectionGate() {
             assertCurrentSigner(input);
             return signed;
           });
+      // Share the device lease and exact-signer check, never the signed payload or SDK method.
+      const biometric =
+        <T extends ProtectedInput>(method: (input: T) => Promise<string>) =>
+        (input: T, isCurrent: () => boolean) =>
+          authenticate(() =>
+            sign(async () => {
+              const check = () => {
+                assertCurrentSigner(input);
+                if (!isCurrent()) throw new Error('review-retired');
+              };
+              check();
+              const enrolled = await strict?.hasExactEnrollment(input.envelopeJson, input.expectedSignerPublicKey);
+              check();
+              if (enrolled === false)
+                throw Object.assign(new Error('system-auth-not-enrolled'), { code: 'system-auth-not-enrolled' });
+              if (enrolled !== true) throw new Error('invalid-enrollment-response');
+              const signed = await method(input);
+              check();
+              return signed;
+            }),
+          );
       return new Proxy(sdk, {
         get(target, key) {
           if (key === 'signWithPassphrase') return guarded(target.signWithPassphrase);
@@ -89,26 +111,9 @@ export function createWholeTransactionProtectionGate() {
             return (input: Parameters<FresnicaSdkPort['signMessageWithSystemAuth']>[0]) =>
               authenticate(() => guarded(target.signMessageWithSystemAuth)(input));
           }
-          if (key === 'signReviewedWithStrictBiometrics') {
-            if (!strict) return undefined;
-            return (input: Parameters<FresnicaSdkPort['signWithSystemAuth']>[0], isCurrent: () => boolean) =>
-              authenticate(() =>
-                sign(async () => {
-                  const check = () => {
-                    assertCurrentSigner(input);
-                    if (!isCurrent()) throw new Error('review-retired');
-                  };
-                  check();
-                  const enrolled = await strict.hasExactEnrollment(input.envelopeJson, input.expectedSignerPublicKey);
-                  check();
-                  if (enrolled === false)
-                    throw Object.assign(new Error('system-auth-not-enrolled'), { code: 'system-auth-not-enrolled' });
-                  if (enrolled !== true) throw new Error('invalid-enrollment-response');
-                  const signed = await strict.signReviewedTransaction(input);
-                  check();
-                  return signed;
-                }),
-              );
+          if (key === 'signReviewedWithStrictBiometrics') return strict && biometric(strict.signReviewedTransaction);
+          if (key === 'signReviewedAuthorizationWithStrictBiometrics') {
+            return strict?.signReviewedAuthorization && biometric(strict.signReviewedAuthorization);
           }
           if (key === 'signWithSystemAuth') {
             return (input: Parameters<FresnicaSdkPort['signWithSystemAuth']>[0]) =>

@@ -781,6 +781,39 @@ describe('S15 browser product bridge is real but explicitly consent-gated', () =
     );
   });
 
+  it.each(['user-cancel', 'system-auth-failed'])('closes a reviewed biometric transaction on %s without prompting for a password', async code => {
+    const sign = jest.fn<ReturnType<DappTransactionSigner>, Parameters<DappTransactionSigner>>(async input => {
+      if (input.phase === 'inspect') return {
+        status: 'ready', biometricReview: Object.freeze({}),
+        intent: { hash: 'mockhash', source: 'GSOURCE', sequence: '7', fee: '100', memo: null, operations: [] },
+      };
+      throw Object.assign(new Error(code), { code });
+    });
+    const origin = 'https://demo.example.org/start';
+    const show = () => render(true, sign);
+    const sheet = () => find(show(), node => node.type === DappSignSheet);
+    show();
+    refs[1].current = { reply: replies };
+    const web = find(show(), node => node.type === BrowserSurface);
+    web?.props.onMessage?.(request('REQUEST_ACCESS', 2), origin);
+    find(show(), node => node.type === DappConnectSheet)?.props.onAllowOnce?.();
+    replies.mockClear();
+    web?.props.onMessage?.(JSON.stringify({
+      source: 'FREIGHTER_EXTERNAL_MSG_REQUEST', token, messageId: 8, type: 'SUBMIT_TRANSACTION', transactionXdr: 'AAAA',
+    }), origin, '74f3db5b-10b8-4abd-8198-cfc869980742');
+    await Promise.resolve(); await Promise.resolve();
+    const initial = sheet();
+    expect(initial?.props).toMatchObject({ passphraseRequired: false });
+    expect(sign).toHaveBeenCalledTimes(1);
+    initial?.props.onConfirm?.('');
+    await Promise.resolve(); await Promise.resolve();
+    expect(sheet()).toBeUndefined();
+    initial?.props.onConfirm?.('');
+    expect(sign).toHaveBeenCalledTimes(2);
+    expect(replies).toHaveBeenCalledTimes(1);
+    expect(replies.mock.calls[0]?.[0]?.signedTransaction).toBeUndefined();
+  });
+
   it('keeps the exact biometric review on wallet-password fallback without sending the ticket to the website', async () => {
     const biometricReview = Object.freeze({});
     const sign = jest.fn<ReturnType<DappTransactionSigner>, Parameters<DappTransactionSigner>>(async input => {
@@ -2755,6 +2788,33 @@ describe('AddressV2 authorization in the embedded browser', () => {
       source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE', messagedId: 5, signedAuthEntry: signature, signature, signerAddress: selection.address,
     }, { replyId });
     expect(t.sheet()).toBeUndefined();
+  });
+
+  it('uses one user-approved detached biometric step and returns only the detached signature on password fallback', async () => {
+    const t = setup();
+    t.connect();
+    const biometricReview = Object.freeze({});
+    t.inspect.mockResolvedValueOnce({ ...intent, biometricReview });
+    t.sign.mockResolvedValueOnce({ status: 'passphrase-required' });
+    t.send(7, replyId);
+    await settle();
+    expect(t.sign).not.toHaveBeenCalled();
+    const initial = t.sheet();
+    expect(initial?.props).toMatchObject({ passphraseRequired: false });
+    initial?.props.onConfirm?.('');
+    await settle();
+    expect(t.sign.mock.calls[0]?.[0]).toMatchObject({ biometricReview, reviewedHash: intent.preimageHash, preimage: 'AAAA', appPassphrase: '' });
+    expect(replies).not.toHaveBeenCalled();
+    const fallback = t.sheet();
+    expect(fallback?.props).toMatchObject({ passphraseRequired: true, startWithPassphrase: true });
+    initial?.props.onConfirm?.('');
+    expect(t.sign).toHaveBeenCalledTimes(1);
+    fallback?.props.onConfirm?.('wallet password');
+    await settle();
+    expect(t.sign).toHaveBeenCalledTimes(2);
+    expect(replies).toHaveBeenCalledWith({
+      source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE', messagedId: 7, signedAuthEntry: signature, signature, signerAddress: selection.address,
+    }, { replyId });
   });
 
   it('tells the originating website to regenerate a legacy request before showing any signing prompt', async () => {

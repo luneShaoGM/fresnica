@@ -2,6 +2,11 @@ import type { FresnicaSdkPort } from '../ports/FresnicaSdkPort';
 import type { SignerRecord } from '../signer/types';
 import type { ReviewedTransaction } from '../transaction/ReviewedTransaction';
 
+export function mayOfferWalletPassphrase(error: unknown): boolean {
+  const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+  return code === 'system-auth-unavailable' || code === 'system-auth-not-enrolled' || code === 'system-auth-lockout';
+}
+
 export type SigningAuthorizationPolicy = 'routine' | 'passphrase-required';
 
 export type ReviewedTransactionSigningResult =
@@ -65,8 +70,7 @@ export async function signReviewedTransaction(input: {
         : { status: 'unsupported-signer' };
     } catch (error) {
       if (!live()) return { status: 'unsupported-signer' };
-      const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
-      if (code === 'system-auth-unavailable' || code === 'system-auth-not-enrolled' || code === 'system-auth-lockout') {
+      if (mayOfferWalletPassphrase(error)) {
         return { status: 'passphrase-required' };
       }
       throw error;

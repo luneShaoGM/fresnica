@@ -6,6 +6,7 @@ import { parseClaimPredicate } from '../../capabilities/claimable/predicate';
 import type { ClaimableProduct } from '../../capabilities/claimable/createClaimableProduct';
 import type { AccountSignerRepository } from '../../capabilities/account/AccountSignerRepository';
 import type { DappTransactionSigner } from '../../capabilities/dapp-interaction/dappTransactionSigner';
+import { createReviewAuthenticationAttempt } from '../../capabilities/signing/reviewAuthenticationAttempt';
 import { signPreparedDappTransaction } from '../../capabilities/dapp-interaction/signPreparedDappTransaction';
 import {
   dappTransactionReviewExpiryMs,
@@ -41,6 +42,7 @@ export function createDappTransactionSigner(dependencies: {
       accountId: string;
       networkPassphrase: string;
       transactionXdrBase64: string;
+      attempt: ReturnType<typeof createReviewAuthenticationAttempt>;
     }
   >();
   return async input => {
@@ -218,12 +220,9 @@ export function createDappTransactionSigner(dependencies: {
       const memoCheck = await checkDappPaymentMemo(intent, dependencies.loadMemoAccount);
       if (!notExpired()) return { status: 'invalid' };
       let biometricReview: object | undefined;
-      if (
-        offer &&
-        operations.length === 1 &&
-        dependencies.sdk.signReviewedWithStrictBiometrics &&
-        dependencies.prefersBiometrics?.()
-      ) {
+      // Authentication depends on the approved envelope, not which supported operation it contains.
+      // Decoding, per-family review and ledger preflight above are still required.
+      if (dependencies.sdk.signReviewedWithStrictBiometrics && dependencies.prefersBiometrics?.()) {
         biometricReview = Object.freeze({});
         biometricReviews.set(biometricReview, {
           signerId: signer.id,
@@ -232,6 +231,7 @@ export function createDappTransactionSigner(dependencies: {
           accountId: account.id,
           transactionXdrBase64: input.transactionXdrBase64,
           networkPassphrase: input.networkPassphrase,
+          attempt: createReviewAuthenticationAttempt(),
         });
       }
       return {
@@ -284,6 +284,11 @@ export function createDappTransactionSigner(dependencies: {
       return { status: 'memo-review-required', memoCheck };
     }
 
+    // Consume only at the last boundary: a changed Memo warning needs new review, not a new prompt.
+    // The same handle cannot start two system dialogs or silently become a password approval.
+    if (reviewed && !(input.appPassphrase ? reviewed.attempt.beginPassword() : reviewed.attempt.beginBiometrics())) {
+      return { status: 'invalid' };
+    }
     const signed = await signPreparedDappTransaction({
       sdk: dependencies.sdk,
       signer,
@@ -301,8 +306,15 @@ export function createDappTransactionSigner(dependencies: {
           ? {}
           : { expiresAtUnixSeconds: Number(intent.timeBounds.maxTime) }),
       },
+    }).catch((error: unknown) => {
+      if (isCurrent()) reviewed?.attempt.passwordRejected(error);
+      throw error;
     });
+    if (reviewed && signed.status === 'passphrase-required' && !input.appPassphrase && isCurrent()) {
+      reviewed.attempt.offerPassword();
+    }
     if (signed.status === 'signed') {
+      if (input.biometricReview) biometricReviews.delete(input.biometricReview);
       if (!isCurrent()) return { status: 'invalid' };
       return {
         status: 'signed',

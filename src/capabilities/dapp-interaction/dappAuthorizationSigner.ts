@@ -25,9 +25,9 @@ type Input = {
 };
 
 export type DappAuthorizationSigner = {
-  inspect(input: Input): Promise<DappAuthorizationIntent | Readonly<{ status: 'address-v2-required' }> | undefined>;
+  inspect(input: Input): Promise<(DappAuthorizationIntent & { biometricReview?: object }) | Readonly<{ status: 'address-v2-required' }> | undefined>;
   sign(
-    input: Input & { reviewedHash: string; appPassphrase: string },
+    input: Input & { reviewedHash: string; appPassphrase: string; biometricReview?: object },
   ): Promise<
     | { status: 'signed'; signature: string; signerAddress: string }
     | { status: 'passphrase-required' | 'invalid-authorization' }
