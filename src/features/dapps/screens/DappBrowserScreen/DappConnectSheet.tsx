@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { BottomSheet } from '@ui/components';
+import { NativeButton } from '@ui/components/NativeButton';
 import { useThemedStyles } from '@ui/theme';
 
 import { useLocalization } from '../../../../locale';
@@ -39,18 +40,8 @@ export function DappConnectSheet({
     <BottomSheet closeLabel={t('dapps.permission.reject')} onClose={onReject} visible={visible}>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.sheet}>
         <View style={styles.header}>
-          <View style={styles.spacer} />
-          <Text style={styles.title}>{t('dapps.permission.connectTitle')}</Text>
-          <Pressable
-            accessibilityLabel={t('dapps.permission.reject')}
-            accessibilityRole="button"
-            onPress={onReject}
-            style={styles.close}
-          >
-            <Text allowFontScaling={false} style={styles.closeText}>
-              ×
-            </Text>
-          </Pressable>
+          <Text accessibilityRole="header" style={styles.connectTitle}>{t('dapps.permission.connectTitle')}</Text>
+          <NativeButton label={t('dapps.permission.reject')} onPress={onReject} size="sm" variant="secondary" />
         </View>
         <View style={styles.hero}>
           <Text selectable style={styles.address}>

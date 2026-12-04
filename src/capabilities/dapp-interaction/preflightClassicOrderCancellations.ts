@@ -1,6 +1,7 @@
 import type { Offer } from '../markets/types';
 import { offerLiabilities } from '../sdex/offerPolicy';
 import { amount, assetKey, lineFor, nativeAvailable, stroops } from '../stellar/classicAmounts';
+import { isNextClassicSequence } from '../stellar/classicSequence';
 import type { StellarLedgerParameters, StellarPaymentAsset } from '../stellar/types';
 import type { LoadDappMemoAccount } from './checkDappPaymentMemo';
 import type { DappPathAsset } from './dappTransactionIntent';
@@ -12,11 +13,26 @@ function assetOf(asset: DappPathAsset): StellarPaymentAsset {
 export async function preflightClassicOrderCancellations(
   orders: readonly { offerId: string; selling: DappPathAsset; buying: DappPathAsset }[],
   seller: string,
+  sequence: string,
   fee: bigint,
   ledger: StellarLedgerParameters,
   loadAccount: LoadDappMemoAccount,
   loadOffer: (id: string) => Promise<Offer>,
 ) {
+  const snapshot = await loadAccount(seller);
+  if (
+    snapshot.status !== 'active' ||
+    snapshot.account.address !== seller ||
+    !isNextClassicSequence(snapshot.account.sequence, sequence)
+  )
+    throw new Error('invalid-offer-owner');
+  const account = snapshot.account;
+  if (account.balances.filter(line => line.kind === 'native').length !== 1) throw new Error('invalid-offer-owner');
+  // Network fees are charged before the canceled offers free liabilities or reserves.
+  // Never fund this fee by assuming removal of an order or sponsored reserve first.
+  nativeAvailable(account, ledger, fee);
+  // Take every exact order snapshot after the last owner balance/sequence lookup.
+  // A partially filled order can still fit unrelated aggregate liabilities.
   const offers = await Promise.all(
     orders.map(async requested => {
       const offer = await loadOffer(requested.offerId);
@@ -39,13 +55,6 @@ export async function preflightClassicOrderCancellations(
       });
     }),
   );
-  const snapshot = await loadAccount(seller);
-  if (snapshot.status !== 'active' || snapshot.account.address !== seller) throw new Error('invalid-offer-owner');
-  const account = snapshot.account;
-  if (account.balances.filter(line => line.kind === 'native').length !== 1) throw new Error('invalid-offer-owner');
-  // Network fees are charged before the canceled offers free liabilities or reserves.
-  // Never fund this fee by assuming removal of an order or sponsored reserve first.
-  nativeAvailable(account, ledger, fee);
   const releases = new Map<string, { asset: StellarPaymentAsset; selling: bigint; buying: bigint }>();
   for (const offer of offers) {
     const liabilities = offerLiabilities('sell', offer.amount, offer.price);

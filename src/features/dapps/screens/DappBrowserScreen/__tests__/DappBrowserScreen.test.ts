@@ -11,6 +11,7 @@ import type { DappCatalogEntry } from '@capabilities/dapp-catalog/catalog';
 import type { AccountRecord } from '@capabilities/account/types';
 import type { DappAssetRequest } from '../../../../../capabilities/dapp-interaction/dappAssetRequest';
 import React from 'react';
+import { StyleSheet, type TextStyle, type StyleProp } from 'react-native';
 
 import type {
   DappBrowserSurfaceProps,
@@ -190,6 +191,7 @@ type NodeProps = Readonly<{
   children?: React.ReactNode;
   label?: string;
   selectable?: boolean;
+  style?: StyleProp<TextStyle>;
   onPress?: () => void;
   selectedAccountId?: string;
   accounts?: readonly AccountRecord[];
@@ -2008,6 +2010,25 @@ describe('native SEP-53 reply deadline', () => {
 });
 
 describe('Classic dApp transaction review', () => {
+  const titleCases = [
+    ['dapps.sign.title', { intent: { hash: 'hash', source: 'GSOURCE', sequence: '7', fee: '100', memo: null, operations: [] } }],
+    ['dapps.signMessage.title', { message: 'challenge', address: 'GSOURCE' }],
+    ['dapps.signAuth.title', { authorizationIntent: {
+      functionName: 'transfer', contract: 'CXLM', assetCode: 'XLM', signerAddress: 'GSOURCE',
+      destination: 'GDESTINATION', amount: '1.0000000', nonce: '751', expiresAtLedger: 120, preimageHash: 'hash',
+    } }],
+  ] as const;
+
+  it.each(titleCases)('keeps the %s heading centered independently of connection chrome', (title, selection) => {
+    const tree = DappSignSheet({
+      ...selection,
+      visible: true, origin: 'https://example.org', network: 'Testnet', passphraseRequired: true,
+      failed: false, onConfirm: jest.fn(), onReject: jest.fn(),
+    });
+    const heading = find(tree, node => node.props.children === title);
+    expect(StyleSheet.flatten(heading?.props.style)).toMatchObject({ textAlign: 'center' });
+  });
+
   it('places the explicit Memo acknowledgement ahead of passphrase and confirmation', () => {
     const onAcknowledgeMemo = jest.fn();
     const onConfirm = jest.fn();
@@ -2532,7 +2553,7 @@ describe('Classic dApp transaction review', () => {
         } as unknown as AccountSignerRepository,
         loadMemoAccount: async address => address !== source ? { status: 'inactive', address } : {
           status: 'active', account: {
-            address, memoRequired: false, subentryCount: 0, numSponsoring: 0, numSponsored: 0,
+            address, sequence: '10', memoRequired: false, subentryCount: 0, numSponsoring: 0, numSponsored: 0,
             flags: { authRequired: false, authClawbackEnabled: false },
             balances: [{ kind: 'native', balance: '100', sellingLiabilities: '0' }],
           },

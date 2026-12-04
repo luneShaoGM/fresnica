@@ -793,14 +793,14 @@ export function DAppsScreen({
                     label={t('dapps.website.cancel')}
                     disabled={opening}
                     onPress={dismissWebsiteReview}
-                    variant="quiet"
+                    variant="secondary"
                   />
                 </>
               ) : (
                 <>
                   <View style={styles.urlSheetHeader}>
                     <Text style={[styles.sectionTitle, styles.sheetHeaderTitle]}>{t('nav.dapps')}</Text>
-                    <NativeButton label={t('dapps.website.cancel')} onPress={closeUrlSheet} variant="quiet" />
+                    <NativeButton label={t('dapps.website.cancel')} onPress={closeUrlSheet} size="sm" variant="secondary" />
                   </View>
                   <NativeField
                     label={t('dapps.website.input')}

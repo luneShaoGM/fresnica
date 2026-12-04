@@ -12,6 +12,7 @@ import {
   TransactionBuilder,
 } from '@stellar/stellar-sdk/axios';
 
+import { canonicalClassicSequence } from '../../capabilities/stellar/classicSequence';
 import { validClaimableId } from '../../capabilities/claimable/records';
 import type { ClaimableTransactionProjection } from '../../capabilities/claimable/claimableTransaction';
 import type { HistoryOperationRecord } from '../../capabilities/history/HistoryGateway';
@@ -352,8 +353,11 @@ function mapAccountState(account: HorizonAccountLike): StellarAccountState {
     throw new Error('invalid-horizon-account-state');
   }
 
+  // Use the raw Horizon value, not the SDK's mutable TransactionSource cache or a converted JS number.
+  const sequence = canonicalClassicSequence(Reflect.get(account, 'sequence'));
   return {
     address: account.account_id,
+    ...(sequence === undefined ? {} : { sequence }),
     subentryCount: account.subentry_count!,
     numSponsoring: account.num_sponsoring!,
     numSponsored: account.num_sponsored!,

@@ -1,4 +1,5 @@
 import { amount, assetKey, lineFor, nativeAvailable, receivingCapacity, stroops } from '../stellar/classicAmounts';
+import { isNextClassicSequence } from '../stellar/classicSequence';
 import type { StellarAccountState, StellarLedgerParameters, StellarPaymentAsset } from '../stellar/types';
 import type { Offer } from '../markets/types';
 import { preflightClassicOrderCancellations } from './preflightClassicOrderCancellations';
@@ -100,7 +101,15 @@ export async function preflightDappClassicCombination(
   if (fee < BigInt(ledger.baseFeeStroops) * BigInt(intent.operations.length)) throw new Error('invalid_request');
   if (combo.kind === 'order-cancel-batch') {
     if (!loadOffer) throw new Error('order-reader-unavailable');
-    return preflightClassicOrderCancellations(combo.orders, intent.source, fee, ledger, loadAccount, loadOffer);
+    return preflightClassicOrderCancellations(
+      combo.orders,
+      intent.source,
+      intent.sequence,
+      fee,
+      ledger,
+      loadAccount,
+      loadOffer,
+    );
   }
   const reserve = BigInt(ledger.baseReserveStroops);
   if (combo.kind === 'account-funding') {
@@ -136,6 +145,7 @@ export async function preflightDappClassicCombination(
     );
     // Read the selected payer after recipients so spendable balance is checked last.
     const payer = activeAccount(await loadAccount(intent.source), intent.source);
+    if (!isNextClassicSequence(payer.sequence, intent.sequence)) throw new Error('invalid-source-sequence');
     nativeCapacity(payer);
     if (send > nativeAvailable(payer, ledger, fee)) throw new Error('invalid_request');
     return Object.freeze({
@@ -151,6 +161,7 @@ export async function preflightDappClassicCombination(
   // Existing lines are updates, not the new reserve entry this review describes.
   // Read the source after the issuer so a line opened during that read is rejected.
   const source = activeAccount(await loadAccount(intent.source), intent.source);
+  if (!isNextClassicSequence(source.sequence, intent.sequence)) throw new Error('invalid-source-sequence');
   nativeCapacity(source);
   if (verifyFreshMemo && source.memoRequired && !intent.memo?.trim()) throw new Error('invalid_request');
   if (lineFor(source, ledgerAsset(swap.destinationAsset))) throw new Error('invalid_request');

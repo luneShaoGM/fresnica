@@ -44,6 +44,7 @@ export type AppModalProps = React.PropsWithChildren<
     sheetBackground?: 'surface' | 'background';
     closeLabel?: string;
     dragDismissLabel?: string;
+    dismissHandlePanelLabel?: string;
     swipeHeader?: React.ReactNode;
   }>
 >;
@@ -64,18 +65,31 @@ export function AppModal({
   sheetBackground = 'surface',
   closeLabel = 'Close dialog',
   dragDismissLabel = 'Drag down to close',
+  dismissHandlePanelLabel,
 }: AppModalProps) {
   const styles = useThemedStyles(createStyles);
   const offsetY = useRef(new Animated.Value(0)).current;
   const dragState = useRef<{ origin?: { x: number; y: number }; accepted: boolean }>({ accepted: false });
+  const dismissDispatched = useRef(false);
   const draggable = visible && presentation === 'sheet' && swipeToDismiss;
+  const hasDismissHandle = presentation === 'sheet' && swipeToDismiss && dismissHandlePanelLabel !== undefined;
+  const accessibleHandle = visible && hasDismissHandle;
   useEffect(() => {
     if (!draggable) {
+      dismissDispatched.current = false;
       dragState.current = { accepted: false };
       offsetY.stopAnimation();
       offsetY.setValue(0);
     }
   }, [draggable, offsetY]);
+  const requestDismiss = useMemo(() => {
+    if (!hasDismissHandle) return onRequestClose;
+    return () => {
+      if (!visible || dismissDispatched.current) return;
+      dismissDispatched.current = true;
+      onRequestClose();
+    };
+  }, [hasDismissHandle, onRequestClose, visible]);
   const drag = useMemo(
     () =>
       Gesture.Pan()
@@ -111,14 +125,36 @@ export function AppModal({
           // The close callback may keep the sheet open while a caller action is pending.
           Animated.spring(offsetY, { toValue: 0, useNativeDriver: true }).start();
           if (success && shouldDismissSheetSwipe(distanceY, event.velocityY)) {
-            onRequestClose();
+            requestDismiss();
           }
         })
         .onFinalize(() => {
           dragState.current = { accepted: false };
         }),
-    [draggable, offsetY, onRequestClose],
+    [draggable, offsetY, requestDismiss],
   );
+  const tapHandle = useMemo(() => {
+    if (!accessibleHandle) return undefined;
+    // A pan owns a recognized drag even when it rebounds. Require it to fail
+    // before accepting the existing hit area's tap, including horizontal motion.
+    return Gesture.Tap()
+      .runOnJS(true)
+      .maxDistance(8)
+      .requireExternalGestureToFail(drag)
+      .onEnd((_event, success) => {
+        if (success) requestDismiss();
+      });
+  }, [accessibleHandle, drag, requestDismiss]);
+  // Android focusable View emits a native click with no pointerType for
+  // keyboard/DPAD confirmation. Pointer clicks belong to the tap/pan above.
+  const keyboardClick: Pick<React.ComponentProps<typeof View>, 'onClick'> | undefined = Platform.OS === 'android'
+    ? {
+        onClick: event => {
+          if (event.target !== event.currentTarget || 'pointerType' in event.nativeEvent) return;
+          requestDismiss();
+        },
+      }
+    : undefined;
   const scrollableDialog = presentation === 'dialog' && scrollable;
   const androidKeyboard = Platform.OS === 'android' && (scrollableDialog || avoidAndroidKeyboard);
   const Overlay = androidKeyboard ? AndroidKeyboardViewport : scrollableDialog ? KeyboardAvoidingView : View;
@@ -138,9 +174,12 @@ export function AppModal({
   const overlay = (
     <Overlay {...overlayProps} style={[styles.overlay, presentation === 'sheet' ? styles.sheetOverlay : undefined]}>
       <Pressable
-        accessibilityLabel={closeLabel}
-        accessibilityRole="button"
-        onPress={onRequestClose}
+        accessibilityLabel={accessibleHandle ? undefined : closeLabel}
+        accessibilityRole={accessibleHandle ? undefined : 'button'}
+        accessible={accessibleHandle ? false : undefined}
+        accessibilityElementsHidden={accessibleHandle ? true : undefined}
+        importantForAccessibility={accessibleHandle ? 'no' : undefined}
+        onPress={requestDismiss}
         style={styles.backdrop}
       />
       <Animated.View
@@ -155,7 +194,10 @@ export function AppModal({
         <Container
           {...containerProps}
           accessibilityViewIsModal
-          onAccessibilityEscape={onRequestClose}
+          accessibilityLabel={accessibleHandle ? dismissHandlePanelLabel : undefined}
+          accessible={accessibleHandle ? false : undefined}
+          importantForAccessibility={accessibleHandle ? 'no' : undefined}
+          onAccessibilityEscape={requestDismiss}
           style={[
             presentation === 'sheet'
               ? styles.sheetContent
@@ -168,9 +210,31 @@ export function AppModal({
           {draggable ? (
             <GestureDetector gesture={drag}>
               <View collapsable={false}>
-                <View accessibilityLabel={dragDismissLabel} style={styles.dragTarget}>
-                  <View style={styles.dragHandle} />
-                </View>
+                {tapHandle ? (
+                  <GestureDetector gesture={tapHandle}>
+                    <View
+                      {...keyboardClick}
+                      collapsable={false}
+                      accessible
+                      focusable
+                      accessibilityRole="button"
+                      accessibilityLabel={closeLabel}
+                      accessibilityHint={dragDismissLabel}
+                      accessibilityActions={Platform.OS === 'android' ? [{ name: 'activate', label: closeLabel }] : undefined}
+                      onAccessibilityAction={event => {
+                        if (event.nativeEvent.actionName === 'activate') requestDismiss();
+                      }}
+                      onAccessibilityTap={requestDismiss}
+                      style={styles.dragTarget}
+                    >
+                      <View style={styles.dragHandle} />
+                    </View>
+                  </GestureDetector>
+                ) : (
+                  <View accessibilityLabel={dragDismissLabel} style={styles.dragTarget}>
+                    <View style={styles.dragHandle} />
+                  </View>
+                )}
                 {swipeHeader}
               </View>
             </GestureDetector>
@@ -195,7 +259,7 @@ export function AppModal({
   return (
     <Modal
       animationType={animationType}
-      onRequestClose={onRequestClose}
+      onRequestClose={requestDismiss}
       statusBarTranslucent
       transparent
       visible={visible}

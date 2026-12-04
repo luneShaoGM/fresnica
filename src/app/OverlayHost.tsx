@@ -10,6 +10,7 @@ type OverlayOptions = Readonly<{
   presentation?: 'sheet';
   closeLabel?: string;
   dragDismissLabel?: string;
+  dismissHandlePanelLabel?: string;
   onRetire?: () => void;
 }>;
 
@@ -48,6 +49,7 @@ export function OverlayHost({ children }: React.PropsWithChildren) {
         presentation: options?.presentation,
         closeLabel: options?.closeLabel,
         dragDismissLabel: options?.dragDismissLabel,
+        dismissHandlePanelLabel: options?.dismissHandlePanelLabel,
         ...(options?.statusBarContent === undefined ? {} : { statusBarContent: options.statusBarContent }),
       });
       setVisible(true);
@@ -78,6 +80,7 @@ export function OverlayHost({ children }: React.PropsWithChildren) {
           swipeToDismiss
           closeLabel={overlay.closeLabel}
           dragDismissLabel={overlay.dragDismissLabel}
+          dismissHandlePanelLabel={overlay.dismissHandlePanelLabel}
           onRequestClose={dismiss}
         >
           {overlay.statusBarContent ? (

@@ -124,7 +124,7 @@ export function DappDetailSheet({
               busy={detailPending || !currentState || currentState.kind === 'loading'}
             />
           ) : null}
-          <NativeButton label={t('common.close')} onPress={onClose} variant="quiet" />
+          <NativeButton label={t('common.close')} onPress={onClose} size="sm" variant="secondary" />
         </View>
         <Text style={styles.websiteDetail}>{t('dapps.details.untrusted')}</Text>
         <Text selectable style={styles.websiteOrigin}>

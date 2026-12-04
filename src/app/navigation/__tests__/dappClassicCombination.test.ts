@@ -45,6 +45,7 @@ const strictReceive = (overrides: Partial<Parameters<typeof Operation.pathPaymen
 function ledgerAccount(accountAddress: string, overrides: Partial<StellarAccountState> = {}): StellarAccountState {
   return {
     address: accountAddress,
+    sequence: '11',
     balances: [{ kind: 'native', balance: '50', sellingLiabilities: '2', buyingLiabilities: '1' }],
     subentryCount: 2,
     numSponsored: 0,
@@ -59,12 +60,16 @@ function rig(
   options: {
     networkId?: 'stellar-testnet' | 'stellar-mainnet';
     duration?: number;
+    builderSequence?: string;
     memo?: string;
   } = {},
 ) {
   const networkId = options.networkId ?? 'stellar-testnet';
   const networkPassphrase = networkId === 'stellar-testnet' ? Networks.TESTNET : Networks.PUBLIC;
-  const builder = new TransactionBuilder(new Account(user, '11'), { fee: '100', networkPassphrase });
+  const builder = new TransactionBuilder(new Account(user, options.builderSequence ?? '11'), {
+    fee: '100',
+    networkPassphrase,
+  });
   for (const operation of operations) builder.addOperation(operation);
   if (options.memo !== undefined) builder.addMemo(Memo.text(options.memo));
   const transactionXdrBase64 = builder
@@ -370,6 +375,65 @@ describe('Classic dApp reviewed combinations', () => {
     expect(setup.signWithPassphrase).not.toHaveBeenCalled();
   });
 
+  it('refuses a future first-trustline swap both before and after the earlier transaction creates the line', async () => {
+    const setup = rig([line(), strictReceive()], { builderSequence: '12' });
+    await expect(setup.inspect()).resolves.toEqual({ status: 'invalid' });
+    const source = ledgerAccount(user);
+    setup.accounts.set(user, {
+      ...source,
+      sequence: '12',
+      balances: [
+        ...source.balances,
+        {
+          kind: 'credit',
+          code: 'USD',
+          issuer,
+          limit: '12',
+          balance: '0',
+          buyingLiabilities: '0',
+          sellingLiabilities: '0',
+          isAuthorized: true,
+          isAuthorizedToMaintainLiabilities: true,
+          isClawbackEnabled: false,
+        },
+      ],
+    });
+    await expect(setup.inspect()).resolves.toEqual({ status: 'invalid' });
+    expect(setup.signWithPassphrase).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['already used', '12'],
+    ['stale by more than one', '10'],
+    ['missing', undefined],
+    ['leading zero', '011'],
+    ['fractional', '11.0'],
+    ['negative', '-1'],
+    ['scientific notation', '11e0'],
+    ['over int64', '9223372036854775808'],
+  ])('refuses %s sequence at both inspection and the final check', async (_label, ledgerSequence) => {
+    const setup = rig([line(), strictReceive()]);
+    const review = await setup.ready();
+    setup.accounts.set(user, ledgerAccount(user, { sequence: ledgerSequence }));
+    await expect(setup.inspect()).resolves.toEqual({ status: 'invalid' });
+    await expect(setup.approve(review)).resolves.toEqual({ status: 'invalid' });
+    expect(setup.signWithPassphrase).not.toHaveBeenCalled();
+  });
+
+  it('rechecks the exact funding source sequence without unsafe JS number coercion', async () => {
+    const setup = rig([create(), pay()], { builderSequence: '9007199254740993' });
+    setup.accounts.set(user, ledgerAccount(user, { sequence: '9007199254740993' }));
+    const review = await setup.ready();
+    expect(review.sequence).toBe('9007199254740994');
+    setup.accounts.set(user, ledgerAccount(user, { sequence: '9007199254740992' }));
+    await expect(setup.approve(review)).resolves.toEqual({ status: 'invalid' });
+    setup.accounts.set(user, ledgerAccount(another, { sequence: '9007199254740993' }));
+    await expect(setup.approve(review)).resolves.toEqual({ status: 'invalid' });
+    expect(setup.signWithPassphrase).not.toHaveBeenCalled();
+    setup.accounts.set(user, ledgerAccount(user, { sequence: '9007199254740993' }));
+    await expect(setup.approve(review)).resolves.toMatchObject({ status: 'signed' });
+  });
+
   describe('batch cancellation of owned Classic orders', () => {
     const cancel = (offerId: string) =>
       Operation.manageSellOffer({
@@ -417,6 +481,41 @@ describe('Classic dApp reviewed combinations', () => {
       await expect(setup.approve(reviewed)).resolves.toMatchObject({ status: 'signed' });
       expect(setup.signWithPassphrase).toHaveBeenCalledTimes(1);
       expect(setup.signWithPassphrase.mock.calls[0][0].transactionXdrBase64).toBe(setup.context.transactionXdrBase64);
+    });
+
+    it('reads both orders after the final owner lookup, rejecting a fill hidden by other liabilities', async () => {
+      const setup = fixture();
+      const reviewed = await setup.ready();
+      let started: () => void = () => undefined;
+      let finish: (value: Awaited<ReturnType<LoadDappMemoAccount>>) => void = () => undefined;
+      const wasStarted = new Promise<void>(resolve => {
+        started = resolve;
+      });
+      const response = new Promise<Awaited<ReturnType<LoadDappMemoAccount>>>(resolve => {
+        finish = resolve;
+      });
+      setup.loadMemoAccount.mockImplementationOnce(async account => {
+        expect(account).toBe(user);
+        started();
+        return response;
+      });
+
+      const approving = setup.approve(reviewed);
+      await wasStarted;
+      // The remaining unrelated liabilities can cover either the old or the now partly filled offer.
+      setup.offers.set('12', { ...setup.orders[1], amount: '1.5' });
+      finish({
+        status: 'active',
+        account: ledgerAccount(user, {
+          balances: [
+            { ...setup.native, sellingLiabilities: '8' },
+            { ...setup.line, buyingLiabilities: '16' },
+          ],
+        }),
+      });
+      await expect(approving).resolves.toEqual({ status: 'invalid' });
+      expect(setup.loadOwnedOffer.mock.calls.map(call => call[1])).toEqual(['73', '12', '73', '12']);
+      expect(setup.signWithPassphrase).not.toHaveBeenCalled();
     });
 
     it('rejects duplicates, mixed trades, and live inconsistencies rather than treating the first order as the batch', async () => {

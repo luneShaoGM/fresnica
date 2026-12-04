@@ -52,7 +52,6 @@ export function createStyles(theme: AppTheme) {
       gap: theme.spacing.md,
       paddingHorizontal: theme.spacing.md,
     },
-    sheetTextButton: { minHeight: 44, justifyContent: 'center', paddingRight: theme.spacing.sm },
     sheetLink: { ...theme.typography.label, color: theme.colors.actionPrimaryPressed },
     sheetTitle: { flex: 1, ...theme.typography.sectionTitle, color: theme.colors.textPrimary },
     sheetContent: { paddingHorizontal: theme.spacing.md, paddingBottom: theme.spacing.md, gap: theme.spacing.sm },

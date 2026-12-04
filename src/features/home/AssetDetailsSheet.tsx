@@ -12,6 +12,7 @@ import { TokenAssetIcon } from '../assets/TokenAssetIcon';
 import type { NativeBalanceBreakdown } from '@capabilities/balance/nativeBalanceBreakdown';
 import { BalanceFreshnessNotice } from './components/BalanceFreshnessNotice';
 import { RefreshAction } from '@ui/components/RefreshAction';
+import { NativeButton } from '@ui/components/NativeButton';
 import type { BalanceAsset, BalanceLine } from '../../capabilities/balance/types';
 import {
   projectCreditBalanceAvailability,
@@ -112,9 +113,7 @@ export function AssetDetailsSheet({
               busy={balanceState.kind === 'ready' && balanceState.refreshing}
               disabled={!active || balanceState.kind === 'loading'}
             />
-            <Pressable accessibilityRole="button" onPress={onClose} style={styles.close}>
-              <Text style={styles.closeText}>{t('common.close')}</Text>
-            </Pressable>
+            <NativeButton label={t('common.close')} onPress={onClose} size="sm" variant="secondary" />
           </View>
         </View>
         <BalanceFreshnessNotice state={balanceState} onRefresh={refresh} showRefreshStatus={false} />
