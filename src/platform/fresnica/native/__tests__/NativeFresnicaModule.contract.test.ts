@@ -23,6 +23,7 @@ describe('NativeFresnicaModule contract', () => {
       'signMessageWithSystemAuth',
       'signMessageWithPasscode',
       'signWithSystemAuth',
+      'signSorobanAuthorizationXdrWithSystemAuth',
       'signSorobanAuthorizationXdrWithPasscode',
       'signWithPasscode',
     ];
