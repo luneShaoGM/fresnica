@@ -19,7 +19,6 @@ const validModule = {
   removeSignerSystemAuth: jest.fn(),
   removeSystemAuthDomain: jest.fn(),
   signWithSystemAuth: jest.fn(),
-  signSorobanAuthorizationXdrWithSystemAuth: jest.fn(),
   signSorobanAuthorizationXdrWithPasscode: jest.fn(),
   signWithPasscode: jest.fn(),
 };
@@ -32,7 +31,7 @@ describe('loadNativeFresnicaModule', () => {
     );
   });
 
-  it.each(['verifyProtectedSignerPassphrase', 'signSorobanAuthorizationXdrWithPasscode', 'signSorobanAuthorizationXdrWithSystemAuth'] as const)(
+  it.each(['verifyProtectedSignerPassphrase', 'signSorobanAuthorizationXdrWithPasscode'] as const)(
     'fails explicitly when %s is missing',
     method => {
       const incompleteModule = { ...validModule, [method]: undefined };

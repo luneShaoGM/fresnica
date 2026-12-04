@@ -1,10 +1,10 @@
 export const FRESNICA_SDK_COMPATIBILITY = Object.freeze({
-  nativeSdkVersion: '0.5.1',
-  nativeBindingApiVersion: 5,
+  nativeSdkVersion: '0.4.0',
+  nativeBindingApiVersion: 4,
   universalSdkApiVersion: 5,
   coreClientApiVersion: 5,
-  adapterSourceVersion: '0.5.1',
-  adapterSourceRevision: '44dd42ca58891b2d0764fe098b4f88b0a4a1006b',
+  adapterSourceVersion: '0.4.0',
+  adapterSourceRevision: '5a48aa56c0119cf75175f07bc533380e014aa749',
   reactNativeVersion: '0.87.0',
 } as const);
 
@@ -17,7 +17,7 @@ export const FRESNICA_ADAPTER_REQUIREMENTS = Object.freeze({
   nativeBindingApiVersion: FRESNICA_SDK_COMPATIBILITY.nativeBindingApiVersion,
   jsModuleName: 'FresnicaCore',
   protectedSoftwareTransactionSigningContract: 'fresnica-protected-software-transaction-signing-v1',
-  protectedSorobanAuthorizationSigningContract: 'fresnica-protected-soroban-authorization-signing-v2',
+  protectedSorobanAuthorizationSigningContract: 'fresnica-protected-soroban-authorization-signing-v1',
 } as const);
 
 export type FresnicaAdapterManifest = {

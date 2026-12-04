@@ -6,24 +6,24 @@ This directory is Mobile-owned storage for the pinned Fresnica Native SDK binari
 
 ```text
 React Native              0.87.0
-Fresnica Native SDK       0.5.1
-Native Binding API        5
+Fresnica Native SDK       0.4.0
+Native Binding API        4
 Universal SDK API         5
 Core Client API           5
-RN adapter source         0.5.1
-RN adapter source commit  44dd42ca58891b2d0764fe098b4f88b0a4a1006b
+RN adapter source         0.4.0
+RN adapter source commit  5a48aa56c0119cf75175f07bc533380e014aa749
 React Native module       FresnicaCore
 ```
 
-The Native SDK and adapter are separate products. The Native SDK remains the published `native-sdk-v0.5.1` binary release. Adapter source 0.5.1 is built once inside this application's React Native/native toolchain and the generated binary is then linked by normal app builds.
+The Native SDK and adapter are separate products. The Native SDK remains the published `native-sdk-v0.4.0` binary release. Adapter source 0.4.0 is built once inside this application's React Native/native toolchain and the generated binary is then linked by normal app builds.
 
 The pinned adapter revision includes upstream PR #121, which exports the Apple adapter as the shared `FresnicaCore` JavaScript module through `RCT_EXTERN_REMAP_MODULE`. Mobile must not patch the Apple module name locally.
 
-**Package upgrade, not feature enablement.** Final Classic and Soroban envelopes retain the v1 protected-transaction contract. Independent AddressV2 authorization entries use the v2 detached-authorization contract; the paired bridge exports both authentication methods. The shipping composition still requires a fresh wallet passphrase for signatures. Neither SDK method presence nor a manifest turns biometric signing on.
+Both native gates use the canonical manifest verifier for the pinned adapter, including `fresnica-protected-software-transaction-signing-v1`. The contract covers final Classic and Soroban envelopes through `signWithPasscode` and leaves detached authorization to the passcode-only `signSorobanAuthorizationXdrWithPasscode` API under `fresnica-protected-soroban-authorization-signing-v1`. The API takes and returns a complete authorization entry; it does not sign a final transaction.
 
-API 5 registration, lookup and signing bind the exact persisted envelope string and the expected public key. Old unbound registrations are not carried forward. Re-enroll in Security with the wallet passphrase. RN reprotection revokes the old key enrollment before returning a new envelope. Mobile still stages the whole batch, verifies each result and atomically replaces persisted envelopes. A failure keeps the old wallet passphrase/envelopes; some enrollments may already have been revoked. Never re-enable them implicitly.
+The 0.4.0 bridge also exposes high-level SEP-53 message signing (`signMessageWithSystemAuth` / `signMessageWithPasscode`) while keeping unlock-key material native-only. Android RN 0.87 adapter generation still carries checkout-only compatibility patches tracked by Fresnica issues #128 and #129; do not promote those build patches into Mobile signing semantics.
 
-The iOS tag uses biometric-only access control; Android and iOS must never accept the handset PIN for signing. Before enabling either signing domain, verify the actual consumer-built pair on both devices (fresh and old enrollment, rotation success/failure, cancellation, attempt limit/unavailable, no PIN, and the originating request across the native prompt). The Android 0.5.1 bridge does **not** distinguish prompt lockout from other generic authentication failures. Do not reinterpret generic failure as permission to retry with the wallet passphrase. App unlock and recovery-material rules remain independent.
+Native SDK 0.4.0 retains `verifyProtectedSignerPassphrase`. The pinned React Native adapter exports this as a boolean-only Promise. The native helper verifies the exact protected envelope + App Passphrase + expected signer identity, wipes the derived `WalletUnlockKey`, has no persistent side effects and does not return signer secret material. Mobile still keeps Existing-wallet Create/Import product paths fail closed until their separate behavior/orchestration slices are implemented.
 
 ## Fresh-clone bootstrap
 
@@ -34,25 +34,25 @@ A fresh clone does not contain the native SDK or generated adapter binaries. Pre
 Use the exact release:
 
 ```text
-https://github.com/Fresnica/fresnica/releases/tag/native-sdk-v0.5.1
+https://github.com/Fresnica/fresnica/releases/tag/native-sdk-v0.4.0
 ```
 
 Download:
 
 ```text
-fresnica-native-sdk-0.5.1.aar
-FresnicaSDK-0.5.1-apple.zip
+fresnica-native-sdk-0.4.0.aar
+FresnicaSDK-0.4.0-apple.zip
 SHA256SUMS
 ```
 
 The current upstream SHA-256 values are:
 
 ```text
-fresnica-native-sdk-0.5.1.aar
-d61fd199003452282b60acbaad6d879c248908d22f7088056339a87a31bdd4e2
+fresnica-native-sdk-0.4.0.aar
+ca02dc04e906d2f859f159d6e38c97dbec65f67c5906b82a21c77c4dd1d3e165
 
-FresnicaSDK-0.5.1-apple.zip
-8c12dc8ad70cb02b1b37b6c215b1f3b58890af55c463dd8fb463472ad3cfab3b
+FresnicaSDK-0.4.0-apple.zip
+c4d40b0eaccb5fc0582f0cb00cba784b6291e57d720632d8ae5f03e131b9655f
 ```
 
 The committed `config/native-sdk-integrity.json` is the integrity authority. Release `SHA256SUMS` is supplementary only. After staging run `node scripts/verify-native-sdk.mjs android` or `node scripts/verify-native-sdk.mjs apple`. Both native build entrypoints also run this check on every build. Apple checks every installed framework file and symlink against a manifest derived from the archive with the pinned SHA-256 above, including incremental builds. Missing, changed or extra framework files fail closed.
@@ -70,10 +70,10 @@ vendor/fresnica/native/
 Copy the Android AAR to:
 
 ```text
-vendor/fresnica/native/fresnica-native-sdk-0.5.1.aar
+vendor/fresnica/native/fresnica-native-sdk-0.4.0.aar
 ```
 
-Extract `FresnicaSDK-0.5.1-apple.zip`; it contains exactly:
+Extract `FresnicaSDK-0.4.0-apple.zip`; it contains exactly:
 
 ```text
 FresnicaSDK.xcframework/
@@ -103,14 +103,10 @@ vendor/fresnica/adapter/react-native/
 The adapter artifacts are generated once from the pinned canonical source revision:
 
 ```text
-44dd42ca58891b2d0764fe098b4f88b0a4a1006b
+5a48aa56c0119cf75175f07bc533380e014aa749
 ```
 
-using this Mobile project's own React Native/native toolchain. Do not reuse adapter outputs from another SDK or React Native version. Use the native CI steps as the reproducible recipe, including Android's two build-only Gradle compatibility fixes. Record the checked-out source commit, Native SDK input hashes and the **generated** platform adapter output hash from that clean build. The published Native SDK does not ship Mobile's generated RN adapters.
-
-This is a native ABI upgrade: fully rebuild/reinstall or upgrade the app with matching native binaries; do not deliver these JS changes alone to an old native build.
-
-The ordinary Gradle and CocoaPods build gates verify the canonical adapter contract, the expected platform filename, and the actual adapter bytes against the generated output manifest, in addition to the installed Native SDK pins. These checks catch stale or mixed files; a locally generated manifest alone is **not** proof of upstream source provenance or physical-device behavior.
+using this Mobile project's own React Native/native toolchain. The earlier adapter build at `c5eae08e84b197d534a05f02ae1a230a1e245f28` recorded Android SHA-256 `22b21406d108f23d65e7c2bd67d960c66561b77dbecf53ed5c28fb97bb190268` and Apple SHA-256 `ba13d945aa76e22e135bd603d0c83d5f619cd73d66749db207c58cf8b41692a2`. Regenerate and re-run the canonical manifest verifier whenever the pinned adapter revision or consumer toolchain changes; do not assume these hashes across a toolchain change.
 
 Follow the upstream canonical build commands in:
 
@@ -135,7 +131,7 @@ vendor/fresnica/
   README.md
   FresnicaNative.podspec
   native/
-    fresnica-native-sdk-0.5.1.aar
+    fresnica-native-sdk-0.4.0.aar
     FresnicaSDK.xcframework/
     FresnicaSDKFFI.xcframework/
   adapter/
@@ -165,7 +161,7 @@ androidx.biometric:biometric:1.1.0
 androidx.core:core:1.12.0
 ```
 
-The canonical adapter source does not own Mobile's Gradle, AGP, Kotlin plugin, JDK, repositories, or compileSdk. Adapter source 0.5.1 invokes this project's own `android/gradlew` and builds inside the consumer-owned Android environment.
+The canonical adapter source does not own Mobile's Gradle, AGP, Kotlin plugin, JDK, repositories, or compileSdk. Adapter source 0.4.0 invokes this project's own `android/gradlew` and builds inside the consumer-owned Android environment.
 
 ## Apple linkage
 

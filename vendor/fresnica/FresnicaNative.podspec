@@ -1,11 +1,11 @@
 Pod::Spec.new do |spec|
   spec.name = 'FresnicaNative'
-  spec.version = '0.5.1'
+  spec.version = '0.4.0'
   spec.summary = 'Pinned Fresnica Native SDK and React Native adapter binaries.'
   spec.homepage = 'https://github.com/Fresnica/fresnica'
   spec.license = { :type => 'MIT' }
   spec.author = { 'Fresnica' => 'fresnica-mobile' }
-  spec.source = { :git => 'https://github.com/Fresnica/fresnica.git', :tag => 'native-sdk-v0.5.1' }
+  spec.source = { :git => 'https://github.com/Fresnica/fresnica.git', :tag => 'native-sdk-v0.4.0' }
   spec.platform = :ios, '13.4'
 
   spec.vendored_frameworks = [
