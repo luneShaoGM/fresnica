@@ -38,10 +38,10 @@ bash scripts/run-native-runtime-smoke.sh android --rebuild
 
 脚本会：
 
-1. 把 `scripts/native-runtime-smoke-entry.js` 临时拷到 `index.js`（退出时还原成 git 里的正式入口，避免 Metro 在 8765 关闭后又热更新跑一遍冒烟）
+1. 把 `scripts/native-runtime-smoke-entry.js` 临时拷到 `index.js`（退出时还原运行前的入口文件内容，避免 Metro 在 8765 关闭后又热更新跑一遍冒烟）
 2. 启动或复用 Metro `:8081`
-3. 启动回报服务 `127.0.0.1:8765`
-4. Android 做 `adb reverse` 8081/8765 后拉起 App；iOS 在已启动的模拟器里 launch
+3. 完成设备准备、编译/安装（若指定）并停止旧进程。iOS 先完整下载一次与模拟器相同参数的 Metro JS bundle；HTTP 状态页成功不代表 bundle 已就绪。预热限时默认 300 秒，失败时不启动回报服务。
+4. 紧接启动 App 前再开启回报服务（默认 `127.0.0.1:8765`，120 秒）。Android 会先做 `adb reverse`；iOS 的预热成功不代替 FresnicaCore/Realm 的原生回报。
 5. 等待回报，打印结果，退出码 0 为通过
 
 不要用裸的 `npx react-native start`（会拉错 RN 版本）。Metro 必须走 `npm start`。

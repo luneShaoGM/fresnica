@@ -135,3 +135,98 @@ it('holds one non-queued biometric lease starting with exact enrollment, includi
   expect(native.signWithSystemAuth).not.toHaveBeenCalled();
   await expect(gate.runExclusive(async () => 'ready')).resolves.toBe('ready');
 });
+
+const identity = { expectedSignerPublicKey: exact.expectedSignerPublicKey, envelopeJson: exact.envelopeJson };
+const message = { ...identity, appPassphrase: 'fixture only', message: 'fixture message' };
+const authorization = {
+  ...identity,
+  appPassphrase: 'fixture only',
+  authorizationEntryXdrBase64: 'entry fixture',
+  networkPassphrase: exact.networkPassphrase,
+};
+const messageAuth = { ...identity, message: 'fixture message', reason: 'Review message' };
+const detachedMethods = [
+  {
+    method: 'signMessageWithPassphrase',
+    input: message,
+    invoke: (sdk: FresnicaSdkPort) => sdk.signMessageWithPassphrase(message),
+  },
+  {
+    method: 'signSorobanAuthorizationWithPassphrase',
+    input: authorization,
+    invoke: (sdk: FresnicaSdkPort) => sdk.signSorobanAuthorizationWithPassphrase!(authorization),
+  },
+  {
+    method: 'signMessageWithSystemAuth',
+    input: messageAuth,
+    invoke: (sdk: FresnicaSdkPort) => sdk.signMessageWithSystemAuth(messageAuth),
+  },
+] as const;
+
+describe.each(detachedMethods)('$method shares the protection-update lease', ({ method, input, invoke }) => {
+  function detachedFixture() {
+    const { gate, native: whole, listSigners } = fixture();
+    const methodSpy = jest.fn(async (_: unknown) => 'domain-specific-result');
+    const native = { ...whole, [method]: methodSpy } as unknown as FresnicaSdkPort;
+    return { gate, listSigners, whole, methodSpy, sdk: gate.bind(native, { listSigners }) };
+  }
+
+  it('pins the current signer on both sides of the exact, domain-specific call and blocks protection changes', async () => {
+    const { gate, sdk, listSigners, whole, methodSpy } = detachedFixture();
+    let finish!: (result: string) => void;
+    methodSpy.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finish = resolve;
+        }),
+    );
+    const signing = invoke(sdk);
+    expect(methodSpy).toHaveBeenCalledWith(input);
+    expect(whole.signWithPassphrase).not.toHaveBeenCalled();
+    expect(whole.signWithSystemAuth).not.toHaveBeenCalled();
+    const update = jest.fn(async () => {});
+    await expect(gate.runExclusive(update)).rejects.toThrow('protection-busy');
+    expect(update).not.toHaveBeenCalled();
+    listSigners.mockReturnValue([]);
+    finish('stale');
+    await expect(signing).rejects.toThrow('signing-protection-changed');
+    await expect(gate.runExclusive(update)).resolves.toBeUndefined();
+    await expect(invoke(sdk)).rejects.toThrow('signing-protection-changed');
+    expect(methodSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('cannot start during rotation/enrollment; releases on native rejection and allows a fresh request', async () => {
+    const { gate, sdk, methodSpy } = detachedFixture();
+    await gate.runExclusive(async () => {
+      await expect(invoke(sdk)).rejects.toThrow('protection-busy');
+    });
+    expect(methodSpy).not.toHaveBeenCalled();
+    methodSpy.mockRejectedValueOnce(new Error('cancelled'));
+    await expect(invoke(sdk)).rejects.toThrow('cancelled');
+    await expect(gate.runExclusive(async () => {})).resolves.toBeUndefined();
+    await expect(invoke(sdk)).resolves.toBe('domain-specific-result');
+  });
+});
+
+it('does not synthesize independent authorization capabilities on adapters that lack them', () => {
+  expect(fixture().sdk.signSorobanAuthorizationWithPassphrase).toBeUndefined();
+});
+
+it('does not open a second system prompt in the other domain while a message prompt is pending', async () => {
+  const { gate, native, listSigners } = fixture();
+  let finish!: (value: string) => void;
+  const adapter = {
+    ...native,
+    signMessageWithSystemAuth: () =>
+      new Promise<string>(resolve => {
+        finish = resolve;
+      }),
+  };
+  const sdk = gate.bind(adapter as unknown as FresnicaSdkPort, { listSigners });
+  const pending = sdk.signMessageWithSystemAuth(messageAuth);
+  await expect(sdk.signWithSystemAuth(requests.biometric)).rejects.toThrow('authentication-in-progress');
+  expect(native.signWithSystemAuth).not.toHaveBeenCalled();
+  finish('message-only');
+  await expect(pending).resolves.toBe('message-only');
+  await expect(sdk.signWithSystemAuth(requests.biometric)).resolves.toBe('signed');
+});

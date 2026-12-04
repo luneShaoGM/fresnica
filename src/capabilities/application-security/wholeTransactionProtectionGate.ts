@@ -10,7 +10,8 @@ export type WalletProtectionUpdateGate = Readonly<{
   runExclusive<T>(work: () => Promise<T>): Promise<T>;
 }>;
 
-// Native signing uses the same device protection domain across network sessions.
+// Whole transactions, detached authorizations and messages use different SDK methods,
+// but share one device protection domain across network sessions.
 // Keep its lease until the SDK settles, even if the owning screen retires.
 export function createWholeTransactionProtectionGate() {
   let rotating = false;
@@ -66,21 +67,27 @@ export function createWholeTransactionProtectionGate() {
         )
           throw new Error('signing-protection-changed');
       };
-      const guarded = <T extends Readonly<{ expectedSignerPublicKey: string; envelopeJson: string }>>(
-        input: T,
-        method: (value: T) => Promise<string>,
-      ) =>
-        sign(async () => {
-          assertCurrentSigner(input);
-          const signed = await method.call(sdk, input);
-          assertCurrentSigner(input);
-          return signed;
-        });
+      type ProtectedInput = Readonly<{ expectedSignerPublicKey: string; envelopeJson: string }>;
+      const guarded =
+        <T extends ProtectedInput>(method: (value: T) => Promise<string>) =>
+        (input: T) =>
+          sign(async () => {
+            assertCurrentSigner(input);
+            const signed = await method.call(sdk, input);
+            assertCurrentSigner(input);
+            return signed;
+          });
       return new Proxy(sdk, {
         get(target, key) {
-          if (key === 'signWithPassphrase') {
-            return (input: Parameters<FresnicaSdkPort['signWithPassphrase']>[0]) =>
-              guarded(input, target.signWithPassphrase);
+          if (key === 'signWithPassphrase') return guarded(target.signWithPassphrase);
+          if (key === 'signMessageWithPassphrase') return guarded(target.signMessageWithPassphrase);
+          if (key === 'signSorobanAuthorizationWithPassphrase') {
+            const method = target.signSorobanAuthorizationWithPassphrase;
+            return method && guarded(method);
+          }
+          if (key === 'signMessageWithSystemAuth') {
+            return (input: Parameters<FresnicaSdkPort['signMessageWithSystemAuth']>[0]) =>
+              authenticate(() => guarded(target.signMessageWithSystemAuth)(input));
           }
           if (key === 'signReviewedWithStrictBiometrics') {
             if (!strict) return undefined;
@@ -105,7 +112,7 @@ export function createWholeTransactionProtectionGate() {
           }
           if (key === 'signWithSystemAuth') {
             return (input: Parameters<FresnicaSdkPort['signWithSystemAuth']>[0]) =>
-              authenticate(() => guarded(input, target.signWithSystemAuth));
+              authenticate(() => guarded(target.signWithSystemAuth)(input));
           }
           const value: unknown = Reflect.get(target, key);
           return typeof value === 'function' ? value.bind(target) : value;
