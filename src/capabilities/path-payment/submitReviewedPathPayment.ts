@@ -1,3 +1,4 @@
+import type { WalletReviewAuthentication } from '@capabilities/transaction/walletReviewAuthentication';
 import type { AccountSignerRepository } from '../account/AccountSignerRepository';
 import type { AccountRecord } from '../account/types';
 import type { NetworkContext } from '../network/types';
@@ -21,6 +22,7 @@ export type PathPaymentSubmissionDependencies = Readonly<{
   gateway: BoundTransactionGateway;
   inspector: Pick<PathPaymentTransactionGatewayPort, 'network' | 'inspectPathPaymentTransaction'>;
   sdk: FresnicaSdkPort;
+  walletAuthentication?: WalletReviewAuthentication;
   signerRepository: Pick<AccountSignerRepository, 'listSignersForAccount'>;
   recovery: PendingSubmissionDependencies;
   network: NetworkContext;
@@ -119,6 +121,7 @@ export async function submitReviewedPathPayment(
   // signature; otherwise a stale account could be signed in the meantime.
   const guardedSdk: FresnicaSdkPort = {
     ...dependencies.sdk,
+    signReviewedWithStrictBiometrics: dependencies.sdk.signReviewedWithStrictBiometrics?.bind(dependencies.sdk),
     signWithPassphrase: async request => {
       assertSigningContext();
       const signed = await dependencies.sdk.signWithPassphrase(request);
@@ -170,6 +173,8 @@ export async function submitReviewedPathPayment(
   return submitReviewedTransaction({
     gateway: protectedGateway,
     sdk: guardedSdk,
+    walletReview: { auth: dependencies.walletAuthentication, displayed: review },
+    isCurrent: () => { assertSigningContext(); return true; },
     review: reviewedTransaction,
     accountId: boundAccount.id,
     intent,

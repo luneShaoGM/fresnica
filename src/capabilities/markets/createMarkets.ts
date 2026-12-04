@@ -238,10 +238,12 @@ export function createMarkets(dependencies: MarketDependencies) {
       operation,
       facts,
     } as MarketReview);
+    dependencies.walletAuthentication?.prepare(review, source.id);
     issued.set(review, { request, ...(old ? { offer: freeze(old) } : {}) });
     return review;
   }
   return Object.freeze({
+    biometricOffered: (review: MarketReview) => dependencies.walletAuthentication?.offered(review) === true,
     networkId: network.id,
     network: Object.freeze({ ...network }),
     async list(id: string, kind: 'orders' | 'pools') {
@@ -284,7 +286,7 @@ export function createMarkets(dependencies: MarketDependencies) {
     prepare,
     readOwnedOffer: (accountId: string, id: string) => ownedOffer(account(accountId), id),
     outcome: (hash: string) => dependencies.recovery.repository.get(network.id, hash)?.state,
-    async submit(review: MarketReview, passphrase: string | undefined, isCurrent: () => boolean) {
+    async submit(review: MarketReview, passphrase: string | undefined, isCurrent: () => boolean, systemAuthReason?: string) {
       if (!isCurrent()) throw new Error('market_session_retired');
       const proof = issued.get(review);
       if (!proof) throw new Error('market_review_mismatch');
@@ -319,6 +321,8 @@ export function createMarkets(dependencies: MarketDependencies) {
         recovery: dependencies.recovery,
         thresholdLevel: 'medium',
         appPassphrase: passphrase,
+        systemAuthReason,
+        walletReview: { auth: dependencies.walletAuthentication, displayed: review },
         networkPassphrase: network.networkPassphrase,
         isCurrent,
       });

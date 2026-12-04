@@ -1,3 +1,4 @@
+import { isWalletBiometricCancellation } from '@capabilities/transaction/walletReviewAuthentication';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { findReviewValueCollisions, ReviewPublicValue, reviewNetworkLabel } from '@ui/components/ReviewDetails/ReviewDetails';
 import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
@@ -216,7 +217,8 @@ export function ManageAssetsScreen({
         });
         if (!isCurrent()) return;
         clearAuthorization();
-        setPassphraseRequired(true);
+        dependencies.walletAuthentication?.prepare(review, account.id);
+        setPassphraseRequired(!dependencies.walletAuthentication?.offered(review));
         setFlow({ kind: 'review', review, isCurrent });
       } catch (caught) {
         if (!isCurrent()) return;
@@ -274,6 +276,7 @@ export function ManageAssetsScreen({
       if (!flow.isCurrent()) return;
       if (result.status === 'passphrase-required') {
         setPassphraseRequired(true);
+        openAuthorization();
         AccessibilityInfo.announceForAccessibility(t('trustlines.authorization.passphraseRequired'));
         return;
       }
@@ -285,6 +288,11 @@ export function ManageAssetsScreen({
       setFlow({ kind: 'result', result });
     } catch (caught) {
       if (!flow.isCurrent()) return;
+      if (!passphraseRequired) {
+        clearAuthorization();
+        setFlow({ kind: 'manage' });
+        if (isWalletBiometricCancellation(caught)) return;
+      }
       const message = readableError(caught, t);
       setError(message);
       AccessibilityInfo.announceForAccessibility(message);
@@ -294,7 +302,7 @@ export function ManageAssetsScreen({
         setSubmitting(false);
       }
     }
-  }, [account, clearAuthorization, dependencies, flow, ownsAuthorization, passphraseRequired, t]);
+  }, [account, clearAuthorization, dependencies, flow, openAuthorization, ownsAuthorization, passphraseRequired, t]);
 
   const leaveReview = () => {
     prepareVersion.current += 1;

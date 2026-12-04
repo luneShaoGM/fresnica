@@ -1,3 +1,4 @@
+import { isWalletBiometricCancellation } from '@capabilities/transaction/walletReviewAuthentication';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
@@ -263,6 +264,7 @@ export function ClaimableScreen({
       const review = await prepareClaimableReview(transaction, account, row);
       if (!activeRef.current || !isCurrentAccount() || operationGeneration.current !== requestVersion) return;
       clearAuthorization();
+      transaction.walletAuthentication?.prepare(review, account.id);
       setFlow({ kind: 'review', review });
     } catch {
       if (activeRef.current && operationGeneration.current === requestVersion) {
@@ -284,11 +286,12 @@ export function ClaimableScreen({
       return;
     }
     setOperationError('');
-    openAuthorization();
+    if (transaction.walletAuthentication?.offered(review)) void submit(review, reviewedEpoch, undefined, true);
+    else openAuthorization();
   };
-  const submit = async (review: ClaimableReview, reviewedEpoch: number, authorization: symbol | undefined) => {
+  const submit = async (review: ClaimableReview, reviewedEpoch: number, authorization: symbol | undefined, biometric = false) => {
     if (!activeRef.current || !isCurrentAccount() || !canSign || running.current ||
-        operationGeneration.current !== reviewedEpoch || !ownsAuthorization(authorization)) return;
+        operationGeneration.current !== reviewedEpoch || (!biometric && !ownsAuthorization(authorization))) return;
     const requestVersion = reviewedEpoch;
     const isCurrent = () => activeRef.current && isCurrentAccount() && operationGeneration.current === requestVersion;
     if (!isCurrent()) return;
@@ -297,8 +300,8 @@ export function ClaimableScreen({
       setOperationError(t('passphrase.review.expired'));
       return;
     }
-    const passphrase = passphraseInput.current?.consume();
-    if (!passphrase) return;
+    const passphrase = biometric ? undefined : passphraseInput.current?.consume();
+    if (!biometric && !passphrase) return;
     setHasPassphrase(false);
     running.current = true;
     setSubmitting(true);
@@ -314,7 +317,8 @@ export function ClaimableScreen({
       );
       if (!isCurrent()) return;
       if (result.status === 'passphrase-required') {
-        setOperationError(t('claimable.submitError'));
+        if (biometric) openAuthorization();
+        else setOperationError(t('claimable.submitError'));
       } else {
         operationGeneration.current += 1;
         running.current = false;
@@ -323,8 +327,15 @@ export function ClaimableScreen({
         setFlow({ kind: 'result', result });
         if (result.status === 'submitted') refresh(true);
       }
-    } catch {
-      if (isCurrent()) setOperationError(t('claimable.submitError'));
+    } catch (caught) {
+      if (isCurrent()) {
+        if (biometric) {
+          clearAuthorization();
+          setFlow({ kind: 'list' });
+          if (isWalletBiometricCancellation(caught)) return;
+        }
+        setOperationError(t('claimable.submitError'));
+      }
     } finally {
       if (operationGeneration.current === requestVersion) running.current = false;
       if (isCurrent()) setSubmitting(false);

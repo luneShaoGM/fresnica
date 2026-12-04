@@ -667,3 +667,33 @@ it.each([false, true])('reviews the cancellation source and issuer without ambig
   expect(compactReviewValue(source)).toBe('GABC...CDEF');
   expect(submit).not.toHaveBeenCalled();
 });
+
+it.each(['success', 'fallback', 'cancel'] as const)(
+  'after a native order cancellation review, one confirmation starts exactly one strict attempt: %s',
+  async outcome => {
+    product = { ...product, biometricOffered: () => true };
+    const shown = { ...review, kind: 'offer', operation: {
+      type: 'sell', selling: native, buying: usd, amount: '0', price: { n: 1, d: 3 }, offerId: existingOffer.id,
+    }, facts: [{ key: 'action', value: 'cancel' }] } as MarketReview;
+    prepare.mockResolvedValueOnce(shown);
+    if (outcome === 'cancel') submit.mockRejectedValueOnce(Object.assign(new Error('cancelled'), { code: 'user-cancel' }));
+    if (outcome === 'fallback') submit.mockResolvedValueOnce({ status: 'passphrase-required' });
+    const order = await openExistingOrder();
+    press(button(order, 'market.cancelOffer'));
+    await settle();
+    const screen = render();
+    expect(prompt(screen).visible).toBe(false);
+    expect(submit).not.toHaveBeenCalled();
+    const approve = button(screen, 'passphrase.review.continue');
+    press(approve); press(approve);
+    await settle();
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit).toHaveBeenCalledWith(shown, undefined, expect.any(Function), 'market.cancelOffer');
+    if (outcome === 'fallback') {
+      expect(prompt(render()).visible).toBe(true);
+      expect(submit).toHaveBeenCalledTimes(1);
+    } else {
+      expect(render().some(n => n.type === PassphrasePrompt && n.props.visible)).toBe(false);
+    }
+  },
+);

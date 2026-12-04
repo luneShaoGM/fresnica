@@ -1,3 +1,4 @@
+import type { WalletReviewBinding } from './walletReviewAuthentication';
 import type { FresnicaSdkPort } from '../ports/FresnicaSdkPort';
 import type { TransactionGatewayPort } from './TransactionGateway';
 import { resolveLocalSigner } from '../ledger-authorization/resolveLocalSigner';
@@ -45,13 +46,18 @@ export async function submitReviewedTransaction(input: {
   thresholdLevel: StellarThresholdLevel;
   appPassphrase?: string;
   systemAuthReason?: string;
+  walletReview?: WalletReviewBinding;
   networkPassphrase: string;
   // Optional for existing consumers. S11 Claimable always supplies a live
   // route/account lifetime guard before reaching any signing or broadcast.
   isCurrent?: () => boolean;
 }): Promise<SubmitReviewedTransactionResult> {
+  const binding = input.walletReview?.auth?.bind(input.walletReview.displayed, input.review, input.accountId,
+    input.signer, input.networkPassphrase, !input.appPassphrase);
+  if (binding && !input.isCurrent) throw new Error('reviewed-transaction-session-retired');
+  const current = () => (!input.isCurrent || input.isCurrent()) && (!binding || binding.current());
   const assertCurrent = () => {
-    if (input.isCurrent && !input.isCurrent()) throw new Error('reviewed-transaction-session-retired');
+    if (!current()) throw new Error('reviewed-transaction-session-retired');
   };
   assertCurrent();
   assertReviewedTransactionFresh(input.review, Math.floor(Date.now() / 1000));
@@ -83,22 +89,36 @@ export async function submitReviewedTransaction(input: {
     };
   }
 
+  assertReviewedTransactionFresh(input.review, Math.floor(Date.now() / 1000));
+  const liveReview = () => current() && (input.review.expiresAtUnixSeconds === undefined || Date.now() < input.review.expiresAtUnixSeconds * 1000);
   const signing = await signReviewedTransaction({
     sdk: input.sdk,
     review: input.review,
     signer: input.signer,
     ...(input.appPassphrase === undefined ? {} : { appPassphrase: input.appPassphrase }),
-    ...(input.systemAuthReason === undefined ? {} : { systemAuthReason: input.systemAuthReason }),
+    systemAuthReason: binding?.reason ?? input.systemAuthReason,
     networkPassphrase: input.networkPassphrase,
-    ...(input.isCurrent === undefined ? {} : { isCurrent: input.isCurrent }),
+    ...(input.isCurrent === undefined ? {} : { isCurrent: liveReview }),
+    ...(binding && input.isCurrent ? { strictBiometricAttempt: binding.prefers } : {}),
+  }).catch((error: unknown) => {
+    // A rejected wallet password can be re-entered for the same current review.
+    // Neither cancelling a biometric nor an opaque native failure grants fallback.
+    if (input.appPassphrase && error && typeof error === 'object' && 'code' in error &&
+        error.code === 'invalid-passcode') binding?.allowPassword();
+    throw error;
   });
   // Native authorization/signing may have waited while the route or account
   // changed. Discard signed bytes before computing a hash or persisting intent.
   assertCurrent();
+  assertReviewedTransactionFresh(input.review, Math.floor(Date.now() / 1000));
   if (signing.status !== 'signed') {
+    if (signing.status === 'passphrase-required') binding?.allowPassword();
     return signing;
   }
 
+  if (signing.authorization === 'system-auth' && !binding?.prefers()) {
+    throw new Error('reviewed-transaction-session-retired');
+  }
   const transactionHash = input.gateway.transactionHash(signing.signedTransactionXdrBase64);
   const startedAt = input.recovery.now();
   // Last cancellable boundary: after this point the pending intent must

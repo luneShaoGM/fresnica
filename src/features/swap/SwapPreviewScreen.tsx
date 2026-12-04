@@ -1,3 +1,4 @@
+import { isWalletBiometricCancellation } from '@capabilities/transaction/walletReviewAuthentication';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { assetKey } from '../../capabilities/stellar/classicAmounts';
 import { PassphrasePrompt } from '../../ui/components/PassphrasePrompt/PassphrasePrompt';
@@ -387,6 +388,8 @@ export function SwapPreviewScreen({
       const review = await prepareSwapPreviewReview(dependencies, account, view.selected, Number(slippageText), valid);
       if (valid()) {
         draftRevision.current += 1;
+        execution.walletAuthentication?.prepare(review, account.id, t('swap.preview.title'));
+        setPassphraseRequired(!execution.walletAuthentication?.offered(review));
         setView({ kind: 'review', review });
       }
     } catch (caught) {
@@ -397,7 +400,7 @@ export function SwapPreviewScreen({
         if (valid()) setBusy(false);
       }
     }
-  }, [account, busy, maxLoading, captureSession, dependencies, renderedDraftRevision, slippageInput, t, view]);
+  }, [account, busy, maxLoading, captureSession, dependencies, execution, renderedDraftRevision, slippageInput, t, view]);
 
   const confirmSwap = useCallback(async () => {
     if (view.kind !== 'review' || busy || submitting || submitLocked.current || !foregroundRef.current) return;
@@ -429,6 +432,7 @@ export function SwapPreviewScreen({
       if (!valid()) return;
       if (result.status === 'passphrase-required') {
         setPassphraseRequired(true);
+        setAuthorizing(true);
         return;
       }
       setPassphraseRequired(true);
@@ -442,7 +446,14 @@ export function SwapPreviewScreen({
         if (valid()) setReconcileError(t('swap.error.historyUnavailable'));
       }
     } catch (caught) {
-      if (valid()) setError(errorText(caught, t));
+      if (valid()) {
+        if (!passphraseRequired) {
+          clearPassphrase();
+          setView({ kind: 'form' });
+          if (isWalletBiometricCancellation(caught)) return;
+        }
+        setError(errorText(caught, t));
+      }
     } finally {
       // No replacement can acquire this lock before its sole owner settles,
       // even if expiry has already retired the Review generation.

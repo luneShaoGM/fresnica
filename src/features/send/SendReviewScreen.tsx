@@ -1,6 +1,6 @@
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { type PassphraseInputHandle } from '@ui/components/PassphraseInput';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { PassphrasePrompt } from '../../ui/components/PassphrasePrompt/PassphrasePrompt';
 import { ScrollView, Text, View } from 'react-native';
 
@@ -46,6 +46,11 @@ export function SendReviewScreen({
   onBack,
 }: Props) {
   const [authorizing, setAuthorizing] = useState(false);
+  const previousRequiresPassphrase = useRef(passphraseRequired);
+  useEffect(() => {
+    if (active && passphraseRequired && !previousRequiresPassphrase.current) setAuthorizing(true);
+    previousRequiresPassphrase.current = passphraseRequired;
+  }, [active, passphraseRequired]);
   const { t } = useLocalization();
   const styles = useThemedStyles(createSendReviewStyles);
   const memoLabel =

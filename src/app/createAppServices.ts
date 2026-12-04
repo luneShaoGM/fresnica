@@ -1,3 +1,4 @@
+import { createWalletReviewAuthentication } from '@capabilities/transaction/walletReviewAuthentication';
 import { createWholeTransactionProtectionGate } from '@capabilities/application-security/wholeTransactionProtectionGate';
 import { createContractAssets, type ContractAssets } from '@capabilities/assets/contractAssets';
 import { createStellarContractTokenReader } from '@platform/stellar/StellarContractTokenReader';
@@ -452,7 +453,10 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
       runtime: ledgerReadRuntime,
       getAccountRevision: address => JSON.stringify(getAccountReadRevisions(address)),
     });
+    const walletAuthentication = createWalletReviewAuthentication(sdk, repository, network,
+      () => securitySettings.getSnapshot().biometricUnlock === true);
     const markets = createMarkets({
+      walletAuthentication,
       network,
       repository,
       sdk,
@@ -763,6 +767,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
         networkId: network.id,
       },
       send: {
+        walletAuthentication,
         gateway: stellarGateway,
         sdk,
         repository,
@@ -784,6 +789,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
         },
       },
       swapExecution: {
+        walletAuthentication,
         network,
         gateway: stellarGateway,
         inspector: pathPaymentGateway,
@@ -799,6 +805,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
         now: () => new Date(),
       },
       trustline: {
+        walletAuthentication,
         gateway: stellarGateway,
         sdk,
         repository,
@@ -808,6 +815,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
       markets,
       claimables,
       claimableTransaction: {
+        walletAuthentication,
         network,
         reader: claimables,
         gateway: stellarGateway,

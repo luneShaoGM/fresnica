@@ -1,3 +1,4 @@
+import type { WalletReviewAuthentication } from '@capabilities/transaction/walletReviewAuthentication';
 import type { AccountSignerRepository } from '../../capabilities/account/AccountSignerRepository';
 import type { AccountRecord } from '../../capabilities/account/types';
 import type { BalanceGatewayPort } from '../../capabilities/balance/BalanceGateway';
@@ -30,6 +31,7 @@ import type { PendingSubmissionDependencies } from '../../capabilities/transacti
 export type SendProductDependencies = Readonly<{
   gateway: PaymentGatewayPort & BalanceGatewayPort;
   sdk: FresnicaSdkPort;
+  walletAuthentication?: WalletReviewAuthentication;
   repository: AccountSignerRepository;
   recovery: PendingSubmissionDependencies;
   network: NetworkContext;
@@ -95,6 +97,7 @@ export async function submitSendReview(
     isCurrentSession,
     gateway: dependencies.gateway,
     sdk: dependencies.sdk,
+    walletReview: { auth: dependencies.walletAuthentication, displayed: review },
     review: exactReview,
     accountId: account.id,
     recovery: dependencies.recovery,

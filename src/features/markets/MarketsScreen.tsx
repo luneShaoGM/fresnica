@@ -1,3 +1,4 @@
+import { isWalletBiometricCancellation } from '@capabilities/transaction/walletReviewAuthentication';
 import { AssetPicker } from '@features/assets/AssetPicker';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Modal, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
@@ -284,11 +285,12 @@ export function MarketsScreen({
       return;
     }
     setError('');
-    openAuthorization();
+    if (product.biometricOffered?.(review)) void submit(review, presentedEpoch, undefined, true);
+    else openAuthorization();
   }
-  async function submit(review: MarketReview, presentedEpoch: number, authorization: symbol | undefined) {
+  async function submit(review: MarketReview, presentedEpoch: number, authorization: symbol | undefined, biometric = false) {
     if (!activeRef.current || !isCurrentAccount() || !canSign || running.current ||
-        presentedEpoch !== epoch.current || !ownsAuthorization(authorization)) return;
+        presentedEpoch !== epoch.current || (!biometric && !ownsAuthorization(authorization))) return;
     const current = reviewSession.current;
     if (!current || !current()) {
       reset();
@@ -299,17 +301,25 @@ export function MarketsScreen({
       expireReview();
       return;
     }
-    const passphrase = password.current?.consume();
-    if (!passphrase) return;
+    const passphrase = biometric ? undefined : password.current?.consume();
+    if (!biometric && !passphrase) return;
     setPresent(false);
     running.current = true;
     setBusy(true);
     setError('');
 
     try {
-      const result = await product.submit(review, passphrase, current);
+      const action = review.facts.find(fact => fact.key === 'action')?.value;
+      const reason = review.operation.type === 'exit' ? 'market.exit'
+        : action === 'cancel' ? 'market.cancelOffer' : action === 'update' ? 'market.update' : 'market.create';
+      const result = biometric
+        ? await product.submit(review, undefined, current, t(reason))
+        : await product.submit(review, passphrase, current);
       if (current()) {
-        if (result.status === 'passphrase-required') setError('market.error.general');
+        if (result.status === 'passphrase-required') {
+          if (biometric) openAuthorization();
+          else setError('market.error.general');
+        }
         else {
           epoch.current += 1;
           reviewSession.current = undefined;
@@ -331,7 +341,13 @@ export function MarketsScreen({
         }
       }
     } catch (failure) {
-      if (current()) onError(failure);
+      if (current()) {
+        if (biometric) {
+          reset();
+          if (isWalletBiometricCancellation(failure)) return;
+        }
+        onError(failure);
+      }
     } finally {
       if (presentedEpoch === epoch.current && activeRef.current) {
         running.current = false;
