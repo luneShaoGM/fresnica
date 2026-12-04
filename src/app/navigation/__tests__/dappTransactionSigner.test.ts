@@ -1390,6 +1390,90 @@ describe('expanded dApp transaction review', () => {
     await expect(inspect()).resolves.toMatchObject({ status: 'ready', intent: { operations: [fields] } });
   });
 
+  it('reviews a dated claim and exact reclaim rights in either XDR order; preserves both base reserves', async () => {
+    const cutoff = Math.floor(Date.now() / 1000) + 3600;
+    const before = Claimant.predicateBeforeAbsoluteTime(String(cutoff));
+    const recipient = new Claimant(destination, before);
+    const refund = new Claimant(address, Claimant.predicateNot(before));
+    for (const claimants of [
+      [recipient, refund],
+      [refund, recipient],
+    ]) {
+      const x = setup([Operation.createClaimableBalance({ asset: credit, amount: '1', claimants })]);
+      const review = await x.inspect();
+      expect(review).toMatchObject({
+        status: 'ready',
+        intent: {
+          operations: [
+            {
+              type: 'create-claimable-balance',
+              reserveXlm: '1.0000000',
+              refundWindow: {
+                recipient: destination,
+                refundAccount: address,
+                cutoffUtc: new Date(cutoff * 1000).toISOString(),
+              },
+            },
+          ],
+        },
+      });
+      if (review.status !== 'ready') throw new Error('expected reviewed claim');
+      expect(await x.approve(review.intent.hash, undefined, '1.0000000')).toMatchObject({ status: 'signed' });
+      expect(x.signWithPassphrase).toHaveBeenCalledWith(
+        expect.objectContaining({ transactionXdrBase64: x.tx.toXDR() }),
+      );
+    }
+  });
+
+  it('requires maxTime strictly before the refund cutoff and rechecks it after the final reserve read', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2030-01-01T09:00:00Z'));
+    try {
+      const now = Date.now();
+      const creation = (cutoff: number) => {
+        const before = Claimant.predicateBeforeAbsoluteTime(String(cutoff));
+        return Operation.createClaimableBalance({
+          asset: credit, amount: '1',
+          claimants: [new Claimant(destination, before), new Claimant(address, Claimant.predicateNot(before))],
+        });
+      };
+      const end = Math.floor(now / 1000) + 180;
+      const equal = setup([creation(end)]);
+      expect(Number(equal.tx.timeBounds?.maxTime)).toBe(end);
+      await expect(equal.inspect()).resolves.toEqual({ status: 'invalid' });
+      let expireInReserveRead = false;
+      const oneSecondLater = setup([creation(end + 1)], {
+        loadLedgerParameters: async () => {
+          if (expireInReserveRead) jest.setSystemTime(end * 1000);
+          return { baseFeeStroops: 100, baseReserveStroops: 5_000_000 };
+        },
+      });
+      const review = await oneSecondLater.inspect();
+      if (review.status !== 'ready') throw new Error('expected reviewed claim before cutoff');
+      expireInReserveRead = true;
+      await expect(oneSecondLater.approve(review.intent.hash, undefined, '1.0000000')).resolves.toEqual({ status: 'invalid' });
+      expect(oneSecondLater.signWithPassphrase).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('refuses ambiguous, unmatched or already elapsed claimant windows', async () => {
+    const cutoff = Math.floor(Date.now() / 1000) + 3600;
+    const before = (seconds: number) => Claimant.predicateBeforeAbsoluteTime(String(seconds));
+    const atOrAfter = (seconds: number) => Claimant.predicateNot(before(seconds));
+    for (const claimants of [
+      [new Claimant(destination, before(cutoff))],
+      [new Claimant(address, before(cutoff)), new Claimant(destination, atOrAfter(cutoff))],
+      [new Claimant(destination, before(cutoff)), new Claimant(address, atOrAfter(cutoff + 1))],
+      [new Claimant(destination, before(cutoff)), new Claimant(address, atOrAfter(cutoff - 1))],
+      [new Claimant(destination, before(cutoff - 3590)), new Claimant(address, atOrAfter(cutoff - 3590))],
+    ]) {
+      const x = setup([Operation.createClaimableBalance({ asset: credit, amount: '1', claimants })]);
+      await expect(x.inspect()).resolves.toEqual({ status: 'invalid' });
+      expect(x.signWithPassphrase).not.toHaveBeenCalled();
+    }
+  });
+
   it('reviews 10 base reserves separately from a one-stroop debit and rechecks the approved reserve', async () => {
     const claimants = Array.from(
       { length: 10 },
