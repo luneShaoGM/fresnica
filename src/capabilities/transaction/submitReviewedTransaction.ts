@@ -99,7 +99,9 @@ export async function submitReviewedTransaction(input: {
     systemAuthReason: binding?.reason ?? input.systemAuthReason,
     networkPassphrase: input.networkPassphrase,
     ...(input.isCurrent === undefined ? {} : { isCurrent: liveReview }),
-    ...(binding && input.isCurrent ? { strictBiometricAttempt: binding.prefers } : {}),
+    ...(binding && input.isCurrent
+      ? { strictBiometricAttempt: binding.prefers, setBiometricSigningPending: binding.setBiometricSigningPending }
+      : {}),
   }).catch((error: unknown) => {
     // A rejected wallet password can be re-entered for the same current review.
     // Neither cancelling a biometric nor an opaque native failure grants fallback.

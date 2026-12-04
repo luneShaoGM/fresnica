@@ -90,14 +90,7 @@ export function ClaimableScreen({
   onSnapshotUpdated,
 }: Props) {
   const focused = useIsFocused();
-  const active =
-    foreground &&
-    focused &&
-    isCurrentAccount() &&
-    AppState.currentState !== 'background' &&
-    AppState.currentState !== 'inactive';
-  const activeRef = useRef(active);
-  activeRef.current = active;
+  const activeRef = useRef(false);
   const { t } = useLocalization();
   const theme = useAppTheme();
   const styles = useThemedStyles(createClaimableStyles);
@@ -122,6 +115,13 @@ export function ClaimableScreen({
   const operationGeneration = useRef(0);
   const lastLoad = useRef(0);
   const lastRefreshSignal = useRef(refreshSignal);
+  const [appActive, setAppActive] = useState(
+    AppState.currentState !== 'background' && AppState.currentState !== 'inactive',
+  );
+  const displayedReview = useRef<ClaimableReview | undefined>(undefined);
+  displayedReview.current = flow.kind === 'review' ? flow.review : undefined;
+  const active = foreground && focused && isCurrentAccount() && appActive;
+  activeRef.current = active;
 
   // A navigation blur must invalidate in-flight authorization even if React
   // has not rerendered this screen yet; returning to the route is a new epoch.
@@ -140,6 +140,9 @@ export function ClaimableScreen({
   // foreground prop update; a short inactive/active round trip cannot revive it.
   useEffect(() => {
     const subscription = AppState.addEventListener('change', state => {
+      const review = displayedReview.current;
+      if (state === 'inactive' && review && transaction.walletAuthentication?.isBiometricSigning(review)) return;
+      setAppActive(state === 'active');
       if (state === 'active') return;
       activeRef.current = false;
       generation.current += 1;
@@ -151,7 +154,7 @@ export function ClaimableScreen({
       setFlow(current => (current.kind === 'review' || current.kind === 'preparing' ? { kind: 'list' } : current));
     });
     return () => subscription.remove();
-  }, [clearAuthorization]);
+  }, [clearAuthorization, transaction.walletAuthentication]);
 
   const refresh = useCallback(
     (force: boolean) => {

@@ -243,6 +243,32 @@ describe('native wallet: reviewed, preference-bound biometrics', () => {
       expect(f.sdk.signWithPassphrase).not.toHaveBeenCalled();
     });
 
+  it.each(['active', 'retired'] as const)('tracks only the exact pending strict signing call: %s', async outcome => {
+    const f = approved();
+    const entered = deferred<void>();
+    const signed = deferred<string>();
+    let current = true;
+    f.strict.mockImplementationOnce(async () => {
+      entered.resolve(undefined);
+      return signed.promise;
+    });
+    const running = f.run(undefined, () => current);
+    // Ledger preflight is outside the native biometric signing interval.
+    expect(f.wallet.hasBiometricSigning()).toBe(false);
+    await entered.promise;
+    expect(f.wallet.hasBiometricSigning()).toBe(true);
+    expect(f.wallet.isBiometricSigning(f.displayed)).toBe(true);
+    expect(f.wallet.isBiometricSigning({ ...f.displayed })).toBe(false);
+    current = outcome === 'active';
+    signed.resolve('strict-signed');
+    if (current) await expect(running).resolves.toMatchObject({ status: 'submitted' });
+    else {
+      await expect(running).rejects.toThrow('retired');
+      expectNoBroadcast(f);
+    }
+    expect(f.wallet.hasBiometricSigning()).toBe(false);
+  });
+
   it('rejects an XDR substitution before calling a signer', async () => {
     const f = approved();
     await expect(f.run(undefined, () => true, { ...review, transactionXdrBase64: 'different' })).rejects.toThrow('retired');

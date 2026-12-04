@@ -96,6 +96,8 @@ export function ManageAssetsScreen({
   const openedForReviewRef = useRef(requestedAdd !== undefined);
   const [loadState, setLoadState] = useState<LoadState>({ kind: 'loading' });
   const [flow, setFlow] = useState<FlowState>(requestedAdd ? { kind: 'preparing' } : { kind: 'manage' });
+  const displayedReview = useRef<TrustlineReview | undefined>(undefined);
+  displayedReview.current = flow.kind === 'review' ? flow.review : undefined;
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [limitEditor, setLimitEditor] = useState<LimitEditorState>();
   const [building, setBuilding] = useState(false);
@@ -153,11 +155,13 @@ export function ManageAssetsScreen({
   ]);
   useEffect(() => {
     const subscription = AppState.addEventListener('change', next => {
+      const review = displayedReview.current;
+      if (next === 'inactive' && review && dependencies.walletAuthentication?.isBiometricSigning(review)) return;
       if (next !== 'active') retire();
       setAppActive(next === 'active');
     });
     return () => subscription.remove();
-  }, [retire]);
+  }, [dependencies.walletAuthentication, retire]);
 
   const loadTrustlines = useCallback(() => {
     const version = loadVersion.current + 1;

@@ -244,6 +244,7 @@ export function createMarkets(dependencies: MarketDependencies) {
   }
   return Object.freeze({
     biometricOffered: (review: MarketReview) => dependencies.walletAuthentication?.offered(review) === true,
+    isBiometricSigning: (review: MarketReview) => dependencies.walletAuthentication?.isBiometricSigning(review) === true,
     networkId: network.id,
     network: Object.freeze({ ...network }),
     async list(id: string, kind: 'orders' | 'pools') {

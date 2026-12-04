@@ -125,6 +125,8 @@ export function MarketsScreen({
   const coldLoading = scopedList?.pending === 'initial' || (!scopedList && active);
   const manualLoading = scopedList?.pending === 'manual';
   const [flow, setFlow] = useState<Flow>({ kind: 'list' });
+  const displayedReview = useRef<MarketReview | undefined>(undefined);
+  displayedReview.current = flow.kind === 'review' ? flow.review : undefined;
   const [error, setError] = useState('');
   const [quantity, setQuantity] = useState(''),
     [price, setPrice] = useState('');
@@ -155,11 +157,13 @@ export function MarketsScreen({
   useEffect(() => () => retire(), [retire]);
   useEffect(() => {
     const subscription = AppState.addEventListener('change', next => {
+      const review = displayedReview.current;
+      if (next === 'inactive' && review && product.isBiometricSigning?.(review)) return;
       if (next !== 'active') retire();
       setAppActive(next === 'active');
     });
     return () => subscription.remove();
-  }, [retire]);
+  }, [product, retire]);
   const reset = () => {
     epoch.current += 1;
     running.current = false;

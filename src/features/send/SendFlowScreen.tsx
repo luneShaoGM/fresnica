@@ -385,6 +385,8 @@ export function SendFlowScreen({
       passphraseInput.current?.clear();
     };
     const listener = AppState.addEventListener('change', state => {
+      const review = reviewAuthority.current?.review;
+      if (state === 'inactive' && review && dependencies.walletAuthentication?.isBiometricSigning(review)) return;
       if (state !== 'active') {
         retire();
         retireBalanceRefresh();
@@ -394,7 +396,7 @@ export function SendFlowScreen({
       retire();
       listener.remove();
     };
-  }, [retireBalanceRefresh]);
+  }, [dependencies.walletAuthentication, retireBalanceRefresh]);
   const submitReview = useCallback(async () => {
     if (flow.kind !== 'review' || !activeRef.current || submitting || submitLocked.current) {
       return;

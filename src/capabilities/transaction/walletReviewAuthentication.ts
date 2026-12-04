@@ -36,6 +36,7 @@ export function createWalletReviewAuthentication(
       reason?: string;
     }
   >();
+  const biometricSigning = new Set<ReviewedTransaction>();
   const enabled = () => typeof sdk.signReviewedWithStrictBiometrics === 'function' && prefersBiometrics();
   const prepare = (review: ReviewedTransaction, accountId: string, localizedReason?: string) => {
     if (tickets.has(review) || !enabled() || review.networkId !== network.id) return;
@@ -57,6 +58,8 @@ export function createWalletReviewAuthentication(
   return {
     prepare,
     offered: (review: ReviewedTransaction) => tickets.has(review),
+    isBiometricSigning: (review: ReviewedTransaction) => biometricSigning.has(review),
+    hasBiometricSigning: () => biometricSigning.size > 0,
     bind(
       displayed: ReviewedTransaction,
       exact: ReviewedTransaction,
@@ -97,6 +100,10 @@ export function createWalletReviewAuthentication(
         current,
         reason: ticket.reason,
         prefers: () => enabled() && current(),
+        setBiometricSigningPending: (pending: boolean) => {
+          if (pending) biometricSigning.add(displayed);
+          else biometricSigning.delete(displayed);
+        },
         allowPassword: () => {
           if (current()) ticket.fallback = true;
         },

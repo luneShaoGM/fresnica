@@ -697,3 +697,34 @@ it.each(['success', 'fallback', 'cancel'] as const)(
     }
   },
 );
+
+it.each(['inactive', 'background'] as const)(
+  'preserves a confirmed biometric order only through transient inactivity: %s',
+  async transition => {
+    let signing = false;
+    product = { ...product, biometricOffered: () => true, isBiometricSigning: () => signing };
+    const order = await openExistingOrder();
+    press(button(order, 'market.cancelOffer'));
+    await settle();
+    let complete!: (result: unknown) => void;
+    submit.mockImplementationOnce(() => {
+      signing = true;
+      return new Promise(resolve => { complete = resolve; });
+    });
+    press(button(render(), 'passphrase.review.continue'));
+    expect(submit).toHaveBeenCalledTimes(1);
+    const current = submit.mock.calls[0][2] as () => boolean;
+    background?.('inactive');
+    expect(current()).toBe(true);
+    if (transition === 'background') background?.('background');
+    background?.('active');
+    expect(current()).toBe(transition !== 'background');
+    signing = false;
+    complete({ status: 'submitted', hash: 'original-hash' });
+    await settle();
+    const result = render().find(node => node.type === TransactionResult);
+    expect(result?.props.details).toEqual(
+      transition === 'background' ? undefined : [{ label: 'market.hash', value: 'original-hash' }],
+    );
+  },
+);
