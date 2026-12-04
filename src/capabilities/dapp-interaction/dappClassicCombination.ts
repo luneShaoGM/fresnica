@@ -1,7 +1,7 @@
 import { amount, assetKey, lineFor, nativeAvailable, receivingCapacity, stroops } from '../stellar/classicAmounts';
 import { isNextClassicSequence } from '../stellar/classicSequence';
 import type { StellarAccountState, StellarLedgerParameters, StellarPaymentAsset } from '../stellar/types';
-import type { Offer } from '../markets/types';
+import type { LoadDappCancellationSnapshot } from './dappCancellationSnapshot';
 import { preflightClassicOrderCancellations } from './preflightClassicOrderCancellations';
 import type { LoadDappMemoAccount } from './checkDappPaymentMemo';
 import type {
@@ -91,26 +91,25 @@ export async function preflightDappClassicCombination(
   loadAccount: LoadDappMemoAccount,
   loadLedger: (() => Promise<StellarLedgerParameters>) | undefined,
   verifyFreshMemo: boolean,
-  loadOffer?: (id: string) => Promise<Offer>,
+  loadCancellationSnapshot?: LoadDappCancellationSnapshot,
+  signal?: AbortSignal,
 ): Promise<DappClassicCombinationReview> {
+  const fee = BigInt(intent.fee);
+  if (combo.kind === 'order-cancel-batch') {
+    if (!loadCancellationSnapshot) throw new Error('cancellation-snapshot-unavailable');
+    const snapshot = await loadCancellationSnapshot(
+      intent.source,
+      combo.orders.map(order => order.offerId),
+      signal,
+    );
+    if (signal?.aborted) throw new Error('request-expired');
+    return preflightClassicOrderCancellations(combo.orders, intent.source, intent.sequence, fee, snapshot);
+  }
   const ledger = await loadLedger?.();
   if (!ledger || !Number.isSafeInteger(ledger.baseReserveStroops) || ledger.baseReserveStroops < 1) {
     throw new Error('invalid_request');
   }
-  const fee = BigInt(intent.fee);
   if (fee < BigInt(ledger.baseFeeStroops) * BigInt(intent.operations.length)) throw new Error('invalid_request');
-  if (combo.kind === 'order-cancel-batch') {
-    if (!loadOffer) throw new Error('order-reader-unavailable');
-    return preflightClassicOrderCancellations(
-      combo.orders,
-      intent.source,
-      intent.sequence,
-      fee,
-      ledger,
-      loadAccount,
-      loadOffer,
-    );
-  }
   const reserve = BigInt(ledger.baseReserveStroops);
   if (combo.kind === 'account-funding') {
     const credits = new Map<string, { total: bigint; creates: boolean }>();
@@ -188,4 +187,21 @@ export async function preflightDappClassicCombination(
     lockedReserveXlm: amount(reserve),
     issuerCanClawBack: issuer.flags.authClawbackEnabled === true,
   });
+}
+
+export function matchesDappClassicReview(
+  latest: DappClassicCombinationReview,
+  reviewed: DappClassicCombinationReview | undefined,
+): boolean {
+  if (!reviewed || latest.kind !== reviewed.kind) return false;
+  if (latest.kind === 'order-cancel-batch' && reviewed.kind === 'order-cancel-batch') {
+    return (
+      Number.isInteger(reviewed.latestLedger) &&
+      reviewed.latestLedger > 0 &&
+      latest.latestLedger >= reviewed.latestLedger &&
+      latest.maxDebitedXlm === reviewed.maxDebitedXlm &&
+      JSON.stringify(latest.canceledOffers) === JSON.stringify(reviewed.canceledOffers)
+    );
+  }
+  return JSON.stringify(latest) === JSON.stringify(reviewed);
 }

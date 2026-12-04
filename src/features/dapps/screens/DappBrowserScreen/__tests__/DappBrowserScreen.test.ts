@@ -2683,7 +2683,7 @@ describe('Classic dApp transaction review', () => {
     const props: React.ComponentProps<typeof DappSignSheet> = {
       intent: {
         hash: 'mock', source: 'GSOURCE', sequence: '7', fee: '200', memo: null,
-        classicCombination: { kind: 'order-cancel-batch', canceledOffers: old, maxDebitedXlm: '0.0000200' },
+        classicCombination: { kind: 'order-cancel-batch', latestLedger: 210, canceledOffers: old, maxDebitedXlm: '0.0000200' },
         operations: old.map(offer => ({
           type: 'cancel-offer', offerId: offer.id, side: 'sell', price: offer.price,
           selling: { code: 'XLM' }, buying: { code: 'USD', issuer: 'GUSD' }, amount: '0',
@@ -2704,7 +2704,7 @@ describe('Classic dApp transaction review', () => {
     si = 0; ri = 0;
     if (!props.intent) throw new Error('missing test review');
     const incomplete = DappSignSheet({
-      ...props, intent: { ...props.intent, classicCombination: { kind: 'order-cancel-batch', canceledOffers: [old[0]], maxDebitedXlm: '0.0000200' } },
+      ...props, intent: { ...props.intent, classicCombination: { kind: 'order-cancel-batch', latestLedger: 210, canceledOffers: [old[0]], maxDebitedXlm: '0.0000200' } },
     });
     expect(find(incomplete, node => node.props.label === 'passphrase.review.continue')?.props.disabled).toBe(true);
   });

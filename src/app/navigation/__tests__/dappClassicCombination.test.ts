@@ -92,10 +92,20 @@ function rig(
   const ledger = { baseFeeStroops: 100, baseReserveStroops: 5_000_000 };
   const loadLedgerParameters = jest.fn(async () => ({ ...ledger }));
   const offers = new Map<string, Offer>();
-  const loadOwnedOffer = jest.fn(async (_accountId: string, id: string) => {
-    const offer = offers.get(id);
-    if (!offer) throw new Error('missing offer');
-    return offer;
+  const readPoint = { latestLedger: 210 };
+  const loadCancellationSnapshot = jest.fn(async (owner: string, ids: readonly string[], _signal?: AbortSignal) => {
+    const account = accounts.get(owner);
+    if (!account) throw new Error('missing owner');
+    return {
+      ...readPoint,
+      owner: account,
+      parameters: { ...ledger },
+      offers: ids.map(id => {
+        const offer = offers.get(id);
+        if (!offer) throw new Error('missing offer');
+        return offer;
+      }),
+    };
   });
   const sign = createDappTransactionSigner({
     sdk: { signWithPassphrase } as unknown as FresnicaSdkPort,
@@ -105,7 +115,7 @@ function rig(
     } as unknown as AccountSignerRepository,
     loadMemoAccount,
     loadLedgerParameters,
-    loadOwnedOffer,
+    loadCancellationSnapshot,
   });
   const lifetime = { deadlineMonotonicMs: performance.now() + 120_000, signal: new AbortController().signal };
   const context = { accountId: account.id, accountAddress: user, networkId, networkPassphrase, transactionXdrBase64 };
@@ -136,7 +146,8 @@ function rig(
     loadMemoAccount,
     loadLedgerParameters,
     offers,
-    loadOwnedOffer,
+    loadCancellationSnapshot,
+    readPoint,
     signWithPassphrase,
     inspect,
     ready,
@@ -474,48 +485,25 @@ describe('Classic dApp reviewed combinations', () => {
       expect(reviewed.operations.map(op => op.type)).toEqual(['cancel-offer', 'cancel-offer']);
       expect(reviewed.classicCombination).toEqual({
         kind: 'order-cancel-batch',
+        latestLedger: 210,
         maxDebitedXlm: '0.0000200',
         canceledOffers: setup.orders,
       });
-      expect(setup.loadOwnedOffer.mock.calls.map(call => call[1])).toEqual(['73', '12']);
+      expect(setup.loadCancellationSnapshot).toHaveBeenCalledWith(user, ['73', '12'], undefined);
       await expect(setup.approve(reviewed)).resolves.toMatchObject({ status: 'signed' });
       expect(setup.signWithPassphrase).toHaveBeenCalledTimes(1);
       expect(setup.signWithPassphrase.mock.calls[0][0].transactionXdrBase64).toBe(setup.context.transactionXdrBase64);
     });
 
-    it('reads both orders after the final owner lookup, rejecting a fill hidden by other liabilities', async () => {
+    it('accepts unchanged facts from a newer coherent ledger and rejects an older replay', async () => {
       const setup = fixture();
       const reviewed = await setup.ready();
-      let started: () => void = () => undefined;
-      let finish: (value: Awaited<ReturnType<LoadDappMemoAccount>>) => void = () => undefined;
-      const wasStarted = new Promise<void>(resolve => {
-        started = resolve;
-      });
-      const response = new Promise<Awaited<ReturnType<LoadDappMemoAccount>>>(resolve => {
-        finish = resolve;
-      });
-      setup.loadMemoAccount.mockImplementationOnce(async account => {
-        expect(account).toBe(user);
-        started();
-        return response;
-      });
-
-      const approving = setup.approve(reviewed);
-      await wasStarted;
-      // The remaining unrelated liabilities can cover either the old or the now partly filled offer.
-      setup.offers.set('12', { ...setup.orders[1], amount: '1.5' });
-      finish({
-        status: 'active',
-        account: ledgerAccount(user, {
-          balances: [
-            { ...setup.native, sellingLiabilities: '8' },
-            { ...setup.line, buyingLiabilities: '16' },
-          ],
-        }),
-      });
-      await expect(approving).resolves.toEqual({ status: 'invalid' });
-      expect(setup.loadOwnedOffer.mock.calls.map(call => call[1])).toEqual(['73', '12', '73', '12']);
+      setup.readPoint.latestLedger = 209;
+      await expect(setup.approve(reviewed)).resolves.toEqual({ status: 'invalid' });
       expect(setup.signWithPassphrase).not.toHaveBeenCalled();
+      setup.readPoint.latestLedger = 211;
+      await expect(setup.approve(reviewed)).resolves.toMatchObject({ status: 'signed' });
+      expect(setup.signWithPassphrase).toHaveBeenCalledTimes(1);
     });
 
     it('rejects duplicates, mixed trades, and live inconsistencies rather than treating the first order as the batch', async () => {
@@ -529,7 +517,7 @@ describe('Classic dApp reviewed combinations', () => {
       ]) {
         const invalid = fixture(operations);
         await expect(invalid.inspect()).resolves.toEqual({ status: 'invalid' });
-        expect(invalid.loadOwnedOffer).not.toHaveBeenCalled();
+        expect(invalid.loadCancellationSnapshot).not.toHaveBeenCalled();
       }
       const setup = fixture();
       const reviewed = await setup.ready();

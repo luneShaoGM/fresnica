@@ -342,7 +342,7 @@ export function mapBalance(input: HorizonBalanceLike): StellarBalanceLine {
   }
 }
 
-function mapAccountState(account: HorizonAccountLike): StellarAccountState {
+export function mapAccountState(account: HorizonAccountLike): StellarAccountState {
   if (
     !Number.isInteger(account.subentry_count) ||
     !Number.isInteger(account.num_sponsoring) ||

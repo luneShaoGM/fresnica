@@ -312,11 +312,12 @@ function MainTabsWithSelection({
         loadMemoAccount: address => services.send.gateway.loadAccountState(address),
         loadLedgerParameters: () => services.send.gateway.loadLedgerParameters(),
         loadOwnedOffer: services.markets?.readOwnedOffer,
+        loadCancellationSnapshot: services.dappCancellationSnapshot,
         loadClaimable: services.claimables?.current,
         loadLiquidityPool: id => services.trustline.gateway.loadLiquidityPool(id),
         repository: services.onboarding.repository,
       }),
-    [services.send, services.markets, services.onboarding.repository, services.claimables, services.trustline.gateway, services.securitySettings],
+    [services.send, services.markets, services.dappCancellationSnapshot, services.onboarding.repository, services.claimables, services.trustline.gateway, services.securitySettings],
   );
   const dappAuthorizationSigner = useMemo(
     () => createDappAuthorizationSigner(services.send.sdk, services.onboarding.repository, undefined,

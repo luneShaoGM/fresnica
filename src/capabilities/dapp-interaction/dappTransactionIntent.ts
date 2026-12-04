@@ -107,7 +107,7 @@ export type DappClassicCombinationReview = Readonly<
   { maxDebitedXlm: string } & (
     | { kind: 'account-funding'; fundingReservePerAccountXlm: string }
     | { kind: 'new-trustline-swap'; lockedReserveXlm: string; issuerCanClawBack: boolean }
-    | { kind: 'order-cancel-batch'; canceledOffers: readonly Offer[] }
+    | { kind: 'order-cancel-batch'; canceledOffers: readonly Offer[]; latestLedger: number }
   )
 >;
 

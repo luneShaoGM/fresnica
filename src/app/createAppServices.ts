@@ -124,6 +124,8 @@ import {
   openWalletRealm,
 } from '../platform/persistence/realm';
 import { StellarFriendbotGateway } from '../platform/stellar/StellarFriendbotGateway';
+import type { LoadDappCancellationSnapshot } from '../capabilities/dapp-interaction/dappCancellationSnapshot';
+import { readHorizonDappCancellationSnapshot } from '../platform/stellar/readHorizonDappCancellationSnapshot';
 import { StellarSdkGateway } from '../platform/stellar/StellarSdkGateway';
 import { StellarPathPaymentSdkGateway } from '../platform/stellar/StellarPathPaymentSdkGateway';
 import { reactNativeExternalUrlOpener, type ExternalUrlOpener } from '../platform/system/externalUrl';
@@ -159,6 +161,7 @@ export type AppServices = Readonly<{
   history: HistoryProductDependencies;
   trustline: TrustlineProductDependencies;
   markets?: Markets;
+  dappCancellationSnapshot?: LoadDappCancellationSnapshot;
   claimables: ClaimableProduct;
   claimableTransaction: ClaimableTransactionDependencies;
   request: RequestProductDependencies;
@@ -813,6 +816,10 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
         network,
       },
       markets,
+      dappCancellationSnapshot: (owner, ids, signal) => nodeReadSession.run(
+        (readSignal, endpoint) => readHorizonDappCancellationSnapshot(endpoint, owner, ids, readSignal),
+        signal,
+      ),
       claimables,
       claimableTransaction: {
         walletAuthentication,

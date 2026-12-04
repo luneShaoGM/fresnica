@@ -4,8 +4,10 @@ import {
 } from '../../capabilities/dapp-interaction/checkDappPaymentMemo';
 import {
   classifyDappClassicCombination,
+  matchesDappClassicReview,
   preflightDappClassicCombination,
 } from '../../capabilities/dapp-interaction/dappClassicCombination';
+import type { LoadDappCancellationSnapshot } from '../../capabilities/dapp-interaction/dappCancellationSnapshot';
 import { parseClaimPredicate } from '../../capabilities/claimable/predicate';
 import type { ClaimableProduct } from '../../capabilities/claimable/createClaimableProduct';
 import type { AccountSignerRepository } from '../../capabilities/account/AccountSignerRepository';
@@ -38,6 +40,7 @@ export function createDappTransactionSigner(dependencies: {
   loadLiquidityPool?: (id: string) => Promise<StellarLiquidityPoolState>;
   loadLedgerParameters?: () => Promise<StellarLedgerParameters>;
   loadOwnedOffer?: (accountId: string, offerId: string) => Promise<Offer>;
+  loadCancellationSnapshot?: LoadDappCancellationSnapshot;
   repository: AccountSignerRepository;
 }): DappTransactionSigner {
   // The view receives an identity-only handle, never protected-signer ciphertext.
@@ -71,8 +74,7 @@ export function createDappTransactionSigner(dependencies: {
     const intent = readReviewableDappTransaction(input.transactionXdrBase64, input.networkPassphrase, account.address);
     if (!intent) return { status: 'invalid' };
     const classicCombination = classifyDappClassicCombination(intent.source, intent.operations);
-    const readOwnedOffer = dependencies.loadOwnedOffer;
-    const loadComboOffer = readOwnedOffer && ((id: string) => readOwnedOffer(account.id, id));
+    const loadCancellationSnapshot = dependencies.loadCancellationSnapshot;
     const inspectCombination = () =>
       classicCombination &&
       preflightDappClassicCombination(
@@ -81,7 +83,7 @@ export function createDappTransactionSigner(dependencies: {
         dependencies.loadMemoAccount,
         dependencies.loadLedgerParameters,
         false,
-        loadComboOffer,
+        loadCancellationSnapshot,
       );
     const expiresAt = dappTransactionReviewExpiryMs(intent);
     const notExpired = () => expiresAt === undefined || Date.now() < expiresAt;
@@ -340,12 +342,10 @@ export function createDappTransactionSigner(dependencies: {
           loadAccount,
           loadLedger && (() => read(loadLedger)),
           true,
-          loadComboOffer && (id => read(() => loadComboOffer(id))),
+          loadCancellationSnapshot && ((owner, ids, signal) => read(() => loadCancellationSnapshot(owner, ids, signal))),
+          lifetime?.signal,
         );
-        if (
-          !input.reviewedClassicCombination ||
-          JSON.stringify(latest) !== JSON.stringify(input.reviewedClassicCombination)
-        ) {
+        if (!matchesDappClassicReview(latest, input.reviewedClassicCombination)) {
           return { status: 'invalid' };
         }
       }
