@@ -1,3 +1,4 @@
+import { isAccountReadOnly } from '@capabilities/account/isAccountReadOnly';
 import { formatPublicAddress } from '@ui/formatPublicAddress';
 import type { AccountRecord } from '../../capabilities/account/types';
 
@@ -8,7 +9,6 @@ export type HomeViewModel = Readonly<{
   accountLabel: string;
   accountAddress: string;
   maskedAddress: string;
-  accountKindLabel: string;
   networkLabel: string;
   isReadOnly: boolean;
   canSend: boolean;
@@ -30,8 +30,7 @@ export function createHomeViewModel(
   balanceState: HomeBalanceState,
   availability: HomeAvailability,
 ): HomeViewModel {
-  const isClassic = account.identityKind === 'classic';
-  const isReadOnly = !canSign || !isClassic;
+  const isReadOnly = isAccountReadOnly(account.identityKind, canSign);
   const isActive = balanceState.kind === 'ready' && !balanceState.stale && balanceState.snapshot.status === 'active';
   const isInactive =
     balanceState.kind === 'ready' && !balanceState.stale && balanceState.snapshot.status === 'inactive';
@@ -40,7 +39,6 @@ export function createHomeViewModel(
     accountLabel: account.label.trim() || 'Stellar account',
     accountAddress: account.address,
     maskedAddress: formatPublicAddress(account.address),
-    accountKindLabel: isReadOnly ? (isClassic ? 'Read-only classic account' : 'Contract account') : 'Classic account',
     networkLabel: networkLabel(account.networkId),
     isReadOnly,
     canSend: isActive && !isReadOnly,

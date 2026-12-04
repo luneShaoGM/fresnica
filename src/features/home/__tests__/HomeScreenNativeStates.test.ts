@@ -83,7 +83,6 @@ type NodeProps = Readonly<{
   onPress?: () => void;
   accessibilityLabel?: string;
   isReadOnly?: boolean;
-  accountKindLabel?: string;
   hiddenLiquidityPoolShareCount?: number;
   refreshControl?: React.ReactElement<{ onRefresh: () => void }>;
 }>;
@@ -193,23 +192,23 @@ function renderHome(
 
 describe('Home native balance-state presentation', () => {
   it.each([
-    { accountKindLabel: 'Classic account', isReadOnly: false },
-    { accountKindLabel: 'Read-only classic account', isReadOnly: true },
-    { accountKindLabel: 'Contract account', isReadOnly: true },
-  ])('announces $accountKindLabel on the account switch button', status => {
+    { isReadOnly: false, label: 'Account A' },
+    { isReadOnly: true, label: 'Account A, accounts.access.readOnly' },
+  ])('announces the account access state (read-only: $isReadOnly)', status => {
     const onOpenAccountPicker = jest.fn();
     const root = AccountSummary({
       label: 'Account A',
       maskedAddress: 'GACC...NT-A',
       pickerVisible: false,
       onOpenAccountPicker,
-      ...status,
+      isReadOnly: status.isReadOnly,
     });
     const button = findElement(root, node => node.type === Pressable);
     expect(button?.props).toMatchObject({
       accessibilityRole: 'button',
-      accessibilityLabel: `Current account Account A, ${status.accountKindLabel}`,
+      accessibilityLabel: status.label,
     });
+    expect(Boolean(findElement(root, node => node.props.children === 'accounts.access.readOnly'))).toBe(status.isReadOnly);
     button?.props.onPress?.();
     expect(onOpenAccountPicker).toHaveBeenCalledTimes(1);
   });
@@ -245,7 +244,7 @@ describe('Home native balance-state presentation', () => {
     const { root } = renderHome({ kind: 'loading' }, { ...account, identityKind: 'contract' });
     expect(root.props.safeAreaEdges).toEqual(['top', 'right', 'left']);
     const summary = findElement(root, node => node.type === AccountSummary);
-    expect(summary?.props).toMatchObject({ isReadOnly: true, accountKindLabel: 'Contract account' });
+    expect(summary?.props).toMatchObject({ isReadOnly: true });
     expect(findElement(root, node => node.type === PinnedNativeAssetRow)).toBeUndefined();
   });
 

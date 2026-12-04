@@ -128,6 +128,7 @@ export function SettingsStackNavigator({
         {({ navigation }) => (
           <AccountsRoute
             accounts={orderedAccountList}
+            isWatchOnlyAccount={services.onboarding.repository.isWatchOnly}
             copyPublicText={services.copyPublicText}
             onBack={() => navigation.goBack()}
             onOpenAccount={accountId => navigation.navigate('account-details', { accountId })}

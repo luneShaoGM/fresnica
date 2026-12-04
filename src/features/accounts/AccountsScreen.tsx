@@ -2,6 +2,7 @@ import { AccountAvatar } from '../contacts/AccountAvatar';
 import React, { useState } from 'react';
 import { AccessibilityInfo, Pressable, ScrollView, Text, View } from 'react-native';
 
+import { isAccountReadOnly } from '@capabilities/account/isAccountReadOnly';
 import type { AccountMoveDirection } from '@capabilities/account/accountOrder';
 import { Screen } from '@ui/components';
 import { NativeButton } from '@ui/components/NativeButton';
@@ -16,6 +17,7 @@ import { useThemedStyles } from '@ui/theme';
 
 type Props = Readonly<{
   accounts: readonly AccountRecord[];
+  isWatchOnlyAccount: (accountId: string) => boolean;
   active?: boolean;
   onOpenAccount: (accountId: string) => void;
   onAddAccount: () => void;
@@ -26,6 +28,7 @@ type Props = Readonly<{
 
 export function AccountsScreen({
   accounts,
+  isWatchOnlyAccount,
   active = true,
   onOpenAccount,
   onAddAccount,
@@ -39,6 +42,10 @@ export function AccountsScreen({
   const [moveError, setMoveError] = useState(false);
   const [sorting, setSorting] = useState(false);
 
+  const rows = accounts.map(account => ({
+    account,
+    isReadOnly: isAccountReadOnly(account.identityKind, !isWatchOnlyAccount(account.id)),
+  }));
   const collisions = findReviewValueCollisions(accounts.map(account => account.address));
 
   const reorder = async (accountId: string, direction: AccountMoveDirection) => {
@@ -70,7 +77,7 @@ export function AccountsScreen({
             variant="quiet"
           />
         ) : null}
-        {accounts.map((account, index) => (
+        {rows.map(({ account, isReadOnly }, index) => (
           <View key={account.id} style={styles.accountGroup}>
             <View style={[styles.accountCard, account.hidden ? styles.accountCardHidden : undefined]}>
               <Pressable
@@ -84,16 +91,20 @@ export function AccountsScreen({
                     <Text numberOfLines={1} style={styles.accountLabel}>
                       {account.label || t('accounts.defaultLabel')}
                     </Text>
-                    <View style={styles.badges}>
-                      <View style={styles.accessBadge}>
-                        <Text style={styles.accessBadgeText}>{t(`accounts.select.kind.${account.identityKind}`)}</Text>
+                    {isReadOnly || account.hidden ? (
+                      <View style={styles.badges}>
+                        {isReadOnly ? (
+                          <View style={styles.accessBadge}>
+                            <Text style={styles.accessBadgeText}>{t('accounts.access.readOnly')}</Text>
+                          </View>
+                        ) : null}
+                        {account.hidden ? (
+                          <View style={styles.hiddenBadge}>
+                            <Text style={styles.hiddenBadgeText}>{t('accounts.hidden')}</Text>
+                          </View>
+                        ) : null}
                       </View>
-                      {account.hidden ? (
-                        <View style={styles.hiddenBadge}>
-                          <Text style={styles.hiddenBadgeText}>{t('accounts.hidden')}</Text>
-                        </View>
-                      ) : null}
-                    </View>
+                    ) : null}
                   </View>
                   <Text style={styles.chevron}>›</Text>
                 </View>
