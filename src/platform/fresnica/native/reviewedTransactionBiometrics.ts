@@ -8,7 +8,11 @@ import type { NativeFresnicaModule } from './NativeFresnicaModule';
 type ExactEnrollmentBridge = Pick<NativeFresnicaModule, 'signWithSystemAuth' | 'hasSignerSystemAuth'> &
   Partial<Pick<NativeFresnicaModule, 'signSorobanAuthorizationXdrWithSystemAuth'>>;
 
-export function createReviewedTransactionBiometrics(native: ExactEnrollmentBridge): ReviewedTransactionBiometrics {
+export function createReviewedTransactionBiometrics(
+  native: ExactEnrollmentBridge,
+  verified?: Readonly<{ detachedAuthorization: true }>,
+): ReviewedTransactionBiometrics {
+  const signDetached = verified?.detachedAuthorization ? native.signSorobanAuthorizationXdrWithSystemAuth : undefined;
   return {
     async hasExactEnrollment(envelopeJson, expectedSignerPublicKey) {
       try {
@@ -17,12 +21,16 @@ export function createReviewedTransactionBiometrics(native: ExactEnrollmentBridg
         throw normalizeFresnicaNativeError(error);
       }
     },
-    signReviewedAuthorization: native.signSorobanAuthorizationXdrWithSystemAuth
+    signReviewedAuthorization: signDetached
       ? async input => {
           try {
-            return await native.signSorobanAuthorizationXdrWithSystemAuth!(
-              input.envelopeJson, input.expectedSignerPublicKey, input.authorizationEntryXdrBase64,
-              input.networkPassphrase, input.reason,
+            return await signDetached.call(
+              native,
+              input.envelopeJson,
+              input.expectedSignerPublicKey,
+              input.authorizationEntryXdrBase64,
+              input.networkPassphrase,
+              input.reason,
             );
           } catch (error) {
             throw normalizeFresnicaNativeError(error);

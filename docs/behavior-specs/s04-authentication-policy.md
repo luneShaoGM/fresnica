@@ -44,8 +44,10 @@ both calls, and original reviewed XDR + network passphrase + reason for signing.
 FEX create/edit/cancel with a mock native endpoint, not a signed transaction or a device.
 
 Production supplies no adapter. When a corrected, paired build is verified, compose
-`createReviewedTransactionBiometrics` with that build's RN module at the gate's third argument; migrate
-other old enrollment queries to the new exact-ciphertext contract in the same upgrade. A matching
+`createReviewedTransactionBiometrics` with that build's RN module at the gate's third argument.
+Pass `{ detachedAuthorization: true }` only after separately verifying biometric-only detached signing
+and its typed fallback on that same build. Migrate other old enrollment queries to the new
+exact-ciphertext contract in the same upgrade. A matching
 method list or manifest is not proof: released v0.5.0 permits the iOS device passcode and does not
 provide a distinct Android lockout result. Neither it nor v0.4.0 is opted in.
 

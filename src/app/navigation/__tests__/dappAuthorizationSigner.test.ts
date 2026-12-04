@@ -53,7 +53,7 @@ function unsignedFor(passphrase: Networks, legacy = false) {
 const unsigned = unsignedFor(networkPassphrase);
 const envelopeJson = '{"protected":true}';
 
-function setup(networkId: NetworkId = 'stellar-testnet', paired = false) {
+function setup(networkId: NetworkId = 'stellar-testnet', paired: boolean | 'transaction-only' = false) {
   const passphrase = networkId === 'stellar-mainnet' ? Networks.PUBLIC : Networks.TESTNET;
   const entry = unsignedFor(passphrase);
   const preimage = buildAuthorizationEntryPreimage(entry, expiry, passphrase).toXDR('base64');
@@ -82,11 +82,18 @@ function setup(networkId: NetworkId = 'stellar-testnet', paired = false) {
   const exactEnrollment = jest.fn(async () => true);
   const detached = jest.fn(async () => (await authorizeEntry(entry, key, expiry, passphrase)).toXDR('base64'));
   const gate = createWholeTransactionProtectionGate();
-  const sdk = gate.bind(passwordSdk, { listSigners: listSignersForAccount }, paired ? createReviewedTransactionBiometrics({
-    signWithSystemAuth, hasSignerSystemAuth: exactEnrollment, signSorobanAuthorizationXdrWithSystemAuth: detached,
-  }) : undefined);
+  const sdk = gate.bind(
+    passwordSdk,
+    { listSigners: listSignersForAccount },
+    paired
+      ? createReviewedTransactionBiometrics(
+          { signWithSystemAuth, hasSignerSystemAuth: exactEnrollment, signSorobanAuthorizationXdrWithSystemAuth: detached },
+          paired === true ? { detachedAuthorization: true } : undefined,
+        )
+      : undefined,
+  );
   return {
-    gate, exactEnrollment, signWithSystemAuth, detached,
+    sdk, gate, exactEnrollment, signWithSystemAuth, detached,
     input,
     entry,
     readLedger,
@@ -112,6 +119,19 @@ async function approve(context: ReturnType<typeof setup>) {
   if (!review || 'status' in review) throw new Error('missing review');
   return { ...context.input, reviewedHash: review.preimageHash, appPassphrase: 'test-passphrase' };
 }
+
+it('keeps detached authorization passphrase-only when only the whole-transaction method is verified', async () => {
+  const ctx = setup('stellar-testnet', 'transaction-only');
+  expect(ctx.sdk.signReviewedWithStrictBiometrics).toEqual(expect.any(Function));
+  expect(ctx.sdk.signReviewedAuthorizationWithStrictBiometrics).toBeUndefined();
+  expect(await ctx.signer.inspect(ctx.input)).not.toHaveProperty('biometricReview');
+  const input = await approve(ctx);
+  await expect(ctx.signer.sign({ ...input, appPassphrase: '' })).resolves.toEqual({ status: 'invalid-authorization' });
+  await expect(ctx.signer.sign(input)).resolves.toMatchObject({ status: 'signed' });
+  expect(ctx.native).toHaveBeenCalledTimes(1);
+  expect(ctx.exactEnrollment).not.toHaveBeenCalled();
+  expect(ctx.detached).not.toHaveBeenCalled();
+});
 
 async function pairedApproval(context: ReturnType<typeof setup>) {
   const review = await context.signer.inspect(context.input);
