@@ -20,7 +20,7 @@ jest.mock('react', () => {
     useMemo: (factory: () => unknown) => factory(),
     useState: (initial: unknown) => [typeof initial === 'function' ? (initial as () => unknown)() : initial, jest.fn()],
     useContext: () => undefined,
-    useRef: () => mockRecentSessionRef,
+    useRef: (initial: unknown) => initial === false ? { current: false } : mockRecentSessionRef,
     useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot(),
     useEffect: (effect: () => void) => {
       mockEffects.push(effect);
