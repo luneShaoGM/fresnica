@@ -20,6 +20,7 @@ type Props = Readonly<{
   active?: boolean;
   accountLabel: string;
   payerPicker?: React.ReactNode;
+  fiatEntry?: React.ReactNode;
   onMax?: () => void;
   requestMessage?: string;
   balances: readonly BalanceLine[];
@@ -70,6 +71,7 @@ export function SendFormScreen({
   active = true,
   accountLabel,
   payerPicker,
+  fiatEntry,
   onMax,
   requestMessage,
   balances,
@@ -165,6 +167,7 @@ export function SendFormScreen({
               ) : null}
             </View>
             <Text style={styles.fieldHint}>{t('send.form.amountHint')}</Text>
+            {fiatEntry}
           </>
         ) : (
           <>

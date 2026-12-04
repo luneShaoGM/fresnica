@@ -485,6 +485,7 @@
   "request.amount.input": "請求金額",
   "request.amount.placeholder": "0",
   "request.amount.hint": "最多支援 7 位小數。",
+  "send.fiat.preview": "傳送金額：{amount} XLM",
   "request.fiat.open": "以 {currency} 輸入",
   "request.fiat.input": "{currency} 金額",
   "request.fiat.rate": "CoinGecko 估算：1 XLM ≈ {rate} {currency}。最多 2 位小數。",
