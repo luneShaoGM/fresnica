@@ -1,13 +1,14 @@
-import type { ReviewedOrderBiometrics } from '../../../capabilities/application-security/wholeTransactionProtectionGate';
+import type { ReviewedTransactionBiometrics } from '../../../capabilities/application-security/wholeTransactionProtectionGate';
 import { normalizeFresnicaNativeError } from './FresnicaNativeError';
 import type { NativeFresnicaModule } from './NativeFresnicaModule';
 
 // Exact positional contract of the RN bridge (API 5). Matching this shape does NOT attest biometric policy.
 // Only pair this adapter with a reviewed, pinned biometric-only native build. Neither v0.4.0 nor the
 // original v0.5.0 qualifies. Never infer eligibility from method presence, arity, or a user preference.
-type ExactEnrollmentBridge = Pick<NativeFresnicaModule, 'signWithSystemAuth' | 'hasSignerSystemAuth'>;
+type ExactEnrollmentBridge = Pick<NativeFresnicaModule, 'signWithSystemAuth' | 'hasSignerSystemAuth'> &
+  Partial<Pick<NativeFresnicaModule, 'signSorobanAuthorizationXdrWithSystemAuth'>>;
 
-export function createReviewedOrderBiometrics(native: ExactEnrollmentBridge): ReviewedOrderBiometrics {
+export function createReviewedTransactionBiometrics(native: ExactEnrollmentBridge): ReviewedTransactionBiometrics {
   return {
     async hasExactEnrollment(envelopeJson, expectedSignerPublicKey) {
       try {
@@ -16,6 +17,18 @@ export function createReviewedOrderBiometrics(native: ExactEnrollmentBridge): Re
         throw normalizeFresnicaNativeError(error);
       }
     },
+    signReviewedAuthorization: native.signSorobanAuthorizationXdrWithSystemAuth
+      ? async input => {
+          try {
+            return await native.signSorobanAuthorizationXdrWithSystemAuth!(
+              input.envelopeJson, input.expectedSignerPublicKey, input.authorizationEntryXdrBase64,
+              input.networkPassphrase, input.reason,
+            );
+          } catch (error) {
+            throw normalizeFresnicaNativeError(error);
+          }
+        }
+      : undefined,
     async signReviewedTransaction(input) {
       try {
         return await native.signWithSystemAuth(

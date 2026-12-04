@@ -14,6 +14,8 @@ import { Buffer } from 'buffer';
 import type { AccountSignerRepository } from '../../../capabilities/account/AccountSignerRepository';
 import type { NetworkId } from '../../../capabilities/network/networkPreferences';
 import type { FresnicaSdkPort } from '../../../capabilities/ports/FresnicaSdkPort';
+import { createWholeTransactionProtectionGate } from '../../../capabilities/application-security/wholeTransactionProtectionGate';
+import { createReviewedTransactionBiometrics } from '../../../platform/fresnica/native/reviewedTransactionBiometrics';
 import { createDappAuthorizationSigner } from '../createDappAuthorizationSigner';
 
 const key = Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(32));
@@ -51,7 +53,7 @@ function unsignedFor(passphrase: Networks, legacy = false) {
 const unsigned = unsignedFor(networkPassphrase);
 const envelopeJson = '{"protected":true}';
 
-function setup(networkId: NetworkId = 'stellar-testnet') {
+function setup(networkId: NetworkId = 'stellar-testnet', paired = false) {
   const passphrase = networkId === 'stellar-mainnet' ? Networks.PUBLIC : Networks.TESTNET;
   const entry = unsignedFor(passphrase);
   const preimage = buildAuthorizationEntryPreimage(entry, expiry, passphrase).toXDR('base64');
@@ -69,19 +71,27 @@ function setup(networkId: NetworkId = 'stellar-testnet') {
     .mockResolvedValue(expiry - 1);
   const native = jest.fn(async () => (await authorizeEntry(entry, key, expiry, passphrase)).toXDR('base64'));
   const listSignersForAccount = jest.fn(() => [
-    { kind: 'protected-software', publicKey: accountAddress, envelopeJson },
+    { id: 's', kind: 'protected-software' as const, publicKey: accountAddress, envelopeJson, createdAt: new Date(0), updatedAt: new Date(0) },
   ]);
   const repository = {
     getAccount: () => ({ id: 'a', address: accountAddress, networkId }),
     listSignersForAccount,
   } as unknown as AccountSignerRepository;
-  const sdk = { signSorobanAuthorizationWithPassphrase: native } as unknown as FresnicaSdkPort;
+  const passwordSdk = { signSorobanAuthorizationWithPassphrase: native } as unknown as FresnicaSdkPort;
+  const signWithSystemAuth = jest.fn(async () => 'wrong-domain');
+  const exactEnrollment = jest.fn(async () => true);
+  const detached = jest.fn(async () => (await authorizeEntry(entry, key, expiry, passphrase)).toXDR('base64'));
+  const gate = createWholeTransactionProtectionGate();
+  const sdk = gate.bind(passwordSdk, { listSigners: listSignersForAccount }, paired ? createReviewedTransactionBiometrics({
+    signWithSystemAuth, hasSignerSystemAuth: exactEnrollment, signSorobanAuthorizationXdrWithSystemAuth: detached,
+  }) : undefined);
   return {
+    gate, exactEnrollment, signWithSystemAuth, detached,
     input,
     entry,
     readLedger,
     native,
-    signer: createDappAuthorizationSigner(sdk, repository, readLedger),
+    signer: createDappAuthorizationSigner(sdk, repository, readLedger, () => true),
     retire: () => {
       live = false;
     },
@@ -102,6 +112,85 @@ async function approve(context: ReturnType<typeof setup>) {
   if (!review || 'status' in review) throw new Error('missing review');
   return { ...context.input, reviewedHash: review.preimageHash, appPassphrase: 'test-passphrase' };
 }
+
+async function pairedApproval(context: ReturnType<typeof setup>) {
+  const review = await context.signer.inspect(context.input);
+  if (!review || 'status' in review || !review.biometricReview) throw new Error('expected paired authorization');
+  return { ...context.input, appPassphrase: '', reviewedHash: review.preimageHash, biometricReview: review.biometricReview };
+}
+
+it.each(['stellar-testnet', 'stellar-mainnet'] as const)('uses only the once-approved detached SDK method on %s', async network => {
+  const ctx = setup(network, true);
+  const input = await pairedApproval(ctx);
+  expect(ctx.exactEnrollment).not.toHaveBeenCalled();
+  await expect(ctx.signer.sign({ ...input, biometricReview: {} })).resolves.toEqual({ status: 'invalid-authorization' });
+  await expect(ctx.signer.sign({ ...input, appPassphrase: 'premature' })).resolves.toEqual({ status: 'invalid-authorization' });
+  await expect(ctx.signer.sign(input)).resolves.toMatchObject({ status: 'signed', signerAddress: accountAddress });
+  await expect(ctx.signer.sign(input)).resolves.toEqual({ status: 'invalid-authorization' });
+  expect(ctx.detached).toHaveBeenCalledTimes(1);
+  expect(ctx.detached).toHaveBeenCalledWith(envelopeJson, accountAddress, ctx.entry.toXDR('base64'), ctx.input.networkPassphrase, 'Sign dApp authorization');
+  expect(ctx.signWithSystemAuth).not.toHaveBeenCalled();
+  expect(ctx.native).not.toHaveBeenCalled();
+});
+
+it.each(['system-auth-unavailable', 'system-auth-not-enrolled', 'system-auth-lockout'])('revalidates the same detached authorization after typed %s', async code => {
+  const ctx = setup('stellar-testnet', true);
+  const input = await pairedApproval(ctx);
+  ctx.detached.mockRejectedValueOnce({ code });
+  await expect(ctx.signer.sign(input)).resolves.toEqual({ status: 'passphrase-required' });
+  await expect(ctx.signer.sign(input)).resolves.toEqual({ status: 'invalid-authorization' });
+  expect(ctx.native).not.toHaveBeenCalled();
+  ctx.readLedger.mockResolvedValueOnce(expiry);
+  await expect(ctx.signer.sign({ ...input, appPassphrase: 'manual' })).resolves.toEqual({ status: 'invalid-authorization' });
+  expect(ctx.native).not.toHaveBeenCalled();
+});
+
+it.each(['user-cancel', 'system-auth-failed', 'system-auth-invalidated', 'auth-in-progress'])('cannot re-prompt or fall back after %s for detached approval', async code => {
+  const ctx = setup('stellar-testnet', true);
+  const input = await pairedApproval(ctx);
+  ctx.detached.mockRejectedValueOnce({ code });
+  const attempt = expect(ctx.signer.sign(input));
+  if (code === 'user-cancel') await attempt.rejects.toMatchObject({ code });
+  else await attempt.resolves.toEqual({ status: 'invalid-authorization' });
+  await expect(ctx.signer.sign(input)).resolves.toEqual({ status: 'invalid-authorization' });
+  await expect(ctx.signer.sign({ ...input, appPassphrase: 'manual' })).resolves.toEqual({ status: 'invalid-authorization' });
+  expect(ctx.detached).toHaveBeenCalledTimes(1);
+  expect(ctx.native).not.toHaveBeenCalled();
+});
+
+it('holds the protection update lease through detached biometric enrollment and discards a changed signer', async () => {
+  const ctx = setup('stellar-testnet', true);
+  const input = await pairedApproval(ctx);
+  let release!: (answer: boolean) => void;
+  let waiting!: () => void;
+  const entered = new Promise<void>(resolve => { waiting = resolve; });
+  ctx.exactEnrollment.mockImplementationOnce(() => new Promise(resolve => { release = resolve; waiting(); }));
+  const attempt = ctx.signer.sign(input);
+  await entered;
+  await expect(ctx.gate.runExclusive(async () => undefined)).rejects.toThrow('protection-busy');
+  ctx.listSignersForAccount.mockReturnValue([]);
+  release(true);
+  await expect(attempt).resolves.toEqual({ status: 'invalid-authorization' });
+  expect(ctx.detached).not.toHaveBeenCalled();
+  await expect(ctx.gate.runExclusive(async () => true)).resolves.toBe(true);
+});
+
+
+it('uses the verified detached wallet-password fallback once after a wrong password; never signs a transaction', async () => {
+  const ctx = setup('stellar-testnet', true);
+  const input = await pairedApproval(ctx);
+  ctx.exactEnrollment.mockResolvedValueOnce(false);
+  expect(await ctx.signer.sign(input)).toEqual({ status: 'passphrase-required' });
+  ctx.native.mockRejectedValueOnce({ code: 'invalid-passcode' });
+  expect(await ctx.signer.sign({ ...input, appPassphrase: 'wrong' })).toEqual({ status: 'passphrase-required' });
+  const fallback = { ...input, appPassphrase: 'manual' };
+  const results = await Promise.all([ctx.signer.sign(fallback), ctx.signer.sign(fallback)]);
+  expect(results.filter(result => result.status === 'signed')).toHaveLength(1);
+  expect(results.filter(result => result.status === 'invalid-authorization')).toHaveLength(1);
+  expect(ctx.native).toHaveBeenCalledTimes(2);
+  expect(ctx.signWithSystemAuth).not.toHaveBeenCalled();
+  expect(ctx.detached).not.toHaveBeenCalled();
+});
 
 it.each(['stellar-testnet', 'stellar-mainnet'] as const)(
   'returns a verifiable SEP-43 signature for the exact reviewed entry on %s',

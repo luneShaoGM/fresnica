@@ -139,3 +139,6 @@ export type SignSorobanAuthorizationWithPassphraseInput = {
   authorizationEntryXdrBase64: string;
   networkPassphrase: string;
 };
+
+export type SignSorobanAuthorizationWithSystemAuthInput =
+  Omit<SignSorobanAuthorizationWithPassphraseInput, 'appPassphrase'> & { reason: string };

@@ -319,8 +319,9 @@ function MainTabsWithSelection({
     [services.send, services.markets, services.onboarding.repository, services.claimables, services.trustline.gateway, services.securitySettings],
   );
   const dappAuthorizationSigner = useMemo(
-    () => createDappAuthorizationSigner(services.send.sdk, services.onboarding.repository),
-    [services.send.sdk, services.onboarding.repository],
+    () => createDappAuthorizationSigner(services.send.sdk, services.onboarding.repository, undefined,
+      () => services.securitySettings?.getSnapshot().biometricUnlock === true),
+    [services.send.sdk, services.onboarding.repository, services.securitySettings],
   );
   const dappMessageSigner = useMemo(
     () => createDappMessageSigner(services.send.sdk, services.onboarding.repository),

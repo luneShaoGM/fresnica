@@ -603,11 +603,12 @@ export function DappBrowserScreen({
           setSignError(false);
           setPendingSign({
             authorization: { preimage: decision.preimage, intent },
+            biometricReview: intent.biometricReview,
             origin: decision.origin,
             target,
             documentEpoch: epoch,
             generation,
-            passphraseRequired: true,
+            passphraseRequired: !intent.biometricReview,
           });
         });
       return;
@@ -827,7 +828,7 @@ export function DappBrowserScreen({
         return;
       }
       if (request.authorization) {
-        if (!appPassphrase || !signAuthorization) return;
+        if ((!appPassphrase && !request.biometricReview) || !signAuthorization) return;
         const isAuthorizationCurrent = () =>
           isCurrent() &&
           isAuthorizationDocumentCurrent(request.origin, request.documentEpoch) &&
@@ -840,12 +841,16 @@ export function DappBrowserScreen({
           networkPassphrase: current.selection.networkPassphrase,
           preimage: request.authorization.preimage,
           reviewedHash: request.authorization.intent.preimageHash,
+          ...(request.biometricReview ? { biometricReview: request.biometricReview } : {}),
           appPassphrase,
           isCurrent: isAuthorizationCurrent,
         });
         if (!isAuthorizationCurrent()) return;
         if (result.status === 'passphrase-required') {
-          setSignError(true);
+          if (!request.passphraseRequired) {
+            const generation = ++signGeneration.current;
+            setPendingSign({ ...request, generation, passphraseRequired: true, biometricPasswordFallback: true });
+          } else setSignError(true);
           return;
         }
         transactionTarget.current = undefined;
@@ -923,6 +928,12 @@ export function DappBrowserScreen({
         transactionTarget.current = undefined;
         setPendingSign(undefined);
         if (declined) reply(declined, request.target);
+      } else if (request.biometricReview && !request.passphraseRequired) {
+        // The attempt is spent. Only a typed availability result above may open the password step.
+        const failed = current.session.finishSign({ status: 'failed', error: request.authorization ? 'invalid-authorization' : 'invalid-transaction' });
+        transactionTarget.current = undefined;
+        setPendingSign(undefined);
+        if (failed) reply(failed, request.target);
       } else {
         setSignError(true);
       }
