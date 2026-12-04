@@ -1,0 +1,130 @@
+{
+  "sdk": "17.0.1",
+  "donor": "3dc719478c937a68b05c421c62d0828dc9fbfb2a",
+  "candidateBase": "f40edd661be21fb12d79580373667f30b00cc2df",
+  "row": ["status", "admitted or proposed effect", "boundary or blocker", "exit evidence"],
+  "xdr": {
+    "OperationType": {
+      "createAccount": ["bounded", "Standalone or ordered XLM activation/funding", "One source, ordinary G recipients; finite combined deadline; exact opening reserve", "Reject duplicates/active recipient, low reserve, native destination capacity, stale payer and delayed SDK."],
+      "payment": ["bounded", "Direct Classic and payment-only batches; native funding combos", "Issued identities by code and issuer; SEP-29; no foreign source", "Offline amount/issuer/memo negatives and browse/sign exact envelope; disposable Testnet recipient parity."],
+      "pathPaymentStrictReceive": ["bounded", "Exact receive and spend cap; payment batches and first owner trustline swap", "Show complete route; no separate order or ambiguous state transition", "Fixture of same-code issuers, exact max and route, stale destination capacity and original bytes."],
+      "pathPaymentStrictSend": ["bounded", "Exact spend and receive minimum; payment batches and first owner trustline swap", "A minimum is not settlement or quote; no additional stateful families", "Verify ordered route, same-code/issuer disambiguation, changed liquidity or missing trustline."],
+      "manageSellOffer": ["bounded", "Standalone create/update/cancel; new-trustline + new matching offer; bounded cancellation-only batches", "Current offer ID/seller/pair, liabilities, exact rational price and bounded rechecks; cancel batches require same Horizon ledger", "Actual FEX Testnet create/edit/cancel; partial fill and exact rational price regressions."],
+      "manageBuyOffer": ["bounded", "Standalone create/update/cancel; new-trustline + new matching offer; bounded cancellation-only batches", "Buy amount is in received units; seller and existing bid/ask proof", "Fixture noninteger price and liability rounding; live FEX create/edit/cancel only on disposable Testnet."],
+      "createPassiveSellOffer": ["bounded", "New passive order including matching new-trustline pair", "No edited/canceled passive variant in this operation; display passive price semantics", "Exact order ID/price and direction plus balance/limit rejection."],
+      "setOptions": ["blocked", "Signer/master weight and thresholds, public domain, flags, legacy inflation destination", "Per-field old→new threshold and subsequent authority/loss risk not yet reviewed end-to-end", "Trustworthy account signers and threshold snapshots; show keys, signed-payload eligibility, flag contradictions and lockout; negative multi-op access-revocation cases."],
+      "changeTrust": ["bounded", "Issued and constant-product pool-share limits/removal; specific new-line plus new-order/self-swap", "Do not assume positive means new unless state verified for combined transaction; no arbitrary sponsorship", "Show full asset identity and reserve effect, detect changed trustline/issuer flags at last read and expiry."],
+      "allowTrust": ["blocked", "Legacy issuer allow/revoke of authorization, including maintain-liabilities", "Current issuer flags/trustline and liabilities cannot be inferred from amount or code alone", "Issuer-auth fixtures for legacy flags, revocation effects, and fail-closed unknown flag; current signer eligibility."],
+      "accountMerge": ["blocked", "Destroy source identity and choose exact beneficiary of residual XLM", "Cannot summarize as payment: must verify blockers and source ledger/pending recovery", "Show loss of access and full destination, current balances/sponsorship/subentries/sequence obligations, explicit destructive confirmation."],
+      "inflation": ["excluded", "Legacy protocol inflation operation", "Obsolete on current networks; no UI or signing", "Invalid test remains rejected even when SDK can decode historical XDR."],
+      "manageData": ["bounded", "One public key name and exact hex value or deletion", "No arbitrary text or data batches; reserve delta for new/mutated pairs not assumed", "Show old/new bytes, custom reserve and deletion semantics before considering mixed or batched support."],
+      "bumpSequence": ["bounded", "Standalone strictly increasing sequence", "Invalidate pending earlier sequence; no mixed sequencing or V2 additional preconditions", "Exact int64 projection; reject source mismatch, <= transaction sequence and mixed operations."],
+      "createClaimableBalance": ["bounded", "Unconditional claimants or the exact two-party absolute deadline/refund pair", "Show separate claimant-count reserve, no auto refund; both ordered roles bound", "Check cutoff equality, timeBounds finite before cutoff, reserve changes, and no signing after expiry."],
+      "claimClaimableBalance": ["bounded", "Claim an unconditional balance resolved by ID and current selected claimant", "No unproven predicate evaluation, unauthorized recipient or accounting-capacity interactions", "Claim credit mutation/missing IDs and speaker/recipient proof; further predicate families need ledger close-time proof."],
+      "beginSponsoringFutureReserves": ["blocked", "Begin a reserve sponsorship context", "No independent signed partial transition; ordered ledger simulation/disclosure needed", "Atomic begin→affected operations→end tests with each party, adjusted minimum, nested/missing ends, expired approvals."],
+      "endSponsoringFutureReserves": ["blocked", "End the exact sponsorship context", "Cannot approve generically or assume matching start or source", "Identify sponsor/sponsored accounts and ordered effects; reject unmatched or carried-forward contexts."],
+      "revokeSponsorship": ["blocked", "Move ledger-entry or signer reserve obligation", "Requires exact target sponsor/sponsored, acceptance/capacity and post-effects", "Both XDR arms, old/new XLM minimum, insufficient reserve, foreign entity, partial composition and stale snapshot."],
+      "clawback": ["blocked", "Issuer takes identified units of their asset from identified holder", "Independent issuer authorization and clawback-enabled holder evidence", "Show full holder, issuer and amount and loss of holder balance; reject wrong issuer, unsupported address and absent flag."],
+      "clawbackClaimableBalance": ["blocked", "Issuer removes identified claimable balance", "Resolve ledger balance, participants, amount, issuer and flag; distinguish from legitimate reclaim", "Claimant loss and reserve outcome shown, verify issued amount/authority on reload and test changing entry."],
+      "setTrustLineFlags": ["blocked", "Set/clear exact holder flag bits for one issuer-qualified asset", "Needs known prior flags, issuer authority and liabilities/offer effects", "Both set/clear masks, full old/new authorization, flag conflicts and removed offer/liability effects; no generic review."],
+      "liquidityPoolDeposit": ["bounded", "One Classic pool deposit with both token caps and price ratio", "Pool ID derived again from exact network reserve pair; no mutable multi-op reserve assumptions", "Both issuer identities, price units and stale pool ID; real disposable Testnet quote/expiry acceptance."],
+      "liquidityPoolWithdraw": ["bounded", "One Classic pool withdrawal with shares and two minima", "No generic zero-min promise or combined nonlinear liquidity changes", "Minimum/zero-min disclosure, pool pair and shares; expiry before SDK and device rejection route."],
+      "invokeHostFunction": ["bounded", "One canonical SAC transfer or six pinned Blend Native XLM actions within a transaction", "Exact source credential, matching callee/root/children; no arbitrary method or contract", "Pinned Mainnet/Testnet replay fixtures and close only the checked disclosed call tree; unexpected children never sign."],
+      "extendFootprintTtl": ["blocked", "Extend exact contract ledger-key lifetime and pay resource fees", "No review of footprint ownership, expiry and max XLM resource bid", "Pinned RPC read and key identities, current and requested TTL, total resource charge; wrong network/foreign and stale footprint."],
+      "restoreFootprint": ["blocked", "Restore exact archived ledger keys and pay actual resource limits", "Must not imply contract approval, key contents or TTL inferred from raw XDR", "Authenticated archived-key/owner evidence, displayed restore scope and fees, malformed/mixed/restored already tests."]
+    },
+    "EnvelopeType": {
+      "envelopeTypeTxV0": ["bounded", "Ordinary unsigned Classic V0 within existing operation rules", "No Fee Bump, Soroban or arbitrary authority in V0", "V0 fixture using original bytes and delegated-source rejection."],
+      "envelopeTypeScp": ["excluded", "Consensus envelope", "Not a wallet transaction", "Reject cross-domain submission."],
+      "envelopeTypeTx": ["bounded", "Ordinary unsigned Classic V1 and scoped single Soroban InvokeHostFunction", "No generic decorated co-sign, cross-network, or implicit approval", "Cryptographically bound original XDR and network; retain all operation detail on both devices."],
+      "envelopeTypeAuth": ["excluded", "Peer authentication preimage", "Not a wallet transaction or detached Soroban request", "Reject cross-domain submission."],
+      "envelopeTypeScpvalue": ["excluded", "Consensus statement preimage", "Not a wallet transaction", "Reject cross-domain submission."],
+      "envelopeTypeTxFeeBump": ["candidate", "Review outer selected G fee payer and total fee cap plus specific already-signed inner Classic effects", "Production remains closed until matching released native path, authentic target XDR and device acceptance", "Verify outer network-derived signature domain, exact inner envelope/old outer bytes, one new valid selected-payer signature, fee/reserve/timing, and test real Testnet adapter on both devices."],
+      "envelopeTypeOpId": ["excluded", "Operation ID preimage", "Not a transaction signing request", "Reject cross-domain submission."],
+      "envelopeTypePoolRevokeOpId": ["excluded", "Liquidity pool revoke ID preimage", "Not a transaction signing request", "Reject cross-domain submission."],
+      "envelopeTypeContractId": ["excluded", "Contract ID derivation preimage", "Not a transaction signing request", "Reject cross-domain submission."],
+      "envelopeTypeSorobanAuthorization": ["excluded", "Legacy unbound detached preimage", "Original Address is not bound to expected signer", "Regenerate AddressV2 before password prompt; legacy rejected by SDK."],
+      "envelopeTypeSorobanAuthorizationWithAddress": ["bounded", "Separate signAuthEntry for supported AddressV2 roots", "Never treated as a full transaction or generic byte message", "Pin signer/network/nonce/deadline and exact call including children; altered original preimage and credential domain rejected."]
+    },
+    "HostFunctionType": {
+      "hostFunctionTypeInvokeContract": ["bounded", "Known canonical SAC transfer or pinned Blend request types", "Arbitrary Wasm, transfer_from, approvals and inter-contract trees are blocked without exact effects", "Verify raw argument identities and review each asset/authority child; unknown child rejects before auth."],
+      "hostFunctionTypeCreateContract": ["blocked", "Create contract from declared contract ID preimage and executable", "Wallet must show creator/authority/salt/initial identity and applicable resource costs", "RPC simulation plus deterministic ID and immutable executable, two-network fixtures and device decline."],
+      "hostFunctionTypeUploadContractWasm": ["blocked", "Upload exact bytecode by hash and pay declared resource costs", "Opaque code, size and cost not currently audited", "Pinned hash/size/resource disclosure, approved published Wasm policy, wrong or oversized bytes rejected."],
+      "hostFunctionTypeCreateContractV2": ["blocked", "Create contract with constructor invocation", "Both deployment and constructor sub-effects must be explained", "Review creator/salt/hash/ID and constructor args/child effects using target-specific safe fixtures."]
+    },
+    "SorobanCredentialsType": {
+      "sorobanCredentialsSourceAccount": ["bounded", "Exact source credential inside one supported Soroban transaction", "Not detached; no independent nonce delegation", "Ensure root invoke bytes exactly equal the transaction operation; network and source immutable."],
+      "sorobanCredentialsAddress": ["excluded", "Legacy address credentials", "Detached signAuthEntry requires AddressV2; not authorized by a whole transaction envelope review", "Reject before prompt and show regenerate guidance."],
+      "sorobanCredentialsAddressV2": ["bounded", "Classic G AddressV2 detached authorization of pinned invocation scopes", "Selected signer/network/nonce/deadline and supported call tree only; no arbitrary token or custom contract account", "Check exact hash/preimage, reject malformed/unknown children, app/system auth sign identical detached scope."],
+      "sorobanCredentialsAddressWithDelegates": ["blocked", "Delegated or session authority", "Transitive authority, expiry and signer constraints require a new audit", "Exact owner/delegate tree and allowed/denied method bounds, nested effects, revocation and a device approval proof."]
+    },
+    "SorobanAuthorizedFunctionType": {
+      "sorobanAuthorizedFunctionTypeContractFn": ["bounded", "Only supported anchored transfer and pinned Blend roots", "Method name alone is not trust; arbitrary allowance/contract/native effects must be decoded", "Asset/amount/recipient and exact authorized child proof; malicious substitutions never start SDK."],
+      "sorobanAuthorizedFunctionTypeCreateContractHostFn": ["blocked", "Authorization for contract creation", "Separate creation authority and identity effects have no audited presentation", "Show deployer, code hash/address derivation and exact authority before confirmation."],
+      "sorobanAuthorizedFunctionTypeCreateContractV2HostFn": ["blocked", "Authorization for creation plus constructor", "Constructor args/subcalls require per-contract disclosure", "Decode constructor and prove every user-authorized child; unknown types never sign."]
+    },
+    "PreconditionType": {
+      "precondNone": ["bounded", "Supported ordinary Classic scopes with no extra preconditions", "Selected sender, network and browser request lifetime still enforced", "Replay exact original body; browser expiry retires even without an envelope bound."],
+      "precondTime": ["bounded", "Original time bounds, finite where required for known dynamic scopes", "No regenerated bounds, future hold window unsupported in clocked combinations", "Check exact expiry, recheck after delayed ledger, guard clock rollback and held native locks."],
+      "precondV2": ["blocked", "Ledger interval, min sequence/age/gap and extra signer constraints", "Only time-only shape is equivalent to existing bounds; additional fields blocked", "Surface each condition and sign authority, prove protocol treatment with boundary fixtures and exact Ledger authorization."]
+    },
+    "SignerKeyType": {
+      "signerKeyTypeEd25519": ["bounded", "Selected protected primary G signer in current product scopes", "Not generic co-signing or automatic authority when an account key is present; Fee Bump validation separate", "Expected signer field, exact network and original body, duplicate prevention and post-sign verification on eligible paths."],
+      "signerKeyTypePreAuthTx": ["blocked", "Preauthorized transaction hash authority", "Not represented safely by current signer workflow", "Show exact hash scope and durable account authority; require registered opt-in and tests for reused/foreign body."],
+      "signerKeyTypeHashX": ["blocked", "Hash preimage auth", "Needs secure preimage sourcing/disclosure policy without exposing secret material", "Known auth contract, fixture checking unlinkability and secret handling; never synthesize generic signer."],
+      "signerKeyTypeEd25519SignedPayload": ["blocked", "Signed payload signer key type", "Signing a transaction hash is not signing an arbitrary payload", "Independent UI/SDK and domain fixtures for precise payload and account authority."]
+    },
+    "MemoType": {
+      "memoNone": ["bounded", "No Memo under existing SEP-29 check", "Known required blocks; latest unavailable result needs acknowledgement", "Recipient requires Memo, late timeout, fallback acknowledgement and stale review cases."],
+      "memoText": ["bounded", "Valid UTF-8 displayed without mutating payload", "Whitespace-only not present for SEP-29, no secret logging", "Reject invalid UTF-8; preview on both devices; exact bytes unchanged."],
+      "memoId": ["bounded", "Exact uint64 decimal on Classic payment/path family", "Not arbitrary typed Memo on other review types", "Zero, near UINT64_MAX and no JS rounding."],
+      "memoHash": ["bounded", "Exact 32-byte hex on Classic payment/path family", "Distinct from Memo Return", "Bound complete bytes and original discriminator."],
+      "memoReturn": ["bounded", "Exact 32-byte return hash on Classic payment/path family", "Distinct from Memo Hash; not inferred from width", "Bound complete bytes and original discriminator."]
+    },
+    "ClaimPredicateType": {
+      "claimPredicateUnconditional": ["bounded", "Bounded creation and exact receipt", "Must prove claimant, distinct ID and current credit", "Inspect and sign phase claimant, amount/identity and current existence."],
+      "claimPredicateAnd": ["blocked", "Compound predicate", "No generic device-wall-clock scheduling for ledger rule", "Verified predicate evaluation/ordering from ledger and exact UTC display, both boundaries tested."],
+      "claimPredicateOr": ["blocked", "Disjunctive predicate", "Do not lose alternate access or effective time window", "Show all branches; test overlaps, never-only and uncertain conditions."],
+      "claimPredicateNot": ["bounded", "Only complement of exact paired absolute cutoff in creation", "No arbitrary NOT or conditional receipt", "One eligible party at cutoff, explicit sender must reclaim, reject differing negation or third claimant."],
+      "claimPredicateBeforeAbsoluteTime": ["bounded", "Creation under exact two-party deadline/refund window", "Standalone conditional claims not supported in dApp", "Finite pre-cutoff transaction maxTime, absolute UTC deadline, exact complement."],
+      "claimPredicateBeforeRelativeTime": ["blocked", "Relative deadline depends on ledger close semantics", "Do not infer from device arrival/local cache", "Prove creation ledger/absolute effective interval, fresh eligibility before approving."]
+    },
+    "ScAddressType": {
+      "scAddressTypeAccount": ["bounded", "G account within reviewed Classic and Soroban scopes", "Selected signer, source and recipient roles separate", "Wrong-source or opposite-network signer rejects."],
+      "scAddressTypeContract": ["bounded", "Verified contract destination and supported pinned contracts", "No contract as protected local signer; named call semantics not assumed", "Verified immutable contract and displayed identity, reject unknown authorization root."],
+      "scAddressTypeMuxedAccount": ["blocked", "Session-wide muxed wallet/address parity", "No new muxed address capability; established opaque Classic payment destination behavior is unchanged", "Resolve base key and ID independent fields, correct Memo transport, no confused authority and explicit product approval."],
+      "scAddressTypeClaimableBalance": ["excluded", "Claimable balance encoded as a Soroban address", "No reviewed invocation for this address domain", "Reject as detached signer or destination of unrecognized invocation."],
+      "scAddressTypeLiquidityPool": ["excluded", "Pool encoded as a Soroban address", "Classic pool positions are not this authorization domain", "Reject as detached signer or unknown invocation target."]
+    },
+    "AssetType": {
+      "assetTypeNative": ["bounded", "Native XLM within reviewed Classic and SAC scopes", "Do not conflate with issued assets with code XLM", "Native reserve, native-versus-issued code collision, fee versus transfer."],
+      "assetTypeCreditAlphanum4": ["bounded", "Issuer-qualified issued assets in supported Classic and canonical SAC transfer scopes", "Detached issued SAC not enabled; exact issuer and authorization must be proven", "Both short codes and collision with same code of another issuer."],
+      "assetTypeCreditAlphanum12": ["bounded", "Issuer-qualified long asset code where supported", "No implicit code truncation or substitution for issuer", "Long labels, exact issuer, action and unchanged XDR."],
+      "assetTypePoolShare": ["bounded", "Classic pool-share trustline and bounded deposits/withdrawals", "Cannot render as a normal issuer asset or trust an unmatched pool address", "Verify pool ID against exact reserves and supported pool type."]
+    },
+    "RevokeSponsorshipType": {
+      "revokeSponsorshipLedgerEntry": ["blocked", "Reassign the exact ledger entry reserve responsibility", "Authority and reserve impact required before materializing review", "Verify sponsor, entry identity, limits and exact impacted accounts."],
+      "revokeSponsorshipSigner": ["blocked", "Reassign or remove sponsor for an exact signer entry", "Includes signer semantic authority as well as reserve/ownership", "Identify signer kind, sponsored/sponsor parties, new reserve effect, threshold and stale role."]
+    },
+    "ContractIdPreimageType": {
+      "contractIdPreimageFromAddress": ["blocked", "Derive deployer + salt contract identity", "Deployment workflow not authorized", "Pin exact network/deployer/salt and deterministic derivation; prove review and native auth."],
+      "contractIdPreimageFromAsset": ["bounded", "Verify a canonical SAC ID from exact asset code/issuer or XLM", "Validating identity is not creating contract/deploying issuer", "Correct network and asset identity, wrong issuer and unrelated footprint rejected."]
+    },
+    "ContractExecutableType": {
+      "contractExecutableWasm": ["blocked", "Generic executable contract deployment/review", "Only explicit known invocation schemas allowed; Wasm body is not a security proof", "Exact immutable code hash/version and semantics; contract fixture and rejection of unknown upgrade."],
+      "contractExecutableStellarAsset": ["bounded", "Pinned canonical SAC transfer use only", "Not generic transfer_from, allowance, mint, burn, clawback or administer", "Exact authorized arguments + asset and contract ID; additional methods reject before auth."],
+      "contractExecutableExternalRef": ["blocked", "External executable reference", "Ownership, data origin and semantics lack proof", "Pin the referenced code and trusted repository plus audited call effects; no fallback blind approval."]
+    }
+  },
+  "crossCutting": {
+    "orderedMixedEffects": ["bounded", "Payment families; trustline with exact new order/self-swap; XLM activation funding; owned cancellation batches", "No arbitrary order, payment, issuer control or sponsorship mixtures", "Model sequential debits, receipts, reserves and liability/authority changes; show full order and negative permutations."],
+    "existingSignatures": ["blocked", "Generic co-signing and existing decorated signatures", "Fee Bump candidate models the distinct inner signature domain; not a standalone multisig workflow", "Preserve existing bytes/ordering, authenticate signer/threshold by role, reject duplicate, missing owner and wrong domain."],
+    "outerFeeAuthority": ["candidate", "Selected protected G fee payer separate from the inner transaction source", "Fee Bump review and validator only, no default production switch", "Exact artifact/target request, fee authorization and balance proof plus candidate Android/iOS tests."],
+    "foreignOperationSource": ["blocked", "Multiple independent operation authorities or signer not equal to chosen actor", "Do not conflate holder of key, source, threshold and payer from donor generic prompt", "Per-operation changed authority and board/issuer signer state, XDR-bound history, failure priority and no silent account switching."],
+    "opaqueContracts": ["blocked", "Unbounded smart-contract operations or side effects", "Without immutable verified schema/simulation and exact allowed auth tree, scope cannot be explained", "Target XDR/simulation, verified code/version and footprint, disclose every asset/authority effect before approving."],
+    "publicCatalogAutoConnect": ["bounded", "The verified API directory can auto-connect read access", "Never user approval to sign, no refresh cross-origin scope widening or real broadcast", "Explicit custom-site consent; stale document and original one-use reply proof."],
+    "hardwareSigners": ["blocked", "External signer with exact account/transaction binding", "Not implemented, do not emulate device trust or reuse lock-screen proof", "Hardware capability contract, supported account seed boundaries, both-device review and reject cases."],
+    "walletConnect": ["excluded", "WalletConnect interoperability", "Explicit product exclusion", "No parallel transport unless separately adopted."],
+    "walletBroadcast": ["excluded", "Automatic wallet submission of arbitrary dApp XDR", "The originating site submits its result; explicit native add-token flow is separate", "One-use response and no submit on decline, delayed or replayed response."]
+  }
+}

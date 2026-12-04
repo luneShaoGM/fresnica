@@ -1,6 +1,10 @@
 import { compactReviewValue, ReviewPublicValue } from '@ui/components/ReviewDetails/ReviewDetails';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { AccountPickerSheet } from '@features/accounts/AccountPickerSheet';
+import { Account, Memo, Networks, Operation, StrKey, TransactionBuilder } from '@stellar/stellar-sdk';
+import type { AccountSignerRepository } from '@capabilities/account/AccountSignerRepository';
+import type { FresnicaSdkPort } from '@capabilities/ports/FresnicaSdkPort';
+import { createDappTransactionSigner } from '../../../../../app/navigation/createDappTransactionSigner';
 import type { DappAuthorizationSigner } from '@capabilities/dapp-interaction/dappAuthorizationSigner';
 import type { DappContractTracking } from '@capabilities/dapp-interaction/dappContractTracking';
 import type { DappCatalogEntry } from '@capabilities/dapp-catalog/catalog';
@@ -149,6 +153,7 @@ function render(
   signMessage?: DappMessageSigner,
   addAsset?: DappAssetRequest,
   signAuthorization?: DappAuthorizationSigner,
+  publicSelection = selection,
 ) {
   si = 0;
   ri = 0;
@@ -163,7 +168,7 @@ function render(
     catalogEntry: testCatalogEntry,
     onSwitchAccount: testSwitch,
     accountChoices: testAccounts,
-    currentSelection: () => selection,
+    currentSelection: () => publicSelection,
     subscribeSelection: callback => {
       subscriber = callback;
       return () => {
@@ -2398,6 +2403,310 @@ describe('Classic dApp transaction review', () => {
     expect(find(tree, node => node.props.selectable === true && node.props.children === 'GDEST')).toBeDefined();
     expect(Boolean(find(tree, node => node.props.label === 'passphrase.review.continue'))).toBe(!known);
     expect(find(tree, node => node.props.children === 'dapps.sign.reject')).toBeDefined();
+  });
+
+  it('shows distinct colliding issuers, debit cap, and separate trustline reserve before asking for a password', () => {
+    const issuer = 'GAAA' + 'X'.repeat(48) + 'ZZZZ';
+    const otherIssuer = 'GAAA' + 'Y'.repeat(48) + 'ZZZZ';
+    const tree = DappSignSheet({
+      intent: {
+        hash: 'hash', source: 'GSOURCE', sequence: '7', fee: '200', memo: null,
+        classicCombination: {
+          kind: 'new-trustline-swap', maxDebitedXlm: '5.0000200', lockedReserveXlm: '0.5000000', issuerCanClawBack: true,
+        },
+        operations: [
+          { type: 'change-trust', assetCode: 'USD', assetIssuer: issuer, limit: '15.0000000' },
+          {
+            type: 'path-payment-strict-send', destination: 'GSOURCE', sendAsset: { code: 'XLM' },
+            destinationAsset: { code: 'USD', issuer }, sendAmount: '5.0000000', destinationAmount: '3.0000000',
+            path: [{ code: 'USD', issuer: otherIssuer }],
+          },
+        ],
+      },
+      origin: 'https://demo.example.org', network: 'Testnet', visible: true,
+      passphraseRequired: true, failed: false, onConfirm: jest.fn(), onReject: jest.fn(),
+    });
+    for (const key of ['maximumFee', 'totalDebit', 'trustlineReserve', 'swapNotice', 'clawbackNotice']) {
+      expect(find(tree, node => node.props.children === ('dapps.combination.' + key))).toBeDefined();
+    }
+    const hasAmount = (amount: string) =>
+      find(tree, node => React.Children.toArray(node.props.children).join('') === amount);
+    expect(hasAmount('5.0000200 XLM')).toBeDefined();
+    expect(hasAmount('0.5000000 XLM')).toBeDefined();
+    for (const address of [issuer, otherIssuer]) {
+      expect(find(tree, node => {
+        if (node.type !== ReviewPublicValue) return false;
+        const { value, forceFull } = node.props as React.ComponentProps<typeof ReviewPublicValue>;
+        return forceFull === true && value.includes(address);
+      })).toBeDefined();
+    }
+    expect(find(tree, node => node.type === PassphrasePrompt)).toBeUndefined();
+  });
+
+  it('identifies the minimum new account balance as part of the funding and keeps the following payout visible', () => {
+    const tree = DappSignSheet({
+      intent: {
+        hash: 'hash', source: 'GSOURCE', sequence: '7', fee: '200', memo: null,
+        classicCombination: {
+          kind: 'account-funding', maxDebitedXlm: '8.0000200', fundingReservePerAccountXlm: '1.0000000',
+        },
+        operations: [
+          { type: 'create-account', assetCode: 'XLM', amount: '3.0000000', destination: 'GNEW' },
+          { type: 'payment', source: 'GSOURCE', assetCode: 'XLM', amount: '5.0000000', destination: 'GNEW' },
+        ],
+      },
+      origin: 'https://demo.example.org', network: 'Testnet', visible: true,
+      passphraseRequired: true, failed: false, onConfirm: jest.fn(), onReject: jest.fn(),
+    });
+    expect(find(tree, node => node.props.children === 'dapps.combination.accountReserve')).toBeDefined();
+    expect(find(tree, node => node.props.children === 'dapps.combination.fundingNotice')).toBeDefined();
+    expect(find(tree, node => node.props.children === 'dapps.combination.trustlineReserve')).toBeUndefined();
+    expect(find(tree, node => React.Children.toArray(node.props.children).join('') === 'dapps.sign.createAccount 1')).toBeDefined();
+    expect(find(tree, node => React.Children.toArray(node.props.children).join('') === 'dapps.sign.payment 2')).toBeDefined();
+  });
+
+  it('passes the confirmed Classic combination evidence and original envelope to the signing port', async () => {
+    const combination = {
+      kind: 'account-funding',
+      maxDebitedXlm: '5.0000200',
+      fundingReservePerAccountXlm: '1.0000000',
+    } as const;
+    const sign = jest.fn<ReturnType<DappTransactionSigner>, Parameters<DappTransactionSigner>>(async input => {
+      if (input.phase === 'inspect') {
+        return {
+          status: 'ready',
+          intent: {
+            hash: 'combo-hash', source: 'GSOURCE', sequence: '7', fee: '200', memo: null,
+            operations: [
+              { type: 'create-account', assetCode: 'XLM', destination: 'GDEST', amount: '3' },
+              { type: 'payment', source: 'GSOURCE', assetCode: 'XLM', destination: 'GDEST', amount: '2' },
+            ],
+            classicCombination: combination,
+          },
+        };
+      }
+      return { status: 'signed', signedTransaction: 'BBBB', signerAddress: input.accountAddress };
+    });
+    render(true, sign);
+    refs[1].current = { reply: replies };
+    const webview = find(render(true, sign), node => node.type === BrowserSurface);
+    const origin = 'https://demo.example.org/start';
+    webview?.props.onMessage?.(request('REQUEST_ACCESS', 2), origin);
+    find(render(true, sign), node => node.type === DappConnectSheet)?.props.onAllowOnce?.();
+    replies.mockClear();
+    webview?.props.onMessage?.(
+      JSON.stringify({ source: 'FREIGHTER_EXTERNAL_MSG_REQUEST', token, messageId: 4, type: 'SUBMIT_TRANSACTION', transactionXdr: 'AAAA' }),
+      origin,
+      '74f3db5b-10b8-4abd-8198-cfc869980742',
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    const sheet = find(render(true, sign), node => node.type === DappSignSheet);
+    expect(sheet?.props).toMatchObject({ intent: { classicCombination: combination } });
+    expect(sign).toHaveBeenCalledTimes(1);
+    sheet?.props.onConfirm?.('test-only');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(sign.mock.calls[1]?.[0]).toMatchObject({
+      phase: 'sign', reviewedHash: 'combo-hash', transactionXdrBase64: 'AAAA', reviewedClassicCombination: combination,
+    });
+    expect(replies).toHaveBeenCalledWith(
+      expect.not.objectContaining({ reviewedClassicCombination: expect.anything() }),
+      { replyId: '74f3db5b-10b8-4abd-8198-cfc869980742' },
+    );
+  });
+
+  describe('Classic approval expiry with the real signing port', () => {
+    const origin = 'https://demo.example.org';
+    const firstReply = '74f3db5b-10b8-4abd-8198-cfc869980742';
+    const nextReply = '74f3db5b-10b8-4abd-8198-cfc869980743';
+
+    beforeEach(() => jest.useFakeTimers({ now: Date.UTC(2030, 0, 1) }));
+    afterEach(() => jest.useRealTimers());
+
+    function deferred<T>() {
+      let resolveValue: (value: T) => void = () => undefined;
+      let rejectValue: (reason: Error) => void = () => undefined;
+      const promise = new Promise<T>((resolve, reject) => {
+        resolveValue = resolve;
+        rejectValue = reject;
+      });
+      return { promise, resolve: resolveValue, reject: rejectValue };
+    }
+
+    function classicBrowser(useBiometrics = false) {
+      const source = StrKey.encodeEd25519PublicKey(new Uint8Array(32).fill(121));
+      const accountId = 'fixture-source';
+      const txSelection = { ...selection, address: source, accountId };
+      const ledger = { baseFeeStroops: 100, baseReserveStroops: 5_000_000 };
+      const loadLedgerParameters = jest.fn(async () => ledger);
+      const nativeSigner = jest.fn().mockResolvedValue('MOCKED_SIGNATURE');
+      const sign = createDappTransactionSigner({
+        sdk: {
+          signWithPassphrase: nativeSigner,
+          signReviewedWithStrictBiometrics: nativeSigner,
+        } as unknown as FresnicaSdkPort,
+        prefersBiometrics: () => useBiometrics,
+        repository: {
+          getAccount: () => ({ id: accountId, address: source, networkId: txSelection.networkId }),
+          listSignersForAccount: () => [{ id: 'fixture', kind: 'protected-software', publicKey: source, envelopeJson: '{}' }],
+        } as unknown as AccountSignerRepository,
+        loadMemoAccount: async address => address !== source ? { status: 'inactive', address } : {
+          status: 'active', account: {
+            address, sequence: '10', memoRequired: false, subentryCount: 0, numSponsoring: 0, numSponsored: 0,
+            flags: { authRequired: false, authClawbackEnabled: false },
+            balances: [{ kind: 'native', balance: '100', sellingLiabilities: '0' }],
+          },
+        },
+        loadLedgerParameters,
+      });
+      const show = () => render(true, sign, undefined, undefined, undefined, undefined, undefined, txSelection);
+      const sheet = () => find(show(), node => node.type === DappSignSheet);
+      show();
+      refs[1].current = { reply: replies };
+      const browser = find(show(), node => node.type === BrowserSurface);
+      if (!browser?.props.onMessage) throw new Error('Missing browser');
+      browser.props.onMessage(request('REQUEST_ACCESS', 2), origin);
+      find(show(), node => node.type === DappConnectSheet)?.props.onAllowOnce?.();
+      replies.mockClear();
+
+      const inspect = async (id: number, replyId: string, expiresAt: number) => {
+        const fresh = StrKey.encodeEd25519PublicKey(new Uint8Array(32).fill(id));
+        const other = StrKey.encodeEd25519PublicKey(new Uint8Array(32).fill(id + 1));
+        const transactionXdr = new TransactionBuilder(new Account(source, '10'), {
+          fee: '100', networkPassphrase: Networks.TESTNET,
+        })
+          .addOperation(Operation.createAccount({ destination: fresh, startingBalance: '2' }))
+          .addOperation(Operation.createAccount({ destination: other, startingBalance: '2' }))
+          .addMemo(Memo.text('test fixture'))
+          .setTimeout(30)
+          .build()
+          .toXDR();
+        browser.props.onMessage?.(JSON.stringify({
+          source: 'FREIGHTER_EXTERNAL_MSG_REQUEST', token, messageId: id, type: 'SUBMIT_TRANSACTION', transactionXdr,
+        }), origin, replyId, expiresAt);
+        await jest.advanceTimersByTimeAsync(0);
+        expect(sheet()?.props).toMatchObject({ intent: { classicCombination: { kind: 'account-funding' } } });
+        return transactionXdr;
+      };
+      return { browser, inspect, ledger, loadLedgerParameters, nativeSigner, sheet };
+    }
+
+    it.each([false, true])('releases only the old read lock at expiry (native event=%s)', async nativeExpiry => {
+      const fixture = classicBrowser();
+      const expiry = Date.now() + 1_000;
+      const firstXdr = await fixture.inspect(20, firstReply, expiry);
+      const lateLedger = deferred<typeof fixture.ledger>();
+      fixture.loadLedgerParameters.mockImplementationOnce(() => lateLedger.promise);
+      const approveOld = fixture.sheet()?.props.onConfirm;
+      approveOld?.('first fake wallet password');
+      approveOld?.('duplicate click');
+      await jest.advanceTimersByTimeAsync(999);
+      expect(fixture.sheet()?.props.busy).toBe(true);
+      expect(fixture.loadLedgerParameters).toHaveBeenCalledTimes(2);
+      expect(fixture.nativeSigner).not.toHaveBeenCalled();
+
+      if (nativeExpiry) {
+        // Native can report expiry before JS wall time agrees (for example after a clock correction).
+        jest.setSystemTime(Date.now() - 10_000);
+        fixture.browser.props.onReplyExpired?.(firstReply, origin);
+      } else {
+        await jest.advanceTimersByTimeAsync(1);
+      }
+      await jest.advanceTimersByTimeAsync(0);
+      expect(fixture.sheet()).toBeUndefined();
+      expect(replies).toHaveBeenCalledWith(expect.objectContaining({ messagedId: 20, error: 'request-expired' }), {
+        replyId: firstReply, expiresAt: expiry,
+      });
+
+      const secondXdr = await fixture.inspect(30, nextReply, Date.now() + 20_000);
+      expect(secondXdr).not.toBe(firstXdr);
+      const pendingNative = deferred<string>();
+      fixture.nativeSigner.mockImplementationOnce(() => pendingNative.promise);
+      const approveNext = fixture.sheet()?.props.onConfirm;
+      approveNext?.('next fake wallet password');
+      await jest.advanceTimersByTimeAsync(0);
+      expect(fixture.nativeSigner).toHaveBeenCalledTimes(1);
+      expect(fixture.nativeSigner).toHaveBeenLastCalledWith(expect.objectContaining({ transactionXdrBase64: secondXdr }));
+
+      if (nativeExpiry) lateLedger.reject(new Error('late Horizon error'));
+      else lateLedger.resolve(fixture.ledger);
+      approveOld?.('stale consent');
+      await jest.advanceTimersByTimeAsync(0);
+      expect(fixture.sheet()?.props.busy).toBe(true);
+      approveNext?.('wait for the existing native operation');
+      expect(fixture.nativeSigner).toHaveBeenCalledTimes(1);
+      pendingNative.resolve('MOCKED_SECOND_SIGNATURE');
+      await jest.advanceTimersByTimeAsync(0);
+      expect(replies).toHaveBeenCalledTimes(2);
+      expect(replies).toHaveBeenLastCalledWith(
+        expect.objectContaining({ messagedId: 30, signedTransaction: 'MOCKED_SECOND_SIGNATURE' }),
+        expect.objectContaining({ replyId: nextReply }),
+      );
+    });
+
+    it.each([false, true])('awaits a native signer already started when the request expires (biometrics=%s)', async useBiometrics => {
+      const fixture = classicBrowser(useBiometrics);
+      const approval = useBiometrics ? '' : 'fake wallet password';
+      await fixture.inspect(20, firstReply, Date.now() + 1_000);
+      const nativeInProgress = deferred<string>();
+      fixture.nativeSigner.mockImplementationOnce(() => nativeInProgress.promise);
+      fixture.sheet()?.props.onConfirm?.(approval);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(fixture.nativeSigner).toHaveBeenCalledTimes(1);
+      expect(Boolean(fixture.nativeSigner.mock.calls[0]?.[0]?.reason)).toBe(useBiometrics);
+      fixture.browser.props.onReplyExpired?.(firstReply, origin);
+      await fixture.inspect(30, nextReply, Date.now() + 20_000);
+      expect(fixture.sheet()?.props.busy).toBe(true);
+      fixture.sheet()?.props.onConfirm?.(approval);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(fixture.nativeSigner).toHaveBeenCalledTimes(1);
+
+      nativeInProgress.resolve('EXPIRED_NATIVE_RESULT');
+      await jest.advanceTimersByTimeAsync(0);
+      expect(fixture.sheet()?.props.busy).toBe(false);
+      fixture.sheet()?.props.onConfirm?.(approval);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(replies).toHaveBeenCalledTimes(2);
+      expect(replies.mock.calls[0]?.[0]).toMatchObject({ messagedId: 20, error: 'request-expired' });
+      expect(replies.mock.calls[1]?.[0]).toMatchObject({ messagedId: 30, signedTransaction: 'MOCKED_SIGNATURE' });
+      expect(fixture.nativeSigner).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('shows each cancellation identity and each current amount and price before allowing approval', () => {
+    const buying = { kind: 'credit', code: 'USD', issuer: 'GUSD' } as const;
+    const old = [
+      { id: '73', seller: 'GSOURCE', amount: '3', price: { n: 2, d: 1 }, selling: { kind: 'native' } as const, buying },
+      { id: '12', seller: 'GSOURCE', amount: '2', price: { n: 5, d: 2 }, selling: { kind: 'native' } as const, buying },
+    ];
+    const props: React.ComponentProps<typeof DappSignSheet> = {
+      intent: {
+        hash: 'mock', source: 'GSOURCE', sequence: '7', fee: '200', memo: null,
+        classicCombination: { kind: 'order-cancel-batch', latestLedger: 210, canceledOffers: old, maxDebitedXlm: '0.0000200' },
+        operations: old.map(offer => ({
+          type: 'cancel-offer', offerId: offer.id, side: 'sell', price: offer.price,
+          selling: { code: 'XLM' }, buying: { code: 'USD', issuer: 'GUSD' }, amount: '0',
+        })),
+      },
+      origin: 'https://demo.example.org', network: 'Testnet', visible: true, passphraseRequired: true,
+      failed: false, onConfirm: jest.fn(), onReject: jest.fn(),
+    };
+    const sheet = DappSignSheet(props);
+    expect(find(sheet, node => node.props.children === 'dapps.combination.cancelBatchNotice')).toBeDefined();
+    for (const value of ['3 XLM · 2/1', '2 XLM · 5/2']) {
+      expect(find(sheet, node =>
+        node.type === ReviewPublicValue && (node.props as React.ComponentProps<typeof ReviewPublicValue>).value.includes(value),
+      )).toBeDefined();
+    }
+    expect(find(sheet, node => node.props.label === 'passphrase.review.continue')).toBeDefined();
+
+    si = 0; ri = 0;
+    if (!props.intent) throw new Error('missing test review');
+    const incomplete = DappSignSheet({
+      ...props, intent: { ...props.intent, classicCombination: { kind: 'order-cancel-batch', latestLedger: 210, canceledOffers: [old[0]], maxDebitedXlm: '0.0000200' } },
+    });
+    expect(find(incomplete, node => node.props.label === 'passphrase.review.continue')?.props.disabled).toBe(true);
   });
 
   it.each([

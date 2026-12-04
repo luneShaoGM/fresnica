@@ -56,6 +56,8 @@ export type StellarNativeBalance = Readonly<{
 
 export type StellarAccountState = Readonly<{
   address: string;
+  /** Exact raw Horizon ledger sequence, when supplied as a canonical int64 string. */
+  sequence?: string;
   subentryCount: number;
   numSponsoring: number;
   numSponsored: number;

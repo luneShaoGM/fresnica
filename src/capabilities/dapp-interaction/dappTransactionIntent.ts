@@ -103,6 +103,14 @@ export type DappOperationIntent =
   | Readonly<{ type: 'change-trust'; assetCode: string; assetIssuer: string; limit: string }>
   | Readonly<{ type: 'remove-trust'; assetCode: string; assetIssuer: string; limit: string }>;
 
+export type DappClassicCombinationReview = Readonly<
+  { maxDebitedXlm: string } & (
+    | { kind: 'account-funding'; fundingReservePerAccountXlm: string }
+    | { kind: 'new-trustline-swap'; lockedReserveXlm: string; issuerCanClawBack: boolean }
+    | { kind: 'order-cancel-batch'; canceledOffers: readonly Offer[]; latestLedger: number }
+  )
+>;
+
 export type DappMemoCheck = Readonly<{
   required: readonly string[];
   unchecked: readonly string[];
@@ -117,6 +125,7 @@ export type DappTransactionIntent = Readonly<{
   memoType?: 'id' | 'hash' | 'return';
   memoCheck?: DappMemoCheck;
   reviewedOffer?: Offer;
+  classicCombination?: DappClassicCombinationReview;
   timeBounds?: Readonly<{ minTime: string; maxTime: string }>;
   operations: readonly DappOperationIntent[];
 }>;

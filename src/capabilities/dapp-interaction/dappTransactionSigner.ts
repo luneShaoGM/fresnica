@@ -1,5 +1,5 @@
 import type { Offer } from '../markets/types';
-import type { DappClaimIntent, DappMemoCheck, DappTransactionIntent } from './dappTransactionIntent';
+import type { DappClaimIntent, DappClassicCombinationReview, DappMemoCheck, DappTransactionIntent } from './dappTransactionIntent';
 
 export type DappTransactionSignResult =
   | Readonly<{ status: 'ready'; intent: DappTransactionIntent; biometricReview?: object }>
@@ -9,6 +9,12 @@ export type DappTransactionSignResult =
   | Readonly<{ status: 'offer-preflight-failed' }>
   | Readonly<{ status: 'invalid' }>
   | Readonly<{ status: 'unsupported-signer' }>;
+
+export type DappClassicPreflightLifetime = Readonly<{
+  deadlineMonotonicMs: number;
+  expiresAtUnixMs?: number;
+  signal: AbortSignal;
+}>;
 
 type DappSignerContext = Readonly<{
   accountId: string;
@@ -30,6 +36,8 @@ export type DappTransactionSigner = (
           reviewedOffer?: Offer;
           reviewedClaim?: DappClaimIntent;
           reviewedClaimableReserveXlm?: string;
+          reviewedClassicCombination?: DappClassicCombinationReview;
+          classicPreflightLifetime?: DappClassicPreflightLifetime;
           isCurrent: () => boolean;
           appPassphrase?: string;
         }>

@@ -315,6 +315,22 @@ describe('StellarSdkGateway', () => {
     });
   });
 
+  it('preserves the raw canonical sequence from Horizon, including beyond JS safe integer range', async () => {
+    const account = horizonAccount();
+    Object.defineProperty(account, 'sequence', { value: '9007199254740993', configurable: true });
+    const gateway = new StellarSdkGateway(TEST_GATEWAY_CONFIG, server(account));
+    await expect(gateway.loadAccountState(sourceAddress)).resolves.toMatchObject({
+      status: 'active', account: { address: sourceAddress, sequence: '9007199254740993' },
+    });
+
+    for (const damaged of [undefined, 9_007_199_254_740_992, '00100', '1e2', '-1', '9223372036854775808']) {
+      Object.defineProperty(account, 'sequence', { value: damaged, configurable: true });
+      const state = await gateway.loadAccountState(sourceAddress);
+      expect(state.status).toBe('active');
+      if (state.status === 'active') expect(state.account).not.toHaveProperty('sequence');
+    }
+  });
+
   it('treats an omitted Horizon trustline clawback flag as disabled', async () => {
     const account = horizonAccount();
     account.balances = [

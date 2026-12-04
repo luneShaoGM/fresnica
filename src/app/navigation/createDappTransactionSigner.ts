@@ -2,10 +2,20 @@ import {
   checkDappPaymentMemo,
   type LoadDappMemoAccount,
 } from '../../capabilities/dapp-interaction/checkDappPaymentMemo';
+import {
+  classifyDappClassicCombination,
+  matchesDappClassicReview,
+  preflightDappClassicCombination,
+} from '../../capabilities/dapp-interaction/dappClassicCombination';
+import type { LoadDappCancellationSnapshot } from '../../capabilities/dapp-interaction/dappCancellationSnapshot';
 import { parseClaimPredicate } from '../../capabilities/claimable/predicate';
 import type { ClaimableProduct } from '../../capabilities/claimable/createClaimableProduct';
 import type { AccountSignerRepository } from '../../capabilities/account/AccountSignerRepository';
-import type { DappTransactionSigner } from '../../capabilities/dapp-interaction/dappTransactionSigner';
+import type {
+  DappTransactionSigner,
+  DappTransactionSignResult,
+} from '../../capabilities/dapp-interaction/dappTransactionSigner';
+import { runDappClassicPreflight } from '../../capabilities/dapp-interaction/runDappClassicPreflight';
 import { createReviewAuthenticationAttempt } from '../../capabilities/signing/reviewAuthenticationAttempt';
 import { signPreparedDappTransaction } from '../../capabilities/dapp-interaction/signPreparedDappTransaction';
 import {
@@ -30,6 +40,7 @@ export function createDappTransactionSigner(dependencies: {
   loadLiquidityPool?: (id: string) => Promise<StellarLiquidityPoolState>;
   loadLedgerParameters?: () => Promise<StellarLedgerParameters>;
   loadOwnedOffer?: (accountId: string, offerId: string) => Promise<Offer>;
+  loadCancellationSnapshot?: LoadDappCancellationSnapshot;
   repository: AccountSignerRepository;
 }): DappTransactionSigner {
   // The view receives an identity-only handle, never protected-signer ciphertext.
@@ -62,6 +73,18 @@ export function createDappTransactionSigner(dependencies: {
 
     const intent = readReviewableDappTransaction(input.transactionXdrBase64, input.networkPassphrase, account.address);
     if (!intent) return { status: 'invalid' };
+    const classicCombination = classifyDappClassicCombination(intent.source, intent.operations);
+    const loadCancellationSnapshot = dependencies.loadCancellationSnapshot;
+    const inspectCombination = () =>
+      classicCombination &&
+      preflightDappClassicCombination(
+        classicCombination,
+        intent,
+        dependencies.loadMemoAccount,
+        dependencies.loadLedgerParameters,
+        false,
+        loadCancellationSnapshot,
+      );
     const expiresAt = dappTransactionReviewExpiryMs(intent);
     const notExpired = () => expiresAt === undefined || Date.now() < expiresAt;
     if (!notExpired()) return { status: 'invalid' };
@@ -124,7 +147,7 @@ export function createDappTransactionSigner(dependencies: {
         return { status: 'invalid' };
       }
     }
-    const offer = intent.operations.find(isDappOfferIntent);
+    const offer = classicCombination?.kind === 'order-cancel-batch' ? undefined : intent.operations.find(isDappOfferIntent);
     let reviewedOffer: Offer | undefined;
     if (offer) {
       try {
@@ -218,6 +241,12 @@ export function createDappTransactionSigner(dependencies: {
     }
     if (input.phase === 'inspect') {
       const memoCheck = await checkDappPaymentMemo(intent, dependencies.loadMemoAccount);
+      let combinationReview;
+      try {
+        combinationReview = await inspectCombination();
+      } catch {
+        return { status: 'invalid' };
+      }
       if (!notExpired()) return { status: 'invalid' };
       let biometricReview: object | undefined;
       // Authentication depends on the approved envelope, not which supported operation it contains.
@@ -242,6 +271,7 @@ export function createDappTransactionSigner(dependencies: {
           operations,
           ...(memoCheck ? { memoCheck } : {}),
           ...(reviewedOffer ? { reviewedOffer } : {}),
+          ...(combinationReview ? { classicCombination: combinationReview } : {}),
         },
       };
     }
@@ -257,9 +287,19 @@ export function createDappTransactionSigner(dependencies: {
         reviewed.transactionXdrBase64 !== input.transactionXdrBase64)
     )
       return { status: 'invalid' };
+    const lifetime = classicCombination ? input.classicPreflightLifetime : undefined;
+    const wallExpiry = Math.min(expiresAt ?? Infinity, lifetime?.expiresAtUnixMs ?? Infinity);
+    const monotonicExpiry = Math.min(
+      lifetime?.deadlineMonotonicMs ?? 0,
+      performance.now() + (wallExpiry - Date.now()),
+    );
+    const remainingClassicPreflightMs = () =>
+      Math.min(monotonicExpiry - performance.now(), wallExpiry - Date.now());
     const isCurrent = () =>
       current(input.isCurrent) &&
       notExpired() &&
+      (!classicCombination ||
+        (lifetime !== undefined && !lifetime.signal.aborted && remainingClassicPreflightMs() > 0)) &&
       (!reviewed ||
         dependencies.repository
           .listSignersForAccount(account.id)
@@ -274,15 +314,50 @@ export function createDappTransactionSigner(dependencies: {
     if (input.reviewedMemoCheck?.required.length) {
       return { status: 'memo-review-required', memoCheck: input.reviewedMemoCheck };
     }
-    const memoCheck = await checkDappPaymentMemo(intent, dependencies.loadMemoAccount);
+    const recheck = async (live: () => boolean): Promise<true | DappTransactionSignResult> => {
+      const read = async <T,>(load: () => Promise<T>) => {
+        if (!live()) throw new Error('request-expired');
+        const result = await load();
+        if (!live()) throw new Error('request-expired');
+        return result;
+      };
+      const loadAccount: LoadDappMemoAccount = classicCombination
+        ? address => read(() => dependencies.loadMemoAccount(address))
+        : dependencies.loadMemoAccount;
+      const memoCheck = await checkDappPaymentMemo(intent, loadAccount);
+      if (!live()) return { status: 'invalid' };
+      if (
+        memoCheck &&
+        (memoCheck.required.length ||
+          memoCheck.unchecked.some(address => !input.reviewedMemoCheck?.unchecked.includes(address)))
+      ) {
+        return { status: 'memo-review-required', memoCheck };
+      }
+      if (classicCombination) {
+        // Read the final combination after Memo without giving each read a fresh lifetime.
+        const loadLedger = dependencies.loadLedgerParameters;
+        const latest = await preflightDappClassicCombination(
+          classicCombination,
+          intent,
+          loadAccount,
+          loadLedger && (() => read(loadLedger)),
+          true,
+          loadCancellationSnapshot && ((owner, ids, signal) => read(() => loadCancellationSnapshot(owner, ids, signal))),
+          lifetime?.signal,
+        );
+        if (!matchesDappClassicReview(latest, input.reviewedClassicCombination)) {
+          return { status: 'invalid' };
+        }
+      }
+      return live() ? true : { status: 'invalid' };
+    };
+
+    const checked =
+      classicCombination && lifetime
+        ? await runDappClassicPreflight(remainingClassicPreflightMs, lifetime.signal, isCurrent, recheck)
+        : await recheck(isCurrent);
+    if (checked !== true) return checked ?? { status: 'invalid' };
     if (!isCurrent()) return { status: 'invalid' };
-    if (
-      memoCheck &&
-      (memoCheck.required.length ||
-        memoCheck.unchecked.some(address => !input.reviewedMemoCheck?.unchecked.includes(address)))
-    ) {
-      return { status: 'memo-review-required', memoCheck };
-    }
 
     // Consume only at the last boundary: a changed Memo warning needs new review, not a new prompt.
     // The same handle cannot start two system dialogs or silently become a password approval.

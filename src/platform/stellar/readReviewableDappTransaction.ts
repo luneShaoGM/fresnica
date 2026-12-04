@@ -6,6 +6,7 @@ import type {
   DappPathAsset,
   DappTransactionIntent,
 } from '../../capabilities/dapp-interaction/dappTransactionIntent';
+import { classifyDappClassicCombination } from '../../capabilities/dapp-interaction/dappClassicCombination';
 import { liquidityPoolId, readPoolTrade } from './readDappPool';
 import { readReviewableSorobanOperation } from './readReviewableSorobanOperation';
 
@@ -93,7 +94,7 @@ export function readReviewableDappTransaction(
       op => op.type === 'payment' || op.type === 'pathPaymentStrictSend' || op.type === 'pathPaymentStrictReceive',
     );
     const operations: DappOperationIntent[] = [];
-    for (const operation of transaction.operations) {
+    for (const [index, operation] of transaction.operations.entries()) {
       if (soroban) {
         const expires = Number(transaction.timeBounds?.maxTime);
         if (
@@ -118,10 +119,7 @@ export function readReviewableDappTransaction(
       }
       if (operation.source !== undefined && operation.source !== expectedSource) return undefined;
       if (operation.type === 'createAccount') {
-        if (
-          transaction.operations.length !== 1 ||
-          !/^(?!0(?:\.0+)?$)\d+(?:\.\d{1,7})?$/.test(operation.startingBalance)
-        ) {
+        if (!positiveAmount(operation.startingBalance) || !StrKey.isValidEd25519PublicKey(operation.destination)) {
           return undefined;
         }
         operations.push(
@@ -150,7 +148,6 @@ export function readReviewableDappTransaction(
           continue;
         }
         if (
-          (transaction.operations.length !== 1 && !opensOfferTrustline) ||
           !(operation.line instanceof Asset) ||
           operation.line.isNative() ||
           !nonnegativeAmount(operation.limit) ||
@@ -174,7 +171,6 @@ export function readReviewableDappTransaction(
         const sendAmount = strictSend ? operation.sendAmount : operation.sendMax;
         const destinationAmount = strictSend ? operation.destMin : operation.destAmount;
         if (
-          !onlyPayments ||
           operation.path.length > 5 ||
           !positiveAmount(sendAmount) ||
           !positiveAmount(destinationAmount)
@@ -206,14 +202,14 @@ export function readReviewableDappTransaction(
         const cancellation = /^0(?:[.]0{1,7})?$/.test(amount);
         if (
           envelope.type !== 'envelopeTypeTx' ||
-          (transaction.operations.length !== 1 && !opensOfferTrustline) ||
+          (transaction.operations.length !== 1 && !opensOfferTrustline && !cancellation) ||
           (!newOffer && !/^[1-9]\d{0,18}$/.test(offerId)) ||
           (opensOfferTrustline && !newOffer) ||
           (cancellation ? newOffer : !positiveAmount(amount)) ||
           operation.buying.equals(operation.selling)
         )
           return undefined;
-        const body = envelope.v1.tx.operations[opensOfferTrustline ? 1 : 0].body;
+        const body = envelope.v1.tx.operations[index].body;
         const price =
           body.type === 'manageBuyOffer'
             ? body.manageBuyOfferOp.price
@@ -298,7 +294,7 @@ export function readReviewableDappTransaction(
         operations.push(Object.freeze({ type: 'bump-sequence', nextSequence: operation.bumpTo }));
         continue;
       }
-      if (operation.type !== 'payment' || !onlyPayments || !positiveAmount(operation.amount)) return undefined;
+      if (operation.type !== 'payment' || !positiveAmount(operation.amount)) return undefined;
       const assetCode = operation.asset.isNative() ? 'XLM' : operation.asset.getCode();
       const assetIssuer = operation.asset.isNative() ? undefined : operation.asset.getIssuer();
       if (!assetCode || (!operation.asset.isNative() && !assetIssuer)) return undefined;
@@ -312,6 +308,24 @@ export function readReviewableDappTransaction(
           ...(assetIssuer === undefined ? {} : { assetIssuer }),
         }),
       );
+    }
+
+    if (operations.length > 1 && !onlyPayments && !opensOfferTrustline) {
+      if (
+        envelope.type !== 'envelopeTypeTx' ||
+        !StrKey.isValidEd25519PublicKey(expectedSource) ||
+        !classifyDappClassicCombination(expectedSource, operations) ||
+        operations.some(op => 'destination' in op && !StrKey.isValidEd25519PublicKey(op.destination))
+      ) {
+        return undefined;
+      }
+      // No open-ended or deliberately delayed envelope for review-time ledger evidence.
+      const now = Date.now();
+      const start = Number(transaction.timeBounds?.minTime) * 1_000;
+      const end = Number(transaction.timeBounds?.maxTime) * 1_000;
+      if (!Number.isSafeInteger(start) || start > now || !Number.isSafeInteger(end) || end <= now) {
+        return undefined;
+      }
     }
 
     const memoType = memo.type === 'id' || memo.type === 'hash' || memo.type === 'return' ? memo.type : undefined;

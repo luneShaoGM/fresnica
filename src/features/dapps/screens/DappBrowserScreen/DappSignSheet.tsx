@@ -139,7 +139,12 @@ export function DappSignSheet(props: Props) {
   const activePrompt = useRef<Prompt>(step);
   if (!visible || activePrompt.current?.revision !== reviewRevision) activePrompt.current = undefined;
   const prompt = step && activePrompt.current === step ? step : undefined;
-  const incompleteReview = intent?.operations.some(
+  const batch = intent?.classicCombination?.kind === 'order-cancel-batch' ? intent.classicCombination : undefined;
+  const incompleteReview =
+    (batch && (
+      batch.canceledOffers.length !== intent?.operations.length ||
+      intent.operations.some((op, index) => op.type !== 'cancel-offer' || batch.canceledOffers[index]?.id !== op.offerId)
+    )) || intent?.operations.some(
     operation =>
       ('poolId' in operation && !operation.assets) ||
       ('contract' in operation && operation.type !== 'soroban-transfer' && !operation.blendAuthorization) ||
@@ -335,9 +340,37 @@ export function DappSignSheet(props: Props) {
                   />
                 </View>
                 <View style={styles.card}>
-                  <Text style={styles.cardLabel}>{t('dapps.sign.fee')}</Text>
+                  <Text style={styles.cardLabel}>
+                    {t(intent.classicCombination ? 'dapps.combination.maximumFee' : 'dapps.sign.fee')}
+                  </Text>
                   <Text style={styles.cardValue}>{intent.fee} stroops</Text>
                 </View>
+                {intent.classicCombination ? (
+                  <View style={styles.card}>
+                    <Text style={styles.cardLabel}>{t('dapps.combination.totalDebit')}</Text>
+                    <Text selectable style={styles.cardValue}>{intent.classicCombination.maxDebitedXlm} XLM</Text>
+                    {intent.classicCombination.kind === 'account-funding' ? (
+                      <>
+                        <Text style={styles.cardLabel}>{t('dapps.combination.accountReserve')}</Text>
+                        <Text selectable style={styles.cardValue}>
+                          {intent.classicCombination.fundingReservePerAccountXlm} XLM
+                        </Text>
+                        <Text style={styles.hint}>{t('dapps.combination.fundingNotice')}</Text>
+                      </>
+                    ) : intent.classicCombination.kind === 'order-cancel-batch' ? (
+                      <Text style={styles.hint}>{t('dapps.combination.cancelBatchNotice')}</Text>
+                    ) : (
+                      <>
+                        <Text style={styles.cardLabel}>{t('dapps.combination.trustlineReserve')}</Text>
+                        <Text selectable style={styles.cardValue}>{intent.classicCombination.lockedReserveXlm} XLM</Text>
+                        <Text style={styles.hint}>{t('dapps.combination.swapNotice')}</Text>
+                        {intent.classicCombination.issuerCanClawBack ? (
+                          <Text style={styles.hint}>{t('dapps.combination.clawbackNotice')}</Text>
+                        ) : null}
+                      </>
+                    )}
+                  </View>
+                ) : null}
                 {intent.memo !== null ? (
                   <View style={styles.card}>
                     <Text style={styles.cardLabel}>{t('dapps.sign.memo') + ' · ' + t('send.memo.type.' + (intent.memoType ?? 'text'))}</Text>
@@ -357,7 +390,7 @@ export function DappSignSheet(props: Props) {
                     const buy = operation.side === 'buy';
                     const unit = buy ? operation.buying : operation.selling;
                     const quote = buy ? operation.selling : operation.buying;
-                    const old = intent.reviewedOffer;
+                    const old = batch ? batch.canceledOffers[index] : intent.reviewedOffer;
                     const sellingName = assetName(operation.selling);
                     const buyingName = assetName(operation.buying);
                     const quantityAsset = (asset: DappPathAsset) =>
@@ -376,7 +409,7 @@ export function DappSignSheet(props: Props) {
                             : 'dapps.sign.offerSell';
                     return (
                       <View key={index} style={styles.sheet}>
-                        <Text style={styles.title}>{t(heading)}</Text>
+                        <Text style={styles.title}>{t(heading)}{batch ? ' ' + (index + 1) : ''}</Text>
                         {operation.offerId ? (
                           <Text selectable style={styles.cardValue}>
                             {t('dapps.sign.offerId')}: {operation.offerId}

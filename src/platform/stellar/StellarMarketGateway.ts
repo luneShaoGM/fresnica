@@ -59,7 +59,7 @@ function ratio(value: unknown): Price {
     throw new Error('market_invalid_price');
   return { n: raw.n as number, d: raw.d as number };
 }
-function offer(value: unknown): Offer {
+export function mapHorizonOffer(value: unknown): Offer {
   const raw = object(value);
   const id = text(raw.id),
     seller = text(raw.seller);
@@ -166,7 +166,7 @@ export class StellarMarketGateway implements MarketGateway {
       const records = object(raw._embedded).records;
       if (!Array.isArray(records) || records.length > 200) throw new Error('market_invalid_response');
       for (const record of records) {
-        const row = offer(record);
+        const row = mapHorizonOffer(record);
         if (row.seller !== address || seen.has(row.id)) throw new Error('market_invalid_response');
         seen.add(row.id);
         rows.push(row);
@@ -182,7 +182,7 @@ export class StellarMarketGateway implements MarketGateway {
     if (!/^[1-9]\d{0,18}$/.test(id)) throw new Error('invalid_request');
     const result = await this.read(`/offers/${id}`);
     if (!result) return undefined;
-    const row = offer(result);
+    const row = mapHorizonOffer(result);
     if (row.id !== id) throw new Error('market_invalid_response');
     return row;
   }
