@@ -151,7 +151,7 @@ export function ParticipantCard({ book, label, address, memo, accounts = [], sca
                     }}
                   />
                 ) : null}
-                <NativeButton label={t('common.cancel')} variant="quiet" onPress={close} />
+                <NativeButton label={t('common.cancel')} variant="secondary" onPress={close} />
                 {failed || error ? (
                   <Text accessibilityRole="alert" style={styles.error}>
                     {error ?? t('contacts.error.storage')}

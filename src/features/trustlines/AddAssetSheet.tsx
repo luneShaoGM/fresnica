@@ -3,6 +3,7 @@ import { ActivityIndicator, FlatList, Pressable, Text, TextInput, View } from 'r
 
 import { BottomSheet } from '@ui/components';
 import { RefreshAction } from '@ui/components/RefreshAction';
+import { NativeButton } from '@ui/components/NativeButton';
 import { TokenAssetIcon } from '../assets/TokenAssetIcon';
 import { useAppTheme, useThemedStyles } from '@ui/theme';
 
@@ -198,9 +199,7 @@ export function AddAssetSheet({
                   <Pressable accessibilityRole="button" onPress={() => setManual(current => !current)} style={styles.chip}>
                     <Text style={styles.chipText}>{manual ? t('trustlines.add.list') : t('trustlines.add.manual')}</Text>
                   </Pressable>
-                  <Pressable accessibilityRole="button" onPress={onClose} style={styles.chip}>
-                    <Text style={styles.chipText}>{t('trustlines.add.cancel')}</Text>
-                  </Pressable>
+                  <NativeButton label={t('trustlines.add.cancel')} onPress={onClose} size="sm" variant="secondary" />
                 </View>
               </View>
               <Text style={styles.description}>

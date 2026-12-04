@@ -88,7 +88,7 @@ export function SendFiatAmount({ quotes, currency, capture, onApply }: Props) {
         {pinned && !fresh(pinned, currency) ? <NativeButton label={t('request.fiat.newQuote')} disabled={!fresh(live, currency)} onPress={() => {
           if (draft === owner.current && draft.current() && live && fresh(live, currency)) update({ ...draft, pinned: live });
         }} /> : <NativeButton label={t('request.fiat.apply')} disabled={!preview} onPress={apply} />}
-        <NativeButton label={t('request.fiat.cancel')} variant="quiet" onPress={() => { if (owner.current?.id === draft.id) close(); }} />
+        <NativeButton label={t('request.fiat.cancel')} variant="secondary" onPress={() => { if (owner.current?.id === draft.id) close(); }} />
       </View>
     </AppModal> : null}
   </>;

@@ -101,7 +101,7 @@ export function AssetPicker({
         <KeyboardAvoidingView style={styles.sheet} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <View style={styles.header}>
             <Text style={styles.title}>{label}</Text>
-            <NativeButton label={t('common.cancel')} variant="quiet" size="sm" onPress={close} />
+            <NativeButton label={t('common.cancel')} variant="secondary" size="sm" onPress={close} />
           </View>
           <TextInput
             accessibilityLabel={t('assets.picker.search')}

@@ -45,6 +45,7 @@ it('closes the sheet without unmounting its native transition and reopens with f
     statusBarContent: 'light',
     closeLabel: 'Close',
     dragDismissLabel: 'Drag',
+    dismissHandlePanelLabel: 'Actions',
     onRetire: retire,
   });
   const open = renderHost();
@@ -61,6 +62,7 @@ it('closes the sheet without unmounting its native transition and reopens with f
     swipeToDismiss: true,
     closeLabel: 'Close',
     dragDismissLabel: 'Drag',
+    dismissHandlePanelLabel: 'Actions',
   });
   sheet.props.onRequestClose();
   expect(retire).toHaveBeenCalledTimes(1);

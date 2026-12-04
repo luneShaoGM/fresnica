@@ -53,9 +53,7 @@ export function ActivityFiltersSheet({
   return (
     <BottomSheet avoidAndroidKeyboard visible onClose={onClose} closeLabel={t('common.close')}>
       <View style={styles.sheetHeading}>
-        <Pressable accessibilityRole="button" onPress={onClose} style={styles.sheetTextButton}>
-          <Text style={styles.sheetLink}>{t('common.cancel')}</Text>
-        </Pressable>
+        <NativeButton label={t('common.cancel')} onPress={onClose} size="sm" variant="secondary" />
         <Text accessibilityRole="header" style={styles.sheetTitle}>
           {t('activity.filters.title')}
         </Text>

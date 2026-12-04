@@ -1515,7 +1515,7 @@ export function DappBrowserScreen({
               />
               <NativeButton
                 label={t('common.cancel')}
-                variant="quiet"
+                variant="secondary"
                 onPress={() => {
                   if (pendingContract.generation === signGeneration.current) rejectSignature();
                 }}

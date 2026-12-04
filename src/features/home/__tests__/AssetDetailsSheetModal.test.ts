@@ -11,6 +11,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { NativeButton } from '@ui/components/NativeButton';
 import type { BalanceAsset, BalanceLine } from '../../../capabilities/balance/types';
 import type { AccountRecord } from '../../../capabilities/account/types';
 import type { BalanceProductDependencies } from '../../../capabilities/balance/BalanceCacheHydration';
@@ -96,6 +97,7 @@ type NodeProps = {
   accessibilityHint?: string;
   disabled?: boolean;
   label?: string;
+  variant?: string;
   value?: string;
 };
 function nodes(root: React.ReactNode): React.ReactElement<NodeProps>[] {
@@ -126,6 +128,9 @@ describe('native asset sheet content', () => {
         onSend: jest.fn(),
         onRemove: jest.fn(),
       });
+      const close = nodes(result).find(node => node.type === NativeButton && node.props.label === 'common.close');
+      expect(close?.props.variant).toBe('secondary');
+      expect(close?.props.onPress).toBe(result.props.onAccessibilityEscape);
       const scroll = result.props.children;
       expect(StyleSheet.flatten(scroll.props.contentContainerStyle).minHeight).toBe(os === 'android' ? 481 : undefined);
       expect(typeof scroll.props.onLayout).toBe(os === 'android' ? 'function' : 'undefined');
@@ -216,9 +221,9 @@ describe('native asset sheet content', () => {
     expect(scroll.props.nestedScrollEnabled).toBe(true);
     expect(scroll.props.stickyHeaderIndices).toEqual([0]);
     const header = React.Children.toArray(scroll.props.children)[0];
-    nodes(header)
-      .find(node => node.type === Pressable)
-      ?.props.onPress?.();
+    const close = nodes(header).find(node => node.type === NativeButton && node.props.label === 'common.close');
+    expect(close?.props.variant).toBe('secondary');
+    close?.props.onPress?.();
     expect(onClose).toHaveBeenCalledTimes(1);
     const body = React.Children.toArray(scroll.props.children).at(-1) as React.ReactElement;
     const renderBody = body.type as (props: unknown) => React.ReactElement;

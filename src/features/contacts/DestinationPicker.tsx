@@ -35,7 +35,7 @@ export function DestinationPicker({
         <Text accessibilityRole="header" style={styles.title}>
           {t('contacts.choose')}
         </Text>
-        <NativeButton label={t('common.cancel')} onPress={onClose} variant="quiet" />
+        <NativeButton label={t('common.cancel')} onPress={onClose} size="sm" variant="secondary" />
         <Field
           label={t('contacts.search')}
           accessibilityLabel={t('contacts.search')}

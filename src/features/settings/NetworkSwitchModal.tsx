@@ -191,7 +191,7 @@ export function NetworkSwitchModal({
             <Text accessibilityRole="header" style={styles.title}>
               {t('networkSwitch.title')}
             </Text>
-            <NativeButton label={t('networkSwitch.close')} onPress={cancel} size="sm" variant="quiet" />
+            <NativeButton label={t('networkSwitch.close')} onPress={cancel} size="sm" variant="secondary" />
           </View>
           <ScrollView
             contentContainerStyle={styles.content}

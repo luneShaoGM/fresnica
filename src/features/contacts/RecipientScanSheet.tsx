@@ -142,7 +142,7 @@ export function RecipientScanSheet({ book, scanner, active, onSelect, onClose }:
             }}
           />
         ) : null}
-        <NativeButton label={t('common.cancel')} variant="quiet" onPress={close} />
+        <NativeButton label={t('common.cancel')} variant="secondary" onPress={close} />
       </ScrollView>
     </BottomSheet>
   );

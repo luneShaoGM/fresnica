@@ -8,16 +8,7 @@ export function createConnectSheetStyles(theme: AppTheme) {
     sheet: { paddingHorizontal: theme.spacing.lg, paddingBottom: theme.spacing.md, gap: theme.spacing.md },
     header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.sm },
     title: { ...theme.typography.sectionTitle, color: theme.colors.textPrimary, flex: 1, textAlign: 'center' },
-    close: {
-      minHeight: 32,
-      minWidth: 32,
-      borderRadius: theme.radii.pill,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    closeText: { ...theme.typography.label, color: theme.colors.textPrimary },
-    spacer: { width: 32 },
+    connectTitle: { ...theme.typography.sectionTitle, color: theme.colors.textPrimary, flex: 1, minWidth: 0 },
     hero: { alignItems: 'center', gap: theme.spacing.xs },
     address: { ...theme.typography.caption, color: theme.colors.textSecondary, maxWidth: '100%', textAlign: 'center' },
     avatar: {

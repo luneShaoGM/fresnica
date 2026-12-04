@@ -4,10 +4,12 @@ import {
   Modal,
   KeyboardAvoidingView,
   Text,
+  View,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
+  type NativeSyntheticEvent,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
@@ -19,13 +21,15 @@ import { createAppearanceTheme } from '../../../theme/appearanceTheme';
 
 let mockActiveTheme: ReturnType<typeof createAppearanceTheme> | undefined;
 let mockOffset: Animated.Value;
+let mockDismissDispatched: { current: boolean };
 const mockEffects: Array<() => void> = [];
 
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
-  useRef: (initial: unknown) => ({
-    current: initial instanceof jest.requireActual('react-native').Animated.Value ? mockOffset : initial,
-  }),
+  useRef: (initial: unknown) =>
+    initial === false ? mockDismissDispatched : {
+      current: initial instanceof jest.requireActual('react-native').Animated.Value ? mockOffset : initial,
+    },
   useMemo: (factory: () => unknown) => factory(),
   useEffect: (effect: () => void) => {
     mockEffects.push(effect);
@@ -43,9 +47,18 @@ type ElementProps = {
   children?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
+  accessibilityRole?: string;
+  accessibilityHint?: string;
+  accessibilityActions?: React.ComponentProps<typeof View>['accessibilityActions'];
+  accessible?: boolean;
+  importantForAccessibility?: string;
+  focusable?: boolean;
+  onAccessibilityAction?: React.ComponentProps<typeof View>['onAccessibilityAction'];
+  onAccessibilityTap?: () => void;
   gesture?: unknown;
   behavior?: React.ComponentProps<typeof KeyboardAvoidingView>['behavior'];
   onPress?: () => void;
+  onClick?: (event: NativeSyntheticEvent<{ pointerType?: string }>) => void;
   onAccessibilityEscape?: () => void;
   edges?: readonly string[];
 };
@@ -68,6 +81,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockEffects.length = 0;
   mockOffset = new Animated.Value(0);
+  mockDismissDispatched = { current: false };
 });
 
 describe('content-sized Actions sheet', () => {
@@ -81,6 +95,7 @@ describe('content-sized Actions sheet', () => {
       contentSized: true,
       closeLabel: 'Close Actions',
       dragDismissLabel: 'Drag Actions',
+      dismissHandlePanelLabel: 'Actions',
       onRequestClose: close,
       children: React.createElement(ScrollView),
     });
@@ -88,7 +103,7 @@ describe('content-sized Actions sheet', () => {
   }
 
   it('caps the content-sized surface and lets scroll content shrink inside side/bottom safe areas', () => {
-    const { root, nodes, close } = renderSheet();
+    const { root, nodes } = renderSheet();
     expect(root.type).toBe(Modal);
     expect(root.props.animationType).toBe('slide');
     const surface = nodes.find(node => node.type === Animated.View)!;
@@ -97,10 +112,111 @@ describe('content-sized Actions sheet', () => {
     expect(content.props.edges).toEqual(['right', 'bottom', 'left']);
     expect(StyleSheet.flatten(content.props.style)).toMatchObject({ flex: 0, flexShrink: 1 });
     expect(nodes.some(node => node.type === ScrollView)).toBe(true);
-    nodes.find(node => node.type === Pressable && node.props.accessibilityLabel === 'Close Actions')?.props.onPress?.();
-    content.props.onAccessibilityEscape?.();
-    root.props.onRequestClose?.({} as never);
-    expect(close).toHaveBeenCalledTimes(3);
+    expect(nodes.some(node => node.type === Text)).toBe(false);
+    expect(content.props).toMatchObject({ accessibilityLabel: 'Actions', accessible: false });
+    const dragRegion = nodes.find(node => node.type === GestureDetector);
+    expect(elements(dragRegion).map(node => node.props.accessibilityLabel).filter(Boolean)).toEqual(['Close Actions']);
+    const scrim = nodes.filter(node => node.type === Pressable);
+    expect(scrim).toHaveLength(1);
+    expect(scrim[0]?.props).toMatchObject({ accessible: false, importantForAccessibility: 'no' });
+    expect(scrim[0]?.props.accessibilityLabel).toBeUndefined();
+  });
+
+  it.each(['scrim', 'escape', 'back'] as const)('dismisses via %s only once per presentation', route => {
+    const { root, nodes, close } = renderSheet();
+    const act = () => {
+      if (route === 'scrim') nodes.find(node => node.type === Pressable)?.props.onPress?.();
+      else if (route === 'escape') nodes.find(node => node.type === SafeAreaView)?.props.onAccessibilityEscape?.();
+      else root.props.onRequestClose?.({} as never);
+    };
+    act();
+    act();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('routes an Android native Enter/DPAD click but not pointer or descendant clicks', () => {
+    const os = jest.replaceProperty(Platform, 'OS', 'android');
+    try {
+      const { close, nodes } = renderSheet();
+      const handle = nodes.find(node => node.props.accessibilityLabel === 'Close Actions');
+      expect(handle?.props.focusable).toBe(true);
+      const click = handle?.props.onClick;
+
+      // RN's ViewGroupClickEvent dispatches an empty payload, unlike the
+      // JSPointerDispatcher's topClick, which includes pointerType.
+      const event = (nativeEvent: { pointerType?: string }, target = 7) =>
+        ({ nativeEvent, target, currentTarget: 7 }) as NativeSyntheticEvent<{ pointerType?: string }>;
+      expect(click).toBeDefined();
+      click?.(event({ pointerType: 'touch' }));
+      click?.(event({ pointerType: 'mouse' }));
+      click?.(event({}, 8));
+      expect(close).not.toHaveBeenCalled();
+      click?.(event({}));
+      click?.(event({})); // Native key-repeat or a second activation while closing.
+      handle?.props.onAccessibilityAction?.({ nativeEvent: { actionName: 'activate' } } as never);
+      expect(close).toHaveBeenCalledTimes(1);
+
+      renderSheet(false);
+      mockEffects.splice(0).forEach(run => run());
+      const reopened = renderSheet();
+      reopened.nodes.find(node => node.props.accessibilityLabel === 'Close Actions')?.props.onClick?.(event({}));
+      expect(reopened.close).toHaveBeenCalledTimes(1);
+    } finally {
+      os.restore();
+    }
+  });
+
+  it.each(['android', 'ios'] as const)('focuses and activates the existing handle on %s', platform => {
+    const os = jest.replaceProperty(Platform, 'OS', platform);
+    try {
+      const { close, nodes } = renderSheet();
+      const handle = nodes.find(node => node.props.accessibilityLabel === 'Close Actions');
+      expect(handle?.type).toBe(View);
+      expect(handle?.props).toMatchObject({ accessible: true, focusable: true, accessibilityRole: 'button', accessibilityHint: 'Drag Actions' });
+      if (platform === 'android') {
+        expect(handle?.props.accessibilityActions).toEqual([{ name: 'activate', label: 'Close Actions' }]);
+        handle?.props.onAccessibilityAction?.({ nativeEvent: { actionName: 'other' } } as never);
+        expect(close).not.toHaveBeenCalled();
+        handle?.props.onAccessibilityAction?.({ nativeEvent: { actionName: 'activate' } } as never);
+      } else {
+        expect(handle?.props.accessibilityActions).toBeUndefined();
+        expect(handle?.props.onClick).toBeUndefined();
+        handle?.props.onAccessibilityTap?.();
+      }
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      os.restore();
+    }
+  });
+
+  it('lets the existing pan win over tap and attaches both gestures to the handle', () => {
+    const newPan = jest.spyOn(Gesture, 'Pan');
+    const newTap = jest.spyOn(Gesture, 'Tap');
+    const { close, nodes } = renderSheet();
+    const [panRegion, tapRegion] = nodes.filter(node => node.type === GestureDetector);
+    const pan = newPan.mock.results.at(-1)!.value;
+    const tap = newTap.mock.results.at(-1)!.value;
+    expect(panRegion?.props.gesture).toBe(pan);
+    expect(tapRegion?.props.gesture).toBe(tap);
+    expect(elements(tapRegion).some(node => node.props.accessibilityLabel === 'Close Actions')).toBe(true);
+    expect(tap.config).toMatchObject({ maxDist: 8, requireToFail: [pan] });
+    pan.handlers.onBegin?.({ absoluteX: 100, absoluteY: 200 } as never);
+    pan.handlers.onStart?.({ absoluteX: 100, absoluteY: 212 } as never);
+    pan.handlers.onEnd?.({ absoluteY: 252, velocityY: 100 } as never, true);
+    tap.handlers.onEnd?.({} as never, false);
+    expect(close).not.toHaveBeenCalled();
+    tap.handlers.onEnd?.({} as never, true);
+    tap.handlers.onEnd?.({} as never, true);
+    expect(close).toHaveBeenCalledTimes(1);
+
+    renderSheet(false);
+    mockEffects.splice(0).forEach(run => run());
+    const reopened = renderSheet();
+    const nextPan = newPan.mock.results.at(-1)!.value;
+    nextPan.handlers.onBegin?.({ absoluteX: 100, absoluteY: 200 } as never);
+    nextPan.handlers.onStart?.({ absoluteX: 100, absoluteY: 212 } as never);
+    nextPan.handlers.onEnd?.({ absoluteY: 336, velocityY: 100 } as never, true);
+    expect(reopened.close).toHaveBeenCalledTimes(1);
   });
 
   it('does not change the fixed-height or fade defaults of existing sheet consumers', () => {
@@ -108,6 +224,9 @@ describe('content-sized Actions sheet', () => {
     expect(root.props.animationType).toBe('fade');
     const surface = elements(root).find(node => node.type === Animated.View)!;
     expect(StyleSheet.flatten(surface.props.style)?.height).toBe('88%');
+    expect(elements(root).filter(node => node.type === GestureDetector)).toHaveLength(1);
+    expect(elements(root).filter(node => node.type === Pressable)).toHaveLength(1);
+    expect(elements(root).some(node => node.props.accessibilityLabel === 'Drag down to close')).toBe(true);
   });
 
   it('uses the same background across the sheet shell, handle and bottom safe area in light and dark themes', () => {
