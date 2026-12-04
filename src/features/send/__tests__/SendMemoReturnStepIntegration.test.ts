@@ -9,6 +9,7 @@ import { buildRequestUri, parseRequestInput } from '@capabilities/request/reques
 import type { NetworkContext } from '@capabilities/network/types';
 import type { BalanceLine } from '@capabilities/balance/types';
 import { SendFlowScreen } from '../SendFlowScreen';
+import { SendFiatAmount } from '../SendFiatAmount';
 import { SendEntryScreen, SendFormScreen } from '../SendFormScreen';
 import { SendEntryStatus } from '../SendEntryStatus';
 import { SendReviewScreen } from '../SendReviewScreen';
@@ -612,4 +613,68 @@ it('rechecks an unavailable switched payer in place and restores the draft when 
   });
   expect(overrides.onChangePayer).not.toHaveBeenCalled();
   expect(buildSendReview).not.toHaveBeenCalled();
+});
+
+describe('ordinary Send fiat entry at the staged payment form', () => {
+  const main = { id: 'stellar-mainnet', networkPassphrase: 'Public Global Stellar Network ; September 2015' };
+  const mainAccount = { ...account, networkId: main.id };
+  const xlmQuotes = { load: jest.fn() };
+  const options = { account: mainAccount, dependencies: { ...dependencies, network: main }, xlmQuotes };
+  const form = (overrides = options) => screen(draw(undefined, overrides), SendFormScreen).props;
+  beforeEach(async () => {
+    draw(undefined, options);
+    jest.mocked(useEffect).mock.calls[0][0]();
+    await settle();
+  });
+
+  it('writes only the applied exact XLM to the existing amount → recipient → review flow', async () => {
+    form().onChangeAmount('0.01');
+    const fiat = screen(form().fiatEntry, SendFiatAmount).props;
+    expect(fiat.capture()()).toBe(true);
+    expect(form().amount).toBe('0.01');
+    fiat.onApply('1.2345678');
+    expect(form().amount).toBe('1.2345678');
+    form().onContinue();
+    expect(form().fiatEntry).toBeUndefined();
+    form().onChangeDestination(destination);
+    form().onContinue();
+    await settle();
+    expect(buildSendReview).toHaveBeenCalledWith(options.dependencies, mainAccount,
+      expect.objectContaining({ amount: '1.2345678', asset: native }));
+    expect(submitSendReview).not.toHaveBeenCalled();
+  });
+
+  it('retires the fiat editor when direct input, Max, route ownership or the recipient step takes over', async () => {
+    let focused = true;
+    const guarded = { ...options, captureSession: () => () => focused };
+    const capture = () => screen(form(guarded).fiatEntry, SendFiatAmount).props.capture();
+    const old = capture();
+    form(guarded).onChangeAmount('0.1');
+    expect(old()).toBe(false);
+    const maxOwner = capture();
+    form(guarded).onMax?.();
+    expect(maxOwner()).toBe(false);
+    await settle();
+    expect(maxOwner()).toBe(false);
+    const next = capture();
+    focused = false;
+    expect(next()).toBe(false);
+    focused = true;
+    form(guarded).onContinue();
+    expect(next()).toBe(false);
+  });
+
+  it('excludes payment links, asset-prefilled routes, testnet, credit assets and read-only payers', () => {
+    const sep = { asset: { kind: 'native' }, amount: '1', networkId: main.id, networkPassphrase: main.networkPassphrase,
+      destination } as Parameters<typeof SendFlowScreen>[0]['requestIntent'];
+    const without = (override: Partial<Parameters<typeof SendFlowScreen>[0]>, intent?: typeof sep) =>
+      expect(screen(draw(intent, { ...options, ...override }), SendFormScreen).props.fiatEntry).toBeUndefined();
+    without({}, sep);
+    without({ initialAsset: native });
+    without({ account, dependencies });
+    without({ active: false });
+    without({ dependencies: { ...options.dependencies, repository: { ...dependencies.repository, isWatchOnly: () => true } } });
+    values[2] = { kind: 'credit', code: 'USD', issuer: 'GISSUER' };
+    without({});
+  });
 });

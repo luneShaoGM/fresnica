@@ -1,3 +1,5 @@
+import type { XlmQuotePort } from '@capabilities/valuation/xlmQuote';
+import { SendFiatAmount } from './SendFiatAmount';
 import { sendAssetAvailability, sendSelectableBalances } from '../assets/assetSelection';
 import { SelectField } from '@ui/components/SelectField';
 import { findReviewValueCollisions } from '@ui/components/ReviewDetails/ReviewDetails';
@@ -55,6 +57,7 @@ export type SendPayerDraft = Readonly<{
 
 type Props = Readonly<{
   account: AccountRecord;
+  xlmQuotes?: XlmQuotePort;
   payerDraft?: SendPayerDraft;
   payerAccounts?: readonly AccountRecord[];
   onChangePayer?: (payer: AccountRecord, draft: SendPayerDraft) => void;
@@ -73,6 +76,7 @@ type Props = Readonly<{
 
 export function SendFlowScreen({
   account,
+  xlmQuotes,
   payerDraft,
   payerAccounts = [],
   onChangePayer,
@@ -102,7 +106,8 @@ export function SendFlowScreen({
   const [hasPassphrase, setHasPassphrase] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [entryRetry, setEntryRetry] = useState(0);
-  const { t } = useLocalization();
+  const { t, displayPreferences } = useLocalization();
+  const currency = displayPreferences?.currency ?? 'USD';
   const reviewAuthority = useRef<{ review: PaymentReview; ownsRoute?: () => boolean } | undefined>(undefined);
   const editingAction = useRef(false);
   const loadVersion = useRef(0);
@@ -557,6 +562,7 @@ export function SendFlowScreen({
       loadVersion.current !== balanceVersion || detailsVersion !== draftRevision.current || id === account.id) return;
     const candidate = payerOptions.find(option => option.id === id);
     if (!candidate) return;
+    draftRevision.current += 1;
     const request = Symbol();
     const ownsRoute = captureSession?.();
     balanceRequest.current = request;
@@ -626,6 +632,7 @@ export function SendFlowScreen({
   const refreshBalance = async (fillMax = false) => {
     if (!activeRef.current || building || balanceRequest.current || loadVersion.current !== balanceVersion ||
       (fillMax && detailsVersion !== draftRevision.current)) return;
+    if (fillMax) draftRevision.current += 1;
     const request = Symbol();
     balanceRequest.current = request;
     editingAction.current = fillMax;
@@ -678,6 +685,19 @@ export function SendFlowScreen({
         step={entryStep}
         accountLabel={account.label || account.address}
         payerPicker={payerPicker}
+        fiatEntry={xlmQuotes && isOrdinary && !initialAsset && active && !building && entryStep === 'details' &&
+          balanceRefresh === 'idle' && !account.hidden && account.identityKind === 'classic' && selectedAsset?.kind === 'native' &&
+          account.networkId === 'stellar-mainnet' && dependencies.network.id === 'stellar-mainnet' &&
+          !dependencies.repository.isWatchOnly(account.id) ? (
+            <SendFiatAmount key={JSON.stringify([account.id, account.address, currency])} quotes={xlmQuotes} currency={currency}
+              capture={() => {
+                const ownsRoute = captureSession?.();
+                return () => activeRef.current && !balanceRequest.current && loadVersion.current === balanceVersion &&
+                  draftRevision.current === detailsVersion && (!ownsRoute || ownsRoute());
+              }}
+              onApply={exactXlm => { draftRevision.current += 1; setAmount(exactXlm); setError(undefined); }}
+            />
+          ) : undefined}
         onMax={isOrdinary && entryStep === 'details' ? () => void refreshBalance(true) : undefined}
         requestMessage={requestIntent?.message}
         balances={loadState.balances}

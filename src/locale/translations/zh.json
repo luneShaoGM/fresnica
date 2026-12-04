@@ -483,6 +483,7 @@
   "request.amount.input": "请求金额",
   "request.amount.placeholder": "0",
   "request.amount.hint": "最多支持 7 位小数。",
+  "send.fiat.preview": "发送金额：{amount} XLM",
   "request.fiat.open": "按 {currency} 输入",
   "request.fiat.input": "{currency} 金额",
   "request.fiat.rate": "CoinGecko 估算：1 XLM ≈ {rate} {currency}。最多 2 位小数。",
