@@ -11,6 +11,7 @@ import {
 
 import type { AccountSignerRepository } from '../../../capabilities/account/AccountSignerRepository';
 import type { LoadDappMemoAccount } from '../../../capabilities/dapp-interaction/checkDappPaymentMemo';
+import type { Offer } from '../../../capabilities/markets/types';
 import type { FresnicaSdkPort } from '../../../capabilities/ports/FresnicaSdkPort';
 import { MAX_STROOPS, amount } from '../../../capabilities/stellar/classicAmounts';
 import type { StellarAccountState } from '../../../capabilities/stellar/types';
@@ -85,6 +86,12 @@ function rig(
   });
   const ledger = { baseFeeStroops: 100, baseReserveStroops: 5_000_000 };
   const loadLedgerParameters = jest.fn(async () => ({ ...ledger }));
+  const offers = new Map<string, Offer>();
+  const loadOwnedOffer = jest.fn(async (_accountId: string, id: string) => {
+    const offer = offers.get(id);
+    if (!offer) throw new Error('missing offer');
+    return offer;
+  });
   const sign = createDappTransactionSigner({
     sdk: { signWithPassphrase } as unknown as FresnicaSdkPort,
     repository: {
@@ -93,6 +100,7 @@ function rig(
     } as unknown as AccountSignerRepository,
     loadMemoAccount,
     loadLedgerParameters,
+    loadOwnedOffer,
   });
   const lifetime = { deadlineMonotonicMs: performance.now() + 120_000, signal: new AbortController().signal };
   const context = { accountId: account.id, accountAddress: user, networkId, networkPassphrase, transactionXdrBase64 };
@@ -122,6 +130,8 @@ function rig(
     ledger,
     loadMemoAccount,
     loadLedgerParameters,
+    offers,
+    loadOwnedOffer,
     signWithPassphrase,
     inspect,
     ready,
@@ -358,6 +368,95 @@ describe('Classic dApp reviewed combinations', () => {
     release?.();
     await expect(sign).resolves.toEqual({ status: 'invalid' });
     expect(setup.signWithPassphrase).not.toHaveBeenCalled();
+  });
+
+  describe('batch cancellation of owned Classic orders', () => {
+    const cancel = (offerId: string) =>
+      Operation.manageSellOffer({
+        offerId,
+        amount: '0',
+        selling: Asset.native(),
+        buying: token,
+        price: '2.5',
+      });
+
+    function fixture(operations = [cancel('73'), cancel('12')]) {
+      const setup = rig(operations);
+      const selling = { kind: 'native' } as const;
+      const buying = { kind: 'credit', code: 'USD', issuer } as const;
+      const orders = [
+        { id: '73', seller: user, amount: '3', price: { n: 2, d: 1 }, selling, buying },
+        { id: '12', seller: user, amount: '2', price: { n: 5, d: 2 }, selling, buying },
+      ];
+      for (const offer of orders) setup.offers.set(offer.id, offer);
+      const native = { kind: 'native' as const, balance: '50', sellingLiabilities: '5', buyingLiabilities: '0' };
+      const line = {
+        ...buying,
+        balance: '10',
+        limit: '50',
+        sellingLiabilities: '0',
+        buyingLiabilities: '11',
+        isAuthorized: true,
+        isAuthorizedToMaintainLiabilities: true,
+        isClawbackEnabled: false,
+      };
+      setup.accounts.set(user, ledgerAccount(user, { balances: [native, line] }));
+      return { ...setup, orders, native, line };
+    }
+
+    it('keeps the two order identities, amounts, prices and order in the signed envelope', async () => {
+      const setup = fixture();
+      const reviewed = await setup.ready();
+      expect(reviewed.operations.map(op => op.type)).toEqual(['cancel-offer', 'cancel-offer']);
+      expect(reviewed.classicCombination).toEqual({
+        kind: 'order-cancel-batch',
+        maxDebitedXlm: '0.0000200',
+        canceledOffers: setup.orders,
+      });
+      expect(setup.loadOwnedOffer.mock.calls.map(call => call[1])).toEqual(['73', '12']);
+      await expect(setup.approve(reviewed)).resolves.toMatchObject({ status: 'signed' });
+      expect(setup.signWithPassphrase).toHaveBeenCalledTimes(1);
+      expect(setup.signWithPassphrase.mock.calls[0][0].transactionXdrBase64).toBe(setup.context.transactionXdrBase64);
+    });
+
+    it('rejects duplicates, mixed trades, and live inconsistencies rather than treating the first order as the batch', async () => {
+      for (const operations of [
+        [cancel('73'), cancel('73')],
+        [cancel('73'), pay()],
+        [
+          cancel('73'),
+          Operation.manageSellOffer({ offerId: '12', amount: '1', selling: Asset.native(), buying: token, price: '1' }),
+        ],
+      ]) {
+        const invalid = fixture(operations);
+        await expect(invalid.inspect()).resolves.toEqual({ status: 'invalid' });
+        expect(invalid.loadOwnedOffer).not.toHaveBeenCalled();
+      }
+      const setup = fixture();
+      const reviewed = await setup.ready();
+      setup.offers.set('12', { ...setup.orders[1], amount: '1' });
+      await expect(setup.approve(reviewed)).resolves.toEqual({ status: 'invalid' });
+      setup.offers.set('12', { ...setup.orders[1], seller: another });
+      await expect(setup.approve(reviewed)).resolves.toEqual({ status: 'invalid' });
+      setup.offers.set('12', { ...setup.orders[1], buying: { kind: 'credit', code: 'USD', issuer: otherIssuer } });
+      await expect(setup.approve(reviewed)).resolves.toEqual({ status: 'invalid' });
+      setup.offers.set('12', setup.orders[1]);
+      setup.accounts.set(
+        user,
+        ledgerAccount(user, {
+          balances: [setup.native, { ...setup.line, buyingLiabilities: '10.9999999' }],
+        }),
+      );
+      await expect(setup.approve(reviewed)).resolves.toEqual({ status: 'invalid' });
+      setup.accounts.set(
+        user,
+        ledgerAccount(user, {
+          balances: [{ ...setup.native, balance: '7' }, setup.line],
+        }),
+      );
+      await expect(setup.approve(reviewed)).resolves.toEqual({ status: 'invalid' });
+      expect(setup.signWithPassphrase).not.toHaveBeenCalled();
+    });
   });
 
   it('does not restart the request budget between the fresh Memo lookup and the final ledger lookup', async () => {

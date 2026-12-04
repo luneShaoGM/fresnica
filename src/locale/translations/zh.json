@@ -800,6 +800,7 @@
   "dapps.combination.trustlineReserve": "新增信任线需保留的 XLM",
   "dapps.combination.swapNotice": "信任线保留期间，这笔储备仍在你的账户中。请核对下方的最少或确切到账金额，以及支出限额。若兑换路线或可接收额度变化，兑换可能失败。",
   "dapps.combination.clawbackNotice": "发行方可收回此资产。",
+  "dapps.combination.cancelBatchNotice": "仅撤销下列挂单。已成交部分不会撤回，仍可能收取网络手续费。",
   "dapps.combination.maximumFee": "最高网络手续费",
   "dapps.sign.fee": "手续费",
   "dapps.sign.operations": "操作数",

@@ -139,7 +139,12 @@ export function DappSignSheet(props: Props) {
   const activePrompt = useRef<Prompt>(step);
   if (!visible || activePrompt.current?.revision !== reviewRevision) activePrompt.current = undefined;
   const prompt = step && activePrompt.current === step ? step : undefined;
-  const incompleteReview = intent?.operations.some(
+  const batch = intent?.classicCombination?.kind === 'order-cancel-batch' ? intent.classicCombination : undefined;
+  const incompleteReview =
+    (batch && (
+      batch.canceledOffers.length !== intent?.operations.length ||
+      intent.operations.some((op, index) => op.type !== 'cancel-offer' || batch.canceledOffers[index]?.id !== op.offerId)
+    )) || intent?.operations.some(
     operation =>
       ('poolId' in operation && !operation.assets) ||
       ('contract' in operation && operation.type !== 'soroban-transfer' && !operation.blendAuthorization) ||
@@ -352,6 +357,8 @@ export function DappSignSheet(props: Props) {
                         </Text>
                         <Text style={styles.hint}>{t('dapps.combination.fundingNotice')}</Text>
                       </>
+                    ) : intent.classicCombination.kind === 'order-cancel-batch' ? (
+                      <Text style={styles.hint}>{t('dapps.combination.cancelBatchNotice')}</Text>
                     ) : (
                       <>
                         <Text style={styles.cardLabel}>{t('dapps.combination.trustlineReserve')}</Text>
@@ -383,7 +390,7 @@ export function DappSignSheet(props: Props) {
                     const buy = operation.side === 'buy';
                     const unit = buy ? operation.buying : operation.selling;
                     const quote = buy ? operation.selling : operation.buying;
-                    const old = intent.reviewedOffer;
+                    const old = batch ? batch.canceledOffers[index] : intent.reviewedOffer;
                     const sellingName = assetName(operation.selling);
                     const buyingName = assetName(operation.buying);
                     const quantityAsset = (asset: DappPathAsset) =>
@@ -402,7 +409,7 @@ export function DappSignSheet(props: Props) {
                             : 'dapps.sign.offerSell';
                     return (
                       <View key={index} style={styles.sheet}>
-                        <Text style={styles.title}>{t(heading)}</Text>
+                        <Text style={styles.title}>{t(heading)}{batch ? ' ' + (index + 1) : ''}</Text>
                         {operation.offerId ? (
                           <Text selectable style={styles.cardValue}>
                             {t('dapps.sign.offerId')}: {operation.offerId}

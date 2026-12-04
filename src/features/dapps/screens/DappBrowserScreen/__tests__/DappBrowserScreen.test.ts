@@ -2653,6 +2653,41 @@ describe('Classic dApp transaction review', () => {
     });
   });
 
+  it('shows each cancellation identity and each current amount and price before allowing approval', () => {
+    const buying = { kind: 'credit', code: 'USD', issuer: 'GUSD' } as const;
+    const old = [
+      { id: '73', seller: 'GSOURCE', amount: '3', price: { n: 2, d: 1 }, selling: { kind: 'native' } as const, buying },
+      { id: '12', seller: 'GSOURCE', amount: '2', price: { n: 5, d: 2 }, selling: { kind: 'native' } as const, buying },
+    ];
+    const props: React.ComponentProps<typeof DappSignSheet> = {
+      intent: {
+        hash: 'mock', source: 'GSOURCE', sequence: '7', fee: '200', memo: null,
+        classicCombination: { kind: 'order-cancel-batch', canceledOffers: old, maxDebitedXlm: '0.0000200' },
+        operations: old.map(offer => ({
+          type: 'cancel-offer', offerId: offer.id, side: 'sell', price: offer.price,
+          selling: { code: 'XLM' }, buying: { code: 'USD', issuer: 'GUSD' }, amount: '0',
+        })),
+      },
+      origin: 'https://demo.example.org', network: 'Testnet', visible: true, passphraseRequired: true,
+      failed: false, onConfirm: jest.fn(), onReject: jest.fn(),
+    };
+    const sheet = DappSignSheet(props);
+    expect(find(sheet, node => node.props.children === 'dapps.combination.cancelBatchNotice')).toBeDefined();
+    for (const value of ['3 XLM · 2/1', '2 XLM · 5/2']) {
+      expect(find(sheet, node =>
+        node.type === ReviewPublicValue && (node.props as React.ComponentProps<typeof ReviewPublicValue>).value.includes(value),
+      )).toBeDefined();
+    }
+    expect(find(sheet, node => node.props.label === 'passphrase.review.continue')).toBeDefined();
+
+    si = 0; ri = 0;
+    if (!props.intent) throw new Error('missing test review');
+    const incomplete = DappSignSheet({
+      ...props, intent: { ...props.intent, classicCombination: { kind: 'order-cancel-batch', canceledOffers: [old[0]], maxDebitedXlm: '0.0000200' } },
+    });
+    expect(find(incomplete, node => node.props.label === 'passphrase.review.continue')?.props.disabled).toBe(true);
+  });
+
   it.each([
     ['path-payment-strict-send', 'exactSend', 'minimumReceive'],
     ['path-payment-strict-receive', 'maximumSend', 'exactReceive'],

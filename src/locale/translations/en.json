@@ -800,6 +800,7 @@
   "dapps.combination.trustlineReserve": "Additional XLM held in reserve",
   "dapps.combination.swapNotice": "This reserve stays in your account while the new trustline is open. Your minimum or exact receipt and the spending limit are shown below. The swap may fail if the route or available capacity changes.",
   "dapps.combination.clawbackNotice": "The issuer can take back this asset.",
+  "dapps.combination.cancelBatchNotice": "Cancels the listed orders only. Earlier fills are not reversed. Network fees still apply.",
   "dapps.combination.maximumFee": "Maximum network fee",
   "dapps.sign.fee": "Fee",
   "dapps.sign.operations": "Operations",

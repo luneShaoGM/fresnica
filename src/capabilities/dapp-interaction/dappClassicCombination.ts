@@ -1,9 +1,12 @@
 import { amount, assetKey, lineFor, nativeAvailable, receivingCapacity, stroops } from '../stellar/classicAmounts';
 import type { StellarAccountState, StellarLedgerParameters, StellarPaymentAsset } from '../stellar/types';
+import type { Offer } from '../markets/types';
+import { preflightClassicOrderCancellations } from './preflightClassicOrderCancellations';
 import type { LoadDappMemoAccount } from './checkDappPaymentMemo';
 import type {
   DappClassicCombinationReview,
   DappOperationIntent,
+  DappOfferIntent,
   DappPathAsset,
   DappPathPaymentIntent,
   DappPaymentIntent,
@@ -13,9 +16,11 @@ import type {
 type CreateAccount = Extract<DappOperationIntent, { type: 'create-account' }>;
 type Trustline = Extract<DappOperationIntent, { type: 'change-trust' }>;
 type FundingOperation = CreateAccount | DappPaymentIntent;
+type CancelOffer = DappOfferIntent & { type: 'cancel-offer'; offerId: string };
 type Combination =
   | Readonly<{ kind: 'account-funding'; operations: readonly FundingOperation[] }>
-  | Readonly<{ kind: 'new-trustline-swap'; trustline: Trustline; swap: DappPathPaymentIntent }>;
+  | Readonly<{ kind: 'new-trustline-swap'; trustline: Trustline; swap: DappPathPaymentIntent }>
+  | Readonly<{ kind: 'order-cancel-batch'; orders: readonly CancelOffer[] }>;
 const nativeAsset = { kind: 'native' } as const;
 
 function ledgerAsset(asset: DappPathAsset): StellarPaymentAsset {
@@ -32,6 +37,10 @@ export function classifyDappClassicCombination(
   operations: readonly DappOperationIntent[],
 ): Combination | undefined {
   if (operations.length < 2) return undefined;
+  if (operations.every((op): op is CancelOffer => op.type === 'cancel-offer' && Boolean(op.offerId))) {
+    if (new Set(operations.map(op => op.offerId)).size !== operations.length) return undefined;
+    return { kind: 'order-cancel-batch', orders: operations };
+  }
   if (operations.every(isFundingOperation)) {
     const creations = operations.filter(op => op.type === 'create-account');
     const newAccounts = new Set(creations.map(op => op.destination));
@@ -81,6 +90,7 @@ export async function preflightDappClassicCombination(
   loadAccount: LoadDappMemoAccount,
   loadLedger: (() => Promise<StellarLedgerParameters>) | undefined,
   verifyFreshMemo: boolean,
+  loadOffer?: (id: string) => Promise<Offer>,
 ): Promise<DappClassicCombinationReview> {
   const ledger = await loadLedger?.();
   if (!ledger || !Number.isSafeInteger(ledger.baseReserveStroops) || ledger.baseReserveStroops < 1) {
@@ -88,6 +98,10 @@ export async function preflightDappClassicCombination(
   }
   const fee = BigInt(intent.fee);
   if (fee < BigInt(ledger.baseFeeStroops) * BigInt(intent.operations.length)) throw new Error('invalid_request');
+  if (combo.kind === 'order-cancel-batch') {
+    if (!loadOffer) throw new Error('order-reader-unavailable');
+    return preflightClassicOrderCancellations(combo.orders, intent.source, fee, ledger, loadAccount, loadOffer);
+  }
   const reserve = BigInt(ledger.baseReserveStroops);
   if (combo.kind === 'account-funding') {
     const credits = new Map<string, { total: bigint; creates: boolean }>();

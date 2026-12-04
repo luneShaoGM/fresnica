@@ -71,6 +71,8 @@ export function createDappTransactionSigner(dependencies: {
     const intent = readReviewableDappTransaction(input.transactionXdrBase64, input.networkPassphrase, account.address);
     if (!intent) return { status: 'invalid' };
     const classicCombination = classifyDappClassicCombination(intent.source, intent.operations);
+    const readOwnedOffer = dependencies.loadOwnedOffer;
+    const loadComboOffer = readOwnedOffer && ((id: string) => readOwnedOffer(account.id, id));
     const inspectCombination = () =>
       classicCombination &&
       preflightDappClassicCombination(
@@ -79,6 +81,7 @@ export function createDappTransactionSigner(dependencies: {
         dependencies.loadMemoAccount,
         dependencies.loadLedgerParameters,
         false,
+        loadComboOffer,
       );
     const expiresAt = dappTransactionReviewExpiryMs(intent);
     const notExpired = () => expiresAt === undefined || Date.now() < expiresAt;
@@ -142,7 +145,7 @@ export function createDappTransactionSigner(dependencies: {
         return { status: 'invalid' };
       }
     }
-    const offer = intent.operations.find(isDappOfferIntent);
+    const offer = classicCombination?.kind === 'order-cancel-batch' ? undefined : intent.operations.find(isDappOfferIntent);
     let reviewedOffer: Offer | undefined;
     if (offer) {
       try {
@@ -337,6 +340,7 @@ export function createDappTransactionSigner(dependencies: {
           loadAccount,
           loadLedger && (() => read(loadLedger)),
           true,
+          loadComboOffer && (id => read(() => loadComboOffer(id))),
         );
         if (
           !input.reviewedClassicCombination ||

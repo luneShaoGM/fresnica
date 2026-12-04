@@ -94,7 +94,7 @@ export function readReviewableDappTransaction(
       op => op.type === 'payment' || op.type === 'pathPaymentStrictSend' || op.type === 'pathPaymentStrictReceive',
     );
     const operations: DappOperationIntent[] = [];
-    for (const operation of transaction.operations) {
+    for (const [index, operation] of transaction.operations.entries()) {
       if (soroban) {
         const expires = Number(transaction.timeBounds?.maxTime);
         if (
@@ -202,14 +202,14 @@ export function readReviewableDappTransaction(
         const cancellation = /^0(?:[.]0{1,7})?$/.test(amount);
         if (
           envelope.type !== 'envelopeTypeTx' ||
-          (transaction.operations.length !== 1 && !opensOfferTrustline) ||
+          (transaction.operations.length !== 1 && !opensOfferTrustline && !cancellation) ||
           (!newOffer && !/^[1-9]\d{0,18}$/.test(offerId)) ||
           (opensOfferTrustline && !newOffer) ||
           (cancellation ? newOffer : !positiveAmount(amount)) ||
           operation.buying.equals(operation.selling)
         )
           return undefined;
-        const body = envelope.v1.tx.operations[opensOfferTrustline ? 1 : 0].body;
+        const body = envelope.v1.tx.operations[index].body;
         const price =
           body.type === 'manageBuyOffer'
             ? body.manageBuyOfferOp.price
