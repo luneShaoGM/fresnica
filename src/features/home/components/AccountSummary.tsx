@@ -2,6 +2,7 @@ import React from 'react';
 import { AccountAvatar } from '../../contacts/AccountAvatar';
 import { Pressable, Text, View } from 'react-native';
 
+import { useLocalization } from '../../../locale';
 import { SmallChevron } from '@ui/components/SmallIcons';
 import { useAppTheme, useThemedStyles } from '@ui/theme';
 
@@ -12,7 +13,6 @@ type Props = Readonly<{
   maskedAddress?: string;
   address?: string;
   active?: boolean;
-  accountKindLabel: string;
   isReadOnly: boolean;
   pickerVisible: boolean;
   onOpenAccountPicker: () => void;
@@ -23,17 +23,18 @@ export function AccountSummary({
   maskedAddress,
   address,
   active = true,
-  accountKindLabel,
   isReadOnly,
   pickerVisible,
   onOpenAccountPicker,
 }: Props) {
   const styles = useThemedStyles(createStyles);
   const theme = useAppTheme();
+  const { t } = useLocalization();
+  const readOnlyLabel = isReadOnly ? t('accounts.access.readOnly') : undefined;
   return (
     <Pressable
-      accessibilityHint="Switch to another configured account"
-      accessibilityLabel={`Current account ${label}, ${accountKindLabel}`}
+      accessibilityHint={t('home.account.switchHint')}
+      accessibilityLabel={[label, readOnlyLabel].filter(Boolean).join(', ')}
       accessibilityRole="button"
       accessibilityState={{ expanded: pickerVisible }}
       onPress={onOpenAccountPicker}
@@ -50,11 +51,7 @@ export function AccountSummary({
           </Text>
         ) : null}
       </View>
-      {isReadOnly ? (
-        <Text accessibilityLabel={accountKindLabel} style={styles.accountKindBadge}>
-          {accountKindLabel === 'Contract account' ? 'Contract' : 'Read-only'}
-        </Text>
-      ) : null}
+      {readOnlyLabel ? <Text style={styles.accountKindBadge}>{readOnlyLabel}</Text> : null}
       <SmallChevron color={theme.colors.textSecondary} up={pickerVisible} />
     </Pressable>
   );

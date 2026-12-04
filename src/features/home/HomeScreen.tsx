@@ -269,7 +269,6 @@ export function HomeScreen({
           <AccountSummary
             address={account.address}
             active={active}
-            accountKindLabel={viewModel.accountKindLabel}
             isReadOnly={viewModel.isReadOnly}
             label={discreet ? discreetAccountLabel(account) ?? t('home.privacy.accountHidden') : viewModel.accountLabel}
             maskedAddress={discreet ? undefined : viewModel.maskedAddress}

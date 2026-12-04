@@ -111,7 +111,7 @@ describe('AccountPickerSheet', () => {
     const first = { ...account('one', 0), label: '' };
     const second = { ...account('two', 1), label: 'Gtwo account' };
     const { root, onSelectAccount } = renderPicker({ accounts: [first, second], hideAddresses: true });
-    const row = findByLabel(root, 'Account 2, Watch-only account');
+    const row = findByLabel(root, 'Account 2, Read-only');
     visit(root, element => {
       expect(element.props.accessibilityLabel ?? '').not.toContain(first.address);
       expect(element.props.accessibilityLabel ?? '').not.toContain(second.address);
@@ -128,8 +128,8 @@ describe('AccountPickerSheet', () => {
     const { root, onRequestClose, onSelectAccount } = renderPicker();
 
     expect(root.type).toBe(BottomSheet);
-    expect(findByLabel(root, 'one, Classic account').props.accessibilityState).toMatchObject({ selected: true });
-    const second = findByLabel(root, 'two, Watch-only account');
+    expect(findByLabel(root, 'one').props.accessibilityState).toMatchObject({ selected: true });
+    const second = findByLabel(root, 'two, Read-only');
     expect(second.props.accessibilityState).toMatchObject({ selected: false });
 
     await (second.props.onPress as () => Promise<void>)();
@@ -142,7 +142,7 @@ describe('AccountPickerSheet', () => {
     const onSelectAccount = jest.fn().mockRejectedValue(new Error('write-failed'));
     const { root, onRequestClose } = renderPicker({ onSelectAccount });
 
-    await (findByLabel(root, 'one, Classic account').props.onPress as () => Promise<void>)();
+    await (findByLabel(root, 'one').props.onPress as () => Promise<void>)();
 
     expect(onSelectAccount).toHaveBeenCalledWith('one');
     expect(onRequestClose).not.toHaveBeenCalled();
@@ -153,7 +153,7 @@ describe('AccountPickerSheet', () => {
     const onSelectAccount = jest.fn().mockRejectedValueOnce(new Error('write-failed')).mockResolvedValueOnce(undefined);
     const { root, onRequestClose } = renderPicker({ onSelectAccount });
 
-    const select = findByLabel(root, 'two, Watch-only account').props.onPress as () => Promise<void>;
+    const select = findByLabel(root, 'two, Read-only').props.onPress as () => Promise<void>;
     await select();
 
     expect(onRequestClose).not.toHaveBeenCalled();
@@ -176,14 +176,17 @@ describe('AccountPickerSheet', () => {
     expect(scroller).toBeDefined();
     visit(scroller, element => expect(element.type).not.toBe(NativeButton));
     for (const [label, kind] of [
-      ['one', 'Classic account'],
-      ['two', 'Watch-only account'],
-      ['three', 'Contract account'],
-    ]) {
-      const row = findByLabel(root, `${label}, ${kind}`);
+      ['one', undefined],
+      ['two', 'Read-only'],
+      ['three', 'Read-only'],
+    ] as const) {
+      const row = findByLabel(root, kind ? `${label}, ${kind}` : label);
       const rowContent: React.ReactNode[] = [];
       visit(row, element => rowContent.push(element.props.children));
-      expect(rowContent).toContain(kind);
+      if (kind) expect(rowContent).toContain(kind);
+      else expect(rowContent).not.toContain('Read-only');
+      expect(rowContent).not.toContain('Classic account');
+      expect(rowContent).not.toContain('Contract account');
     }
   });
 
@@ -208,8 +211,8 @@ describe('AccountPickerSheet', () => {
     const { root, onSelectAccount, onRequestClose, onAddAccount } = renderPicker({
       onSelectAccount: jest.fn(() => saving),
     });
-    const pending = (findByLabel(root, 'two, Watch-only account').props.onPress as () => Promise<void>)();
-    await (findByLabel(root, 'one, Classic account').props.onPress as () => Promise<void>)();
+    const pending = (findByLabel(root, 'two, Read-only').props.onPress as () => Promise<void>)();
+    await (findByLabel(root, 'one').props.onPress as () => Promise<void>)();
     (addButton(root).props.onPress as () => void)();
     root.props.onClose();
     expect(onRequestClose).not.toHaveBeenCalled();

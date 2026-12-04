@@ -2,6 +2,7 @@ import { AccountAvatar } from '../contacts/AccountAvatar';
 import React, { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Pressable, ScrollView, Text, View } from 'react-native';
 
+import { isAccountReadOnly } from '@capabilities/account/isAccountReadOnly';
 import type { AccountRecord } from '@capabilities/account/types';
 import { useLocalization } from '../../locale';
 import { BottomSheet } from '@ui/components/BottomSheet';
@@ -100,16 +101,12 @@ export function AccountPickerSheet({
                 const label = hideAddresses
                   ? discreetAccountLabel(account) ?? t('home.privacy.numberedAccount', { index: index + 1 })
                   : account.label || account.address;
-                const kindLabel = t(
-                  account.identityKind === 'contract'
-                    ? 'accounts.select.kind.contract'
-                    : isWatchOnlyAccount(account.id)
-                      ? 'accounts.add.watchOnly.title'
-                      : 'accounts.select.kind.classic',
-                );
+                const readOnlyLabel = isAccountReadOnly(account.identityKind, !isWatchOnlyAccount(account.id))
+                  ? t('accounts.access.readOnly')
+                  : undefined;
                 return (
                   <Pressable
-                    accessibilityLabel={`${label}, ${kindLabel}`}
+                    accessibilityLabel={[label, readOnlyLabel].filter(Boolean).join(', ')}
                     accessibilityRole="radio"
                     accessibilityState={{ disabled: selecting, selected }}
                     disabled={selecting}
@@ -127,7 +124,7 @@ export function AccountPickerSheet({
                       <Text numberOfLines={1} style={styles.label}>
                         {label}
                       </Text>
-                      <Text style={styles.kind}>{kindLabel}</Text>
+                      {readOnlyLabel ? <Text style={styles.kind}>{readOnlyLabel}</Text> : null}
                       {hideAddresses ? null : (
                         <Text numberOfLines={1} style={styles.address}>
                           {account.address}

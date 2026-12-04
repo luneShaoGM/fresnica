@@ -29,6 +29,7 @@ jest.mock('../../../locale', () => ({
   useLocalization: () => ({
     t: (key: string) =>
       ({
+        'accounts.access.readOnly': 'Read-only',
         'common.back': '返回',
         'settings.accounts': '账户',
         'accounts.sort.moveUp': 'Move up',
@@ -98,10 +99,28 @@ describe('AccountsScreen sort controls', () => {
     jest.restoreAllMocks();
   });
 
+  it('labels read-only Classic and contract rows without labeling signable Classic rows', () => {
+    const root = AccountsScreen({
+      accounts: [account('signable'), account('watch'), { ...account('contract'), identityKind: 'contract' }],
+      isWatchOnlyAccount: id => id === 'watch',
+      copyPublicText: jest.fn(async () => undefined),
+      onBack: jest.fn(),
+      onOpenAccount: jest.fn(),
+      onAddAccount: jest.fn(),
+      onMoveAccount: jest.fn(),
+    });
+    const content: React.ReactNode[] = [];
+    visit(root, element => content.push(element.props.children));
+    expect(content.filter(item => item === 'Read-only')).toHaveLength(2);
+    expect(content).not.toContain('accounts.select.kind.classic');
+    expect(content).not.toContain('accounts.select.kind.contract');
+  });
+
   it('uses the shared centered header and keeps Back wired', () => {
     const onBack = jest.fn();
     const root = AccountsScreen({
       copyPublicText: jest.fn(async () => undefined),
+      isWatchOnlyAccount: () => false,
       accounts: [account('a'), account('b')],
       onBack,
       onOpenAccount: jest.fn(),
@@ -127,6 +146,7 @@ describe('AccountsScreen sort controls', () => {
     for (const accounts of [[], [account('visible'), { ...account('hidden'), hidden: true }]]) {
       const root = AccountsScreen({
         copyPublicText: jest.fn(async () => undefined),
+        isWatchOnlyAccount: () => false,
         accounts,
         onOpenAccount,
         onAddAccount,
@@ -181,6 +201,7 @@ describe('AccountsScreen sort controls', () => {
     mockedUseState.mockReturnValueOnce([undefined, jest.fn()]).mockReturnValueOnce([false, jest.fn()]).mockReturnValueOnce([true, jest.fn()]);
     const root = AccountsScreen({
       copyPublicText: jest.fn(async () => undefined),
+      isWatchOnlyAccount: () => false,
       accounts: [account('a'), account('b')],
       onOpenAccount: jest.fn(),
       onAddAccount: jest.fn(),
@@ -207,6 +228,7 @@ describe('AccountsScreen sort controls', () => {
 
     const root = AccountsScreen({
       copyPublicText: jest.fn(async () => undefined),
+      isWatchOnlyAccount: () => false,
       accounts: [account('a'), account('b')],
       onOpenAccount: jest.fn(),
       onAddAccount: jest.fn(),
@@ -227,7 +249,7 @@ describe('AccountsScreen sort controls', () => {
     const root = AccountsScreen({
       accounts: [account('first'), { ...account('hidden'), hidden: true }],
       copyPublicText,
-      onOpenAccount: jest.fn(),
+      isWatchOnlyAccount: () => false,      onOpenAccount: jest.fn(),
       onAddAccount: jest.fn(),
       onMoveAccount: jest.fn(),
       onBack: jest.fn(),
@@ -256,7 +278,7 @@ describe('AccountsScreen sort controls', () => {
     const root = AccountsScreen({
       accounts: [{ ...account('first'), address: first }, { ...account('second'), address: second }],
       copyPublicText: jest.fn(),
-      onOpenAccount: jest.fn(),
+      isWatchOnlyAccount: () => false,      onOpenAccount: jest.fn(),
       onAddAccount: jest.fn(),
       onMoveAccount: jest.fn(),
       onBack: jest.fn(),
@@ -277,6 +299,7 @@ describe('AccountsScreen sort controls', () => {
     const onMoveAccount = jest.fn().mockRejectedValue(new Error('write-failed'));
     const root = AccountsScreen({
       copyPublicText: jest.fn(async () => undefined),
+      isWatchOnlyAccount: () => false,
       accounts: [account('a'), account('b')],
       onOpenAccount: jest.fn(),
       onAddAccount: jest.fn(),
