@@ -19,11 +19,11 @@ function protectedSigner(id: string): SignerRecord {
 function createDependencies(input?: {
   available?: boolean;
   domainInitialized?: boolean;
-  enrolled?: readonly string[];
+  enrolled?: readonly (readonly [string, string])[];
   registrationFailures?: readonly string[];
 }) {
   const repository = new InMemoryAccountSignerRepository();
-  const enrolled = new Set(input?.enrolled ?? []);
+  const enrolled = new Map(input?.enrolled ?? []);
   let domainInitialized = input?.domainInitialized ?? false;
   const registrationFailures = new Set(input?.registrationFailures ?? []);
 
@@ -34,12 +34,12 @@ function createDependencies(input?: {
       domainInitialized = true;
       return true;
     }),
-    hasSignerSystemAuth: jest.fn(async (publicKey: string) => enrolled.has(publicKey)),
-    registerSignerSystemAuth: jest.fn(async ({ expectedSignerPublicKey }: { expectedSignerPublicKey: string }) => {
+    hasSignerSystemAuth: jest.fn(async (envelopeJson: string, publicKey: string) => enrolled.get(publicKey) === envelopeJson),
+    registerSignerSystemAuth: jest.fn(async ({ expectedSignerPublicKey, envelopeJson }: { expectedSignerPublicKey: string; envelopeJson: string }) => {
       if (registrationFailures.has(expectedSignerPublicKey)) {
         throw new Error('invalid-passphrase');
       }
-      enrolled.add(expectedSignerPublicKey);
+      enrolled.set(expectedSignerPublicKey, envelopeJson);
       return true;
     }),
     removeSystemAuthDomain: jest.fn(async () => {
@@ -56,7 +56,7 @@ describe('application System Auth', () => {
   it('reports device/domain/signer enrollment status', async () => {
     const { repository, dependencies } = createDependencies({
       domainInitialized: true,
-      enrolled: ['Gsigner-a'],
+      enrolled: [['Gsigner-a', '{signer-a-envelope}']],
     });
     repository.createSigner(protectedSigner('signer-a'));
     repository.createSigner(protectedSigner('signer-b'));
@@ -67,6 +67,18 @@ describe('application System Auth', () => {
       protectedSignerCount: 2,
       enrolledSignerCount: 1,
     });
+  });
+
+  it('does not count a stale or legacy registration for the same signer key', async () => {
+    const { repository, sdk, dependencies } = createDependencies({
+      domainInitialized: true,
+      enrolled: [['Gsigner-a', '{previous-envelope}']],
+    });
+    const signer = protectedSigner('signer-a');
+    repository.createSigner(signer);
+    await expect(getSystemAuthStatus(dependencies)).resolves.toMatchObject({ enrolledSignerCount: 0 });
+    expect(sdk.hasSignerSystemAuth).toHaveBeenCalledWith(signer.envelopeJson, signer.publicKey);
+    expect(sdk.registerSignerSystemAuth).not.toHaveBeenCalled();
   });
 
   it('initializes the device domain once and registers every protected signer', async () => {
@@ -135,7 +147,7 @@ describe('application System Auth', () => {
   it('removes the whole device domain when disabled', async () => {
     const { repository, sdk, dependencies } = createDependencies({
       domainInitialized: true,
-      enrolled: ['Gsigner-a'],
+      enrolled: [['Gsigner-a', '{signer-a-envelope}']],
     });
     repository.createSigner(protectedSigner('signer-a'));
 
@@ -151,7 +163,7 @@ describe('application System Auth', () => {
   it('does not report System Auth as disabled when native domain removal fails', async () => {
     const {repository, sdk, dependencies} = createDependencies({
       domainInitialized: true,
-      enrolled: ['Gsigner-a'],
+      enrolled: [['Gsigner-a', '{signer-a-envelope}']],
     });
     repository.createSigner(protectedSigner('signer-a'));
     sdk.removeSystemAuthDomain.mockRejectedValueOnce(new Error('native-remove-failed'));

@@ -1,9 +1,13 @@
 {
-  "version": "0.4.0",
-  "appleArchiveSha256": "c4d40b0eaccb5fc0582f0cb00cba784b6291e57d720632d8ae5f03e131b9655f",
+  "version": "0.5.1",
+  "adapterSourceRevision": "44dd42ca58891b2d0764fe098b4f88b0a4a1006b",
+  "nativeBindingApiVersion": 5,
+  "protectedSoftwareTransactionSigningContract": "fresnica-protected-software-transaction-signing-v1",
+  "protectedSorobanAuthorizationSigningContract": "fresnica-protected-soroban-authorization-signing-v2",
+  "appleArchiveSha256": "8c12dc8ad70cb02b1b37b6c215b1f3b58890af55c463dd8fb463472ad3cfab3b",
   "android": {
-    "fresnica-native-sdk-0.4.0.aar": {
-      "sha256": "ca02dc04e906d2f859f159d6e38c97dbec65f67c5906b82a21c77c4dd1d3e165"
+    "fresnica-native-sdk-0.5.1.aar": {
+      "sha256": "d61fd199003452282b60acbaad6d879c248908d22f7088056339a87a31bdd4e2"
     }
   },
   "apple": {
@@ -11,61 +15,61 @@
       "sha256": "b10dda3e63d1790e09eb4a8a676b5b8797667ac1d3e00e47c992250860dbb5de"
     },
     "FresnicaSDK.xcframework/ios-arm64/FresnicaSDK.framework/FresnicaSDK": {
-      "sha256": "c1ec9fbf5b4d39321cce3aea707e712867d42755194013c05f4502c563038bc5"
+      "sha256": "b12b0541d975f521bad3574a7588ec23ff6f1540cbe4df6b5a1cb1ac9fbca007"
     },
     "FresnicaSDK.xcframework/ios-arm64/FresnicaSDK.framework/Info.plist": {
       "sha256": "00b21f31dc94eef26a81419ac45c66d89571bfaab927b5404bfbe473d0b0698e"
     },
     "FresnicaSDK.xcframework/ios-arm64/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/arm64-apple-ios.abi.json": {
-      "sha256": "e022c7b383b0310bcb06f23039f2f035bca016eaab6dfa4d1d04741c3c455188"
+      "sha256": "755834a9fc183934121baa54207a19b229481ff16fc75b3b639dc61ba7ebbf51"
     },
     "FresnicaSDK.xcframework/ios-arm64/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/arm64-apple-ios.package.swiftinterface": {
-      "sha256": "bce943b3a40a4385d46ceed41084e92a6ca92e19b7a916585d4747a3267fd4d0"
+      "sha256": "19b47d7ae1dd16694752edbc2bc3d09b89b11eb60ce7f0ea440b3ca710e08a9e"
     },
     "FresnicaSDK.xcframework/ios-arm64/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/arm64-apple-ios.private.swiftinterface": {
-      "sha256": "bce943b3a40a4385d46ceed41084e92a6ca92e19b7a916585d4747a3267fd4d0"
+      "sha256": "19b47d7ae1dd16694752edbc2bc3d09b89b11eb60ce7f0ea440b3ca710e08a9e"
     },
     "FresnicaSDK.xcframework/ios-arm64/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/arm64-apple-ios.swiftdoc": {
-      "sha256": "43219165a7a7ae05c65d0c239a021942af26f3bf0664a09a80df05de9c8f1575"
+      "sha256": "65fdc6ee16630a1c874e26460ba91fe47512553a3bbf98cbcd0c235a39327cb0"
     },
     "FresnicaSDK.xcframework/ios-arm64/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/arm64-apple-ios.swiftinterface": {
-      "sha256": "bce943b3a40a4385d46ceed41084e92a6ca92e19b7a916585d4747a3267fd4d0"
+      "sha256": "19b47d7ae1dd16694752edbc2bc3d09b89b11eb60ce7f0ea440b3ca710e08a9e"
     },
     "FresnicaSDK.xcframework/ios-arm64_x86_64-simulator/FresnicaSDK.framework/FresnicaSDK": {
-      "sha256": "a5ee5530162b18a9c281a7d0e7d2c906c0348ae45a37ec284db3acf12f51c256"
+      "sha256": "1ded9cde9b7f62dc985530228cf5623bc528eeb94cfb0ef3ea81e6c40190ab7e"
     },
     "FresnicaSDK.xcframework/ios-arm64_x86_64-simulator/FresnicaSDK.framework/Info.plist": {
       "sha256": "ad80987a7fc73bcbb2a53de6004a4bad864e8700a63f537d1fb400b4a3da2d53"
     },
     "FresnicaSDK.xcframework/ios-arm64_x86_64-simulator/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/arm64-apple-ios-simulator.abi.json": {
-      "sha256": "e022c7b383b0310bcb06f23039f2f035bca016eaab6dfa4d1d04741c3c455188"
+      "sha256": "755834a9fc183934121baa54207a19b229481ff16fc75b3b639dc61ba7ebbf51"
     },
     "FresnicaSDK.xcframework/ios-arm64_x86_64-simulator/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/arm64-apple-ios-simulator.package.swiftinterface": {
-      "sha256": "32140e6fe2011607ee0087bed617e8010fd3a9228a1a8c3294a472036deb6f4f"
+      "sha256": "152c81a00315527c31dfa4d9937daab448360fb41edf2234b3202d9e868a6a18"
     },
     "FresnicaSDK.xcframework/ios-arm64_x86_64-simulator/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/arm64-apple-ios-simulator.private.swiftinterface": {
-      "sha256": "32140e6fe2011607ee0087bed617e8010fd3a9228a1a8c3294a472036deb6f4f"
+      "sha256": "152c81a00315527c31dfa4d9937daab448360fb41edf2234b3202d9e868a6a18"
     },
     "FresnicaSDK.xcframework/ios-arm64_x86_64-simulator/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/arm64-apple-ios-simulator.swiftdoc": {
-      "sha256": "68b019f7846fe1f73c244e61965d374aec293651ed1c5ce80d3e8fe0cc12b381"
+      "sha256": "9b4c5f0959e8914ef5c047d771c11e8a1ee49e874f3ba129ed30341101adf6d1"
     },
     "FresnicaSDK.xcframework/ios-arm64_x86_64-simulator/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/arm64-apple-ios-simulator.swiftinterface": {
-      "sha256": "32140e6fe2011607ee0087bed617e8010fd3a9228a1a8c3294a472036deb6f4f"
+      "sha256": "152c81a00315527c31dfa4d9937daab448360fb41edf2234b3202d9e868a6a18"
     },
     "FresnicaSDK.xcframework/ios-arm64_x86_64-simulator/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/x86_64-apple-ios-simulator.abi.json": {
-      "sha256": "e022c7b383b0310bcb06f23039f2f035bca016eaab6dfa4d1d04741c3c455188"
+      "sha256": "755834a9fc183934121baa54207a19b229481ff16fc75b3b639dc61ba7ebbf51"
     },
     "FresnicaSDK.xcframework/ios-arm64_x86_64-simulator/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/x86_64-apple-ios-simulator.package.swiftinterface": {
-      "sha256": "e3c18985e93e029cb761ec304695dee26adff643cc599125adb423253de55845"
+      "sha256": "de213f3bfb4c986808dd7f03b4c77e3d25048b7af6b3198e8cbd84863b7211d4"
     },
     "FresnicaSDK.xcframework/ios-arm64_x86_64-simulator/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/x86_64-apple-ios-simulator.private.swiftinterface": {
-      "sha256": "e3c18985e93e029cb761ec304695dee26adff643cc599125adb423253de55845"
+      "sha256": "de213f3bfb4c986808dd7f03b4c77e3d25048b7af6b3198e8cbd84863b7211d4"
     },
     "FresnicaSDK.xcframework/ios-arm64_x86_64-simulator/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/x86_64-apple-ios-simulator.swiftdoc": {
-      "sha256": "c57eb40deaac37b12316f93233a958bd2cfd4c919ebe2316eac1269c617d4112"
+      "sha256": "d8ea919527632058bb7a296bc215ed337c09b902f0f726eef01da59d0ca62e28"
     },
     "FresnicaSDK.xcframework/ios-arm64_x86_64-simulator/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/x86_64-apple-ios-simulator.swiftinterface": {
-      "sha256": "e3c18985e93e029cb761ec304695dee26adff643cc599125adb423253de55845"
+      "sha256": "de213f3bfb4c986808dd7f03b4c77e3d25048b7af6b3198e8cbd84863b7211d4"
     },
     "FresnicaSDK.xcframework/ios-arm64_x86_64-simulator/FresnicaSDK.framework/_CodeSignature/CodeResources": {
       "sha256": "fef09c85330e6aa2d5ecf46f50de17dac56808b5bc83966ab14bf738975a2a33"
@@ -74,40 +78,40 @@
       "symlink": "Versions/Current/FresnicaSDK"
     },
     "FresnicaSDK.xcframework/macos-arm64_x86_64/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/arm64-apple-macos.abi.json": {
-      "sha256": "e022c7b383b0310bcb06f23039f2f035bca016eaab6dfa4d1d04741c3c455188"
+      "sha256": "755834a9fc183934121baa54207a19b229481ff16fc75b3b639dc61ba7ebbf51"
     },
     "FresnicaSDK.xcframework/macos-arm64_x86_64/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/arm64-apple-macos.package.swiftinterface": {
-      "sha256": "d1d4d57ef5ab0d82acc0380ad7f2fd0519244bc2d551ba7efe296818d353ab95"
+      "sha256": "174c498f95891348de25cca4477f3ef817f604a9b6808d7971cb60a51d30112a"
     },
     "FresnicaSDK.xcframework/macos-arm64_x86_64/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/arm64-apple-macos.private.swiftinterface": {
-      "sha256": "d1d4d57ef5ab0d82acc0380ad7f2fd0519244bc2d551ba7efe296818d353ab95"
+      "sha256": "174c498f95891348de25cca4477f3ef817f604a9b6808d7971cb60a51d30112a"
     },
     "FresnicaSDK.xcframework/macos-arm64_x86_64/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/arm64-apple-macos.swiftdoc": {
-      "sha256": "3ca7d712329a7cd83174d6269b43d054edc2076b36495e0105d35666b9351ec6"
+      "sha256": "f27e667f928d5879f054fb3cc194c20e854fc8f77865c7051c49664e87048cdc"
     },
     "FresnicaSDK.xcframework/macos-arm64_x86_64/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/arm64-apple-macos.swiftinterface": {
-      "sha256": "d1d4d57ef5ab0d82acc0380ad7f2fd0519244bc2d551ba7efe296818d353ab95"
+      "sha256": "174c498f95891348de25cca4477f3ef817f604a9b6808d7971cb60a51d30112a"
     },
     "FresnicaSDK.xcframework/macos-arm64_x86_64/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/x86_64-apple-macos.abi.json": {
-      "sha256": "e022c7b383b0310bcb06f23039f2f035bca016eaab6dfa4d1d04741c3c455188"
+      "sha256": "755834a9fc183934121baa54207a19b229481ff16fc75b3b639dc61ba7ebbf51"
     },
     "FresnicaSDK.xcframework/macos-arm64_x86_64/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/x86_64-apple-macos.package.swiftinterface": {
-      "sha256": "033b84d210f4a6ebd9a3a296a40bb34aeb173cbf5b919b3eed7f47a6905b8693"
+      "sha256": "0a31c9e522511dd65b3403fda43ebffba215cebe04c5b96bc3fa9c63637c2e55"
     },
     "FresnicaSDK.xcframework/macos-arm64_x86_64/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/x86_64-apple-macos.private.swiftinterface": {
-      "sha256": "033b84d210f4a6ebd9a3a296a40bb34aeb173cbf5b919b3eed7f47a6905b8693"
+      "sha256": "0a31c9e522511dd65b3403fda43ebffba215cebe04c5b96bc3fa9c63637c2e55"
     },
     "FresnicaSDK.xcframework/macos-arm64_x86_64/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/x86_64-apple-macos.swiftdoc": {
-      "sha256": "6597179df31630b726288459a78f5ea80167eea459b2aa885c481aa0e20ed0e9"
+      "sha256": "935f65f08317d57c81565a2294581cf7f5b14e0bc2e100c6202a452546f05aa4"
     },
     "FresnicaSDK.xcframework/macos-arm64_x86_64/FresnicaSDK.framework/Modules/FresnicaSDK.swiftmodule/x86_64-apple-macos.swiftinterface": {
-      "sha256": "033b84d210f4a6ebd9a3a296a40bb34aeb173cbf5b919b3eed7f47a6905b8693"
+      "sha256": "0a31c9e522511dd65b3403fda43ebffba215cebe04c5b96bc3fa9c63637c2e55"
     },
     "FresnicaSDK.xcframework/macos-arm64_x86_64/FresnicaSDK.framework/Resources": {
       "symlink": "Versions/Current/Resources"
     },
     "FresnicaSDK.xcframework/macos-arm64_x86_64/FresnicaSDK.framework/Versions/A/FresnicaSDK": {
-      "sha256": "78238e05dfdbe485f603c1c3cccc74cadb52abdc66f0d050655d12c45a71a12d"
+      "sha256": "bc9cb05d42811013623f2e13eeb982d76c06a222db634f7269ba510488d77168"
     },
     "FresnicaSDK.xcframework/macos-arm64_x86_64/FresnicaSDK.framework/Versions/A/Resources/Info.plist": {
       "sha256": "905310d566a0c57406e4c125363377e11f3384179905b73a9d2c8a8962521cdc"
@@ -116,34 +120,34 @@
       "symlink": "A"
     },
     "FresnicaSDKFFI.xcframework/Info.plist": {
-      "sha256": "d395b6ffb8485d18475cdfedf234f4287eef616fb97d077cc30f94fcc66a603d"
+      "sha256": "d4af75fff07f394ab1c9eea8674cc269ebe3e0894311923a14f24ef04da65ff8"
     },
     "FresnicaSDKFFI.xcframework/ios-arm64/Headers/FresnicaSDKFFI.h": {
-      "sha256": "27e54a1171a0dbda93aee50496cf98069793d32eb639b93a88486a07d7707cae"
+      "sha256": "d13446b249146d25371ecc2144f838b93d8c8ef30a1015d1119cd0a6cee7589c"
     },
     "FresnicaSDKFFI.xcframework/ios-arm64/Headers/module.modulemap": {
       "sha256": "94d748f6b0789ce5b972768bcc06bb7c61322be67568ceb9753e510c3198f903"
     },
     "FresnicaSDKFFI.xcframework/ios-arm64/libfresnica_native_sdk.a": {
-      "sha256": "6c03e7f50c4903f2dce4ad3782d60263e515012c7e688fd535068f62de1c7a83"
+      "sha256": "38edeb4077e6f60954071c641f95044bdec7fb18a2ca0c7aedd05863bce4a852"
     },
     "FresnicaSDKFFI.xcframework/ios-arm64_x86_64-simulator/Headers/FresnicaSDKFFI.h": {
-      "sha256": "27e54a1171a0dbda93aee50496cf98069793d32eb639b93a88486a07d7707cae"
+      "sha256": "d13446b249146d25371ecc2144f838b93d8c8ef30a1015d1119cd0a6cee7589c"
     },
     "FresnicaSDKFFI.xcframework/ios-arm64_x86_64-simulator/Headers/module.modulemap": {
       "sha256": "94d748f6b0789ce5b972768bcc06bb7c61322be67568ceb9753e510c3198f903"
     },
     "FresnicaSDKFFI.xcframework/ios-arm64_x86_64-simulator/libfresnica_native_sdk.a": {
-      "sha256": "d8cd3b7cc789d188206cacc9f69268ccda7af075fff7691e6033feccfeaeebc5"
+      "sha256": "9292a28790958b6e66c07ee1c7f402174e0296fe7edf011952cf499bbda2ba1c"
     },
     "FresnicaSDKFFI.xcframework/macos-arm64_x86_64/Headers/FresnicaSDKFFI.h": {
-      "sha256": "27e54a1171a0dbda93aee50496cf98069793d32eb639b93a88486a07d7707cae"
+      "sha256": "d13446b249146d25371ecc2144f838b93d8c8ef30a1015d1119cd0a6cee7589c"
     },
     "FresnicaSDKFFI.xcframework/macos-arm64_x86_64/Headers/module.modulemap": {
       "sha256": "94d748f6b0789ce5b972768bcc06bb7c61322be67568ceb9753e510c3198f903"
     },
     "FresnicaSDKFFI.xcframework/macos-arm64_x86_64/libfresnica_native_sdk.a": {
-      "sha256": "c771d5e6473950696578c2cb2117b7dcbd94c9b19757352c840187efb27e58b8"
+      "sha256": "aea70e7b041e0bc9c18a2229a258ecb8767d6a6cbf4e6695b039e4854f4787e5"
     }
   }
 }

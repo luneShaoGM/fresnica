@@ -61,7 +61,7 @@ export interface NativeFresnicaModule {
     appPasscode: string,
     expectedSignerPublicKey: string,
   ): Promise<boolean>;
-  hasSignerSystemAuth(expectedSignerPublicKey: string): Promise<boolean>;
+  hasSignerSystemAuth(envelopeJson: string, expectedSignerPublicKey: string): Promise<boolean>;
   removeSignerSystemAuth(expectedSignerPublicKey: string): Promise<boolean>;
   removeSystemAuthDomain(): Promise<boolean>;
   signMessageWithSystemAuth(
@@ -75,6 +75,13 @@ export interface NativeFresnicaModule {
     appPasscode: string,
     expectedSignerPublicKey: string,
     message: string,
+  ): Promise<string>;
+  signSorobanAuthorizationXdrWithSystemAuth(
+    envelopeJson: string,
+    expectedSignerPublicKey: string,
+    authorizationEntryXdrBase64: string,
+    networkPassphrase: string,
+    reason: string,
   ): Promise<string>;
   signSorobanAuthorizationXdrWithPasscode(
     envelopeJson: string,
