@@ -321,9 +321,35 @@ export function DappSignSheet(props: Props) {
                   />
                 </View>
                 <View style={styles.card}>
-                  <Text style={styles.cardLabel}>{t('dapps.sign.fee')}</Text>
+                  <Text style={styles.cardLabel}>
+                    {t(intent.classicCombination ? 'dapps.combination.maximumFee' : 'dapps.sign.fee')}
+                  </Text>
                   <Text style={styles.cardValue}>{intent.fee} stroops</Text>
                 </View>
+                {intent.classicCombination ? (
+                  <View style={styles.card}>
+                    <Text style={styles.cardLabel}>{t('dapps.combination.totalDebit')}</Text>
+                    <Text selectable style={styles.cardValue}>{intent.classicCombination.maxDebitedXlm} XLM</Text>
+                    {intent.classicCombination.kind === 'account-funding' ? (
+                      <>
+                        <Text style={styles.cardLabel}>{t('dapps.combination.accountReserve')}</Text>
+                        <Text selectable style={styles.cardValue}>
+                          {intent.classicCombination.fundingReservePerAccountXlm} XLM
+                        </Text>
+                        <Text style={styles.hint}>{t('dapps.combination.fundingNotice')}</Text>
+                      </>
+                    ) : (
+                      <>
+                        <Text style={styles.cardLabel}>{t('dapps.combination.trustlineReserve')}</Text>
+                        <Text selectable style={styles.cardValue}>{intent.classicCombination.lockedReserveXlm} XLM</Text>
+                        <Text style={styles.hint}>{t('dapps.combination.swapNotice')}</Text>
+                        {intent.classicCombination.issuerCanClawBack ? (
+                          <Text style={styles.hint}>{t('dapps.combination.clawbackNotice')}</Text>
+                        ) : null}
+                      </>
+                    )}
+                  </View>
+                ) : null}
                 {intent.memo !== null ? (
                   <View style={styles.card}>
                     <Text style={styles.cardLabel}>{t('dapps.sign.memo') + ' · ' + t('send.memo.type.' + (intent.memoType ?? 'text'))}</Text>

@@ -2,6 +2,10 @@ import {
   checkDappPaymentMemo,
   type LoadDappMemoAccount,
 } from '../../capabilities/dapp-interaction/checkDappPaymentMemo';
+import {
+  classifyDappClassicCombination,
+  preflightDappClassicCombination,
+} from '../../capabilities/dapp-interaction/dappClassicCombination';
 import { parseClaimPredicate } from '../../capabilities/claimable/predicate';
 import type { ClaimableProduct } from '../../capabilities/claimable/createClaimableProduct';
 import type { AccountSignerRepository } from '../../capabilities/account/AccountSignerRepository';
@@ -60,6 +64,16 @@ export function createDappTransactionSigner(dependencies: {
 
     const intent = readReviewableDappTransaction(input.transactionXdrBase64, input.networkPassphrase, account.address);
     if (!intent) return { status: 'invalid' };
+    const classicCombination = classifyDappClassicCombination(intent.source, intent.operations);
+    const validateCombination = () =>
+      classicCombination &&
+      preflightDappClassicCombination(
+        classicCombination,
+        intent,
+        dependencies.loadMemoAccount,
+        dependencies.loadLedgerParameters,
+        input.phase === 'sign',
+      );
     const expiresAt = dappTransactionReviewExpiryMs(intent);
     const notExpired = () => expiresAt === undefined || Date.now() < expiresAt;
     if (!notExpired()) return { status: 'invalid' };
@@ -216,6 +230,12 @@ export function createDappTransactionSigner(dependencies: {
     }
     if (input.phase === 'inspect') {
       const memoCheck = await checkDappPaymentMemo(intent, dependencies.loadMemoAccount);
+      let combinationReview;
+      try {
+        combinationReview = await validateCombination();
+      } catch {
+        return { status: 'invalid' };
+      }
       if (!notExpired()) return { status: 'invalid' };
       let biometricReview: object | undefined;
       if (
@@ -242,6 +262,7 @@ export function createDappTransactionSigner(dependencies: {
           operations,
           ...(memoCheck ? { memoCheck } : {}),
           ...(reviewedOffer ? { reviewedOffer } : {}),
+          ...(combinationReview ? { classicCombination: combinationReview } : {}),
         },
       };
     }
@@ -282,6 +303,21 @@ export function createDappTransactionSigner(dependencies: {
         memoCheck.unchecked.some(address => !input.reviewedMemoCheck?.unchecked.includes(address)))
     ) {
       return { status: 'memo-review-required', memoCheck };
+    } else if (classicCombination) {
+      // In particular, don't sign a new-line review after the line appears, or account
+      // creation after the address becomes active. Run after the last Memo lookup.
+      try {
+        const latest = await validateCombination();
+        if (
+          !input.reviewedClassicCombination ||
+          JSON.stringify(latest) !== JSON.stringify(input.reviewedClassicCombination)
+        ) {
+          return { status: 'invalid' };
+        }
+      } catch {
+        return { status: 'invalid' };
+      }
+      if (!isCurrent()) return { status: 'invalid' };
     }
 
     const signed = await signPreparedDappTransaction({

@@ -872,6 +872,7 @@ export function DappBrowserScreen({
         reviewedClaim: request.intent.operations.find(op => op.type === 'claim-balance'),
         reviewedClaimableReserveXlm: request.intent.operations.find(op => op.type === 'create-claimable-balance')
           ?.reserveXlm,
+        reviewedClassicCombination: request.intent.classicCombination,
         isCurrent,
         appPassphrase,
       });

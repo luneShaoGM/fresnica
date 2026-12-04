@@ -2245,6 +2245,117 @@ describe('Classic dApp transaction review', () => {
     expect(find(tree, node => node.props.children === 'dapps.sign.reject')).toBeDefined();
   });
 
+  it('shows distinct colliding issuers, debit cap, and separate trustline reserve before asking for a password', () => {
+    const issuer = 'GAAA' + 'X'.repeat(48) + 'ZZZZ';
+    const otherIssuer = 'GAAA' + 'Y'.repeat(48) + 'ZZZZ';
+    const tree = DappSignSheet({
+      intent: {
+        hash: 'hash', source: 'GSOURCE', sequence: '7', fee: '200', memo: null,
+        classicCombination: {
+          kind: 'new-trustline-swap', maxDebitedXlm: '5.0000200', lockedReserveXlm: '0.5000000', issuerCanClawBack: true,
+        },
+        operations: [
+          { type: 'change-trust', assetCode: 'USD', assetIssuer: issuer, limit: '15.0000000' },
+          {
+            type: 'path-payment-strict-send', destination: 'GSOURCE', sendAsset: { code: 'XLM' },
+            destinationAsset: { code: 'USD', issuer }, sendAmount: '5.0000000', destinationAmount: '3.0000000',
+            path: [{ code: 'USD', issuer: otherIssuer }],
+          },
+        ],
+      },
+      origin: 'https://demo.example.org', network: 'Testnet', visible: true,
+      passphraseRequired: true, failed: false, onConfirm: jest.fn(), onReject: jest.fn(),
+    });
+    for (const key of ['maximumFee', 'totalDebit', 'trustlineReserve', 'swapNotice', 'clawbackNotice']) {
+      expect(find(tree, node => node.props.children === ('dapps.combination.' + key))).toBeDefined();
+    }
+    const hasAmount = (amount: string) =>
+      find(tree, node => React.Children.toArray(node.props.children).join('') === amount);
+    expect(hasAmount('5.0000200 XLM')).toBeDefined();
+    expect(hasAmount('0.5000000 XLM')).toBeDefined();
+    for (const address of [issuer, otherIssuer]) {
+      expect(find(tree, node => {
+        if (node.type !== ReviewPublicValue) return false;
+        const { value, forceFull } = node.props as React.ComponentProps<typeof ReviewPublicValue>;
+        return forceFull === true && value.includes(address);
+      })).toBeDefined();
+    }
+    expect(find(tree, node => node.type === PassphrasePrompt)).toBeUndefined();
+  });
+
+  it('identifies the minimum new account balance as part of the funding and keeps the following payout visible', () => {
+    const tree = DappSignSheet({
+      intent: {
+        hash: 'hash', source: 'GSOURCE', sequence: '7', fee: '200', memo: null,
+        classicCombination: {
+          kind: 'account-funding', maxDebitedXlm: '8.0000200', fundingReservePerAccountXlm: '1.0000000',
+        },
+        operations: [
+          { type: 'create-account', assetCode: 'XLM', amount: '3.0000000', destination: 'GNEW' },
+          { type: 'payment', source: 'GSOURCE', assetCode: 'XLM', amount: '5.0000000', destination: 'GNEW' },
+        ],
+      },
+      origin: 'https://demo.example.org', network: 'Testnet', visible: true,
+      passphraseRequired: true, failed: false, onConfirm: jest.fn(), onReject: jest.fn(),
+    });
+    expect(find(tree, node => node.props.children === 'dapps.combination.accountReserve')).toBeDefined();
+    expect(find(tree, node => node.props.children === 'dapps.combination.fundingNotice')).toBeDefined();
+    expect(find(tree, node => node.props.children === 'dapps.combination.trustlineReserve')).toBeUndefined();
+    expect(find(tree, node => React.Children.toArray(node.props.children).join('') === 'dapps.sign.createAccount 1')).toBeDefined();
+    expect(find(tree, node => React.Children.toArray(node.props.children).join('') === 'dapps.sign.payment 2')).toBeDefined();
+  });
+
+  it('passes the confirmed Classic combination evidence and original envelope to the signing port', async () => {
+    const combination = {
+      kind: 'account-funding',
+      maxDebitedXlm: '5.0000200',
+      fundingReservePerAccountXlm: '1.0000000',
+    } as const;
+    const sign = jest.fn<ReturnType<DappTransactionSigner>, Parameters<DappTransactionSigner>>(async input => {
+      if (input.phase === 'inspect') {
+        return {
+          status: 'ready',
+          intent: {
+            hash: 'combo-hash', source: 'GSOURCE', sequence: '7', fee: '200', memo: null,
+            operations: [
+              { type: 'create-account', assetCode: 'XLM', destination: 'GDEST', amount: '3' },
+              { type: 'payment', source: 'GSOURCE', assetCode: 'XLM', destination: 'GDEST', amount: '2' },
+            ],
+            classicCombination: combination,
+          },
+        };
+      }
+      return { status: 'signed', signedTransaction: 'BBBB', signerAddress: input.accountAddress };
+    });
+    render(true, sign);
+    refs[1].current = { reply: replies };
+    const webview = find(render(true, sign), node => node.type === BrowserSurface);
+    const origin = 'https://demo.example.org/start';
+    webview?.props.onMessage?.(request('REQUEST_ACCESS', 2), origin);
+    find(render(true, sign), node => node.type === DappConnectSheet)?.props.onAllowOnce?.();
+    replies.mockClear();
+    webview?.props.onMessage?.(
+      JSON.stringify({ source: 'FREIGHTER_EXTERNAL_MSG_REQUEST', token, messageId: 4, type: 'SUBMIT_TRANSACTION', transactionXdr: 'AAAA' }),
+      origin,
+      '74f3db5b-10b8-4abd-8198-cfc869980742',
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    const sheet = find(render(true, sign), node => node.type === DappSignSheet);
+    expect(sheet?.props).toMatchObject({ intent: { classicCombination: combination } });
+    expect(sign).toHaveBeenCalledTimes(1);
+    sheet?.props.onConfirm?.('test-only');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(sign.mock.calls[1]?.[0]).toMatchObject({
+      phase: 'sign', reviewedHash: 'combo-hash', transactionXdrBase64: 'AAAA', reviewedClassicCombination: combination,
+    });
+    expect(replies).toHaveBeenCalledWith(
+      expect.not.objectContaining({ reviewedClassicCombination: expect.anything() }),
+      { replyId: '74f3db5b-10b8-4abd-8198-cfc869980742' },
+    );
+  });
+
   it.each([
     ['path-payment-strict-send', 'exactSend', 'minimumReceive'],
     ['path-payment-strict-receive', 'maximumSend', 'exactReceive'],

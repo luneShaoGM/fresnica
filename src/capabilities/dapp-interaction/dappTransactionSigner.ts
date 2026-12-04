@@ -1,5 +1,5 @@
 import type { Offer } from '../markets/types';
-import type { DappClaimIntent, DappMemoCheck, DappTransactionIntent } from './dappTransactionIntent';
+import type { DappClaimIntent, DappClassicCombinationReview, DappMemoCheck, DappTransactionIntent } from './dappTransactionIntent';
 
 export type DappTransactionSignResult =
   | Readonly<{ status: 'ready'; intent: DappTransactionIntent; biometricReview?: object }>
@@ -30,6 +30,7 @@ export type DappTransactionSigner = (
           reviewedOffer?: Offer;
           reviewedClaim?: DappClaimIntent;
           reviewedClaimableReserveXlm?: string;
+          reviewedClassicCombination?: DappClassicCombinationReview;
           isCurrent: () => boolean;
           appPassphrase?: string;
         }>
