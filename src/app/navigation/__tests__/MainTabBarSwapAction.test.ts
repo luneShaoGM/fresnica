@@ -3,6 +3,7 @@ import React from 'react';
 import { createDappRecentHistory } from '@capabilities/dapp-interaction/dappRecentHistory';
 import { Pressable, ScrollView, View } from 'react-native';
 import type { DappCatalogPort, DappCatalogEntry } from '@capabilities/dapp-catalog/catalog';
+import { AppModal } from '@ui/components/AppModal';
 import { ActionsScrollView } from '../ActionsScrollView';
 import type { MainTabBarProps } from '../MainTabBar';
 
@@ -16,6 +17,7 @@ jest.mock('react', () => {
   return {
     ...actual,
     useCallback: (callback: unknown) => callback,
+    useMemo: (factory: () => unknown) => factory(),
     useState: (initial: unknown) => [typeof initial === 'function' ? (initial as () => unknown)() : initial, jest.fn()],
     useContext: () => undefined,
     useRef: () => mockRecentSessionRef,
@@ -50,7 +52,10 @@ jest.mock('../../../ui/theme', () => {
 });
 
 let mockRetireOverlay: (() => void) | undefined;
-const mockPresentOverlay = jest.fn((_id: string, _content: React.ReactNode, options?: { onRetire?: () => void }) => {
+type SheetOptions = Pick<React.ComponentProps<typeof AppModal>, 'closeLabel' | 'dragDismissLabel' | 'dismissHandlePanelLabel'> & {
+  onRetire?: () => void;
+};
+const mockPresentOverlay = jest.fn((_id: string, _content: React.ReactNode, options?: SheetOptions) => {
   mockRetireOverlay?.();
   mockRetireOverlay = options?.onRetire;
 });
@@ -66,16 +71,35 @@ type Props = Readonly<{
   disabled?: boolean;
   label?: string;
   onPress?: () => void;
+  onAccessibilityTap?: () => void;
 }>;
 
-function findPressable(node: React.ReactNode, label: string): React.ReactElement<Props> | undefined {
+function findPressable(node: React.ReactNode, label: string, target: React.ElementType = Pressable): React.ReactElement<Props> | undefined {
   if (!React.isValidElement<Props>(node)) return undefined;
-  if (node.type === Pressable && node.props.accessibilityLabel === label) return node;
+  if (node.type === target && node.props.accessibilityLabel === label) return node;
   for (const child of React.Children.toArray(node.props.children)) {
-    const found = findPressable(child, label);
+    const found = findPressable(child, label, target);
     if (found) return found;
   }
   return undefined;
+}
+
+function activateActionsHandle(overlay: React.ReactNode) {
+  const options = mockPresentOverlay.mock.lastCall?.[2];
+  const sheet = AppModal({
+    visible: true,
+    presentation: 'sheet',
+    contentSized: true,
+    swipeToDismiss: true,
+    onRequestClose: mockDismissOverlay,
+    closeLabel: options?.closeLabel,
+    dragDismissLabel: options?.dragDismissLabel,
+    dismissHandlePanelLabel: options?.dismissHandlePanelLabel,
+    children: overlay,
+  });
+  const activate = findPressable(sheet, 'nav.actionsClose', View)?.props.onAccessibilityTap;
+  expect(activate).toBeDefined();
+  activate?.();
 }
 
 function renderSwap(
@@ -355,10 +379,10 @@ describe('Swap action uses the current account route', () => {
     expect(first.navigate).not.toHaveBeenCalled();
   });
 
-  it('retires a queued Swap press synchronously when the host dismisses Actions', () => {
+  it('retires a queued Swap press synchronously when the rendered handle dismisses Actions', () => {
     const { overlay, navigate } = renderSwap(true);
     const late = findPressable(overlay, 'nav.swap')?.props.onPress;
-    mockDismissOverlay();
+    activateActionsHandle(overlay);
     late?.();
     expect(navigate).not.toHaveBeenCalled();
   });
@@ -420,12 +444,13 @@ describe('Swap action uses the current account route', () => {
       statusBarContent: 'light',
       closeLabel: 'nav.actionsClose',
       dragDismissLabel: 'nav.actionsDragClose',
+      dismissHandlePanelLabel: 'nav.actions',
       onRetire: expect.any(Function),
     });
     expect(textValues(overlay)).toContain('nav.quickActions');
     expect(textValues(overlay)).not.toContain('nav.actions');
     expect(findPressable(overlay, 'nav.actionsClose')).toBeUndefined();
-    mockDismissOverlay();
+    activateActionsHandle(overlay);
     expect(mockDismissOverlay).toHaveBeenCalledTimes(1);
     expect(navigate).not.toHaveBeenCalled();
   });

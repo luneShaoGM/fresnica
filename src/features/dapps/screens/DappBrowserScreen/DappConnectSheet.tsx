@@ -40,7 +40,7 @@ export function DappConnectSheet({
     <BottomSheet closeLabel={t('dapps.permission.reject')} onClose={onReject} visible={visible}>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.sheet}>
         <View style={styles.header}>
-          <Text accessibilityRole="header" style={styles.title}>{t('dapps.permission.connectTitle')}</Text>
+          <Text accessibilityRole="header" style={styles.connectTitle}>{t('dapps.permission.connectTitle')}</Text>
           <NativeButton label={t('dapps.permission.reject')} onPress={onReject} size="sm" variant="secondary" />
         </View>
         <View style={styles.hero}>

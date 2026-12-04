@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable } from 'react-native';
+import { Pressable, StyleSheet, Text, type StyleProp, type TextStyle } from 'react-native';
 
 import { BottomSheet } from '@ui/components';
 import { NativeButton } from '@ui/components/NativeButton';
@@ -20,6 +20,7 @@ type Props = {
   onClose?: () => void;
   onPress?: () => void;
   label?: string;
+  style?: StyleProp<TextStyle>;
   variant?: string;
 };
 
@@ -42,6 +43,9 @@ it('uses the standard rectangular dismiss button without changing the allow acti
     onAllowAlways,
   }));
 
+  const heading = nodes.find(node => node.type === Text && node.props.children === 'dapps.permission.connectTitle');
+  expect(StyleSheet.flatten(heading?.props.style)).toMatchObject({ minWidth: 0 });
+  expect(StyleSheet.flatten(heading?.props.style)?.textAlign).toBeUndefined();
   const button = nodes.find(node => node.type === NativeButton && node.props.label === 'dapps.permission.reject');
   expect(button?.props.variant).toBe('secondary');
   expect(button?.props.onPress).toBe(nodes.find(node => node.type === BottomSheet)?.props.onClose);

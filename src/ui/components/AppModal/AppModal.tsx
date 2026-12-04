@@ -44,6 +44,7 @@ export type AppModalProps = React.PropsWithChildren<
     sheetBackground?: 'surface' | 'background';
     closeLabel?: string;
     dragDismissLabel?: string;
+    dismissHandlePanelLabel?: string;
     swipeHeader?: React.ReactNode;
   }>
 >;
@@ -64,11 +65,13 @@ export function AppModal({
   sheetBackground = 'surface',
   closeLabel = 'Close dialog',
   dragDismissLabel = 'Drag down to close',
+  dismissHandlePanelLabel,
 }: AppModalProps) {
   const styles = useThemedStyles(createStyles);
   const offsetY = useRef(new Animated.Value(0)).current;
   const dragState = useRef<{ origin?: { x: number; y: number }; accepted: boolean }>({ accepted: false });
   const draggable = visible && presentation === 'sheet' && swipeToDismiss;
+  const accessibleHandle = draggable && dismissHandlePanelLabel !== undefined;
   useEffect(() => {
     if (!draggable) {
       dragState.current = { accepted: false };
@@ -119,6 +122,18 @@ export function AppModal({
         }),
     [draggable, offsetY, onRequestClose],
   );
+  const tapHandle = useMemo(() => {
+    if (!accessibleHandle) return undefined;
+    // A pan owns a recognized drag even when it rebounds. Require it to fail
+    // before accepting the existing hit area's tap, including horizontal motion.
+    return Gesture.Tap()
+      .runOnJS(true)
+      .maxDistance(8)
+      .requireExternalGestureToFail(drag)
+      .onEnd((_event, success) => {
+        if (success) onRequestClose();
+      });
+  }, [accessibleHandle, drag, onRequestClose]);
   const scrollableDialog = presentation === 'dialog' && scrollable;
   const androidKeyboard = Platform.OS === 'android' && (scrollableDialog || avoidAndroidKeyboard);
   const Overlay = androidKeyboard ? AndroidKeyboardViewport : scrollableDialog ? KeyboardAvoidingView : View;
@@ -138,8 +153,11 @@ export function AppModal({
   const overlay = (
     <Overlay {...overlayProps} style={[styles.overlay, presentation === 'sheet' ? styles.sheetOverlay : undefined]}>
       <Pressable
-        accessibilityLabel={closeLabel}
-        accessibilityRole="button"
+        accessibilityLabel={accessibleHandle ? undefined : closeLabel}
+        accessibilityRole={accessibleHandle ? undefined : 'button'}
+        accessible={accessibleHandle ? false : undefined}
+        accessibilityElementsHidden={accessibleHandle ? true : undefined}
+        importantForAccessibility={accessibleHandle ? 'no' : undefined}
         onPress={onRequestClose}
         style={styles.backdrop}
       />
@@ -155,6 +173,9 @@ export function AppModal({
         <Container
           {...containerProps}
           accessibilityViewIsModal
+          accessibilityLabel={accessibleHandle ? dismissHandlePanelLabel : undefined}
+          accessible={accessibleHandle ? false : undefined}
+          importantForAccessibility={accessibleHandle ? 'no' : undefined}
           onAccessibilityEscape={onRequestClose}
           style={[
             presentation === 'sheet'
@@ -168,9 +189,30 @@ export function AppModal({
           {draggable ? (
             <GestureDetector gesture={drag}>
               <View collapsable={false}>
-                <View accessibilityLabel={dragDismissLabel} style={styles.dragTarget}>
-                  <View style={styles.dragHandle} />
-                </View>
+                {tapHandle ? (
+                  <GestureDetector gesture={tapHandle}>
+                    <View
+                      collapsable={false}
+                      accessible
+                      focusable
+                      accessibilityRole="button"
+                      accessibilityLabel={closeLabel}
+                      accessibilityHint={dragDismissLabel}
+                      accessibilityActions={Platform.OS === 'android' ? [{ name: 'activate', label: closeLabel }] : undefined}
+                      onAccessibilityAction={event => {
+                        if (event.nativeEvent.actionName === 'activate') onRequestClose();
+                      }}
+                      onAccessibilityTap={onRequestClose}
+                      style={styles.dragTarget}
+                    >
+                      <View style={styles.dragHandle} />
+                    </View>
+                  </GestureDetector>
+                ) : (
+                  <View accessibilityLabel={dragDismissLabel} style={styles.dragTarget}>
+                    <View style={styles.dragHandle} />
+                  </View>
+                )}
                 {swipeHeader}
               </View>
             </GestureDetector>

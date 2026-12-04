@@ -376,6 +376,7 @@ export function MainTabBar({
         statusBarContent: 'light',
         presentation: 'sheet',
         closeLabel: t('nav.actionsClose'),
+        dismissHandlePanelLabel: t('nav.actions'),
         dragDismissLabel: t('nav.actionsDragClose'),
         onRetire: () => {
           currentPresentation = false;

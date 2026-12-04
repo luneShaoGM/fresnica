@@ -4,6 +4,7 @@ import {
   Modal,
   KeyboardAvoidingView,
   Text,
+  View,
   Platform,
   Pressable,
   ScrollView,
@@ -43,6 +44,14 @@ type ElementProps = {
   children?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
+  accessibilityRole?: string;
+  accessibilityHint?: string;
+  accessibilityActions?: React.ComponentProps<typeof View>['accessibilityActions'];
+  accessible?: boolean;
+  importantForAccessibility?: string;
+  focusable?: boolean;
+  onAccessibilityAction?: React.ComponentProps<typeof View>['onAccessibilityAction'];
+  onAccessibilityTap?: () => void;
   gesture?: unknown;
   behavior?: React.ComponentProps<typeof KeyboardAvoidingView>['behavior'];
   onPress?: () => void;
@@ -81,6 +90,7 @@ describe('content-sized Actions sheet', () => {
       contentSized: true,
       closeLabel: 'Close Actions',
       dragDismissLabel: 'Drag Actions',
+      dismissHandlePanelLabel: 'Actions',
       onRequestClose: close,
       children: React.createElement(ScrollView),
     });
@@ -98,15 +108,63 @@ describe('content-sized Actions sheet', () => {
     expect(StyleSheet.flatten(content.props.style)).toMatchObject({ flex: 0, flexShrink: 1 });
     expect(nodes.some(node => node.type === ScrollView)).toBe(true);
     expect(nodes.some(node => node.type === Text)).toBe(false);
+    expect(content.props).toMatchObject({ accessibilityLabel: 'Actions', accessible: false });
     const dragRegion = nodes.find(node => node.type === GestureDetector);
-    expect(elements(dragRegion).map(node => node.props.accessibilityLabel).filter(Boolean)).toEqual(['Drag Actions']);
+    expect(elements(dragRegion).map(node => node.props.accessibilityLabel).filter(Boolean)).toEqual(['Close Actions']);
     const scrim = nodes.filter(node => node.type === Pressable);
     expect(scrim).toHaveLength(1);
-    expect(scrim[0]?.props.accessibilityLabel).toBe('Close Actions');
+    expect(scrim[0]?.props).toMatchObject({ accessible: false, importantForAccessibility: 'no' });
+    expect(scrim[0]?.props.accessibilityLabel).toBeUndefined();
     scrim[0]?.props.onPress?.();
     content.props.onAccessibilityEscape?.();
     root.props.onRequestClose?.({} as never);
     expect(close).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['android', 'ios'] as const)('focuses and activates the existing handle on %s', platform => {
+    const os = jest.replaceProperty(Platform, 'OS', platform);
+    try {
+      const { close, nodes } = renderSheet();
+      const handle = nodes.find(node => node.props.accessibilityLabel === 'Close Actions');
+      expect(handle?.type).toBe(View);
+      expect(handle?.props).toMatchObject({ accessible: true, focusable: true, accessibilityRole: 'button', accessibilityHint: 'Drag Actions' });
+      if (platform === 'android') {
+        expect(handle?.props.accessibilityActions).toEqual([{ name: 'activate', label: 'Close Actions' }]);
+        handle?.props.onAccessibilityAction?.({ nativeEvent: { actionName: 'other' } } as never);
+        expect(close).not.toHaveBeenCalled();
+        handle?.props.onAccessibilityAction?.({ nativeEvent: { actionName: 'activate' } } as never);
+      } else {
+        expect(handle?.props.accessibilityActions).toBeUndefined();
+        handle?.props.onAccessibilityTap?.();
+      }
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      os.restore();
+    }
+  });
+
+  it('lets the existing pan win over tap and attaches both gestures to the handle', () => {
+    const newPan = jest.spyOn(Gesture, 'Pan');
+    const newTap = jest.spyOn(Gesture, 'Tap');
+    const { close, nodes } = renderSheet();
+    const [panRegion, tapRegion] = nodes.filter(node => node.type === GestureDetector);
+    const pan = newPan.mock.results.at(-1)!.value;
+    const tap = newTap.mock.results.at(-1)!.value;
+    expect(panRegion?.props.gesture).toBe(pan);
+    expect(tapRegion?.props.gesture).toBe(tap);
+    expect(elements(tapRegion).some(node => node.props.accessibilityLabel === 'Close Actions')).toBe(true);
+    expect(tap.config).toMatchObject({ maxDist: 8, requireToFail: [pan] });
+    pan.handlers.onBegin?.({ absoluteX: 100, absoluteY: 200 } as never);
+    pan.handlers.onStart?.({ absoluteX: 100, absoluteY: 212 } as never);
+    pan.handlers.onEnd?.({ absoluteY: 252, velocityY: 100 } as never, true);
+    tap.handlers.onEnd?.({} as never, false);
+    expect(close).not.toHaveBeenCalled();
+    tap.handlers.onEnd?.({} as never, true);
+    expect(close).toHaveBeenCalledTimes(1);
+    pan.handlers.onBegin?.({ absoluteX: 100, absoluteY: 200 } as never);
+    pan.handlers.onStart?.({ absoluteX: 100, absoluteY: 212 } as never);
+    pan.handlers.onEnd?.({ absoluteY: 336, velocityY: 100 } as never, true);
+    expect(close).toHaveBeenCalledTimes(2);
   });
 
   it('does not change the fixed-height or fade defaults of existing sheet consumers', () => {
@@ -114,6 +172,9 @@ describe('content-sized Actions sheet', () => {
     expect(root.props.animationType).toBe('fade');
     const surface = elements(root).find(node => node.type === Animated.View)!;
     expect(StyleSheet.flatten(surface.props.style)?.height).toBe('88%');
+    expect(elements(root).filter(node => node.type === GestureDetector)).toHaveLength(1);
+    expect(elements(root).filter(node => node.type === Pressable)).toHaveLength(1);
+    expect(elements(root).some(node => node.props.accessibilityLabel === 'Drag down to close')).toBe(true);
   });
 
   it('uses the same background across the sheet shell, handle and bottom safe area in light and dark themes', () => {
