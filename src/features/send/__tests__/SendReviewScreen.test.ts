@@ -268,3 +268,15 @@ it.each([['1.2000000', '1.2', '1.2'], ['1.2000000', '1.20', '1.20'], ['1.2000000
     expect(amount).toBe(expected);
   },
 );
+
+it('expands the selected issuer when another selectable issuer shares its compact preview', () => {
+  const issuer = 'GABC' + 'A'.repeat(48) + 'CDEF';
+  const sibling = 'GABC' + 'B'.repeat(48) + 'CDEF';
+  const r = renderReview({
+    review: { ...review, asset: { kind: 'credit', code: 'USD', issuer } },
+    knownIssuers: [issuer, sibling],
+  });
+  let summary: unknown;
+  visit(r, node => { if (node.type === ReviewAssetSummary) summary = node.props; });
+  expect(summary).toMatchObject({ asset: { issuer }, forceFullIssuer: true });
+});

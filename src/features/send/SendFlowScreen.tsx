@@ -477,6 +477,7 @@ export function SendFlowScreen({
         }}
         review={flow.review}
         enteredAmount={flow.enteredAmount}
+        knownIssuers={loadState.balances.flatMap(line => line.asset.kind === 'credit' ? [line.asset.issuer] : [])}
         sourceCard={
           contacts ? (
             <ParticipantCard

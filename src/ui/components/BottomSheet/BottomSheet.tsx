@@ -1,5 +1,5 @@
 import React from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../../locale';
@@ -49,7 +49,7 @@ export function BottomSheet({
     >
       <View style={variant === 'picker' ? styles.pickerPanel : styles.panel}>
         {variant === 'picker' && pickerChrome ? (
-          <KeyboardAvoidingView style={styles.pickerLayout} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <View style={styles.pickerLayout}>
             <View style={styles.pickerHeader}>
               <Text accessibilityRole="header" style={styles.pickerTitle}>
                 {pickerChrome.title}
@@ -73,7 +73,7 @@ export function BottomSheet({
                 <Text style={styles.pickerCancelText}>{pickerChrome.cancelLabel}</Text>
               </Pressable>
             </View>
-          </KeyboardAvoidingView>
+          </View>
         ) : (
           children
         )}

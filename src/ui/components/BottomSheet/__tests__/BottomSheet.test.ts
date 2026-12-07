@@ -121,7 +121,9 @@ it('keeps shared picker Close and Cancel outside the caller body and wires both 
     pickerChrome: { title: 'Choose recipient', cancelLabel: 'Cancel' },
     children: child,
   });
-  const layout = find(root, KeyboardAvoidingView);
+  expect(find(root, KeyboardAvoidingView)).toBeUndefined();
+  const panel = find(root, View);
+  const layout = Array.isArray(panel?.props.children) ? undefined : panel?.props.children as React.ReactElement<{ children: React.ReactNode }> | undefined;
   const [header, body, footer] = React.Children.toArray(layout?.props.children);
   expect(body).toMatchObject({ type: child.type, props: child.props });
   const close = find(header, Pressable) as React.ReactElement<React.ComponentProps<typeof Pressable>>;

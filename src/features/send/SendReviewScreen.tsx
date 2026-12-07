@@ -28,6 +28,7 @@ type Props = Readonly<{
   sourceCard?: React.ReactNode;
   review: PaymentReview;
   enteredAmount?: string;
+  knownIssuers?: readonly string[];
   submitting: boolean;
   passphraseRequired: boolean;
   passphraseInput: React.RefObject<PassphraseInputHandle | null>;
@@ -41,6 +42,7 @@ type Props = Readonly<{
 export function SendReviewScreen({
   review,
   enteredAmount,
+  knownIssuers = [],
   active = true,
   onCancelAuthorization,
   recipientCard,
@@ -68,7 +70,7 @@ export function SendReviewScreen({
       : `${t(`send.memo.type.${review.memo.type}`)} · ${review.memo.value}`;
   const operationLabel = t(review.operation === 'create-account' ? 'send.review.createAccount' : 'send.review.payment');
   const issuer = review.asset.kind === 'credit' ? review.asset.issuer : undefined;
-  const collisions = findReviewValueCollisions([review.source, review.destination, issuer]);
+  const collisions = findReviewValueCollisions([review.source, review.destination, issuer, ...knownIssuers]);
   const fullSource = collisions.has(review.source);
   const fullDestination = collisions.has(review.destination);
 

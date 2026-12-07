@@ -159,8 +159,13 @@ export function AppModal({
     : undefined;
   const scrollableDialog = presentation === 'dialog' && scrollable;
   const androidKeyboard = Platform.OS === 'android' && (scrollableDialog || avoidAndroidKeyboard);
-  const Overlay = androidKeyboard ? AndroidKeyboardViewport : scrollableDialog ? KeyboardAvoidingView : View;
-  const overlayProps = !androidKeyboard && scrollableDialog ? { behavior: 'padding' as const } : {};
+  // A picker is bottom-anchored and percentage-sized. Resize its containing
+  // viewport rather than adding padding inside the already-positioned panel.
+  const iosPickerKeyboard = Platform.OS === 'ios' && presentation === 'sheet' && sheetPreset === 'picker';
+  const Overlay = androidKeyboard ? AndroidKeyboardViewport
+    : scrollableDialog || iosPickerKeyboard ? KeyboardAvoidingView : View;
+  const overlayProps = iosPickerKeyboard ? { behavior: 'height' as const }
+    : !androidKeyboard && scrollableDialog ? { behavior: 'padding' as const } : {};
   const Container = presentation === 'sheet' ? SafeAreaView : View;
   const containerProps =
     presentation === 'sheet'

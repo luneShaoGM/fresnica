@@ -476,3 +476,25 @@ describe('scrollable dialog', () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 });
+
+it.each(['ios', 'android'] as const)('keeps the entire picker above the %s keyboard without a nested avoider', platform => {
+  jest.replaceProperty(Platform, 'OS', platform);
+  const choose = jest.fn();
+  const cancel = jest.fn();
+  const body = React.createElement(ScrollView, { keyboardShouldPersistTaps: 'handled' },
+    React.createElement(Pressable, { onPress: choose }, React.createElement(Text, null, 'Select')));
+  const footer = React.createElement(Pressable, { onPress: cancel }, React.createElement(Text, null, 'Cancel'));
+  const root = AppModal({
+    visible: true, presentation: 'sheet', sheetPreset: 'picker', avoidAndroidKeyboard: true,
+    onRequestClose: cancel, children: React.createElement(React.Fragment, null, body, footer),
+  });
+  const nodes = elements(root);
+  const avoider = nodes.find(node => node.type === (platform === 'ios' ? KeyboardAvoidingView : AndroidKeyboardViewport));
+  expect(avoider).toBeDefined();
+  const beneath = elements(avoider);
+  expect(beneath.filter(node => node.type === KeyboardAvoidingView || node.type === AndroidKeyboardViewport)).toHaveLength(1);
+  if (platform === 'ios') expect(avoider?.props.behavior).toBe('height');
+  expect(beneath.find(node => node.type === ScrollView)?.props).toMatchObject({ keyboardShouldPersistTaps: 'handled' });
+  expect(beneath.some(node => node.type === Pressable && node.props.onPress === choose)).toBe(true);
+  expect(beneath.some(node => node.type === Pressable && node.props.children === footer.props.children)).toBe(true);
+});
