@@ -21,6 +21,8 @@ export function createStyles(theme: AppTheme) {
       padding: 0,
       gap: 0,
     },
+    pickerSheet: { height: '68%', borderTopLeftRadius: 24, borderTopRightRadius: 24 },
+    pickerDragTarget: { height: 24 },
     sheetBackground: { backgroundColor: theme.colors.background },
     sheetContent: { flex: 1 },
     contentSizedSheet: { height: 'auto', flexShrink: 1 },

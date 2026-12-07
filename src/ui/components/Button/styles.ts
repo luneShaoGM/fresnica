@@ -27,6 +27,7 @@ export function createStyles(theme: AppTheme) {
     pressed: {
       opacity: 0.82,
     },
+    loading: { flexDirection: 'row', gap: theme.spacing.sm },
     disabled: {
       opacity: 0.45,
     },

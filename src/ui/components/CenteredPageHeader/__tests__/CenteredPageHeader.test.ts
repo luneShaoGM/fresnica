@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { defaultTheme } from '@ui/theme';
 import { CenteredPageHeader } from '../CenteredPageHeader';
 import { createStyles } from '../styles';
@@ -52,4 +52,22 @@ it('only replaces the action label with progress while the explicit action is bu
     disabled: true,
   });
   expect(React.Children.toArray(refresh.props.children)[0]).toMatchObject({ type: ActivityIndicator });
+});
+
+
+it('aligns both control slots to the content gutter while keeping the title centered', () => {
+  const root = CenteredPageHeader({
+    title: 'Review',
+    backLabel: 'Back',
+    onBack: jest.fn(),
+    action: { label: 'Cancel', onPress: jest.fn() },
+    contentAligned: true,
+  });
+  expect(StyleSheet.flatten(root.props.style).paddingHorizontal).toBe(defaultTheme.spacing.lg);
+  const [left, title, right] = React.Children.toArray(root.props.children) as React.ReactElement<{
+    style?: React.ComponentProps<typeof View>['style'];
+  }>[];
+  expect(StyleSheet.flatten(left.props.style)).toMatchObject({ width: 72, minHeight: 44, alignItems: 'flex-start' });
+  expect(StyleSheet.flatten(right.props.style)).toMatchObject({ width: 72, alignItems: 'flex-end' });
+  expect(StyleSheet.flatten(title.props.style)).toMatchObject({ textAlign: 'center' });
 });

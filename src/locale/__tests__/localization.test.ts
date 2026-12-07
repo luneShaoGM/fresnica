@@ -132,3 +132,22 @@ it('can choose device number separators independently of UI language without flo
   expect(createLocalization('en', 'de').formatNumber('9007199254740993.1234567', 7)).toBe('9.007.199.254.740.993,1234567');
   expect(createLocalization('de', 'en').formatNumber('1234.5000000', 7)).toBe('1,234.5');
 });
+
+it.each([
+  ['en', 'Enter in USD'],
+  ['zh', '按 USD 输入'],
+  ['zh-TW', '以 USD 輸入'],
+])('interpolates every Request fiat label in %s', (locale, open) => {
+  const { t } = createLocalization(locale);
+  const labels = [
+    t('request.fiat.open', { currency: 'USD' }),
+    t('request.fiat.input', { currency: 'USD' }),
+    t('request.fiat.rate', { currency: 'USD', rate: '0.375' }),
+    t('request.fiat.preview', { amount: '4.2500000' }),
+  ];
+  expect(labels[0]).toBe(open);
+  expect(labels[1]).toContain('USD');
+  expect(labels[2]).toContain('0.375 USD');
+  expect(labels[3]).toContain('4.2500000 XLM');
+  expect(labels.join(' ')).not.toMatch(/[{}]/);
+});

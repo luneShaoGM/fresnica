@@ -3,6 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 
 import { useThemedStyles } from '@ui/theme';
 
+import { AppIcon, type AppIconName } from '../AppIcon';
 import { Field } from '../Field';
 import { createStyles } from './styles';
 
@@ -21,6 +22,8 @@ export type SelectFieldProps<Value extends string> = Readonly<{
   onValueChange: (value: Value) => void;
   disabled?: boolean;
   placeholder?: string;
+  leadingIcon?: AppIconName;
+  iconStyle?: 'lucide';
   search?: Readonly<{ label: string; emptyLabel: string }>;
 }>;
 
@@ -32,6 +35,8 @@ export function SelectField<Value extends string>({
   onValueChange,
   disabled = false,
   placeholder = '',
+  leadingIcon,
+  iconStyle,
   search,
 }: SelectFieldProps<Value>): React.JSX.Element {
   const styles = useThemedStyles(createStyles);
@@ -40,6 +45,7 @@ export function SelectField<Value extends string>({
   const open = useRef(false);
   const current = useRef({ value, options, onValueChange, disabled });
   current.current = { value, options, onValueChange, disabled };
+  const lucide = !!leadingIcon || iconStyle === 'lucide';
   const selected = options.find(option => option.value === value);
   const visible = expanded && !disabled;
   // Identifier searches must not depend on the device's locale-specific casing rules.
@@ -100,13 +106,18 @@ export function SelectField<Value extends string>({
           pressed ? styles.pressed : undefined,
         ]}
       >
+        {leadingIcon ? <AppIcon name={leadingIcon} /> : null}
         <View style={styles.copy}>
           <Text style={styles.value}>{selected?.label ?? placeholder}</Text>
           {selected?.description ? <Text style={styles.description}>{selected.description}</Text> : null}
         </View>
-        <Text accessible={false} allowFontScaling={false} style={styles.chevron}>
-          {visible ? '⌃' : '⌄'}
-        </Text>
+        {lucide ? (
+          <AppIcon name={visible ? 'chevronUp' : 'chevronDown'} size={18} />
+        ) : (
+          <Text accessible={false} allowFontScaling={false} style={styles.chevron}>
+            {visible ? '⌃' : '⌄'}
+          </Text>
+        )}
       </Pressable>
       {visible ? (
         <View style={styles.options}>
@@ -148,7 +159,9 @@ export function SelectField<Value extends string>({
                     </Text>
                   ) : null}
                 </View>
-                {isSelected ? (
+                {isSelected ? lucide ? (
+                  <AppIcon name="check" size={18} color={styles.selectedText.color} />
+                ) : (
                   <Text accessible={false} style={styles.selectedText}>
                     ✓
                   </Text>

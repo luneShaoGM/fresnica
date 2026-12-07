@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { FlatList, Pressable, TextInput } from 'react-native';
+import { FlatList, Pressable, Text, TextInput } from 'react-native';
+import { AppIcon } from '@ui/components/AppIcon';
 import { BottomSheet } from '../../../ui/components';
 import { AssetPicker } from '../AssetPicker';
 import type { BalanceLine } from '../../../capabilities/balance/types';
@@ -32,7 +33,7 @@ function find<P>(root: React.ReactNode, type: unknown): React.ReactElement<P> {
   if (!match) throw new Error('missing component');
   return match;
 }
-function harness(sourceBalances = balances, purpose?: 'send', selectedAsset: BalanceLine['asset'] = native, nativeSendAvailable?: string) {
+function harness(sourceBalances = balances, purpose?: 'send', selectedAsset: BalanceLine['asset'] = native, nativeSendAvailable?: string, appearance?: 'interface-flow') {
   const slots: unknown[] = [];
   let cursor = 0;
   jest.mocked(useState).mockImplementation((initial?: unknown) => {
@@ -50,7 +51,7 @@ function harness(sourceBalances = balances, purpose?: 'send', selectedAsset: Bal
     onSelect,
     draw: (disabled = false) => {
       cursor = 0;
-      return AssetPicker({ balances: sourceBalances, selectedAsset, label: 'Assets', disabled, onSelect, purpose, nativeSendAvailable });
+      return AssetPicker({ balances: sourceBalances, selectedAsset, label: 'Assets', disabled, onSelect, purpose, nativeSendAvailable, appearance });
     },
   };
 }
@@ -135,4 +136,41 @@ it.each([
 it('shows exact XLM sendable availability without changing the displayed ledger balance', () => {
   const button = find<React.ComponentProps<typeof Pressable>>(harness(balances, 'send', native, '8.9999900').draw(), Pressable);
   expect(button.props.accessibilityLabel).toBe('Assets: XLM, assets.picker.native, assets.picker.balance: 10, assets.availability.available: 8.9999900');
+});
+
+it('renders the Interface Flow picker using spendable balances, exact issuers and a selected-only check', () => {
+  const credit: BalanceLine = {
+    asset: { kind: 'credit', code: 'USD', issuer: 'GA2KWAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFHHH7' },
+    balance: '250', sellingLiabilities: '10', isAuthorized: true,
+  };
+  const other: BalanceLine = {
+    asset: { kind: 'credit', code: 'USD', issuer: 'GA2KWAAADUAAAAAAAAAAAAAADSWQAAAAAAAAAAAAAAAAAAAAAAAFHHH7' },
+    balance: '3',
+  };
+  const h = harness([balances[0], credit, other], 'send', native, '8.9999900', 'interface-flow');
+  let root = h.draw();
+  const trigger = React.Children.toArray((root.props as { children: React.ReactNode }).children)[0] as React.ReactElement<React.ComponentProps<typeof Pressable>>;
+  expect(find<React.ComponentProps<typeof AppIcon>>(trigger, AppIcon).props.name).toBe('chevronDown');
+  trigger.props.onPress?.({} as never);
+  root = h.draw();
+  const sheet = find<React.ComponentProps<typeof BottomSheet>>(root, BottomSheet).props;
+  expect(sheet).toMatchObject({ visible: true, variant: 'picker', closeLabel: 'common.close' });
+  const list = find<React.ComponentProps<typeof FlatList<BalanceLine>>>(root, FlatList).props;
+  const render = (item: BalanceLine, index: number) => list.renderItem?.({item, index, separators: {} as never}) as React.ReactElement<React.ComponentProps<typeof Pressable>>;
+  expect(find<React.ComponentProps<typeof AppIcon>>(render(balances[0], 0), AppIcon).props.name).toBe('check');
+  const creditRow = render(credit, 1);
+  expect(creditRow.props.accessibilityLabel).toContain('240');
+  expect(creditRow.props.accessibilityLabel).not.toContain('250');
+  expect(find<React.ComponentProps<typeof Text>>(creditRow, Text).props.children).toBe('assets.availability.available: 240');
+  expect(() => find(creditRow, AppIcon)).toThrow('missing component');
+  expect(render(other, 2).props.accessibilityLabel).toContain('assets.availability.unknown');
+  expect(render(other, 2).props.disabled).toBe(true);
+  find<React.ComponentProps<typeof TextInput>>(root, TextInput).props.onChangeText?.(
+    credit.asset.kind === 'credit' ? credit.asset.issuer : '',
+  );
+  root = h.draw();
+  expect(find<React.ComponentProps<typeof FlatList<BalanceLine>>>(root, FlatList).props.data).toEqual([credit]);
+  creditRow.props.onPress?.({} as never);
+  expect(h.onSelect).toHaveBeenCalledWith(credit.asset);
+  expect(find<React.ComponentProps<typeof BottomSheet>>(h.draw(), BottomSheet).props.visible).toBe(false);
 });

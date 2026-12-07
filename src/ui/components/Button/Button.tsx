@@ -1,6 +1,6 @@
 import React, { useContext } from 'react';
 import { FeedbackContext } from '@ui/feedback';
-import {Pressable, Text} from 'react-native';
+import {ActivityIndicator, Pressable, Text} from 'react-native';
 
 import {useThemedStyles} from '@ui/theme';
 
@@ -12,25 +12,31 @@ export type ButtonProps = Readonly<{
   label: string;
   onPress: () => void;
   disabled?: boolean;
+  loading?: boolean;
   variant?: ButtonVariant;
 }>;
 
-export function Button({label, onPress, disabled, variant = 'primary'}: ButtonProps) {
+export function Button({label, onPress, disabled, loading = false, variant = 'primary'}: ButtonProps) {
   const styles = useThemedStyles(createStyles);
   const feedback = useContext(FeedbackContext);
+  const blocked = disabled || loading;
+  const textStyle = buttonTextStyle(styles, variant);
 
   return (
     <Pressable
       accessibilityRole="button"
-      disabled={disabled}
-      onPress={feedback && onPress ? () => { feedback(); onPress(); } : onPress}
+      accessibilityState={{ disabled: !!blocked, busy: loading }}
+      disabled={blocked}
+      onPress={blocked ? undefined : feedback ? () => { feedback(); onPress(); } : onPress}
       style={({pressed}) => [
         styles.base,
         buttonStyle(styles, variant),
-        pressed && !disabled ? styles.pressed : undefined,
-        disabled ? styles.disabled : undefined,
+        pressed && !blocked ? styles.pressed : undefined,
+        blocked && !loading ? styles.disabled : undefined,
+        loading ? styles.loading : undefined,
       ]}>
-      <Text style={[styles.text, buttonTextStyle(styles, variant)]}>{label}</Text>
+      {loading ? <ActivityIndicator accessible={false} color={textStyle.color} size="small" /> : null}
+      <Text style={[styles.text, textStyle]}>{label}</Text>
     </Pressable>
   );
 }

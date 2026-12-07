@@ -16,6 +16,25 @@ export function createStyles(theme: AppTheme) {
       paddingBottom: theme.spacing.lg,
       gap: theme.spacing.lg,
     },
+    inlineScreen: { backgroundColor: theme.colors.background },
+    inlineBody: { justifyContent: 'flex-start', paddingTop: theme.spacing.xl, gap: theme.spacing.md },
+    inlineMark: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center' },
+    inlineCard: {
+      backgroundColor: theme.colors.surface,
+      padding: theme.spacing.md,
+      gap: theme.spacing.sm,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.colors.border,
+      borderRadius: theme.radii.md,
+    },
+    inlineFooter: {
+      paddingHorizontal: theme.spacing.lg,
+      paddingTop: theme.spacing.sm,
+      paddingBottom: theme.spacing.md,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: theme.colors.separatorSubtle,
+      backgroundColor: theme.colors.surface,
+    },
     hero: {
       alignItems: 'center',
       gap: theme.spacing.sm,
@@ -57,6 +76,13 @@ export function createStyles(theme: AppTheme) {
     },
     detail: {
       gap: theme.spacing.xs,
+    },
+    detailInline: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.sm },
+    cardLabel: { ...theme.typography.body, color: theme.colors.textSecondary, flexShrink: 1 },
+    cardValue: { ...theme.typography.label, color: theme.colors.textPrimary, flexShrink: 1, textAlign: 'right' },
+    cardDivider: {
+      height: StyleSheet.hairlineWidth, backgroundColor: theme.colors.separatorSubtle,
+      marginHorizontal: -theme.spacing.md,
     },
     detailLabel: {
       ...theme.typography.caption,

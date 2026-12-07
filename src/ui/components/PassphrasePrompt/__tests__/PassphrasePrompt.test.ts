@@ -91,8 +91,11 @@ it.each([false, true])('retires an expired review instead of retaining a usable 
   expect(h.props.onConfirm).not.toHaveBeenCalled();
 });
 it('keeps errors inside the prompt and prevents dismissing an ongoing signature', () => {
-  const h = fixture({ busy: true, hasValue: true, error: 'Incorrect passphrase' });
+  const h = fixture({ busy: true, busyLabel: 'Submitting…', hasValue: true, error: 'Incorrect passphrase' });
   expect(h.nodes.some(node => node.props.children === 'Incorrect passphrase')).toBe(true);
+  expect(h.nodes.find(node => node.type === Button && node.props.label === 'Submitting…')?.props).toMatchObject({
+    loading: true, disabled: true,
+  });
   const modal = h.nodes.find(node => node.type === AppModal)!;
   (modal.props.onRequestClose as () => void)();
   expect(h.props.onCancel).not.toHaveBeenCalled();

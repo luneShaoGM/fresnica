@@ -8,6 +8,21 @@ export function createStyles(theme: AppTheme) {
     toggle: { minHeight: 36, maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs },
     preview: { flex: 0, flexShrink: 1, minWidth: 0 },
     details: { gap: theme.spacing.sm },
+    detailsCard: { gap: theme.spacing.sm },
+    cardToggle: { backgroundColor: 'transparent', paddingHorizontal: 0, borderRadius: 0 },
+    cardToggleExpanded: {
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: theme.colors.separatorSubtle,
+      paddingBottom: theme.spacing.sm,
+    },
+    cardContent: {
+      paddingHorizontal: theme.spacing.md,
+      paddingVertical: theme.spacing.sm,
+      backgroundColor: theme.colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.colors.border,
+      borderRadius: theme.radii.md,
+    },
     detailsToggle: {
       minHeight: 44,
       flexDirection: 'row',

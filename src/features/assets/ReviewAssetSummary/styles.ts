@@ -14,6 +14,33 @@ export function createStyles(theme: AppTheme) {
     body: { flex: 1, minWidth: 0, gap: theme.spacing.xs },
     label: { ...theme.typography.caption, color: theme.colors.textSecondary },
     amount: { ...theme.typography.title, color: theme.colors.textPrimary },
+    centered: { alignItems: 'center', gap: theme.spacing.xs, paddingVertical: theme.spacing.md },
+    centeredAmountRow: {
+      maxWidth: '100%',
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'center',
+      alignItems: 'center',
+      gap: theme.spacing.sm,
+    },
+    centeredAmount: {
+      flexShrink: 1,
+      minWidth: 0,
+      maxWidth: '100%',
+      fontSize: 30,
+      lineHeight: 38,
+      fontWeight: '700',
+      textAlign: 'center',
+      fontVariant: ['tabular-nums'],
+      color: theme.colors.textPrimary,
+    },
+    centeredCode: { ...theme.typography.label, color: theme.colors.textSecondary },
+    centeredIssuer: {
+      ...theme.typography.caption,
+      color: theme.colors.textSecondary,
+      textAlign: 'center',
+      maxWidth: '100%',
+    },
     issuer: { ...theme.typography.caption, color: theme.colors.textSecondary },
   });
 }

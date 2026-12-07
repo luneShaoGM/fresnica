@@ -1,4 +1,5 @@
 import type { AppTheme, ThemeColors } from './types';
+import { interfaceFlowTheme } from './interfaceFlowTheme';
 import { defaultTheme } from './defaultTheme';
 
 export const darkThemeColors: ThemeColors = {
@@ -39,10 +40,11 @@ export function createAppearanceTheme(
   dark: boolean,
   palette?: Readonly<{ primary: string; secondary: string }>,
 ): AppTheme {
+  if (!dark && !palette) return defaultTheme;
   const base = dark ? darkThemeColors : defaultTheme.colors;
   const primary = palette ? readableAccent(palette.primary, dark) : base.primary;
   const strong = palette ? readableAccent(palette.secondary, dark) : base.surfaceStrong;
-  return {
+  const resolved: AppTheme = {
     ...defaultTheme,
     colors: {
       ...base,
@@ -63,6 +65,7 @@ export function createAppearanceTheme(
     },
     statusBarContent: dark ? 'light' : 'dark',
   };
+  return palette ? resolved : interfaceFlowTheme(resolved);
 }
 
 // Palette colors also appear as text/icons on surfaces; keep them legible in either appearance.

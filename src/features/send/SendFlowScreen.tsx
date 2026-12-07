@@ -1,6 +1,5 @@
+import { assetKey } from '@capabilities/stellar/classicAmounts';
 import { isWalletBiometricCancellation } from '@capabilities/transaction/walletReviewAuthentication';
-import type { XlmQuotePort } from '@capabilities/valuation/xlmQuote';
-import { SendFiatAmount } from './SendFiatAmount';
 import { sendAssetAvailability, sendSelectableBalances } from '../assets/assetSelection';
 import { SelectField } from '@ui/components/SelectField';
 import { findReviewValueCollisions } from '@ui/components/ReviewDetails/ReviewDetails';
@@ -32,8 +31,10 @@ import {
   submitSendReview,
   sendAmountError,
   maxSendAmount,
+  validateDestination,
   type SendProductDependencies,
 } from './sendProductFlow';
+import { stripAmountPadding } from './sendAmountDisplay';
 import { resolveRequestSendPrefill } from './requestSendPrefill';
 
 type LoadState =
@@ -43,8 +44,8 @@ type LoadState =
 
 type FlowState =
   | Readonly<{ kind: 'form' }>
-  | Readonly<{ kind: 'review'; review: PaymentReview }>
-  | Readonly<{ kind: 'result'; result: SendTerminalResult; recipient: Recipient }>;
+  | Readonly<{ kind: 'review'; review: PaymentReview; enteredAmount?: string }>
+  | Readonly<{ kind: 'result'; result: SendTerminalResult; recipient: Recipient; enteredAmount?: string; payment?: Pick<PaymentReview, 'amount' | 'asset'> }>;
 
 // In-memory ordinary Send fields only. Never carry review, credentials, or request authority.
 export type SendPayerDraft = Readonly<{
@@ -58,7 +59,6 @@ export type SendPayerDraft = Readonly<{
 
 type Props = Readonly<{
   account: AccountRecord;
-  xlmQuotes?: XlmQuotePort;
   payerDraft?: SendPayerDraft;
   payerAccounts?: readonly AccountRecord[];
   onChangePayer?: (payer: AccountRecord, draft: SendPayerDraft) => void;
@@ -77,7 +77,6 @@ type Props = Readonly<{
 
 export function SendFlowScreen({
   account,
-  xlmQuotes,
   payerDraft,
   payerAccounts = [],
   onChangePayer,
@@ -107,8 +106,10 @@ export function SendFlowScreen({
   const [hasPassphrase, setHasPassphrase] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [entryRetry, setEntryRetry] = useState(0);
-  const { t, displayPreferences } = useLocalization();
-  const currency = displayPreferences?.currency ?? 'USD';
+  const { t } = useLocalization();
+  const isOrdinary = requestIntent === undefined;
+  const excludedRecipientAddress = isOrdinary ? account.address : undefined;
+  const selfRecipient = excludedRecipientAddress !== undefined && destination.trim() === excludedRecipientAddress;
   const reviewAuthority = useRef<{ review: PaymentReview; ownsRoute?: () => boolean } | undefined>(undefined);
   const editingAction = useRef(false);
   const loadVersion = useRef(0);
@@ -123,6 +124,7 @@ export function SendFlowScreen({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [entryStep, setEntryStep] = useState<'details' | 'recipient'>('details');
   const [scanOpen, setScanOpen] = useState(false);
+  const [invalidRecipient, setInvalidRecipient] = useState<string>();
   const pickerLive = useRef(false);
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -323,10 +325,14 @@ export function SendFlowScreen({
         return;
       }
       reviewAuthority.current = { review, ownsRoute };
-      setFlow({ kind: 'review', review });
+      setFlow({ kind: 'review', review, enteredAmount: assetKey(selectedAsset) === assetKey(review.asset) ? amount : undefined });
     } catch (caught) {
       if (loadVersion.current === version && generation === buildGeneration.current && activeRef.current) {
-        setError(readableError(caught, t));
+        if (caught instanceof Error && caught.message === 'invalid-stellar-destination') {
+          setInvalidRecipient(destination);
+        } else {
+          setError(readableError(caught, t));
+        }
       }
     } finally {
       if (loadVersion.current === version && generation === buildGeneration.current && activeRef.current) {
@@ -375,7 +381,7 @@ export function SendFlowScreen({
       setEntryStep('recipient');
       return;
     }
-    void buildReview();
+    if (!selfRecipient && destination.trim() && invalidRecipient !== destination) void buildReview();
   };
 
   const submitLocked = useRef(false);
@@ -436,7 +442,13 @@ export function SendFlowScreen({
       }
 
       reviewAuthority.current = undefined;
-      setFlow({ kind: 'result', result, recipient: { address: flow.review.destination, memo: flow.review.memo } });
+      setFlow({
+        kind: 'result',
+        result,
+        recipient: { address: flow.review.destination, memo: flow.review.memo },
+        enteredAmount: flow.enteredAmount,
+        payment: result.status === 'submitted' ? { amount: flow.review.amount, asset: flow.review.asset } : undefined,
+      });
     } catch (caught) {
       if (current()) {
         if (!passphraseRequired) {
@@ -464,6 +476,7 @@ export function SendFlowScreen({
           setError(undefined);
         }}
         review={flow.review}
+        enteredAmount={flow.enteredAmount}
         sourceCard={
           contacts ? (
             <ParticipantCard
@@ -526,6 +539,8 @@ export function SendFlowScreen({
             version === loadVersion.current && currentRoute();
         } : undefined}
         result={flow.result}
+        payment={flow.payment}
+        enteredAmount={flow.enteredAmount}
         onDone={onDone}
         recipientCard={
           contacts && flow.result.status === 'submitted' ? (
@@ -560,7 +575,6 @@ export function SendFlowScreen({
 
   const balanceVersion = loadVersion.current;
   const detailsVersion = draftRevision.current;
-  const isOrdinary = requestIntent === undefined;
   // A payer can lose the asset between selection preflight and the entry read.
   // Keep the captured public draft available even when that entry is blocked.
   const recoveryDraft = isOrdinary && !initialAsset && loadState.kind === 'blocked' ? payerDraft : undefined;
@@ -608,6 +622,7 @@ export function SendFlowScreen({
   const payerPicker = canSwitch && payerOptions.some(candidate => candidate.id !== account.id) ? (
     <SelectField
       label={t('request.payers.title')}
+      leadingIcon="wallet"
       value={account.id}
       placeholder={account.label || account.address}
       options={payerOptions.map(candidate => {
@@ -671,7 +686,7 @@ export function SendFlowScreen({
       }
       if (fillMax && selectedAsset) {
         const maximum = maxSendAmount(snapshot, selectedAsset);
-        if (maximum !== undefined) setAmount(maximum);
+        if (maximum !== undefined) setAmount(stripAmountPadding(maximum));
         else setError(t(snapshot.canPayFee ? 'send.step.insufficientBalance' : 'send.step.insufficientFee'));
       }
       setLoadState({
@@ -699,19 +714,6 @@ export function SendFlowScreen({
         step={entryStep}
         accountLabel={account.label || account.address}
         payerPicker={payerPicker}
-        fiatEntry={xlmQuotes && isOrdinary && !initialAsset && active && !building && entryStep === 'details' &&
-          balanceRefresh === 'idle' && !account.hidden && account.identityKind === 'classic' && selectedAsset?.kind === 'native' &&
-          account.networkId === 'stellar-mainnet' && dependencies.network.id === 'stellar-mainnet' &&
-          !dependencies.repository.isWatchOnly(account.id) ? (
-            <SendFiatAmount key={JSON.stringify([account.id, account.address, currency])} quotes={xlmQuotes} currency={currency}
-              capture={() => {
-                const ownsRoute = captureSession?.();
-                return () => activeRef.current && !balanceRequest.current && loadVersion.current === balanceVersion &&
-                  draftRevision.current === detailsVersion && (!ownsRoute || ownsRoute());
-              }}
-              onApply={exactXlm => { draftRevision.current += 1; setAmount(exactXlm); setError(undefined); }}
-            />
-          ) : undefined}
         onMax={isOrdinary && entryStep === 'details' ? () => void refreshBalance(true) : undefined}
         requestMessage={requestIntent?.message}
         balances={loadState.balances}
@@ -719,6 +721,18 @@ export function SendFlowScreen({
         canPayFee={loadState.canPayFee}
         selectedAsset={selectedAsset ?? loadState.balances[0].asset}
         destination={destination}
+        recipientError={selfRecipient ? t('send.form.selfRecipient') :
+          invalidRecipient === destination ? t('send.form.invalidRecipient') : undefined}
+        onBlurRecipient={() => {
+          if (!activeRef.current || building || selfRecipient || !destination.trim()) return;
+          try {
+            validateDestination(dependencies, destination);
+          } catch (caught) {
+            if (caught instanceof Error && caught.message === 'invalid-stellar-destination') {
+              setInvalidRecipient(destination);
+            }
+          }
+        }}
         amount={amount}
         memoType={memoType}
         memoValue={memoValue}
@@ -752,6 +766,7 @@ export function SendFlowScreen({
             : undefined
         }
         onChangeDestination={value => {
+          setInvalidRecipient(undefined);
           if (pickedRecipientAddress.current && value !== pickedRecipientAddress.current) {
             pickedRecipientAddress.current = undefined;
             setMemoType('none');
@@ -811,6 +826,7 @@ export function SendFlowScreen({
               return;
             const fields = recipientFields(recipient);
             closeScan();
+            setInvalidRecipient(undefined);
             pickedRecipientAddress.current = fields.destination;
             setDestination(fields.destination);
             setMemoType(fields.memoType);
@@ -823,6 +839,7 @@ export function SendFlowScreen({
         <DestinationPicker
           book={contacts}
           accounts={destinationAccounts}
+          excludedAddress={excludedRecipientAddress}
           onClose={closePicker}
           onSelect={recipient => {
             if (
@@ -836,6 +853,7 @@ export function SendFlowScreen({
               return;
             const fields = recipientFields(recipient);
             closePicker();
+            setInvalidRecipient(undefined);
             pickedRecipientAddress.current = fields.destination;
             setDestination(fields.destination);
             setMemoType(fields.memoType);

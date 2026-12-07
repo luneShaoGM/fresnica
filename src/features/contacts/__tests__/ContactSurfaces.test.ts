@@ -1197,3 +1197,17 @@ it('uses the compact detail card without changing the exact participant menu and
   expect(book.copyPublicText).toHaveBeenCalledWith(address);
   expect(nodes(menu, NativeButton).some(node => node.props.label === 'contacts.edit')).toBe(true);
 });
+
+it('hides the exact payer from both lists while leaving another own account selectable', () => {
+  const payer = { id: 'payer', address: row.address, label: 'Payer', networkId: book.network.id, identityKind: 'classic' } as AccountRecord;
+  const other = { ...payer, id: 'own-2', address: 'GOWN', label: 'Second wallet' };
+  rows = [{ ...row, name: 'Alias of payer' }];
+  const onSelect = jest.fn();
+  const root = render(() => DestinationPicker({
+    book, accounts: [payer, other], excludedAddress: payer.address, onSelect, onClose: jest.fn(),
+  }));
+  const cards = nodes(root, AccountIdentityCard);
+  expect(cards.map(card => card.props.name)).toEqual(['Second wallet']);
+  cards[0].props.onPress!();
+  expect(onSelect).toHaveBeenCalledWith({ address: other.address });
+});

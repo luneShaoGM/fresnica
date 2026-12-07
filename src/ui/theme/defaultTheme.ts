@@ -1,7 +1,8 @@
 import {defaultThemeColors} from './colors';
+import {interfaceFlowTheme} from './interfaceFlowTheme';
 import type {AppTheme} from './types';
 
-export const defaultTheme = {
+export const defaultTheme = interfaceFlowTheme({
   colors: defaultThemeColors,
   spacing: {
     xs: 4,
@@ -32,4 +33,4 @@ export const defaultTheme = {
     button: {fontSize: 15, lineHeight: 19, fontWeight: '700'},
   },
   statusBarContent: 'dark',
-} as const satisfies AppTheme;
+} as const satisfies AppTheme);

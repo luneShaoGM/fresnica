@@ -1,3 +1,6 @@
+import { SendResultScreen } from '../SendResultScreen';
+import { DestinationPicker } from '../../contacts/DestinationPicker';
+import { RecipientScanSheet } from '../../contacts/RecipientScanSheet';
 import { SelectField } from '@ui/components/SelectField';
 import { recheckRequestPayer } from '@capabilities/request/requestPayers';
 import { PassphrasePrompt } from '../../../ui/components/PassphrasePrompt/PassphrasePrompt';
@@ -11,7 +14,6 @@ import { buildRequestUri, parseRequestInput } from '@capabilities/request/reques
 import type { NetworkContext } from '@capabilities/network/types';
 import type { BalanceLine } from '@capabilities/balance/types';
 import { SendFlowScreen } from '../SendFlowScreen';
-import { SendFiatAmount } from '../SendFiatAmount';
 import { SendEntryScreen, SendFormScreen } from '../SendFormScreen';
 import { SendEntryStatus } from '../SendEntryStatus';
 import { SendReviewScreen } from '../SendReviewScreen';
@@ -446,6 +448,7 @@ it('offers same-network visible signable payers only; live-verifies the chosen p
   form().onChangeMemoValue('9');
   screen(draw(undefined, overrides), SendEntryScreen).props.onBack?.();
   const select = screen(form().payerPicker, SelectField).props;
+  expect(select.leadingIcon).toBe('wallet');
   expect(select.options.map(option => option.value)).toEqual(['sender', 'other']);
   jest.mocked(recheckRequestPayer).mockResolvedValueOnce({ kind: 'ready', account: other });
   select.onValueChange(other.id);
@@ -502,11 +505,11 @@ it('never exposes a source switch or Max on a verified payment-link draft', asyn
 it('Max uses a fresh snapshot; a late read cannot overwrite manual input', async () => {
   const form = await startOrdinary();
   const snapshot = { status: 'active' as const, address: account.address, balances: [{ asset: native, balance: '999' }],
-    nativeAvailable: '3.0000001', canPayFee: true, hiddenLiquidityPoolShareCount: 0 };
+    nativeAvailable: '3.1200000', canPayFee: true, hiddenLiquidityPoolShareCount: 0 };
   jest.mocked(loadPaymentSourceBalance).mockResolvedValueOnce(snapshot);
   form().onMax?.();
   await settle();
-  expect(form().amount).toBe('3.0000001');
+  expect(form().amount).toBe('3.12');
   let finish!: (value: typeof snapshot) => void;
   jest.mocked(loadPaymentSourceBalance).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   form().onMax?.();
@@ -667,66 +670,131 @@ it('rechecks an unavailable switched payer in place and restores the draft when 
   expect(buildSendReview).not.toHaveBeenCalled();
 });
 
-describe('ordinary Send fiat entry at the staged payment form', () => {
+it('passes the exact Mainnet asset amount from direct input through recipient to review', async () => {
   const main = { id: 'stellar-mainnet', networkPassphrase: 'Public Global Stellar Network ; September 2015' };
   const mainAccount = { ...account, networkId: main.id };
-  const xlmQuotes = { load: jest.fn() };
-  const options = { account: mainAccount, dependencies: { ...dependencies, network: main }, xlmQuotes };
-  const form = (overrides = options) => screen(draw(undefined, overrides), SendFormScreen).props;
-  beforeEach(async () => {
-    draw(undefined, options);
-    jest.mocked(useEffect).mock.calls[0][0]();
-    await settle();
-  });
+  const options = { account: mainAccount, dependencies: { ...dependencies, network: main } };
+  const form = () => screen(draw(undefined, options), SendFormScreen).props;
+  draw(undefined, options);
+  jest.mocked(useEffect).mock.calls[0][0]();
+  await settle();
 
-  it('writes only the applied exact XLM to the existing amount → recipient → review flow', async () => {
-    form().onChangeAmount('0.01');
-    const fiat = screen(form().fiatEntry, SendFiatAmount).props;
-    expect(fiat.capture()()).toBe(true);
-    expect(form().amount).toBe('0.01');
-    fiat.onApply('1.2345678');
-    expect(form().amount).toBe('1.2345678');
-    form().onContinue();
-    expect(form().fiatEntry).toBeUndefined();
-    form().onChangeDestination(destination);
-    form().onContinue();
-    await settle();
-    expect(buildSendReview).toHaveBeenCalledWith(options.dependencies, mainAccount,
-      expect.objectContaining({ amount: '1.2345678', asset: native }));
-    expect(submitSendReview).not.toHaveBeenCalled();
-  });
+  expect(form()).not.toHaveProperty('fiatEntry');
+  form().onChangeAmount('1.2345678');
+  form().onContinue();
+  expect(form()).toMatchObject({ amount: '1.2345678', step: 'recipient' });
+  form().onChangeDestination(destination);
+  form().onContinue();
+  await settle();
+  expect(buildSendReview).toHaveBeenCalledWith(options.dependencies, mainAccount,
+    expect.objectContaining({ amount: '1.2345678', asset: native }));
+  expect(submitSendReview).not.toHaveBeenCalled();
+});
 
-  it('retires the fiat editor when direct input, Max, route ownership or the recipient step takes over', async () => {
-    let focused = true;
-    const guarded = { ...options, captureSession: () => () => focused };
-    const capture = () => screen(form(guarded).fiatEntry, SendFiatAmount).props.capture();
-    const old = capture();
-    form(guarded).onChangeAmount('0.1');
-    expect(old()).toBe(false);
-    const maxOwner = capture();
-    form(guarded).onMax?.();
-    expect(maxOwner()).toBe(false);
-    await settle();
-    expect(maxOwner()).toBe(false);
-    const next = capture();
-    focused = false;
-    expect(next()).toBe(false);
-    focused = true;
-    form(guarded).onContinue();
-    expect(next()).toBe(false);
-  });
+it.each(['paste', 'scan'] as const)('blocks a same-address %s before review and accepts a different recipient', async ingress => {
+  const contacts = { network } as NonNullable<Parameters<typeof SendFlowScreen>[0]['contacts']>;
+  const scanner = {
+    ScannerView: () => null,
+    ingress: { checkCameraPermission: jest.fn(), requestCameraPermission: jest.fn(), openCameraSettings: jest.fn() },
+  };
+  const options = { contacts, scanner };
+  const render = () => draw(undefined, options);
+  const form = () => screen(render(), SendFormScreen).props;
+  render();
+  jest.mocked(useEffect).mock.calls[0][0]();
+  await settle();
+  form().onChangeAmount('1');
+  form().onContinue();
 
-  it('excludes payment links, asset-prefilled routes, testnet, credit assets and read-only payers', () => {
-    const sep = { asset: { kind: 'native' }, amount: '1', networkId: main.id, networkPassphrase: main.networkPassphrase,
-      destination } as Parameters<typeof SendFlowScreen>[0]['requestIntent'];
-    const without = (override: Partial<Parameters<typeof SendFlowScreen>[0]>, intent?: typeof sep) =>
-      expect(screen(draw(intent, { ...options, ...override }), SendFormScreen).props.fiatEntry).toBeUndefined();
-    without({}, sep);
-    without({ initialAsset: native });
-    without({ account, dependencies });
-    without({ active: false });
-    without({ dependencies: { ...options.dependencies, repository: { ...dependencies.repository, isWatchOnly: () => true } } });
-    values[2] = { kind: 'credit', code: 'USD', issuer: 'GISSUER' };
-    without({});
+  if (ingress === 'scan') {
+    form().onScanRecipient?.();
+    screen(render(), RecipientScanSheet).props.onSelect({ address: account.address });
+  } else {
+    form().onChangeDestination(` ${account.address} `);
+  }
+  expect(form().recipientError).toBe('send.form.selfRecipient');
+  form().onContinue();
+  expect(buildSendReview).not.toHaveBeenCalled();
+
+  form().onChooseRecipient?.();
+  expect(screen(render(), DestinationPicker).props.excludedAddress).toBe(account.address);
+  screen(render(), DestinationPicker).props.onClose();
+  form().onChangeDestination(destination);
+  expect(form().recipientError).toBeUndefined();
+  form().onContinue();
+  await settle();
+  expect(buildSendReview).toHaveBeenCalledWith(dependencies, account, expect.objectContaining({ destination }));
+  expect(submitSendReview).not.toHaveBeenCalled();
+});
+
+it('keeps empty or invalid recipient text out of review and clears the inline error on edit', async () => {
+  const gateway = { ...dependencies.gateway, isClassicAccountAddress: (address: string) => address === destination };
+  const options = { dependencies: { ...dependencies, gateway } };
+  const form = () => screen(draw(undefined, options), SendFormScreen).props;
+  draw(undefined, options);
+  jest.mocked(useEffect).mock.calls[0][0]();
+  await settle();
+  form().onChangeAmount('1');
+  form().onContinue();
+  form().onContinue();
+  expect(buildSendReview).not.toHaveBeenCalled();
+
+  form().onChangeDestination('bad-address');
+  form().onBlurRecipient?.();
+  expect(form().recipientError).toBe('send.form.invalidRecipient');
+  form().onContinue();
+  expect(buildSendReview).not.toHaveBeenCalled();
+
+  form().onChangeDestination(destination);
+  form().onBlurRecipient?.();
+  expect(form().recipientError).toBeUndefined();
+  form().onContinue();
+  await settle();
+  expect(buildSendReview).toHaveBeenCalledWith(options.dependencies, account, expect.objectContaining({ destination }));
+});
+
+
+it('preserves the typed precision through approval without substituting it for the reviewed envelope', async () => {
+  const form = await startOrdinary();
+  jest.mocked(buildSendReview).mockImplementationOnce(async (deps, payer, draft) => ({
+    transactionXdrBase64: 'fixed-example-envelope',
+    networkId: deps.network.id,
+    source: payer.address,
+    amount: '1.2000000',
+    fee: '100',
+    operation: 'payment',
+    destination: draft.destination,
+    asset: draft.asset,
+  }));
+  jest.mocked(submitSendReview).mockResolvedValueOnce({ status: 'submitted', hash: 'a'.repeat(64), authorization: 'passphrase' });
+  form().onChangeAmount('1.20');
+  form().onContinue();
+  expect(form().amount).toBe('1.20');
+  form().onChangeDestination(destination);
+  form().onContinue();
+  await settle();
+  const review = screen(draw(undefined), SendReviewScreen).props;
+  expect(review.enteredAmount).toBe('1.20');
+  expect(review.review.amount).toBe('1.2000000');
+  review.passphraseInput.current = { consume: jest.fn(() => 'test'), clear: jest.fn() };
+  review.onConfirm();
+  await settle();
+  expect(jest.mocked(submitSendReview).mock.calls[0][2]).toBe(review.review);
+  expect(screen(draw(undefined), SendResultScreen).props).toMatchObject({
+    enteredAmount: '1.20', payment: { amount: '1.2000000' },
   });
+});
+
+it('revalidates a restored draft against the new payer, not the old payer or home account', async () => {
+  const form = await startOrdinary({ account: other,
+    payerDraft: { asset: native, destination: other.address, amount: '1', memoType: 'none', memoValue: '' } });
+  form().onContinue();
+  expect(form().recipientError).toBe('send.form.selfRecipient');
+  form().onContinue();
+  expect(buildSendReview).not.toHaveBeenCalled();
+  form().onChangeDestination(account.address);
+  expect(form().recipientError).toBeUndefined();
+  form().onContinue();
+  await settle();
+  expect(buildSendReview).toHaveBeenCalledWith(dependencies, other, expect.objectContaining({ destination: account.address }));
 });

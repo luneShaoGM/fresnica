@@ -4,6 +4,36 @@ import type { AppTheme } from '@ui/theme';
 
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
+    pickerPanel: { flex: 1, minHeight: 0, backgroundColor: theme.colors.surface },
+    pickerLayout: { flex: 1, minHeight: 0 },
+    pickerHeader: {
+      paddingHorizontal: theme.spacing.md,
+      paddingBottom: theme.spacing.sm,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.spacing.sm,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: theme.colors.separatorSubtle,
+    },
+    pickerTitle: { flex: 1, ...theme.typography.sectionTitle, color: theme.colors.textPrimary },
+    pickerClose: {
+      width: 44,
+      height: 44,
+      borderRadius: 12,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    pickerPressed: { backgroundColor: theme.colors.actionPrimarySubtle },
+    pickerFooter: { paddingHorizontal: theme.spacing.md, paddingVertical: theme.spacing.sm },
+    pickerCancel: {
+      minHeight: 48,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: theme.colors.border,
+    },
+    pickerCancelText: { ...theme.typography.button, color: theme.colors.textPrimary },
     panel: {
       flex: 1,
       minHeight: 0,

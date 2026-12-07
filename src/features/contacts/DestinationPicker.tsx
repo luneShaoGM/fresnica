@@ -4,7 +4,6 @@ import { ScrollView, Text } from 'react-native';
 import type { AccountRecord } from '@capabilities/account/types';
 import { searchContacts } from '@capabilities/contacts/contacts';
 import { AccountIdentityCard, BottomSheet, Field } from '@ui/components';
-import { NativeButton } from '@ui/components/NativeButton';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
 import { contactError, contactRecipient, destinationAccounts, type ContactBook, type Recipient } from './contactBook';
@@ -14,11 +13,13 @@ import { useContactList } from './useContactList';
 export function DestinationPicker({
   book,
   accounts,
+  excludedAddress,
   onSelect,
   onClose,
 }: Readonly<{
   book: ContactBook;
   accounts: readonly AccountRecord[];
+  excludedAddress?: string;
   onSelect(recipient: Recipient): void;
   onClose(): void;
 }>) {
@@ -27,15 +28,13 @@ export function DestinationPicker({
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string>();
   const { contacts, failed } = useContactList(book);
-  const matches = searchContacts(contacts, query);
-  const own = destinationAccounts(accounts, book.network.id, query);
+  const isEligible = ({ address }: { address: string }) => address !== excludedAddress;
+  const matches = searchContacts(contacts.filter(isEligible), query);
+  const own = destinationAccounts(accounts.filter(isEligible), book.network.id, query);
   return (
-    <BottomSheet visible onClose={onClose} closeLabel={t('common.cancel')}>
+    <BottomSheet visible onClose={onClose} closeLabel={t('common.close')} variant="picker" avoidAndroidKeyboard
+      pickerChrome={{ title: t('contacts.choose'), cancelLabel: t('common.cancel') }}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text accessibilityRole="header" style={styles.title}>
-          {t('contacts.choose')}
-        </Text>
-        <NativeButton label={t('common.cancel')} onPress={onClose} size="sm" variant="secondary" />
         <Field
           label={t('contacts.search')}
           accessibilityLabel={t('contacts.search')}
@@ -61,7 +60,8 @@ export function DestinationPicker({
             memoText={contact.memo ? `${t(`send.memo.type.${contact.memo.type}`)}: ${contact.memo.value}` : undefined}
             onPress={() => {
               try {
-                onSelect(contactRecipient(book, contact.id));
+                const recipient = contactRecipient(book, contact.id);
+                if (isEligible(recipient)) onSelect(recipient);
               } catch (caught) {
                 setError(contactError(caught, t));
               }

@@ -8,7 +8,8 @@ module.exports = {
   modulePathIgnorePatterns: ['<rootDir>/origin/', '<rootDir>/vendor/'],
   watchPathIgnorePatterns: ['<rootDir>/origin/', '<rootDir>/vendor/'],
   moduleNameMapper: createJestModuleNameMapper(),
+  transform: { '^.+\\.mjs$': 'babel-jest' },
   transformIgnorePatterns: [
-    'node_modules/(?!((jest-)?react-native|@react-native(-community)?|@fresnica/ui-native|@dicebear/(core|identicon)|@stellar/(stellar-sdk|js-xdr)|@exodus/bytes|@noble/(ed25519|hashes)|uint8array-extras|smol-toml|feaxios|eventsource)/)',
+    'node_modules/(?!((jest-)?react-native|@react-native(-community)?|@fresnica/ui-native|@dicebear/(core|identicon)|@stellar/(stellar-sdk|js-xdr)|@exodus/bytes|@noble/(ed25519|hashes)|uint8array-extras|smol-toml|feaxios|eventsource|lucide-react-native)/)',
   ],
 };

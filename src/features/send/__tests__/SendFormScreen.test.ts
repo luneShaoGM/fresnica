@@ -5,6 +5,7 @@ import { ScrollView, Text, TextInput } from 'react-native';
 import { Screen } from '@ui/components';
 import { SelectField } from '@ui/components/SelectField';
 import { NativeButton } from '@ui/components/NativeButton';
+import { NativeIconButton } from '@ui/components/NativeIconButton';
 import { defaultTheme } from '@ui/theme';
 
 import { SendEntryScreen, SendFormScreen } from '../SendFormScreen';
@@ -97,7 +98,7 @@ function renderForm(onSelectMemoType = jest.fn(), building = false, step: 'detai
   };
 }
 describe('SendFormScreen memo families', () => {
-  it.each([false, true])('keeps Cancel available when building=%s with the Send header', building => {
+  it.each([false, true])('keeps the back arrow available when building=%s with the Send header', building => {
     const { root: form } = renderForm(jest.fn(), building, 'details');
     const onCancel = jest.fn();
     const root = SendEntryScreen({ onCancel, children: form });
@@ -108,8 +109,9 @@ describe('SendFormScreen memo families', () => {
       (child): child is React.ReactElement<React.ComponentProps<typeof CenteredPageHeader>> =>
         React.isValidElement(child) && child.type === CenteredPageHeader,
     );
-    expect(header?.props).toMatchObject({ title: 'nav.send', backLabel: 'localized:cancel', onBack: onCancel, close: true });
+    expect(header?.props).toMatchObject({ title: 'nav.send', backLabel: 'common.back', onBack: onCancel, iconStyle: 'lucide' });
     expect(header?.props.backDisabled).not.toBe(true);
+    expect(header?.props.close).not.toBe(true);
     header?.props.onBack?.();
     expect(onCancel).toHaveBeenCalledTimes(1);
 
@@ -208,7 +210,7 @@ describe('Send credit availability', () => {
     return match;
   }
 
-  it('delegates credit balance display to the Send picker and keeps valid credit available', () => {
+  it('shows exact spendable credit once in the amount card and keeps it eligible', () => {
     const { root } = renderForm(jest.fn(), false, 'details', {
       selectedAsset: asset,
       amount: '0.0000001',
@@ -220,9 +222,11 @@ describe('Send credit availability', () => {
       if (node.type === Text) texts.push(node.props.children);
       if (node.type === AssetPicker) picker = node.props as React.ComponentProps<typeof AssetPicker>;
     });
-    expect(texts).not.toContain('assets.availability.available');
+    expect(texts.filter(value => value === 'assets.availability.available')).toHaveLength(1);
+    expect(texts).toContain(`0.0000001 ${asset.code}`);
     expect(picker).toMatchObject({
       purpose: 'send',
+      compactTrigger: true,
       selectedAsset: asset,
       balances: [{ asset, balance: '10.0000001', sellingLiabilities: '10', isAuthorized: true }],
     });
@@ -290,7 +294,7 @@ describe('Send amount and recipient actions', () => {
     ] as const) {
       const { root } = renderForm(jest.fn(), building, step, { onChooseRecipient, onScanRecipient, active });
       const actions: React.ReactElement<NodeProps>[] = [];
-      visit(root, node => { if (node.type === NativeButton) actions.push(node); });
+      visit(root, node => { if (node.type === NativeIconButton) actions.push(node); });
       expect(actions).toHaveLength(expected);
       if (expected) {
         expect(actions.map(node => node.props.label)).toEqual(['send.recipient.chooseFrom', 'contacts.scan.open']);
@@ -304,3 +308,22 @@ describe('Send amount and recipient actions', () => {
     expect(onScanRecipient).toHaveBeenCalledTimes(1);
   });
 });
+
+it.each([['  ', undefined], ['not-a-stellar-address', 'Enter a valid address']])(
+  'disables review for a missing or flagged address (%s)',
+  (destination, recipientError) => {
+    const onContinue = jest.fn();
+    const { root } = renderForm(jest.fn(), false, 'recipient', { destination, recipientError, onContinue });
+    let continueButton: React.ReactElement<NodeProps> | undefined;
+    const visible: React.ReactNode[] = [];
+    visit(root, element => {
+      if (element.props.children === 'send.step.toSummary') visible.push(element.props.children);
+      if (element.props.children === recipientError && element.type === Text) visible.push(element.props.children);
+      if (element.props.accessibilityState?.disabled !== undefined) continueButton = element;
+    });
+    expect(continueButton?.props.disabled).toBe(true);
+    continueButton?.props.onPress?.();
+    expect(onContinue).not.toHaveBeenCalled();
+    if (recipientError) expect(visible).toContain(recipientError);
+  },
+);

@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Pressable, StyleSheet, View } from 'react-native';
 
 import { AppModal } from '../../AppModal';
 import { BottomSheet } from '../BottomSheet';
@@ -107,4 +107,27 @@ describe('shared BottomSheet dismissal', () => {
       paddingBottom: defaultTheme.spacing.lg,
     });
   });
+});
+
+it('keeps shared picker Close and Cancel outside the caller body and wires both to dismissal', () => {
+  const onClose = jest.fn();
+  const child = React.createElement(View, { testID: 'scrolling-picker-body' });
+  const root = BottomSheet({
+    visible: true,
+    variant: 'picker',
+    closeLabel: 'Close picker',
+    avoidAndroidKeyboard: true,
+    onClose,
+    pickerChrome: { title: 'Choose recipient', cancelLabel: 'Cancel' },
+    children: child,
+  });
+  const layout = find(root, KeyboardAvoidingView);
+  const [header, body, footer] = React.Children.toArray(layout?.props.children);
+  expect(body).toMatchObject({ type: child.type, props: child.props });
+  const close = find(header, Pressable) as React.ReactElement<React.ComponentProps<typeof Pressable>>;
+  const cancel = find(footer, Pressable) as React.ReactElement<React.ComponentProps<typeof Pressable>>;
+  expect(close.props.accessibilityLabel).toBe('Close picker');
+  expect(close.props.onPress).toBe(onClose);
+  expect(cancel.props.onPress).toBe(onClose);
+  expect(find(root, AppModal)?.props.avoidAndroidKeyboard).toBe(true);
 });

@@ -41,6 +41,7 @@ export type AppModalProps = React.PropsWithChildren<
     swipeToDismiss?: boolean;
     animationType?: ModalProps['animationType'];
     contentSized?: boolean;
+    sheetPreset?: 'standard' | 'picker';
     sheetBackground?: 'surface' | 'background';
     closeLabel?: string;
     dragDismissLabel?: string;
@@ -63,6 +64,7 @@ export function AppModal({
   animationType = 'fade',
   contentSized = false,
   sheetBackground = 'surface',
+  sheetPreset = 'standard',
   closeLabel = 'Close dialog',
   dragDismissLabel = 'Drag down to close',
   dismissHandlePanelLabel,
@@ -186,6 +188,7 @@ export function AppModal({
         style={[
           styles.dialog,
           presentation === 'sheet' ? styles.sheet : undefined,
+          presentation === 'sheet' && sheetPreset === 'picker' ? styles.pickerSheet : undefined,
           presentation === 'sheet' && sheetBackground === 'background' ? styles.sheetBackground : undefined,
           presentation === 'sheet' && contentSized ? styles.contentSizedSheet : undefined,
           draggable ? { transform: [{ translateY: offsetY }] } : undefined,
@@ -231,7 +234,7 @@ export function AppModal({
                     </View>
                   </GestureDetector>
                 ) : (
-                  <View accessibilityLabel={dragDismissLabel} style={styles.dragTarget}>
+                  <View accessibilityLabel={dragDismissLabel} style={[styles.dragTarget, sheetPreset === 'picker' ? styles.pickerDragTarget : undefined]}>
                     <View style={styles.dragHandle} />
                   </View>
                 )}
