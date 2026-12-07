@@ -41,6 +41,7 @@ export type AppModalProps = React.PropsWithChildren<
     swipeToDismiss?: boolean;
     animationType?: ModalProps['animationType'];
     contentSized?: boolean;
+    sheetPreset?: 'standard' | 'picker';
     sheetBackground?: 'surface' | 'background';
     closeLabel?: string;
     dragDismissLabel?: string;
@@ -63,6 +64,7 @@ export function AppModal({
   animationType = 'fade',
   contentSized = false,
   sheetBackground = 'surface',
+  sheetPreset = 'standard',
   closeLabel = 'Close dialog',
   dragDismissLabel = 'Drag down to close',
   dismissHandlePanelLabel,
@@ -157,8 +159,13 @@ export function AppModal({
     : undefined;
   const scrollableDialog = presentation === 'dialog' && scrollable;
   const androidKeyboard = Platform.OS === 'android' && (scrollableDialog || avoidAndroidKeyboard);
-  const Overlay = androidKeyboard ? AndroidKeyboardViewport : scrollableDialog ? KeyboardAvoidingView : View;
-  const overlayProps = !androidKeyboard && scrollableDialog ? { behavior: 'padding' as const } : {};
+  // A picker is bottom-anchored and percentage-sized. Resize its containing
+  // viewport rather than adding padding inside the already-positioned panel.
+  const iosPickerKeyboard = Platform.OS === 'ios' && presentation === 'sheet' && sheetPreset === 'picker';
+  const Overlay = androidKeyboard ? AndroidKeyboardViewport
+    : scrollableDialog || iosPickerKeyboard ? KeyboardAvoidingView : View;
+  const overlayProps = iosPickerKeyboard ? { behavior: 'height' as const }
+    : !androidKeyboard && scrollableDialog ? { behavior: 'padding' as const } : {};
   const Container = presentation === 'sheet' ? SafeAreaView : View;
   const containerProps =
     presentation === 'sheet'
@@ -186,6 +193,7 @@ export function AppModal({
         style={[
           styles.dialog,
           presentation === 'sheet' ? styles.sheet : undefined,
+          presentation === 'sheet' && sheetPreset === 'picker' ? styles.pickerSheet : undefined,
           presentation === 'sheet' && sheetBackground === 'background' ? styles.sheetBackground : undefined,
           presentation === 'sheet' && contentSized ? styles.contentSizedSheet : undefined,
           draggable ? { transform: [{ translateY: offsetY }] } : undefined,
@@ -231,7 +239,7 @@ export function AppModal({
                     </View>
                   </GestureDetector>
                 ) : (
-                  <View accessibilityLabel={dragDismissLabel} style={styles.dragTarget}>
+                  <View accessibilityLabel={dragDismissLabel} style={[styles.dragTarget, sheetPreset === 'picker' ? styles.pickerDragTarget : undefined]}>
                     <View style={styles.dragHandle} />
                   </View>
                 )}

@@ -71,3 +71,27 @@ it.each(['success', 'failed', 'unverified'] as const)(
     }
   },
 );
+
+it.each(['success', 'failed', 'unverified'] as const)(
+  'keeps the new %s result heading and explanatory text readable without tinting the whole screen',
+  tone => {
+    for (const dark of [false, true]) {
+      mockTheme = createAppearanceTheme(dark);
+      const root = TransactionResult({
+        tone,
+        layout: 'inline-status',
+        title: 'Result title',
+        subtitle: 'Result explanation',
+        details: [],
+        actions: [],
+        primaryAction: { label: 'Continue', onPress: jest.fn() },
+      });
+      const background = StyleSheet.flatten(root.props.style).backgroundColor as string;
+      expect(background).toBe(mockTheme.colors.background);
+      for (const label of ['Result title', 'Result explanation']) {
+        const text = elements(root).find(node => node.type === Text && node.props.children === label)!;
+        expect(contrast(StyleSheet.flatten(text.props.style)!.color as string, background)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  },
+);

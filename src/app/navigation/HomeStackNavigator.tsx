@@ -309,7 +309,6 @@ export function HomeStackNavigator({
               scanner={{ ScannerView: ReactNativeRequestQrScannerView, ingress: reactNativeRequestIngress }}
               destinationAccounts={accounts}
               dependencies={services.send}
-              xlmQuotes={services.xlmQuotes}
               requestIntent={route.params.requestIntent}
               initialAsset={route.params.initialAsset}
               onDone={() => navigation.popToTop()}

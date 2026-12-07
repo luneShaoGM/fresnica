@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { AppIcon } from '@ui/components/AppIcon';
+import { formatDisplayAmount } from '@ui/formatDisplayAmount';
+import { formatPublicAddress } from '@ui/formatPublicAddress';
 import { BottomSheet } from '../../ui/components';
 import { NativeButton } from '../../ui/components/NativeButton';
 import { useAppTheme, useThemedStyles } from '../../ui/theme';
@@ -17,6 +20,8 @@ export function AssetPicker({
   label,
   purpose,
   nativeSendAvailable,
+  compactTrigger = false,
+  appearance,
 }: Readonly<{
   balances: readonly BalanceLine[];
   selectedAsset: BalanceAsset;
@@ -25,13 +30,17 @@ export function AssetPicker({
   label: string;
   purpose?: 'send';
   nativeSendAvailable?: string;
+  compactTrigger?: boolean;
+  appearance?: 'interface-flow';
 }>) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const styles = useThemedStyles(createAssetPickerStyles);
   const theme = useAppTheme();
   const { t } = useLocalization();
+  const flow = appearance === 'interface-flow';
   const close = () => {
+    if (flow) Keyboard.dismiss();
     setOpen(false);
     setQuery('');
   };
@@ -54,14 +63,14 @@ export function AssetPicker({
   const selectedLabel = [
     `${label}: ${selectedAsset.code}`,
     selectedAsset.kind === 'credit' ? selectedAsset.issuer : t('assets.picker.native'),
-    `${t('assets.picker.balance')}: ${selected?.balance ?? '—'}`,
-    selectedAvailability
+    !flow ? `${t('assets.picker.balance')}: ${selected?.balance ?? '—'}` : undefined,
+    !compactTrigger && selectedAvailability
       ? `${t('assets.availability.available')}: ${selectedAvailability.available ?? t('assets.availability.unknown')}`
       : undefined,
   ]
     .filter(Boolean)
     .join(', ');
-  const content = (asset: BalanceAsset, balance: string, line?: BalanceLine) => {
+  const content = (asset: BalanceAsset, balance: string, line?: BalanceLine, compact = false) => {
     const availability = displayAvailability(asset, line);
     return (
       <>
@@ -69,21 +78,130 @@ export function AssetPicker({
         <View style={styles.body}>
           <Text style={styles.code}>{asset.code}</Text>
           <Text style={styles.detail}>{asset.kind === 'credit' ? asset.issuer : t('assets.picker.native')}</Text>
-          <Text style={styles.detail}>
-            {t('assets.picker.balance')}: {balance}
-          </Text>
-          {availability ? (
+          {compact ? null : (
+            <Text style={styles.detail}>
+              {t('assets.picker.balance')}: {balance}
+            </Text>
+          )}
+          {!compact && availability ? (
             <Text style={styles.detail}>
               {t('assets.availability.available')}: {availability.available ?? t('assets.availability.unknown')}
             </Text>
           ) : null}
-          {availability?.blockedReason ? (
+          {!compact && availability?.blockedReason ? (
             <Text style={styles.detail}>{t(`assets.availability.send.${availability.blockedReason}`)}</Text>
           ) : null}
         </View>
       </>
     );
   };
+  // Keep exact issuer identity in the search, accessibility and selection data.
+  const issuerDisplays = new Map<string, Set<string>>();
+  if (flow) {
+    for (const { asset } of balances) {
+      if (asset.kind !== 'credit') continue;
+      const key = formatPublicAddress(asset.issuer);
+      const issuers = issuerDisplays.get(key) ?? new Set<string>();
+      issuers.add(asset.issuer);
+      issuerDisplays.set(key, issuers);
+    }
+  }
+  const flowIssuer = (asset: BalanceAsset) => {
+    if (asset.kind !== 'credit') return 'stellar.org';
+    const compact = formatPublicAddress(asset.issuer);
+    return (issuerDisplays.get(compact)?.size ?? 0) > 1 ? asset.issuer : compact;
+  };
+  const pickerSearch = (
+    <TextInput
+      accessibilityLabel={t('assets.picker.search')}
+      placeholder={t('assets.picker.search')}
+      placeholderTextColor={flow ? theme.colors.textSecondary : theme.colors.textTertiary}
+      autoCapitalize="none"
+      autoCorrect={false}
+      value={query}
+      onChangeText={setQuery}
+      style={flow ? styles.flowSearch : styles.search}
+    />
+  );
+  const rows = balances.filter(line => matchesAssetSearch(line.asset, query));
+  if (flow) {
+    const canOpen = !disabled && balances.length >= 2;
+    const textAvailable = (asset: BalanceAsset, line?: BalanceLine) => {
+      const available = displayAvailability(asset, line)?.available;
+      return `${t('assets.availability.available')}: ${available === undefined
+        ? t('assets.availability.unknown') : formatDisplayAmount(available)}`;
+    };
+    return (
+      <>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={selectedLabel}
+          accessibilityState={{ disabled: !canOpen, expanded: open && canOpen }}
+          disabled={!canOpen}
+          onPress={() => setOpen(true)}
+          style={({ pressed }) => [styles.row, styles.flowTrigger, pressed && styles.flowPressed]}
+        >
+          <TokenAssetIcon asset={selectedAsset} />
+          <View style={styles.flowRowBody}>
+            <Text style={styles.code}>{selectedAsset.code}</Text>
+            <Text style={styles.detail}>{flowIssuer(selectedAsset)}</Text>
+          </View>
+          {balances.length > 1 ? <AppIcon name="chevronDown" size={18} /> : null}
+        </Pressable>
+        <BottomSheet
+          variant="picker" visible={open && canOpen} onClose={close}
+          closeLabel={t('common.close')} avoidAndroidKeyboard
+          pickerChrome={{ title: label, cancelLabel: t('common.cancel') }}
+        >
+          <View style={styles.flowSearchShell}>
+            <AppIcon name="search" size={18} />
+            {pickerSearch}
+            <Pressable accessibilityRole="button" accessibilityLabel={t('assets.picker.clear')}
+              onPress={() => setQuery('')}
+              style={({ pressed }) => [styles.flowIconButton, pressed && styles.flowPressed]}>
+              <AppIcon name="close" size={18} />
+            </Pressable>
+          </View>
+          <FlatList
+            style={styles.flowList}
+            data={rows}
+            keyExtractor={line => assetSelectionKey(line.asset)}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.flowListContent}
+            ListEmptyComponent={<Text style={styles.detail}>{t('assets.picker.empty')}</Text>}
+            renderItem={({ item }) => {
+              const isSelected = assetSelectionKey(item.asset) === assetSelectionKey(selectedAsset);
+              const blockedReason = purpose === 'send' ? sendAssetAvailability(item).blockedReason : undefined;
+              const unavailable = !canOpen || blockedReason !== undefined;
+              const available = textAvailable(item.asset, item);
+              const issuer = item.asset.kind === 'credit' ? item.asset.issuer : flowIssuer(item.asset);
+              return (
+                <Pressable accessibilityRole="radio" accessibilityState={{ selected: isSelected, disabled: unavailable }}
+                  accessibilityLabel={`${item.asset.code}, ${issuer}, ${available}`}
+                  accessibilityHint={blockedReason ? t(`assets.availability.send.${blockedReason}`) : undefined}
+                  disabled={unavailable}
+                  onPress={() => {
+                    if (unavailable) return;
+                    onSelect(item.asset);
+                    close();
+                  }}
+                  style={({ pressed }) => [styles.flowRow, unavailable && styles.flowUnavailable, pressed && styles.flowPressed]}
+                >
+                  <View style={styles.flowRowBody}>
+                    <Text style={styles.code}>{item.asset.code}</Text>
+                    <Text style={styles.detail}>{flowIssuer(item.asset)}</Text>
+                    <Text style={styles.detail}>{available}</Text>
+                    {blockedReason ? <Text style={styles.detail}>{t(`assets.availability.send.${blockedReason}`)}</Text> : null}
+                  </View>
+                  {isSelected ? <AppIcon name="check" size={20} /> : null}
+                </Pressable>
+              );
+            }}
+          />
+        </BottomSheet>
+      </>
+    );
+  }
   return (
     <>
       <Pressable
@@ -92,9 +210,9 @@ export function AssetPicker({
         accessibilityState={{ disabled: disabled || balances.length < 2, expanded: open && !disabled }}
         disabled={disabled || balances.length < 2}
         onPress={() => setOpen(true)}
-        style={styles.row}
+        style={[styles.row, compactTrigger ? styles.compactRow : undefined]}
       >
-        {content(selectedAsset, selected?.balance ?? '—', selected)}
+        {content(selectedAsset, selected?.balance ?? '—', selected, compactTrigger)}
         {balances.length > 1 ? <Text style={styles.indicator}>⌄</Text> : null}
       </Pressable>
       <BottomSheet visible={open && !disabled} onClose={close} closeLabel={t('common.cancel')}>
@@ -103,21 +221,12 @@ export function AssetPicker({
             <Text style={styles.title}>{label}</Text>
             <NativeButton label={t('common.cancel')} variant="secondary" size="sm" onPress={close} />
           </View>
-          <TextInput
-            accessibilityLabel={t('assets.picker.search')}
-            placeholder={t('assets.picker.search')}
-            placeholderTextColor={theme.colors.textTertiary}
-            autoCapitalize="none"
-            autoCorrect={false}
-            value={query}
-            onChangeText={setQuery}
-            style={styles.search}
-          />
+          {pickerSearch}
           {query ? (
             <NativeButton label={t('assets.picker.clear')} variant="quiet" size="sm" onPress={() => setQuery('')} />
           ) : null}
           <FlatList
-            data={balances.filter(line => matchesAssetSearch(line.asset, query))}
+            data={rows}
             keyExtractor={line => assetSelectionKey(line.asset)}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.list}

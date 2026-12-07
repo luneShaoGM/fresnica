@@ -132,5 +132,6 @@ it('honors an explicit single-button theme without mutating it or changing local
   );
   expect(labelOf(button).props.children).toBe(mockLocale.loading);
   expect(mockTheme.colors.primary).toBe(defaultTheme.colors.actionPrimary);
-  expect(override.colors.primary).toBe(defaultTheme.colors.actionPrimary);
+  expect(override.colors.primary).toBe(createAppearanceTheme(true).colors.actionPrimary);
+  expect(override.colors.primary).not.toBe(mockTheme.colors.primary);
 });

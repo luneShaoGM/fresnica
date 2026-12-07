@@ -26,12 +26,16 @@ for (const file of translationFiles) {
   const missing = baselineKeys.filter(key => !Object.hasOwn(dictionary, key));
   const extra = keys.filter(key => !Object.hasOwn(english, key));
   const empty = keys.filter(key => dictionary[key].trim().length === 0);
+  const unescaped = keys.filter(key => /(?<!\{)\{[A-Za-z0-9_]+\}(?!\})/.test(dictionary[key]));
 
   if (missing.length > 0) {
     violations.push(`${file}: missing keys: ${missing.join(', ')}`);
   }
   if (extra.length > 0) {
     violations.push(`${file}: extra keys: ${extra.join(', ')}`);
+  }
+  if (unescaped.length > 0) {
+    violations.push(`${file}: use double braces for parameters: ${unescaped.join(', ')}`);
   }
   if (empty.length > 0) {
     violations.push(`${file}: empty values: ${empty.join(', ')}`);

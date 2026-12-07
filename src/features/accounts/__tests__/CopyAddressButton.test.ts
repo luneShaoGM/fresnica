@@ -224,3 +224,14 @@ describe.each(copyCases)('%s copy accessibility', (kind, address, messageKey) =>
     expect(setStatus.mock.calls).toEqual([['copying']]);
   });
 });
+
+it('shows the full wrapping hash beside the inline copy button in Send details', async () => {
+  const hash = 'abcdef0123456789'.repeat(4);
+  const copyPublicText = jest.fn(async () => undefined);
+  const root = CopyAddressButton({ address: hash, copyPublicText, kind: 'transaction-hash', fullHash: true });
+  const [text, button] = root.props.children[0].props.children;
+  expect(text.props).toMatchObject({ children: hash, selectable: true });
+  expect(text.props.numberOfLines).toBeUndefined();
+  await button.props.onPress();
+  expect(copyPublicText).toHaveBeenCalledWith(hash);
+});

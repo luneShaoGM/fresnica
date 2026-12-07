@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
+import { AppIcon } from '../../AppIcon';
 import { Field } from '../../Field';
 import { SelectField, type SelectFieldProps } from '../SelectField';
 
@@ -176,4 +177,15 @@ it('retires callbacks when the field is unmounted', () => {
   h.unmount();
   buttons(root)[2].props.onPress?.({} as never);
   expect(h.onValueChange).not.toHaveBeenCalled();
+});
+
+it('shows shared wallet, chevron and selected Lucide icons for a payer trigger', () => {
+  const h = harness();
+  const icons = (root: React.ReactNode) => elements(root).filter(node => node.type === AppIcon).map(node => node.props.name);
+  let root = h.draw({ leadingIcon: 'wallet' });
+  expect(icons(root)).toEqual(['wallet', 'chevronDown']);
+  buttons(root)[0].props.onPress?.({} as never);
+  root = h.draw();
+  expect(icons(root)).toEqual(['wallet', 'chevronUp', 'check']);
+  expect(buttons(root)[0].props.accessibilityState?.expanded).toBe(true);
 });

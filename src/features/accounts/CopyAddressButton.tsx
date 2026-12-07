@@ -14,6 +14,7 @@ type Props = Readonly<{
   copyPublicText: (text: string) => Promise<void>;
   numberOfLines?: number;
   addressStyle?: StyleProp<TextStyle>;
+  fullHash?: boolean;
   kind?: 'address' | 'transaction-hash';
 }>;
 
@@ -23,14 +24,16 @@ export function CopyAddressButton({
   numberOfLines = 1,
   addressStyle,
   kind = 'address',
+  fullHash = false,
 }: Props) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   const theme = useAppTheme();
   const feedback = useContext(FeedbackContext);
   const isHash = kind === 'transaction-hash';
+  const showFullHash = isHash && fullHash;
   const compact = !isHash && numberOfLines === 1;
-  const display = isHash ? formatPublicIdentifier(address) : compact ? formatPublicAddress(address) : address;
+  const display = isHash && !showFullHash ? formatPublicIdentifier(address) : compact ? formatPublicAddress(address) : address;
   const [status, setStatus] = useState<'idle' | 'copying' | 'copied' | 'error'>('idle');
   const mounted = useRef(true);
   useEffect(() => {
@@ -63,11 +66,11 @@ export function CopyAddressButton({
 
   return (
     <View style={styles.copyBlock}>
-      <View style={[styles.copyAddressRow, isHash ? styles.copyAddressRowEnd : undefined]}>
+      <View style={[styles.copyAddressRow, showFullHash ? styles.copyAddressRowSpread : isHash ? styles.copyAddressRowEnd : undefined]}>
         <Text
-          numberOfLines={numberOfLines}
+          numberOfLines={showFullHash ? undefined : numberOfLines}
           accessibilityLabel={display === address ? undefined : address}
-          selectable={!isHash && !compact}
+          selectable={showFullHash || (!isHash && !compact)}
           style={[styles.address, styles.copyAddressText, addressStyle]}
         >
           {display}

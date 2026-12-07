@@ -3,6 +3,7 @@ import { Pressable, Text, View, type StyleProp, type TextStyle } from 'react-nat
 import { useLocalization } from '../../../locale';
 import { formatPublicAddress, formatPublicIdentifier } from '../../formatPublicAddress';
 import { useAppTheme, useThemedStyles } from '../../theme';
+import { AppIcon } from '../AppIcon';
 import { SmallChevron } from '../SmallIcons';
 import { createStyles } from './styles';
 
@@ -93,23 +94,27 @@ export function ReviewPublicValue({
   );
 }
 
-export function ReviewDetails({ children, label }: React.PropsWithChildren<{ label?: string }>) {
+export function ReviewDetails({ children, label, appearance }: React.PropsWithChildren<{ label?: string; appearance?: 'card' }>) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   const theme = useAppTheme();
   const [expanded, setExpanded] = useState(false);
   return (
-    <View style={styles.details}>
+    <View style={appearance === 'card' ? styles.detailsCard : styles.details}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded }}
         onPress={() => setExpanded(previous => !previous)}
-        style={styles.detailsToggle}
+        style={appearance === 'card' ? [styles.detailsToggle, styles.cardToggle, expanded ? styles.cardToggleExpanded : undefined] : styles.detailsToggle}
       >
         <Text style={styles.detailsLabel}>{label ?? t('review.details')}</Text>
-        <SmallChevron color={theme.colors.textSecondary} up={expanded} />
+        {appearance === 'card' ? (
+          <AppIcon name={expanded ? 'chevronUp' : 'chevronDown'} color={theme.colors.textSecondary} size={18} />
+        ) : <SmallChevron color={theme.colors.textSecondary} up={expanded} />}
       </Pressable>
-      {expanded ? <View style={styles.content}>{children}</View> : null}
+      {expanded ? (
+        <View style={appearance === 'card' ? [styles.content, styles.cardContent] : styles.content}>{children}</View>
+      ) : null}
     </View>
   );
 }

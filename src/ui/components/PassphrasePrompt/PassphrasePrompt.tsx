@@ -15,6 +15,7 @@ export function PassphrasePrompt({
   label,
   hint,
   confirmLabel,
+  busyLabel = confirmLabel,
   cancelLabel,
   inputRef,
   hasValue,
@@ -33,6 +34,7 @@ export function PassphrasePrompt({
   label: string;
   hint: string;
   confirmLabel: string;
+  busyLabel?: string;
   cancelLabel: string;
   inputRef: React.RefObject<PassphraseInputHandle | null>;
   hasValue: boolean;
@@ -100,7 +102,7 @@ export function PassphrasePrompt({
           {error}
         </Text>
       ) : null}
-      <Button label={confirmLabel} disabled={busy || !hasValue} onPress={onConfirm} />
+      <Button label={busy ? busyLabel : confirmLabel} loading={busy} disabled={busy || !hasValue} onPress={onConfirm} />
       <Button label={cancelLabel} disabled={busy} variant="secondary" onPress={onCancel} />
     </View>
   );

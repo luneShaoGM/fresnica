@@ -1,25 +1,49 @@
 import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useThemedStyles } from '@ui/theme';
+import { AppIcon } from '../AppIcon';
+import { NativeButton } from '../NativeButton';
+import { ReviewDetails } from '../ReviewDetails/ReviewDetails';
 import { createStyles } from './styles';
 
 export type TransactionResultTone = 'success' | 'failed' | 'unverified';
-export type TransactionResultDetail = Readonly<{ label: string; value: string }>;
+export type TransactionResultDetail = Readonly<{
+  label: string;
+  value: string;
+  valueContent?: React.ReactNode;
+}>;
 export type TransactionResultAction = Readonly<{ label: string; onPress: () => void; disabled?: boolean }>;
 type Props = React.PropsWithChildren<
   Readonly<{
     tone: TransactionResultTone;
+    layout?: 'tinted' | 'inline-status';
+    summary?: React.ReactNode;
     title: string;
     subtitle: string;
     details: readonly TransactionResultDetail[];
     actions: readonly TransactionResultAction[];
     notice?: string;
+    disclosure?: Readonly<{ details: readonly TransactionResultDetail[]; actions: readonly TransactionResultAction[] }>;
     primaryAction: TransactionResultAction;
   }>
 >;
 
-export function TransactionResult({ tone, title, subtitle, details, actions, notice, primaryAction, children }: Props) {
+export function TransactionResult({
+  tone,
+  title,
+  subtitle,
+  details,
+  actions,
+  notice,
+  disclosure,
+  primaryAction,
+  children,
+  layout = 'tinted',
+  summary,
+}: Props) {
   const styles = useThemedStyles(createStyles);
+  const inline = layout === 'inline-status';
+  const evidenceFirst = inline && tone === 'unverified';
   const colors = {
     success: {
       screen: styles.successScreen,
@@ -43,60 +67,95 @@ export function TransactionResult({ tone, title, subtitle, details, actions, not
       buttonText: styles.onWarningText,
     },
   }[tone];
+  const renderDetails = (rows: readonly TransactionResultDetail[], compact = false) =>
+    rows.map((detail, index) => (
+      <React.Fragment key={`${detail.label}-${index}`}>
+        {index > 0 ? <View style={compact ? styles.cardDivider : styles.divider} /> : null}
+        <View style={compact && !detail.valueContent ? styles.detailInline : styles.detail}>
+          <Text style={compact ? styles.cardLabel : styles.detailLabel}>{detail.label}</Text>
+          {detail.valueContent ?? (
+            <Text selectable style={compact ? styles.cardValue : styles.detailValue}>
+              {detail.value}
+            </Text>
+          )}
+        </View>
+      </React.Fragment>
+    ));
+  const renderActions = (items: readonly TransactionResultAction[]) =>
+    items.length > 0 ? (
+      <View style={styles.actions}>
+        {items.map(action => (
+          <Pressable
+            key={action.label}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !!action.disabled }}
+            disabled={action.disabled}
+            onPress={action.onPress}
+            style={[styles.secondaryButton, action.disabled ? styles.disabled : undefined]}
+          >
+            <Text style={styles.secondaryText}>{action.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+    ) : null;
   return (
-    <View style={[styles.screen, colors.screen]}>
-      <ScrollView contentContainerStyle={styles.body}>
+    <View style={[styles.screen, inline ? styles.inlineScreen : colors.screen]}>
+      <ScrollView contentContainerStyle={[styles.body, inline ? styles.inlineBody : undefined]}>
         <View style={styles.hero}>
-          <View style={[styles.mark, colors.mark]}>
-            <Text style={[styles.markText, colors.text]}>{tone === 'success' ? '✓' : '!'}</Text>
-          </View>
+          {inline ? (
+            <View style={[styles.inlineMark, colors.screen]}>
+              <AppIcon
+                name={tone === 'unverified' ? 'clock' : tone === 'success' ? 'check' : 'warning'}
+                color={colors.text.color}
+                size={30}
+              />
+            </View>
+          ) : (
+            <View style={[styles.mark, colors.mark]}>
+              <Text style={[styles.markText, colors.text]}>{tone === 'success' ? '✓' : '!'}</Text>
+            </View>
+          )}
           <Text accessibilityLiveRegion="polite" style={styles.title}>
             {title}
           </Text>
           <Text style={styles.subtitle}>{subtitle}</Text>
         </View>
-        <View style={styles.card}>
-          {details.map((detail, index) => (
-            <View key={`${detail.label}-${index}`} style={styles.detail}>
-              {index > 0 ? <View style={styles.divider} /> : null}
-              <Text style={styles.detailLabel}>{detail.label}</Text>
-              <Text selectable style={styles.detailValue}>
-                {detail.value}
+        {inline ? summary : null}
+        {inline && !evidenceFirst ? children : null}
+        {details.length || actions.length || notice || (!inline && children) ? (
+          <View style={inline ? styles.inlineCard : styles.card}>
+            {renderDetails(details)}
+            {renderActions(actions)}
+            {notice ? (
+              <Text accessibilityLiveRegion="assertive" style={styles.notice}>
+                {notice}
               </Text>
-            </View>
-          ))}
-          <View style={styles.actions}>
-            {actions.map(action => (
-              <Pressable
-                key={action.label}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: !!action.disabled }}
-                disabled={action.disabled}
-                onPress={action.onPress}
-                style={[styles.secondaryButton, action.disabled ? styles.disabled : undefined]}
-              >
-                <Text style={styles.secondaryText}>{action.label}</Text>
-              </Pressable>
-            ))}
+            ) : null}
+            {!inline ? children : null}
           </View>
-          {notice ? (
-            <Text accessibilityLiveRegion="assertive" style={styles.notice}>
-              {notice}
-            </Text>
-          ) : null}
-          {children}
-        </View>
+        ) : null}
+        {evidenceFirst ? children : null}
+        {disclosure ? (
+          <ReviewDetails appearance={inline ? 'card' : undefined}>
+            {renderDetails(disclosure.details, inline)}
+            {renderActions(disclosure.actions)}
+          </ReviewDetails>
+        ) : null}
       </ScrollView>
-      <View style={styles.footer}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: !!primaryAction.disabled }}
-          disabled={primaryAction.disabled}
-          onPress={primaryAction.onPress}
-          style={[styles.primaryButton, colors.button, primaryAction.disabled ? styles.disabled : undefined]}
-        >
-          <Text style={[styles.primaryText, colors.buttonText]}>{primaryAction.label}</Text>
-        </Pressable>
+      <View style={inline ? styles.inlineFooter : styles.footer}>
+        {inline ? (
+          <NativeButton label={primaryAction.label} disabled={primaryAction.disabled} onPress={primaryAction.onPress} />
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !!primaryAction.disabled }}
+            disabled={primaryAction.disabled}
+            onPress={primaryAction.onPress}
+            style={[styles.primaryButton, colors.button, primaryAction.disabled ? styles.disabled : undefined]}
+          >
+            <Text style={[styles.primaryText, colors.buttonText]}>{primaryAction.label}</Text>
+          </Pressable>
+        )}
       </View>
     </View>
   );

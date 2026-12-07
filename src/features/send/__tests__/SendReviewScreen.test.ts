@@ -63,6 +63,7 @@ type NodeProps = Readonly<{
   contentContainerStyle?: StyleProp<ViewStyle>;
   mono?: boolean;
   value?: string;
+  appearance?: string;
 }>;
 function visit(node: React.ReactNode, callback: (element: React.ReactElement<NodeProps>) => void): void {
   if (!React.isValidElement<NodeProps>(node)) return;
@@ -173,13 +174,7 @@ describe('SendReviewScreen gutters', () => {
       expect(StyleSheet.flatten(scroller?.props.contentContainerStyle)?.paddingHorizontal).toBe(gutter);
       expect(StyleSheet.flatten(footer?.props.style)?.paddingHorizontal).toBe(gutter);
 
-      const body = React.Children.toArray(scroller?.props.children);
-      expect(body).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ props: sourceCard.props }),
-          expect.objectContaining({ props: recipientCard.props }),
-        ]),
-      );
+      let parties: React.ReactElement<NodeProps> | undefined;
       let hero: React.ReactElement<NodeProps> | undefined;
       let rowGroup: React.ReactElement<NodeProps> | undefined;
       let details: React.ReactElement<NodeProps> | undefined;
@@ -195,13 +190,25 @@ describe('SendReviewScreen gutters', () => {
           children.some(child => React.isValidElement<NodeProps>(child) && child.props.label === 'review.network')
         )
           rowGroup = element;
+        if (element.type === View && children.some(child =>
+          React.isValidElement(child) && child.props === sourceCard.props,
+        )) parties = element;
         if (element.type === ReviewDetails) details = element;
       });
       expect(hero).toBeDefined();
       expect(StyleSheet.flatten(hero?.props.style)?.paddingHorizontal).toBeUndefined();
-      expect(StyleSheet.flatten(rowGroup?.props.style)?.borderTopWidth).toBe(StyleSheet.hairlineWidth);
-      expect(StyleSheet.flatten(rowGroup?.props.style)?.paddingHorizontal).toBeUndefined();
-      expect(Boolean(details)).toBe(operation === 'payment');
+      expect(React.Children.toArray(parties?.props.children)).toEqual([
+        expect.objectContaining({ props: sourceCard.props }),
+        expect.objectContaining({ props: recipientCard.props }),
+      ]);
+      expect(StyleSheet.flatten(rowGroup?.props.style)).toMatchObject({
+        borderWidth: StyleSheet.hairlineWidth,
+        paddingHorizontal: defaultTheme.spacing.md,
+      });
+      expect(details?.props.appearance).toBe('card');
+      expect(React.Children.toArray(details?.props.children)).toContainEqual(
+        expect.objectContaining({ props: expect.objectContaining({ label: 'send.review.operation' }) }),
+      );
     },
   );
 });
@@ -236,4 +243,40 @@ it('presents explicit wallet-password input after a typed biometric fallback, no
   expect(mockAuthorizing).toBe(false);
   renderReview({ passphraseRequired: true });
   expect(mockAuthorizing).toBe(true);
+});
+
+it.each([['1', '0.0000001 XLM'], ['100', '0.00001 XLM'], ['10000001', '1.0000001 XLM']])(
+  'displays the actual reviewed fee %s in exact XLM without rounding',
+  (fee, formatted) => {
+    let feeValue: string | undefined;
+    visit(renderReview({ review: { ...review, fee } }), element => {
+      if (element.props.label === 'send.review.fee') feeValue = element.props.value;
+    });
+    expect(feeValue).toBe(formatted);
+  },
+);
+
+
+it.each([['1.2000000', '1.2', '1.2'], ['1.2000000', '1.20', '1.20'], ['1.2000000', '1.23', '1.2'],
+  ['1.0000000', '1', '1'], ['0.0000001', '0.0000001', '0.0000001']])(
+  'renders entered precision %s only when it equals the exact envelope amount',
+  (exactAmount, enteredAmount, expected) => {
+    let amount: unknown;
+    visit(renderReview({ review: { ...review, amount: exactAmount }, enteredAmount }), element => {
+      if (element.type === ReviewAssetSummary) amount = (element.props as { amount?: string }).amount;
+    });
+    expect(amount).toBe(expected);
+  },
+);
+
+it('expands the selected issuer when another selectable issuer shares its compact preview', () => {
+  const issuer = 'GABC' + 'A'.repeat(48) + 'CDEF';
+  const sibling = 'GABC' + 'B'.repeat(48) + 'CDEF';
+  const r = renderReview({
+    review: { ...review, asset: { kind: 'credit', code: 'USD', issuer } },
+    knownIssuers: [issuer, sibling],
+  });
+  let summary: unknown;
+  visit(r, node => { if (node.type === ReviewAssetSummary) summary = node.props; });
+  expect(summary).toMatchObject({ asset: { issuer }, forceFullIssuer: true });
 });
