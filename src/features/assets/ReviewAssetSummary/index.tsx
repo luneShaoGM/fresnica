@@ -31,14 +31,17 @@ export function ReviewAssetSummary({
   const icon = (
     <TokenAssetIcon asset={asset.kind === 'native' ? { kind: 'native', code } : asset} active={active} size={compact ? 30 : 36} />
   );
+  const visibleIssuer = issuerDisplay !== undefined && asset.kind === 'credit' && forceFullIssuer
+    ? asset.issuer
+    : issuerDisplay;
   const issuer =
-    asset.kind !== 'credit' ? null : issuerDisplay !== undefined ? (
+    asset.kind !== 'credit' ? null : visibleIssuer !== undefined ? (
       <Text
         selectable
-        accessibilityLabel={issuerDisplay === asset.issuer ? asset.issuer : `${issuerDisplay}, ${asset.issuer}`}
+        accessibilityLabel={visibleIssuer === asset.issuer ? asset.issuer : `${visibleIssuer}, ${asset.issuer}`}
         style={issuerStyle}
       >
-        {issuerDisplay}
+        {visibleIssuer}
       </Text>
     ) : (
       <ReviewPublicValue value={asset.issuer} style={issuerStyle} forceFull={forceFullIssuer} />

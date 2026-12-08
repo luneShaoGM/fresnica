@@ -1,10 +1,44 @@
 import { derivePathPaymentProtection } from '@capabilities/path-payment/quotePolicy';
 import type { PathPaymentQuote, PathPaymentQuoteClock } from '@capabilities/path-payment/types';
-import { amount as fromStroops, stroops } from '@capabilities/stellar/classicAmounts';
+import { amount as fromStroops, assetKey, stroops } from '@capabilities/stellar/classicAmounts';
 import type { StellarPaymentAsset } from '@capabilities/stellar/types';
 import { formatDisplayAmount } from '@ui/formatDisplayAmount';
+import { formatPublicAddress } from '@ui/formatPublicAddress';
 
 export const swapAssetCode = (asset: StellarPaymentAsset) => (asset.kind === 'native' ? 'XLM' : asset.code);
+
+type SwapRoute = Readonly<{
+  request: Pick<PathPaymentQuote['request'], 'sourceAsset' | 'destinationAsset'>;
+  path: PathPaymentQuote['path'];
+}>;
+
+export function swapRouteLabels(quotes: readonly SwapRoute[]): readonly string[] {
+  const routes = quotes.map(quote => [quote.request.sourceAsset, ...quote.path, quote.request.destinationAsset]);
+  const groups = new Map<string, Map<string, StellarPaymentAsset>>();
+  for (const asset of routes.flat()) {
+    const code = swapAssetCode(asset).toUpperCase();
+    const group = groups.get(code) ?? new Map<string, StellarPaymentAsset>();
+    group.set(assetKey(asset), asset);
+    groups.set(code, group);
+  }
+  const labels = new Map<string, string>();
+  for (const group of groups.values()) {
+    if (group.size < 2) continue;
+    const compactCounts = new Map<string, number>();
+    for (const asset of group.values()) {
+      if (asset.kind === 'native') continue;
+      const compact = formatPublicAddress(asset.issuer);
+      compactCounts.set(compact, (compactCounts.get(compact) ?? 0) + 1);
+    }
+    for (const asset of group.values()) {
+      if (asset.kind === 'native') continue;
+      const compact = formatPublicAddress(asset.issuer);
+      const issuer = (compactCounts.get(compact) ?? 0) > 1 ? asset.issuer : compact;
+      labels.set(assetKey(asset), `${asset.code} · ${issuer}`);
+    }
+  }
+  return routes.map(route => route.map(asset => labels.get(assetKey(asset)) ?? swapAssetCode(asset)).join(' → '));
+}
 
 export function formatSwapFee(value: string): string {
   // Preserve the raw display for an unknown value, rather than presenting a false fee.

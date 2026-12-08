@@ -20,7 +20,7 @@ import { AppIcon } from '@ui/components/AppIcon';
 import { NativeIconButton } from '@ui/components/NativeIconButton';
 import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { formatDisplayAmount, stripAmountPadding } from '@ui/formatDisplayAmount';
-import { formatSwapFee, swapQuoteProtectionDisplay, swapQuoteRate, swapAssetCode } from './swapDisplay';
+import { formatSwapFee, swapQuoteProtectionDisplay, swapQuoteRate, swapAssetCode, swapRouteLabels } from './swapDisplay';
 import { SwapAmountsSummary } from './SwapAmountsSummary';
 import { SwapQuoteDetails, SwapQuoteLine } from './SwapQuoteDetails';
 import { NativeButton } from '@ui/components/NativeButton';
@@ -186,11 +186,13 @@ export function SwapPreviewScreen({
   maxSurfaceRef.current = view.kind === 'form' || view.kind === 'quotes';
   const historySelectionRef = useRef(historySelection);
   historySelectionRef.current = historySelection;
+  const reconcileAttempt = useRef(0);
   const chainScope = JSON.stringify([account.id, account.networkId, account.address, selectedAccountId, foreground]);
   useEffect(() => {
     historySelectionRef.current = undefined;
     setHistorySelection(undefined);
   }, [active, chainScope]);
+  useEffect(() => () => { reconcileAttempt.current += 1; }, [active, captureSession, chainScope, execution]);
   const pickerBalances = assets.map(asset => ({
     asset: asset.kind === 'native' ? ({ kind: 'native', code: 'XLM' } as const) : asset,
     balance: asset.balance,
@@ -647,11 +649,15 @@ export function SwapPreviewScreen({
   }, [active, backFromReview, foreground, historyVisible, view.kind]);
 
   const checkPending = useCallback(async () => {
-    if (reconcileLocked.current || submitting || busy) return;
-    reconcileLocked.current = true;
-    const generation = ++attempt.current;
+    if (reconcileLocked.current || submitting || busy || !active ||
+        selectedAccountId !== account.id || !foregroundRef.current) return;
     const session = captureSession();
-    const valid = () => generation === attempt.current && session();
+    if (!session()) return;
+    reconcileLocked.current = true;
+    // Closing history can resume the quote timer without retiring this
+    // original-hash check. Only the owning route/account/network can apply it.
+    const generation = ++reconcileAttempt.current;
+    const valid = () => generation === reconcileAttempt.current && foregroundRef.current && session();
     setReconcileError(undefined);
     setReconciling(true);
     try {
@@ -667,7 +673,7 @@ export function SwapPreviewScreen({
       reconcileLocked.current = false;
       setReconciling(false);
     }
-  }, [account, busy, captureSession, execution, submitting, t]);
+  }, [account, active, busy, captureSession, execution, selectedAccountId, submitting, t]);
 
   const spendableSurfaceActive = view.kind === 'form' || view.kind === 'quotes';
   useEffect(() => {
@@ -797,6 +803,7 @@ export function SwapPreviewScreen({
   }
 
   const close = () => {
+    reconcileAttempt.current += 1;
     draftRevision.current += 1;
     spendableAttempt.current += 1;
     attempt.current += 1;
@@ -806,6 +813,7 @@ export function SwapPreviewScreen({
   };
 
   const selectedQuote = view.kind === 'quotes' ? view.selected : undefined;
+  const routeLabels = settingsVisible && view.kind === 'quotes' ? swapRouteLabels(view.quotes) : [];
   const quoteExpired = selectedQuote !== undefined && Date.now() >= selectedQuote.expiresAtUnixMs;
   const sourceAmount =
     mode === 'strict_send' ? amount : selectedQuote ? stripAmountPadding(selectedQuote.sourceAmount) : '';
@@ -1353,6 +1361,9 @@ export function SwapPreviewScreen({
                         <Pressable
                           accessibilityRole="button"
                           accessibilityState={{ selected: view.selected === quote }}
+                          accessibilityLabel={`${quote.sourceAmount} → ${quote.destinationAmount}. ${t('swap.preview.path')}: ${fullPath([
+                            quote.request.sourceAsset, ...quote.path, quote.request.destinationAsset,
+                          ])}`}
                           disabled={busy || maxLoading}
                           key={String(index)}
                           onPress={() => {
@@ -1369,9 +1380,7 @@ export function SwapPreviewScreen({
                           </Text>
                           <Text style={styles.secondary}>
                             {t('swap.preview.path')}:{' '}
-                            {[quote.request.sourceAsset, ...quote.path, quote.request.destinationAsset]
-                              .map(swapAssetCode)
-                              .join(' → ')}
+                            {routeLabels[index]}
                           </Text>
                         </Pressable>
                       ))

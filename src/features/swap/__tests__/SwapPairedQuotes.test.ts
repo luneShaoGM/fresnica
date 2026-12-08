@@ -779,6 +779,36 @@ it('projects an alternate route and prepares that exact selected quote', async (
   expect(prepare.mock.calls[0][2]).toBe(alternate);
 });
 
+it('distinguishes equal-value route options before selection, including abbreviated issuer collisions', async () => {
+  const first = 'GABC' + 'A'.repeat(48) + 'DEFG';
+  const second = 'GABC' + 'B'.repeat(48) + 'DEFG';
+  const third = 'GXYZ' + 'C'.repeat(48) + 'ZYXW';
+  const candidate = (issuer: string) => ({
+    ...quote('2', '3'), path: [{ kind: 'credit' as const, code: 'EUR', issuer }],
+  });
+  const best = candidate(first);
+  const alternate = candidate(second);
+  const distinct = candidate(third);
+  request.mockResolvedValueOnce({ best, quotes: [best, alternate, distinct] });
+  const h = setup();
+  let root = await h.mount();
+  input(root, 'pay').props.onChangeAmount?.('2');
+  h.draw();
+  jest.advanceTimersByTime(500);
+  await settle();
+  root = h.draw();
+  button(root, 'swap.settings.open').props.onPress?.();
+  root = h.draw();
+  [first, second, 'GXYZ...ZYXW'].forEach((issuer, index) => {
+    const row = find(root, node => node.type === Pressable && node.key === String(index));
+    expect(find(row, node => node.type === Text &&
+      React.Children.toArray(node.props.children).join('').endsWith(`XLM → EUR · ${issuer} → usd`))).toBeDefined();
+    expect(row?.props.accessibilityLabel).toContain([first, second, third][index]);
+  });
+  expect(prepare).not.toHaveBeenCalled();
+  expect(submitSwapReview).not.toHaveBeenCalled();
+});
+
 it('invalidates the old pair on explicit asset selection and preserves issuer/code identity', async () => {
   const h = setup();
   let root = await h.mount();
@@ -1630,9 +1660,23 @@ it('opens on-chain history only from the top right, discards a closed result, an
   if (!React.isValidElement<React.ComponentProps<typeof Modal>>(busyModal)) throw Error('missing history modal');
   busyModal.props.onRequestClose?.({} as never);
   expect(find(h.draw(), node => node.type === Modal)).toBeUndefined();
-  pendingCheck.resolve({ pending: [], checked: [] });
+  jest.advanceTimersByTime(500);
   await settle();
-  expect(find(h.draw(), node => node.type === Modal)).toBeUndefined();
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(reconcileSwapPending).mock.calls[0][2]()).toBe(true);
+  const confirmed = { ...pendingSwap, state: 'confirmed' as const };
+  jest.mocked(listSwapHistory).mockReturnValue([confirmed]);
+  pendingCheck.resolve({ pending: [], checked: [confirmed] });
+  await settle();
+  const reQuoted = h.draw();
+  expect(find(reQuoted, node => node.type === Modal)).toBeUndefined();
+  expect(find(reQuoted, node => node.type === SwapAmountInput)?.props.value).toBe('1.20');
+  jest.mocked(loadHistoryPage).mockResolvedValueOnce({ status: 'active', entries: [] });
+  openFromHeader(reQuoted);
+  await settle();
+  const checked = h.draw();
+  expect(find(checked, node => node.type === ActivityRow && node.props.localSwap?.state === 'confirmed')).toBeDefined();
+  expect(find(checked, node => node.type === NativeButton && node.props.label === 'swap.history.check')).toBeUndefined();
   expect(submitSwapReview).not.toHaveBeenCalled();
 });
 

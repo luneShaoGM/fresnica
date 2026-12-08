@@ -51,7 +51,7 @@ beforeEach(() => {
 
 it('shows a cached domain before the short issuer without making either summary expandable', () => {
   mockReadDomain.mockImplementation(asset => asset.issuer === first.issuer ? 'issuer.example' : undefined);
-  const assets = summaries(fixture());
+  const assets = summaries(fixture({ ...other, code: 'EUR' }));
   expect(assets.map(asset => asset.issuerDisplay)).toEqual(['issuer.example', 'GXYZ...ZYXW']);
   for (const asset of assets) {
     expect(asset.layout).toBe('compact-centered');
@@ -64,6 +64,21 @@ it('shows a cached domain before the short issuer without making either summary 
         children: asset.issuerDisplay, selectable: true,
         accessibilityLabel: expect.stringContaining(asset.asset.kind === 'credit' ? asset.asset.issuer : ''),
       }) }));
+  }
+});
+
+it('shows full same-code issuers even when different cached domains are available', () => {
+  mockReadDomain.mockImplementation(asset => asset.issuer === first.issuer ? 'first.example' : 'second.example');
+  const assets = summaries(fixture());
+  expect(assets.map(asset => asset.issuerDisplay)).toEqual(['first.example', 'second.example']);
+  expect(assets.every(asset => asset.forceFullIssuer)).toBe(true);
+  for (const asset of assets) {
+    if (asset.asset.kind !== 'credit') throw new Error('Expected issued asset');
+    const issuer = asset.asset.issuer;
+    const summary = ReviewAssetSummary(asset);
+    const texts = find<React.ComponentProps<typeof Text>>(summary, Text);
+    expect(texts.some(node => node.props.children === issuer)).toBe(true);
+    expect(find(summary, Pressable)).toHaveLength(0);
   }
 });
 
