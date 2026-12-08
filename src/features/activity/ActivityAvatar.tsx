@@ -3,13 +3,13 @@ import { View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { useAppTheme, useThemedStyles } from '@ui/theme';
 import { AccountAvatarImage } from '@ui/components/AccountAvatarImage';
-import { createStyles } from './styles';
+import { activityAvatarSize, createStyles } from './styles';
 export { AccountAvatar as ActivityAccountAvatar } from '../contacts/AccountAvatar';
 
 export function ActivitySymbol({ document = false }: Readonly<{ document?: boolean }>) {
   const theme = useAppTheme();
   const styles = useThemedStyles(createStyles);
-  if (!document) return <AccountAvatarImage />;
+  if (!document) return <AccountAvatarImage size={activityAvatarSize} shape="circle" />;
   return (
     <View
       accessible={false}

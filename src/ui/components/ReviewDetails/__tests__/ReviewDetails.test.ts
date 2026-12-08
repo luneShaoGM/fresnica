@@ -2,7 +2,15 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { AppIcon } from '../../AppIcon';
 import { defaultTheme } from '../../../theme';
-import { compactReviewValue, findReviewValueCollisions, hasReviewValueCollision, ReviewDetails, ReviewPublicValue, reviewNetworkLabel } from '../ReviewDetails';
+import {
+  compactReviewValue,
+  findReviewValueCollisions,
+  hasReviewValueCollision,
+  ReviewDetails,
+  ReviewPublicValue,
+  ReviewRows,
+  reviewNetworkLabel,
+} from '../ReviewDetails';
 
 let mockExpanded = false;
 jest.mock('react', () => ({
@@ -94,20 +102,24 @@ it('keeps technical details out of the default tree but reveals all children on 
   expect(expanded.some(node => node.props.children === 'exact ledger value')).toBe(true);
 });
 
-
 it('places exact expanded content in its own bordered card below the disclosure button', () => {
-  const draw = () => ReviewDetails({
-    appearance: 'card',
-    children: React.createElement(Text, {}, 'detail evidence'),
-  });
+  const draw = () =>
+    ReviewDetails({
+      appearance: 'card',
+      children: React.createElement(Text, {}, 'detail evidence'),
+    });
   const card = draw();
   expect(card.type).toBe(View);
   const collapsed = flatten(card);
   expect(collapsed.some(node => node.props.children === 'detail evidence')).toBe(false);
-  expect(collapsed).toContainEqual(expect.objectContaining({ type: AppIcon, props: expect.objectContaining({ name: 'chevronDown' }) }));
+  expect(collapsed).toContainEqual(
+    expect.objectContaining({ type: AppIcon, props: expect.objectContaining({ name: 'chevronDown' }) }),
+  );
   collapsed.find(node => node.type === Pressable)?.props.onPress?.();
   const opened = draw();
-  const content = React.Children.toArray(opened.props.children)[1] as React.ReactElement<React.ComponentProps<typeof View>>;
+  const content = React.Children.toArray(opened.props.children)[1] as React.ReactElement<
+    React.ComponentProps<typeof View>
+  >;
   expect(StyleSheet.flatten(content.props.style)).toMatchObject({
     borderWidth: StyleSheet.hairlineWidth,
     backgroundColor: defaultTheme.colors.surface,
@@ -115,5 +127,46 @@ it('places exact expanded content in its own bordered card below the disclosure 
   });
   const expanded = flatten(opened);
   expect(expanded.some(node => node.props.children === 'detail evidence')).toBe(true);
-  expect(expanded).toContainEqual(expect.objectContaining({ type: AppIcon, props: expect.objectContaining({ name: 'chevronUp' }) }));
+  expect(expanded).toContainEqual(
+    expect.objectContaining({ type: AppIcon, props: expect.objectContaining({ name: 'chevronUp' }) }),
+  );
+});
+
+it('shows the cached domain first without hiding the exact selectable issuer or relaxing collisions', () => {
+  const draw = () => flatten(ReviewPublicValue({ value: address, summaryLabel: 'circle.com' }));
+  const collapsed = draw();
+  expect(collapsed.some(node => node.type === Text && node.props.children === 'circle.com')).toBe(true);
+  const toggle = collapsed.find(node => node.type === Pressable)!;
+  expect(toggle.props.accessibilityLabel).toBe('circle.com, ' + address);
+  toggle.props.onPress?.();
+  expect(draw().some(node => node.type === Text && node.props.selectable && node.props.children === address)).toBe(
+    true,
+  );
+  const forced = flatten(ReviewPublicValue({ value: address, summaryLabel: 'circle.com', forceFull: true }));
+  expect(forced.some(node => node.type === Text && node.props.children === address)).toBe(true);
+});
+
+it('renders always-visible review details without making the heading a toggle', () => {
+  const card = ReviewDetails({
+    appearance: 'card',
+    alwaysOpen: true,
+    children: React.createElement(Text, {}, 'exact account'),
+  });
+  const tree = flatten(card);
+  expect(tree.some(node => node.type === Pressable)).toBe(false);
+  expect(tree.some(node => node.type === Text && node.props.children === 'exact account')).toBe(true);
+});
+
+it('draws a shared divider between real rows, but not before the first row', () => {
+  const row = React.createElement(Text, {}, 'one');
+  const details = ReviewRows({ children: [row, null, React.createElement(Text, {}, 'two')] });
+  const wrappers = React.Children.toArray(details.props.children) as React.ReactElement<
+    React.ComponentProps<typeof View>
+  >[];
+  expect(wrappers).toHaveLength(2);
+  expect(StyleSheet.flatten(wrappers[0].props.style)?.borderTopWidth).toBeUndefined();
+  expect(StyleSheet.flatten(wrappers[1].props.style)).toMatchObject({
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: defaultTheme.colors.separatorSubtle,
+  });
 });

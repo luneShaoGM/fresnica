@@ -1,3 +1,4 @@
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import React from 'react';
 import { ActionsSwapEntry } from '../ActionsSwapEntry';
 import { loadActionsSwapSources, type ActionsSwapSource } from '../swapPreviewProductFlow';
@@ -9,6 +10,21 @@ let mockCursor = 0;
 let mockEffects: Array<() => void> = [];
 const mockSame = (a: readonly unknown[] | undefined, b: readonly unknown[]) =>
   a?.length === b.length && a.every((v, i) => Object.is(v, b[i]));
+const mockTokenMetadata = {
+  enabled: false,
+  readDomain: jest.fn<string | undefined, [{ issuer: string }]>(),
+};
+jest.mock('../../assets/tokenIconContext', () => ({
+  useTokenIconContext: () => ({
+    service: { readDomain: mockTokenMetadata.readDomain },
+    snapshot: { enabled: mockTokenMetadata.enabled },
+  }),
+}));
+beforeEach(() => {
+  mockTokenMetadata.enabled = false;
+  mockTokenMetadata.readDomain.mockReset();
+});
+
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
   useState: (initial: unknown) => {
@@ -103,13 +119,18 @@ async function settle() {
 function find(
   node: React.ReactNode,
   label: string,
-): React.ReactElement<{ children?: React.ReactNode; label?: string; onPress?: () => void }> | undefined {
-  if (!React.isValidElement<{ children?: React.ReactNode; label?: string; onPress?: () => void }>(node)) return;
-  if (node.props.label === label || node.props.children === label) return node;
+): React.ReactElement<{ children?: React.ReactNode; label?: string; accessibilityLabel?: string; onPress?: () => void; onBack?: () => void }> | undefined {
+  if (!React.isValidElement<{ children?: React.ReactNode; label?: string; accessibilityLabel?: string; onPress?: () => void; onBack?: () => void }>(node)) return;
+  if (node.props.label === label || node.props.accessibilityLabel === label || node.props.children === label) return node;
   for (const child of React.Children.toArray(node.props.children)) {
     const value = find(child, label);
     if (value) return value;
   }
+}
+function getHeader(node: React.ReactNode): React.ReactElement<React.ComponentProps<typeof CenteredPageHeader>> | undefined {
+  if (!React.isValidElement<React.ComponentProps<typeof CenteredPageHeader> & { children?: React.ReactNode }>(node)) return;
+  if (node.type === CenteredPageHeader) return node;
+  return React.Children.toArray(node.props.children).map(getHeader).find(Boolean);
 }
 beforeEach(() => {
   mockSlots = [];
@@ -140,7 +161,7 @@ it('requires a multi-source selection and forwards exact code/issuer identity', 
   await settle();
   const root = h.draw();
   expect(h.children).not.toHaveBeenCalled();
-  const choose = find(root, 'usd:GISSUER · 5.0000000')?.props.onPress;
+  const choose = find(root, 'usd, GISSUER, 5 usd')?.props.onPress;
   choose?.();
   choose?.();
   h.draw();
@@ -177,7 +198,7 @@ it('does not enter preview from a canceled or stale pending read', async () => {
   const h = setup();
   const initial = h.draw();
   await settle();
-  find(initial, 'common.back')?.props.onPress?.();
+  getHeader(initial)?.props.onBack?.();
   resolve([sources[0]]);
   await settle();
   h.draw();
@@ -189,7 +210,7 @@ it('retires old choices across background return and selection revision changes'
   h.draw();
   await settle();
   const root = h.draw();
-  const late = find(root, 'usd:GISSUER · 5.0000000')?.props.onPress;
+  const late = find(root, 'usd, GISSUER, 5 usd')?.props.onPress;
   h.draw(false);
   late?.();
   expect(h.children).not.toHaveBeenCalled();
@@ -199,7 +220,7 @@ it('retires old choices across background return and selection revision changes'
   late?.();
   expect(h.children).not.toHaveBeenCalled();
   h.expire();
-  find(fresh, 'usd:GISSUER · 5.0000000')?.props.onPress?.();
+  find(fresh, 'usd, GISSUER, 5 usd')?.props.onPress?.();
   h.draw();
   expect(h.children).not.toHaveBeenCalled();
 });
@@ -241,8 +262,21 @@ it('rejects a queued recovery press after Back or selection expiry', () => {
   const late = find(root, 'swap.history.title')?.props.onPress;
   h.expire();
   late?.();
-  find(root, 'common.back')?.props.onPress?.();
+  getHeader(root)?.props.onBack?.();
   late?.();
   h.draw();
   expect(h.renderRecovery).not.toHaveBeenCalled();
+});
+
+
+it('shows a cached domain but retains exact issuer in the source-row accessibility label', async () => {
+  mockTokenMetadata.enabled = true;
+  mockTokenMetadata.readDomain.mockReturnValue('issuer.example');
+  const h = setup();
+  h.draw();
+  await settle();
+  const root = h.draw();
+  expect(find(root, 'issuer.example')).toBeDefined();
+  expect(find(root, 'usd, GISSUER, 5 usd')).toBeDefined();
+  expect(mockTokenMetadata.readDomain).toHaveBeenCalledWith(sources[1].asset);
 });

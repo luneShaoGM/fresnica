@@ -11,7 +11,8 @@ export function AccountAvatar({
   address,
   active = true,
   size = 40,
-}: Readonly<{ address: string; active?: boolean; size?: number }>) {
+  shape,
+}: Readonly<{ address: string; active?: boolean; size?: number; shape?: "circle" }>) {
   const service = useContext(AccountAvatarContext);
   const snapshot = useSyncExternalStore(
     service?.subscribe ?? subscribeNothing,
@@ -45,6 +46,7 @@ export function AccountAvatar({
       uri={uri}
       seed={key}
       size={size}
+      shape={shape}
       onError={() => {
         if (key && uri) service?.reject(key, uri);
       }}

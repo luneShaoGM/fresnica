@@ -204,10 +204,10 @@ describe('native wallet: reviewed, preference-bound biometrics', () => {
       { id: networkId, networkPassphrase }, () => enabled);
     const displayed = { ...review };
     wallet.prepare(displayed, 'wallet-A');
-    const run = (password?: string, live: () => boolean = () => true, exact = displayed) =>
+    const run = (password?: string, live: () => boolean = () => true, exact = displayed, retryOnBiometricCancel = false) =>
       submitReviewedTransaction({ gateway: f.gateway, sdk, recovery: { repository: f.repository,
         readInvalidation: { invalidate: jest.fn() }, now: () => new Date() }, review: exact, accountId: 'wallet-A',
-        signer, thresholdLevel: 'medium', intent, networkPassphrase, walletReview: { auth: wallet, displayed },
+        signer, thresholdLevel: 'medium', intent, networkPassphrase, walletReview: { auth: wallet, displayed, retryOnBiometricCancel },
         systemAuthReason: 'Approve this test transaction', isCurrent: live, appPassphrase: password });
     return { ...f, strict, attached, run, wallet, displayed, disable: () => { enabled = false; } };
   }
@@ -242,6 +242,23 @@ describe('native wallet: reviewed, preference-bound biometrics', () => {
       expectNoBroadcast(f);
       expect(f.sdk.signWithPassphrase).not.toHaveBeenCalled();
     });
+
+  it('allows a fresh explicit biometric attempt after cancellation only when the review opts in', async () => {
+    const f = approved();
+    f.strict.mockRejectedValueOnce(Object.assign(new Error('user-cancel'), { code: 'user-cancel' }));
+    await expect(f.run(undefined, undefined, undefined, true)).rejects.toThrow('user-cancel');
+    expectNoBroadcast(f);
+    await expect(f.run('not-authorized')).rejects.toThrow('retired');
+    expect(f.sdk.signWithPassphrase).not.toHaveBeenCalled();
+
+    await expect(f.run(undefined, undefined, undefined, true)).resolves.toMatchObject({
+      status: 'submitted',
+      authorization: 'system-auth',
+    });
+    expect(f.strict).toHaveBeenCalledTimes(2);
+    expect(f.gateway.submitTransaction).toHaveBeenCalledTimes(1);
+    await expect(f.run(undefined, undefined, undefined, true)).rejects.toThrow('retired');
+  });
 
   it.each(['active', 'retired'] as const)('tracks only the exact pending strict signing call: %s', async outcome => {
     const f = approved();

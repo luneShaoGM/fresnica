@@ -83,13 +83,22 @@ it.each<[SwapTerminalResult, string]>([
   const root = h.render();
   expect(root.type).toBe(TransactionResult);
   expect(root.props.tone).toBe(tone);
+  expect(root.props.layout).toBe('inline-status');
+  if (result.status === 'uncertain') expect(root.props.disclosure).toBeUndefined();
   expect(root.props.title).toBe('swap.result.' + result.status);
   expect(root.props.children).toBe('recovery-panel');
+  const detailRows = result.status === 'submitted' ? root.props.disclosure.details : root.props.details;
   if ('hash' in result || 'transactionHash' in result)
-    expect(root.props.details).toContainEqual({ label: 'swap.history.hash', value: hash });
+    expect(detailRows).toContainEqual({ label: 'activity.detail.transactionHash', value: hash, stacked: true });
   if (result.status === 'submitted') {
-    expect(root.props.details).toContainEqual({ label: 'swap.history.ledger', value: '123' });
-    expect(root.props.details).toContainEqual({ label: 'swap.execution.authorization', value: 'system-auth' });
+    expect(root.props.actions).toEqual([]);
+    expect(root.props.detailPage).toBe(true);
+    expect(root.props.subtitle).toBeUndefined();
+    expect(root.props.disclosure.actions.map((action: { label: string }) => action.label)).toEqual([
+      'swap.result.copyHash', 'activity.detail.explorer.open',
+    ]);
+    expect(detailRows).toContainEqual({ label: 'swap.history.ledger', value: '123' });
+    expect(detailRows).toContainEqual({ label: 'swap.execution.authorization', value: 'system-auth' });
   }
   if (result.status === 'rejected')
     expect(root.props.details).toContainEqual({ label: 'swap.result.code', value: 'tx_bad_seq' });

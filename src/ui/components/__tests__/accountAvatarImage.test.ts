@@ -56,3 +56,16 @@ it('generates fixed local artwork from the complete address, independent of fram
   for (const invalid of ['G', 'S' + 'A'.repeat(55), 'https://example.com', first.toLowerCase()])
     expect(accountIdenticon(invalid)).toBeUndefined();
 });
+
+it('fills the entire activity circle with local artwork or a photo, with no inset border', () => {
+  const seed = 'G' + 'A'.repeat(55);
+  const frame = { width: 40, height: 40, borderRadius: 20, borderWidth: 0, overflow: 'hidden' };
+  const local = AccountAvatarImage({ seed, shape: 'circle' });
+  const remote = AccountAvatarImage({ uri: 'data:image/png;base64,AAAA', shape: 'circle' });
+  const empty = AccountAvatarImage({ shape: 'circle' });
+  for (const element of [local, remote, empty]) expect(StyleSheet.flatten(element.props.style)).toMatchObject(frame);
+  expect(local.props.children.props).toMatchObject({
+    xml: expect.stringContaining('rx="2.5"'), width: 40, height: 40,
+  });
+  expect(accountIdenticon(seed)).not.toContain('rx="2.5"');
+});

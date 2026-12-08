@@ -12,36 +12,45 @@ export function ReviewAssetSummary({
   asset,
   active,
   forceFullIssuer,
+  issuerDisplay,
   layout = 'card',
 }: Readonly<{
   label?: string;
-  layout?: 'card' | 'centered';
+  layout?: 'card' | 'centered' | 'compact-centered';
   amount: string;
   asset: StellarPaymentAsset;
   active: boolean;
   forceFullIssuer?: boolean;
+  issuerDisplay?: string;
 }>) {
   const styles = useThemedStyles(createStyles);
+  const compact = layout === 'compact-centered';
+  const centered = layout !== 'card';
+  const issuerStyle = centered ? styles.centeredIssuer : styles.issuer;
   const code = asset.kind === 'native' ? 'XLM' : asset.code;
   const icon = (
-    <TokenAssetIcon asset={asset.kind === 'native' ? { kind: 'native', code } : asset} active={active} size={36} />
+    <TokenAssetIcon asset={asset.kind === 'native' ? { kind: 'native', code } : asset} active={active} size={compact ? 30 : 36} />
   );
   const issuer =
-    asset.kind === 'credit' ? (
-      <ReviewPublicValue
-        value={asset.issuer}
-        style={layout === 'centered' ? styles.centeredIssuer : styles.issuer}
-        forceFull={forceFullIssuer}
-      />
-    ) : null;
+    asset.kind !== 'credit' ? null : issuerDisplay !== undefined ? (
+      <Text
+        selectable
+        accessibilityLabel={issuerDisplay === asset.issuer ? asset.issuer : `${issuerDisplay}, ${asset.issuer}`}
+        style={issuerStyle}
+      >
+        {issuerDisplay}
+      </Text>
+    ) : (
+      <ReviewPublicValue value={asset.issuer} style={issuerStyle} forceFull={forceFullIssuer} />
+    );
 
-  if (layout === 'centered') {
+  if (centered) {
     return (
-      <View style={styles.centered}>
+      <View style={[styles.centered, compact && styles.compactCentered]}>
         {label ? <Text style={styles.label}>{label}</Text> : null}
         <View style={styles.centeredAmountRow}>
           {icon}
-          <Text selectable style={styles.centeredAmount}>
+          <Text selectable style={[styles.centeredAmount, compact && styles.compactCenteredAmount]}>
             {amount} <Text style={styles.centeredCode}>{code}</Text>
           </Text>
         </View>

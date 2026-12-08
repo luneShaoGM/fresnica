@@ -11,10 +11,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, RefreshControl, FlatList, Text, View } from 'react-native';
 
 import { AccountIdentityCard, Screen } from '@ui/components';
+import { AppIcon } from '@ui/components/AppIcon';
 import Svg, { Path } from 'react-native-svg';
 import { ActivityFiltersSheet } from './ActivityFiltersSheet';
 import { matchesActivityQuantity, type ActivityQuantityFilter } from './activityQuantityFilter';
 import { activityDateLabel, localActivityDay } from './activityDate';
+import type { ActivityLocalSwap } from './activityLocalSwap';
+import { renderActivityAmount, renderActivityAssetPair, renderActivityIdentity, renderActivityListItem } from './activityListItem';
 import { ActivityAccountAvatar, ActivitySymbol } from './ActivityAvatar';
 import { TokenAssetIcon } from '../assets/TokenAssetIcon';
 import { NativeButton } from '@ui/components/NativeButton';
@@ -46,7 +49,7 @@ import {
   startActivityRefresh,
   type ActivityReadyState,
 } from './activityReadModel';
-import { createStyles } from './styles';
+import { activityAvatarSize, createStyles } from './styles';
 import { activityRowPresentation, type ActivityIdentityNames } from './activityRowPresentation';
 
 type ActivityLoadMode = 'hydrate' | 'refresh' | 'revalidate';
@@ -518,44 +521,23 @@ export function ActivityScreen({
         </Pressable>
       </View>
 
-      <FlatList
-        contentContainerStyle={styles.listContent}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        onScrollBeginDrag={() => {
+      {renderActivityEntries({
+        now: calendarNow, locale, dateFormatter, timeFormatter, identityNames, avatarActive: active,
+        formatNumber, onOpenOperation, styles, t, entries: state.kind === 'ready' ? visibleEntries : [],
+        refreshControl: <RefreshControl refreshing={refreshing} onRefresh={manualRefresh} tintColor={theme.colors.actionPrimaryPressed} />,
+        onScrollBeginDrag: () => {
           didScroll.current = true;
           endReachedCursor.current = undefined;
-        }}
-        scrollEventThrottle={100}
-        onScroll={({ nativeEvent }) => {
-          if (
-            !didScroll.current ||
-            state.kind !== 'ready' ||
-            !state.nextCursor ||
-            endReachedCursor.current === state.nextCursor
-          )
-            return;
+        },
+        onScroll: ({ nativeEvent }) => {
+          if (!didScroll.current || state.kind !== 'ready' || !state.nextCursor || endReachedCursor.current === state.nextCursor) return;
           const { contentOffset, layoutMeasurement, contentSize } = nativeEvent;
           if (contentOffset.y > 8 && contentOffset.y + layoutMeasurement.height >= contentSize.height - 120) {
             endReachedCursor.current = state.nextCursor;
             loadMore();
           }
-        }}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={manualRefresh}
-            tintColor={theme.colors.actionPrimaryPressed}
-          />
-        }
-        data={state.kind === 'ready' ? visibleEntries : []}
-        keyExtractor={entry => entry.id}
-        maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
-        initialNumToRender={8}
-        maxToRenderPerBatch={4}
-        windowSize={3}
-        ListHeaderComponent={
-          <>
+        },
+        ListHeaderComponent: <>
             <View style={styles.controls}>
               <NativeField
                 accessibilityHint={t('activity.searchHint')}
@@ -663,27 +645,9 @@ export function ActivityScreen({
               ) : null}
             </View>
             <ActivityContent {...contentProps} listChrome="header" />
-          </>
-        }
-        ListFooterComponent={<ActivityContent {...contentProps} listChrome="footer" />}
-        renderItem={({ item, index }) => (
-          <>
-            {renderEntries(
-              [item],
-              t,
-              formatNumber,
-              dateFormatter,
-              timeFormatter,
-              onOpenOperation,
-              styles,
-              identityNames,
-              calendarNow,
-              active,
-              index > 0 ? localActivityDay(new Date(visibleEntries[index - 1].occurredAt)) : '',
-            )}
-          </>
-        )}
-      />
+          </>,
+        ListFooterComponent: <ActivityContent {...contentProps} listChrome="footer" />,
+      })}
       {filtersOpen ? (
         <ActivityFiltersSheet
           initial={{ type: filter, showHidden, showFailed, hideDust, hiddenAssets, quantity: quantityFilter }}
@@ -708,6 +672,56 @@ export function ActivityScreen({
 type Styles = ReturnType<typeof createStyles>;
 type Translate = ReturnType<typeof useLocalization>['t'];
 type FormatNumber = ReturnType<typeof useLocalization>['formatNumber'];
+
+type ActivityEntriesProps = Readonly<{
+  entries: readonly HistoryEntry[];
+  localSwaps?: ReadonlyMap<string, ActivityLocalSwap>;
+  avatarActive?: boolean;
+  now: Date;
+  locale: string;
+  dateFormatter?: Intl.DateTimeFormat;
+  timeFormatter?: Intl.DateTimeFormat;
+  identityNames?: ActivityIdentityNames;
+  formatNumber: FormatNumber;
+  onOpenOperation: (operationId: string) => void;
+  t: Translate;
+  styles: Styles;
+}> & Pick<React.ComponentProps<typeof FlatList<HistoryEntry>>,
+  'ListHeaderComponent' | 'ListFooterComponent' | 'refreshControl' | 'onScroll' | 'onScrollBeginDrag'
+>;
+
+export function renderActivityEntries({
+  entries, localSwaps, avatarActive = false, now, locale, dateFormatter, timeFormatter, identityNames,
+  formatNumber, onOpenOperation, t, styles, ...scrollProps
+}: ActivityEntriesProps) {
+  const dates = dateFormatter ?? new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'long', day: 'numeric' });
+  const times = timeFormatter ?? new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  return (
+    <FlatList
+      {...scrollProps}
+      contentContainerStyle={styles.listContent}
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      scrollEventThrottle={100}
+      data={entries}
+      keyExtractor={entry => entry.id}
+      maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+      initialNumToRender={8}
+      maxToRenderPerBatch={4}
+      windowSize={3}
+      renderItem={({ item, index }) => (
+        <>
+          {renderEntries(
+            [item], t, formatNumber, dates, times, onOpenOperation, styles, identityNames, now, avatarActive,
+            index > 0 ? localActivityDay(new Date(entries[index - 1].occurredAt)) : '',
+            entries[index + 1] ? localActivityDay(new Date(entries[index + 1].occurredAt)) : '',
+            localSwaps,
+          )}
+        </>
+      )}
+    />
+  );
+}
 
 type ActivityContentProps = Readonly<{
   listChrome?: 'header' | 'footer';
@@ -884,13 +898,17 @@ function renderEntries(
   now = new Date(),
   avatarActive = false,
   previousDate = '',
+  followingDate = '',
+  localSwaps?: ReadonlyMap<string, ActivityLocalSwap>,
 ) {
-  return entries.map(entry => {
+  return entries.map((entry, index) => {
     const date = new Date(entry.occurredAt);
     const day = localActivityDay(date);
     const dateLabel = activityDateLabel(date, now, dateFormatter, t);
     const showDate = day !== previousDate;
     previousDate = day;
+    const next = entries[index + 1];
+    const lastOfDay = day !== (next ? localActivityDay(new Date(next.occurredAt)) : followingDate);
 
     return (
       <React.Fragment key={entry.id}>
@@ -901,6 +919,9 @@ function renderEntries(
         ) : null}
         <ActivityRow
           entry={entry}
+          localSwap={localSwaps?.get(entry.id)}
+          firstOfDay={showDate}
+          lastOfDay={lastOfDay}
           avatarActive={avatarActive}
           identityNames={identityNames}
           formatNumber={formatNumber}
@@ -917,6 +938,9 @@ function renderEntries(
 export function ActivityRow({
   avatarActive = false,
   entry,
+  localSwap,
+  firstOfDay = true,
+  lastOfDay = true,
   formatNumber,
   onOpen,
   styles,
@@ -925,6 +949,9 @@ export function ActivityRow({
   identityNames,
 }: Readonly<{
   entry: HistoryEntry;
+  localSwap?: ActivityLocalSwap;
+  firstOfDay?: boolean;
+  lastOfDay?: boolean;
   avatarActive?: boolean;
   formatNumber: FormatNumber;
   onOpen: () => void;
@@ -933,27 +960,23 @@ export function ActivityRow({
   timeFormatter: Intl.DateTimeFormat;
   identityNames?: ActivityIdentityNames;
 }>) {
-  const presentation = activityRowPresentation(entry, t, formatNumber, identityNames);
+  const presentation = localSwap ? {
+    title: t('activity.entry.swap'), operation: t('swap.history.state.' + localSwap.state), subject: { kind: 'unsupported' as const },
+  } : activityRowPresentation(entry, t, formatNumber, identityNames);
   const secondary = `${presentation.operation} · ${timeFormatter.format(new Date(entry.occurredAt))}`;
   const amounts = presentation.reserveMoney ?? (presentation.money ? [presentation.money] : []);
-  return (
-    <Pressable
-      accessible
-      accessibilityLabel={[
-        presentation.title,
-        secondary,
-        ...amounts.map(money => `${money.amount} ${money.asset.code}`),
-      ]
-        .filter(Boolean)
-        .join(', ')}
-      accessibilityRole="button"
-      onPress={onOpen}
-      style={({ pressed }) => [styles.activityRow, pressed ? styles.pressed : undefined]}
-    >
+  return renderActivityListItem({
+    label: [presentation.title, secondary, ...amounts.map(money => `${money.amount} ${money.asset.code}`)]
+      .filter(Boolean).join(', '),
+    onOpen,
+    styles,
+    first: firstOfDay,
+    last: lastOfDay,
+    children: <>
       {presentation.subject.kind === 'account' ? (
         <AccountIdentityCard
           address={presentation.subject.address}
-          avatar={<ActivityAccountAvatar address={presentation.subject.address} active={avatarActive} />}
+          avatar={<ActivityAccountAvatar address={presentation.subject.address} active={avatarActive} size={activityAvatarSize} shape="circle" />}
           name={presentation.title}
           label={presentation.operation}
           presentation="compact"
@@ -962,21 +985,14 @@ export function ActivityRow({
       ) : (
         <View style={styles.activitySubject}>
           {presentation.subject.kind === 'asset-pair' ? (
-            <View style={styles.assetPair}>
-              <View style={[styles.pairLayer, styles.pairFirst]}>
-                <TokenAssetIcon asset={presentation.subject.source} active={avatarActive} resizeMode="cover" />
-              </View>
-              <View style={[styles.pairLayer, styles.pairSecond]}>
-                <TokenAssetIcon asset={presentation.subject.destination} active={avatarActive} resizeMode="cover" />
-              </View>
-            </View>
+            renderActivityAssetPair(presentation.subject.source, presentation.subject.destination, avatarActive, styles)
           ) : presentation.subject.kind === 'contract' ? (
             <ActivitySymbol document />
           ) : presentation.subject.kind === 'reference' ? (
             <ActivitySymbol />
           ) : presentation.subject.kind === 'asset' ? (
             <View style={styles.assetFrame}>
-              <TokenAssetIcon asset={presentation.subject.asset} active={avatarActive} resizeMode="cover" />
+              <TokenAssetIcon asset={presentation.subject.asset} active={avatarActive} size={activityAvatarSize} resizeMode="cover" />
             </View>
           ) : (
             <View
@@ -985,49 +1001,25 @@ export function ActivityRow({
               importantForAccessibility="no-hide-descendants"
               style={styles.operationIcon}
             >
-              <Text style={styles.operationGlyph}>•</Text>
+              {localSwap ? (
+                <AppIcon name="arrowRightLeft" size={17} color={styles.operationGlyph.color} />
+              ) : <Text style={styles.operationGlyph}>•</Text>}
             </View>
           )}
-          <View style={styles.activityIdentity}>
-            <Text numberOfLines={1} ellipsizeMode="middle" style={styles.activityTitle}>
-              {presentation.title}
-            </Text>
-            <Text numberOfLines={1} ellipsizeMode="tail" style={styles.activitySecondary}>
-              {secondary}
-            </Text>
-          </View>
+          {renderActivityIdentity(presentation.title, secondary, styles)}
         </View>
       )}
       {amounts.length ? (
         <View style={styles.activityTrailing}>
           {amounts.map((money, index) => (
             <View key={index}>
-              <Text
-                style={[
-                  styles.activityAmount,
-                  money.tone === 'positive'
-                    ? styles.amountPositive
-                    : money.tone === 'negative'
-                      ? styles.amountNegative
-                      : undefined,
-                ]}
-              >
-                {money.amount}
-              </Text>
-              <View style={styles.assetCaption}>
-                <Text style={styles.activityAsset}>{money.asset.code}</Text>
-                <View style={styles.captionIcon}>
-                  <View style={styles.captionIconScale}>
-                    <TokenAssetIcon asset={money.asset} active={avatarActive} small />
-                  </View>
-                </View>
-              </View>
+              {renderActivityAmount(money.amount, money.asset, avatarActive, styles, money.tone)}
             </View>
           ))}
         </View>
       ) : null}
-    </Pressable>
-  );
+    </>,
+  });
 }
 
 export function StatePanel({

@@ -40,7 +40,7 @@ export function SwapAmountInput({
       editable={!disabled}
       keyboardType="decimal-pad"
       onChangeText={next => onChangeAmount(normalizeSwapAmountInput(next))}
-      placeholder="0.0000000"
+      placeholder="0"
       style={style}
       value={value}
     />

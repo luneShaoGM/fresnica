@@ -1,4 +1,4 @@
-import type { WalletReviewBinding } from './walletReviewAuthentication';
+import { isWalletBiometricCancellation, type WalletReviewBinding } from './walletReviewAuthentication';
 import type { FresnicaSdkPort } from '../ports/FresnicaSdkPort';
 import type { TransactionGatewayPort } from './TransactionGateway';
 import { resolveLocalSigner } from '../ledger-authorization/resolveLocalSigner';
@@ -107,6 +107,8 @@ export async function submitReviewedTransaction(input: {
     // Neither cancelling a biometric nor an opaque native failure grants fallback.
     if (input.appPassphrase && error && typeof error === 'object' && 'code' in error &&
         error.code === 'invalid-passcode') binding?.allowPassword();
+    if (!input.appPassphrase && input.walletReview?.retryOnBiometricCancel &&
+        isWalletBiometricCancellation(error) && liveReview()) binding?.allowBiometricRetry();
     throw error;
   });
   // Native authorization/signing may have waited while the route or account

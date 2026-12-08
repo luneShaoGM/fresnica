@@ -8,6 +8,7 @@ export type WalletReviewAuthentication = ReturnType<typeof createWalletReviewAut
 export type WalletReviewBinding = {
   auth?: WalletReviewAuthentication;
   displayed: ReviewedTransaction;
+  retryOnBiometricCancel?: boolean;
 };
 
 export function isWalletBiometricCancellation(error: unknown): boolean {
@@ -103,6 +104,9 @@ export function createWalletReviewAuthentication(
         setBiometricSigningPending: (pending: boolean) => {
           if (pending) biometricSigning.add(displayed);
           else biometricSigning.delete(displayed);
+        },
+        allowBiometricRetry: () => {
+          if (biometric && current()) ticket.used = false;
         },
         allowPassword: () => {
           if (current()) ticket.fallback = true;

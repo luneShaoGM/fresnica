@@ -2,6 +2,13 @@ import { StyleSheet } from 'react-native';
 
 import type { AppTheme } from '@ui/theme';
 
+export const activityAvatarSize = 40;
+// Match the previous 40pt × 0.55 badge inside its original 32pt footprint.
+const activityPairBadgeSize = 22;
+const activityPairInset = (activityAvatarSize - 32) / 2;
+const activityPairRing = StyleSheet.hairlineWidth;
+export const activityPairIconSize = activityPairBadgeSize - 2 * activityPairRing;
+
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
     safeArea: {
@@ -71,9 +78,9 @@ export function createStyles(theme: AppTheme) {
     settingHint: { ...theme.typography.caption, color: theme.colors.textSecondary },
     issuer: { ...theme.typography.caption, color: theme.colors.textSecondary, flexShrink: 1 },
     avatarFrame: {
-      width: 40,
-      height: 40,
-      borderRadius: 11,
+      width: activityAvatarSize,
+      height: activityAvatarSize,
+      borderRadius: activityAvatarSize / 2,
       flexShrink: 0,
       overflow: 'hidden',
       alignItems: 'center',
@@ -82,21 +89,22 @@ export function createStyles(theme: AppTheme) {
       borderWidth: 1,
       borderColor: theme.colors.border,
     },
-    assetFrame: { width: 40, height: 40, borderRadius: 11, overflow: 'hidden', flexShrink: 0 },
-    assetPair: { width: 40, height: 40, flexShrink: 0 },
+    assetFrame: { width: activityAvatarSize, height: activityAvatarSize, borderRadius: activityAvatarSize / 2, overflow: 'hidden', flexShrink: 0 },
+    assetPair: { width: activityAvatarSize, height: activityAvatarSize, flexShrink: 0 },
     pairLayer: {
       position: 'absolute',
-      width: 40,
-      height: 40,
-      transform: [{ scale: 0.625 }],
-      borderRadius: 20,
-      borderWidth: 1,
+      width: activityPairBadgeSize,
+      height: activityPairBadgeSize,
+      borderRadius: activityPairBadgeSize / 2,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: activityPairRing,
       borderColor: theme.colors.border,
       backgroundColor: theme.colors.background,
       overflow: 'hidden',
     },
-    pairFirst: { top: -7.5, left: -7.5 },
-    pairSecond: { bottom: -7.5, right: -7.5 },
+    pairFirst: { top: activityPairInset, left: activityPairInset },
+    pairSecond: { bottom: activityPairInset, right: activityPairInset },
     captionIcon: { width: 10, height: 10 },
     captionIconScale: { position: 'absolute', width: 16, height: 16, top: -3, left: -3, transform: [{ scale: 0.625 }] },
     assetVisibilityPanel: {
@@ -124,37 +132,45 @@ export function createStyles(theme: AppTheme) {
       color: theme.colors.textSecondary,
     },
     listContent: {
-      paddingHorizontal: theme.spacing.md,
+      paddingHorizontal: 16,
       paddingBottom: theme.spacing.sm,
     },
     dateHeader: {
       ...theme.typography.caption,
       fontWeight: '700',
       color: theme.colors.textSecondary,
-      paddingTop: theme.spacing.md,
-      paddingBottom: theme.spacing.xs,
+      fontSize: 12,
+      lineHeight: 18,
+      marginTop: 22,
+      marginBottom: 8,
     },
     activityRow: {
-      minHeight: 72,
-      paddingVertical: theme.spacing.sm,
+      minHeight: 64,
+      padding: 10,
       flexDirection: 'row',
       alignItems: 'center',
-      gap: theme.spacing.sm,
+      gap: 10,
+      backgroundColor: theme.colors.surface,
+      borderColor: theme.colors.border,
+      borderLeftWidth: 1,
+      borderRightWidth: 1,
+      borderBottomWidth: 1,
     },
+    activityRowFirst: {
+      borderTopWidth: 1,
+      borderTopLeftRadius: 16,
+      borderTopRightRadius: 16,
+    },
+    activityRowLast: { borderBottomLeftRadius: 16, borderBottomRightRadius: 16 },
     operationIcon: {
-      width: 40,
-      height: 40,
-      borderRadius: theme.radii.pill,
+      width: activityAvatarSize,
+      height: activityAvatarSize,
+      borderRadius: activityAvatarSize / 2,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: theme.colors.surfaceMuted,
     },
-    operationGlyph: {
-      fontSize: 19,
-      lineHeight: 22,
-      fontWeight: '700',
-      color: theme.colors.textSecondary,
-    },
+    operationGlyph: { color: theme.colors.textSecondary },
     activitySubject: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm },
     assetCaption: {
       flexDirection: 'row',
@@ -170,16 +186,18 @@ export function createStyles(theme: AppTheme) {
       justifyContent: 'center',
     },
     activityTitle: {
-      ...theme.typography.label,
-      fontWeight: '700',
+      fontSize: 13,
+      lineHeight: 18,
+      fontWeight: '600',
       color: theme.colors.textPrimary,
     },
     activitySecondary: {
-      ...theme.typography.caption,
+      fontSize: 11,
+      lineHeight: 16,
       color: theme.colors.textSecondary,
     },
     activityTrailing: {
-      maxWidth: '44%',
+      maxWidth: '45%',
       minWidth: 72,
       alignItems: 'flex-end',
       justifyContent: 'center',
@@ -192,8 +210,9 @@ export function createStyles(theme: AppTheme) {
       textAlign: 'right',
     },
     activityAmount: {
-      ...theme.typography.label,
-      fontWeight: '700',
+      fontSize: 13,
+      lineHeight: 18,
+      fontWeight: '600',
       color: theme.colors.textSecondary,
       fontVariant: ['tabular-nums'],
       textAlign: 'right',

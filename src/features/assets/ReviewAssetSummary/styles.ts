@@ -15,6 +15,7 @@ export function createStyles(theme: AppTheme) {
     label: { ...theme.typography.caption, color: theme.colors.textSecondary },
     amount: { ...theme.typography.title, color: theme.colors.textPrimary },
     centered: { alignItems: 'center', gap: theme.spacing.xs, paddingVertical: theme.spacing.md },
+    compactCentered: { gap: 4, paddingVertical: 0 },
     centeredAmountRow: {
       maxWidth: '100%',
       flexDirection: 'row',
@@ -34,6 +35,7 @@ export function createStyles(theme: AppTheme) {
       fontVariant: ['tabular-nums'],
       color: theme.colors.textPrimary,
     },
+    compactCenteredAmount: { fontSize: 27, lineHeight: 36 },
     centeredCode: { ...theme.typography.label, color: theme.colors.textSecondary },
     centeredIssuer: {
       ...theme.typography.caption,

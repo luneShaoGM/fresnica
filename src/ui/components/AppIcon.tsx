@@ -1,4 +1,13 @@
 import React from 'react';
+import ArrowDownLeft from 'lucide-react-native/icons/arrow-down-left';
+import ArrowRightLeft from 'lucide-react-native/icons/arrow-right-left';
+import ArrowUpRight from 'lucide-react-native/icons/arrow-up-right';
+import FileText from 'lucide-react-native/icons/file-text';
+import History from 'lucide-react-native/icons/history';
+import Plus from 'lucide-react-native/icons/plus';
+import RefreshCw from 'lucide-react-native/icons/refresh-cw';
+import SlidersHorizontal from 'lucide-react-native/icons/sliders-horizontal';
+import ArrowDownUp from 'lucide-react-native/icons/arrow-down-up';
 import Check from 'lucide-react-native/icons/check';
 import ChevronDown from 'lucide-react-native/icons/chevron-down';
 import ArrowLeft from 'lucide-react-native/icons/arrow-left';
@@ -12,7 +21,9 @@ import Wallet from 'lucide-react-native/icons/wallet';
 import X from 'lucide-react-native/icons/x';
 import { useAppTheme } from '@ui/theme';
 
-const icons = { check: Check, chevronDown: ChevronDown, arrowLeft: ArrowLeft, chevronUp: ChevronUp, wallet: Wallet, close: X, contact: ContactRound,
+const icons = {
+  arrowDownLeft: ArrowDownLeft, arrowRightLeft: ArrowRightLeft, arrowUpRight: ArrowUpRight, fileText: FileText, history: History, plus: Plus, refresh: RefreshCw, settings: SlidersHorizontal, switchAssets: ArrowDownUp,
+  check: Check, chevronDown: ChevronDown, arrowLeft: ArrowLeft, chevronUp: ChevronUp, wallet: Wallet, close: X, contact: ContactRound,
   search: Search, scan: ScanLine, warning: CircleAlert, clock: Clock } as const;
 
 export type AppIconName = keyof typeof icons;

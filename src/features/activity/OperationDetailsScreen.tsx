@@ -1,5 +1,7 @@
-import { formatPublicAddress as shortAddress } from '@ui/formatPublicAddress';
+import type { ActivityLocalSwap } from './activityLocalSwap';
 import { claimPredicateSummary } from './claimPredicateSummary';
+import { AppIcon } from '@ui/components/AppIcon';
+import { TransactionDetailAction, TransactionDetailField, TransactionDetailsSection } from '@ui/components/TransactionResult/TransactionDetailsSection';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Pressable, ScrollView, Text, View } from 'react-native';
 
@@ -22,9 +24,10 @@ import type {
   HistoryParticipant,
   HistoryParticipantRole,
 } from '@capabilities/history/types';
-import { Header, Screen, StateView } from '@ui/components';
-import { RefreshAction } from '@ui/components/RefreshAction';
-import { SmallChevron } from '@ui/components/SmallIcons';
+import { isPathSwap } from '@capabilities/history/pathPaymentHistory';
+import type { StellarPaymentMemo } from '@capabilities/stellar/types';
+import { Screen, StateView } from '@ui/components';
+import { CenteredPageHeader, headerRefreshAction } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { useThemedStyles } from '@ui/theme';
 
 import { CopyAddressButton } from '../accounts/CopyAddressButton';
@@ -56,7 +59,9 @@ type Props = Readonly<{
   contacts?: ContactBook;
   scanner?: ContactScanner;
   operationId: string;
-  dependencies: HistoryProductDependencies;
+  dependencies?: HistoryProductDependencies;
+  localSwap?: ActivityLocalSwap;
+  afterDetails?: React.ReactNode;
   active: boolean;
   invalidationRevision: number;
   onBack: () => void;
@@ -72,6 +77,8 @@ export function OperationDetailsScreen({
   scanner,
   operationId,
   dependencies,
+  localSwap,
+  afterDetails,
   active,
   invalidationRevision,
   onBack,
@@ -86,10 +93,11 @@ export function OperationDetailsScreen({
   const requestVersion = useRef(0);
   const readPending = useRef(false);
   const [manualPending, setManualPending] = useState(false);
-  const partition = JSON.stringify([dependencies.networkId, account.networkId, account.address, operationId]);
+  const partition = JSON.stringify([dependencies?.networkId, account.networkId, account.address, operationId]);
   const displayedPartition = useRef(partition);
 
   const load = useCallback(() => {
+    if (!dependencies || localSwap) return;
     const version = requestVersion.current + 1;
     requestVersion.current = version;
     readPending.current = true;
@@ -177,7 +185,7 @@ export function OperationDetailsScreen({
           setManualPending(false);
         }
       });
-  }, [account, dependencies, operationId, partition, t]);
+  }, [account, dependencies, localSwap, operationId, partition, t]);
 
   useEffect(() => {
     if (!active) {
@@ -210,10 +218,11 @@ export function OperationDetailsScreen({
 
   const explorerUrl = useMemo(
     () =>
-      state.kind === 'loaded' && state.result.status === 'ready'
-        ? projectExplorerUrl(state.result.entry.transactionHash)
-        : undefined,
-    [projectExplorerUrl, state],
+      localSwap ? projectExplorerUrl(localSwap.entry.transactionHash) :
+        state.kind === 'loaded' && state.result.status === 'ready'
+          ? projectExplorerUrl(state.result.entry.transactionHash)
+          : undefined,
+    [localSwap, projectExplorerUrl, state],
   );
 
   useEffect(() => {
@@ -237,33 +246,24 @@ export function OperationDetailsScreen({
 
   return (
     <Screen scrollable={false} contentInset="none">
-      <View style={styles.headerBar}>
-        <Header
-          title={t('activity.detail.title')}
-          subtitle={account.label || shortAddress(account.address)}
-          leading={
-            <Pressable
-              accessibilityLabel={t('common.back')}
-              accessibilityRole="button"
-              onPress={onBack}
-              style={styles.backButton}
-            >
-              <Text allowFontScaling={false} style={styles.backGlyph}>‹</Text>
-            </Pressable>
-          }
-          trailing={
-            <RefreshAction
-              label={t('activity.detail.refresh')}
-              onPress={manualRefresh}
-              busy={manualPending || (state.kind === 'loaded' && state.refreshing)}
-              disabled={!active || state.kind === 'loading'}
-            />
-          }
-        />
-      </View>
+      <CenteredPageHeader
+        contentAligned
+        iconStyle="lucide"
+        title={t('activity.detail.title')}
+        backLabel={t('common.back')}
+        onBack={onBack}
+        action={localSwap ? undefined : headerRefreshAction({
+          label: t('activity.detail.refresh'),
+          onPress: manualRefresh,
+          busy: manualPending || (state.kind === 'loaded' && state.refreshing),
+          disabled: !active || state.kind === 'loading',
+        })}
+      />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {renderContent(
-          displayedPartition.current === partition ? state : { kind: 'loading' },
+          localSwap ? { kind: 'loaded', result: { status: 'ready', entry: localSwap.entry }, source: 'cache',
+            stale: false, refreshing: false, refreshFailed: false } :
+            displayedPartition.current === partition ? state : { kind: 'loading' },
           dateFormatter,
           formatNumber,
           t,
@@ -271,8 +271,8 @@ export function OperationDetailsScreen({
           explorerUrl,
           explorerOpenState,
           openExplorer,
-          { viewedAddress: account.address, active, copyPublicText },
-          (address, label) =>
+          { viewedAddress: account.address, active, copyPublicText, localSwap },
+          (address, label, displayMemo) =>
             address !== account.address && contacts && contacts.network.id === account.networkId && contacts.isClassicAccountAddress(address) ? (
               <View key={`${account.networkId}:${address}:${label}`} style={styles.participant}>
                 <ParticipantCard
@@ -281,6 +281,8 @@ export function OperationDetailsScreen({
                   accounts={accounts}
                   address={address}
                   label={label}
+                  displayMemo={displayMemo}
+                  editable={displayMemo === undefined}
                   active={active}
                   compact
                 />
@@ -289,17 +291,20 @@ export function OperationDetailsScreen({
               <DetailRow label={label} value={address} mono styles={styles} />
             ),
         )}
+        {afterDetails}
       </ScrollView>
     </Screen>
   );
 }
 
 type Translate = ReturnType<typeof useLocalization>['t'];
+type RenderAccount = (address: string, label: string, displayMemo?: StellarPaymentMemo) => React.ReactNode;
 type FormatNumber = ReturnType<typeof useLocalization>['formatNumber'];
 type Styles = ReturnType<typeof createStyles>;
 type DetailPresentation = Readonly<{
   viewedAddress: string;
   active: boolean;
+  localSwap?: ActivityLocalSwap;
   copyPublicText: (value: string) => Promise<void>;
 }>;
 
@@ -313,7 +318,7 @@ function renderContent(
   explorerOpenState: 'idle' | 'opening' | 'failed',
   onOpenExplorer: () => void,
   detailPresentation: DetailPresentation,
-  renderAccount: (address: string, label: string) => React.ReactNode,
+  renderAccount: RenderAccount,
 ) {
   if (state.kind === 'loading') {
     return (
@@ -414,20 +419,51 @@ function renderEntry(
   explorerOpenState: 'idle' | 'opening' | 'failed',
   onOpenExplorer: () => void,
   detailPresentation: DetailPresentation,
-  renderAccount: (address: string, label: string) => React.ReactNode,
+  renderAccount: RenderAccount,
 ) {
-  const presentation = activityEntryPresentation(entry, t, formatNumber);
+  const local = detailPresentation.localSwap;
+  const presentation = local ? {
+    title: t('activity.entry.swap'), primary: t('swap.history.state.' + local.state),
+  } : activityEntryPresentation(entry, t, formatNumber);
   const transfer = entry.kind === 'payment' || entry.kind === 'path-payment' || entry.kind === 'create-account';
   const primary = transfer ? `${amountPrefix(entry.direction)}${presentation.primary}` : presentation.primary;
+  const swap = entry.kind === 'path-payment' && isPathSwap(entry);
+  const pathLegs = entry.kind === 'path-payment' ? [
+    { label: t('activity.detail.actualSent'), asset: entry.sourceAsset, value: `−${formatNumber(entry.sourceAmount, 7)} ${entry.sourceAsset.code}` },
+    { label: t('activity.detail.actualReceived'), asset: entry.destinationAsset, value: `+${formatNumber(entry.destinationAmount, 7)} ${entry.destinationAsset.code}` },
+  ] : [];
+  const pathAmounts = pathLegs.map((leg, index) => (
+    <React.Fragment key={leg.label + ':' + JSON.stringify(leg.asset)}>
+      {swap && index === 1 ? (
+        <View style={styles.swapDivider}>
+          <View style={styles.swapLine} />
+          <AppIcon name="arrowRightLeft" size={16} color={styles.heroGlyph.color} />
+          <View style={styles.swapLine} />
+        </View>
+      ) : null}
+      <AssetAmount {...leg} swapHero={swap} active={detailPresentation.active} t={t} styles={styles} />
+    </React.Fragment>
+  ));
   return (
     <View key={entry.id} style={styles.ready}>
       <View style={styles.hero}>
-        <View style={styles.heroIcon}>
-          <Text style={styles.heroGlyph}>
-            {entry.kind === 'payment' ? '↔' : entry.kind === 'create-account' ? '+' : '•'}
-          </Text>
-        </View>
         <Text style={styles.heroTitle}>{presentation.title}</Text>
+        {swap ? null : entry.kind === 'payment' ? (
+          <View style={styles.heroIcon}>
+            <TokenAssetIcon asset={entry.asset} active={detailPresentation.active} size={46} />
+          </View>
+        ) : (
+          <View style={styles.heroIcon}>
+            <AppIcon
+              name={local ? 'arrowRightLeft' : entry.kind === 'create-account' ? 'plus' : transfer
+                ? (entry.direction === 'incoming' ? 'arrowDownLeft'
+                  : entry.direction === 'outgoing' ? 'arrowUpRight' : 'arrowRightLeft')
+                : 'fileText'}
+              color={styles.heroGlyph.color}
+              size={25}
+            />
+          </View>
+        )}
         {entry.kind === 'payment' ? (
           <AssetAmount
             key={JSON.stringify(entry.asset)}
@@ -437,12 +473,14 @@ function renderEntry(
             t={t}
             styles={styles}
           />
+        ) : swap ? (
+          <View style={styles.swapAmounts}>{pathAmounts}</View>
         ) : (
           <Text style={styles.heroPrimary}>{primary}</Text>
         )}
       </View>
 
-      {entry.kind === 'unsupported' ? (
+      {!local && entry.kind === 'unsupported' ? (
         <Text style={styles.warning}>
           {t(
             entry.reason === 'operation-shape'
@@ -452,19 +490,19 @@ function renderEntry(
         </Text>
       ) : null}
 
-      <View style={styles.rows}>
-        <DetailRow label={t('activity.detail.operationType')} value={entry.operationType} styles={styles} />
+      <View style={styles.detailsInset}>
+        <TransactionDetailsSection rows={<>
+        {!local ? <DetailRow label={t('activity.detail.operationType')} value={entry.operationType} styles={styles} /> : null}
+        {local?.ledger !== undefined ? <DetailRow label={t('swap.history.ledger')} value={String(local.ledger)} styles={styles} /> : null}
+        {local?.resultCode ? <DetailRow label={t('swap.result.code')} value={local.resultCode} styles={styles} /> : null}
         <DetailRow
           label={t('activity.detail.occurredAt')}
           value={dateFormatter.format(new Date(entry.occurredAt))}
           styles={styles}
         />
-        <TransactionHashRow
-          label={t('activity.detail.transactionHash')}
-          value={entry.transactionHash}
-          copyPublicText={detailPresentation.copyPublicText}
-          styles={styles}
-        />
+        <View style={styles.sharedHashRow}>
+          <TransactionDetailField label={t('activity.detail.transactionHash')} value={entry.transactionHash} stacked />
+        </View>
         {entry.recipientMemo ? (
           <DetailRow
             label={t('contacts.memo')}
@@ -747,29 +785,12 @@ function renderEntry(
         ) : null}
         {entry.kind === 'path-payment' ? (
           <>
-            <AssetAmount
-              key={`sent:${JSON.stringify(entry.sourceAsset)}`}
-              label={t('activity.detail.actualSent')}
-              asset={entry.sourceAsset}
-              value={`−${formatNumber(entry.sourceAmount, 7)} ${entry.sourceAsset.code}`}
-              active={detailPresentation.active}
-              t={t}
-              styles={styles}
-            />
-            <AssetAmount
-              key={`received:${JSON.stringify(entry.destinationAsset)}`}
-              label={t('activity.detail.actualReceived')}
-              asset={entry.destinationAsset}
-              value={`+${formatNumber(entry.destinationAmount, 7)} ${entry.destinationAsset.code}`}
-              active={detailPresentation.active}
-              t={t}
-              styles={styles}
-            />
-            <ParticipantRows participants={entry.participants} viewedAddress={detailPresentation.viewedAddress} t={t} renderAccount={renderAccount} styles={styles} />
+            {!swap ? pathAmounts : null}
+            <ParticipantRows participants={entry.participants} recipientMemo={entry.recipientMemo} viewedAddress={detailPresentation.viewedAddress} t={t} renderAccount={renderAccount} styles={styles} />
           </>
         ) : null}
         {entry.kind === 'payment' || entry.kind === 'create-account' ? (
-          <ParticipantRows participants={entry.participants} viewedAddress={detailPresentation.viewedAddress} t={t} renderAccount={renderAccount} styles={styles} />
+          <ParticipantRows participants={entry.participants} recipientMemo={entry.recipientMemo} viewedAddress={detailPresentation.viewedAddress} t={t} renderAccount={renderAccount} styles={styles} />
         ) : null}
         {entry.kind === 'change-trust' ? (
           <>
@@ -778,16 +799,19 @@ function renderEntry(
             <ParticipantRows participants={entry.participants} t={t} renderAccount={renderAccount} styles={styles} />
           </>
         ) : null}
+        </>}>
+          <CopyAddressButton key={entry.transactionHash} address={entry.transactionHash} kind="transaction-hash"
+            buttonOnly copyPublicText={detailPresentation.copyPublicText} />
+          <OperationExplorerAction
+            failed={explorerOpenState === 'failed'}
+            opening={explorerOpenState === 'opening'}
+            onOpen={onOpenExplorer}
+            styles={styles}
+            t={t}
+            visible={explorerUrl !== undefined}
+          />
+        </TransactionDetailsSection>
       </View>
-
-      <OperationExplorerAction
-        failed={explorerOpenState === 'failed'}
-        opening={explorerOpenState === 'opening'}
-        onOpen={onOpenExplorer}
-        styles={styles}
-        t={t}
-        visible={explorerUrl !== undefined}
-      />
     </View>
   );
 }
@@ -815,20 +839,7 @@ export function OperationExplorerAction({
 
   return (
     <View style={styles.explorerSection}>
-      <Pressable
-        accessibilityLabel={label}
-        accessibilityRole="button"
-        accessibilityState={{ busy: opening, disabled: opening }}
-        disabled={opening}
-        onPress={onOpen}
-        style={({ pressed }) => [
-          styles.explorerButton,
-          pressed && !opening ? styles.explorerButtonPressed : undefined,
-          opening ? styles.explorerButtonDisabled : undefined,
-        ]}
-      >
-        <Text style={styles.explorerButtonText}>{label}</Text>
-      </Pressable>
+      <TransactionDetailAction label={label} busy={opening} disabled={opening} onPress={onOpen} />
       {failed ? <Text style={styles.explorerError}>{t('activity.detail.explorer.error')}</Text> : null}
     </View>
   );
@@ -836,15 +847,17 @@ export function OperationExplorerAction({
 
 function ParticipantRows({
   participants,
+  recipientMemo,
   viewedAddress,
   t,
   renderAccount,
   styles,
 }: Readonly<{
   participants: readonly HistoryParticipant[];
+  recipientMemo?: HistoryEntry['recipientMemo'];
   viewedAddress?: string;
   t: Translate;
-  renderAccount: (address: string, label: string) => React.ReactNode;
+  renderAccount: RenderAccount;
   styles: Styles;
 }>) {
   // Only suppress the exact selected identity. A distinct muxed identity must
@@ -855,7 +868,13 @@ function ParticipantRows({
     <>
       {others.map((participant, index) => (
         <React.Fragment key={`${participant.role}:${index}`}>
-          {renderAccount(participant.identity, participantRoleLabel(participant.role, t))}
+          {renderAccount(
+            participant.identity,
+            participantRoleLabel(participant.role, t),
+            participant.role === 'recipient' && recipientMemo?.recipient === participant.identity
+              ? recipientMemo.memo
+              : undefined,
+          )}
         </React.Fragment>
       ))}
       {own.length ? <OwnParticipants participants={own} t={t} styles={styles} /> : null}
@@ -874,7 +893,7 @@ function OwnParticipants({ participants, t, styles }: Readonly<{
     <View>
       <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded }} onPress={() => setExpanded(value => !value)} style={styles.disclosure}>
         <Text style={styles.rowLabel}>{label}</Text>
-        <SmallChevron color={styles.rowLabel.color} up={expanded} />
+        <AppIcon name={expanded ? 'chevronUp' : 'chevronDown'} color={styles.rowLabel.color} size={16} />
       </Pressable>
       {expanded ? participants.map((participant, index) => (
         <DetailRow key={`${participant.role}:${index}`} label={participantRoleLabel(participant.role, t)} value={participant.identity} mono styles={styles} />
@@ -883,50 +902,37 @@ function OwnParticipants({ participants, t, styles }: Readonly<{
   );
 }
 
-export function AssetAmount({ asset, value, label, active, t, styles }: Readonly<{
+export function AssetAmount({ asset, value, label, swapHero = false, active, t, styles }: Readonly<{
   asset: HistoryAsset;
   value: string;
   label?: string;
+  swapHero?: boolean;
   active: boolean;
   t: Translate;
   styles: Styles;
 }>) {
   const [expanded, setExpanded] = useState(false);
+  const isHero = label === undefined || swapHero;
   return (
-    <View style={label === undefined ? styles.heroAsset : undefined}>
+    <View style={isHero ? styles.heroAsset : undefined}>
+      {swapHero && label ? <Text style={styles.swapLegLabel}>{label}</Text> : null}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={[label, value, t('activity.detail.assetIdentity')].filter(Boolean).join(', ')}
         accessibilityState={{ expanded }}
         onPress={() => setExpanded(current => !current)}
-        style={label === undefined ? styles.heroAssetTrigger : styles.row}
+        style={isHero ? styles.heroAssetTrigger : styles.row}
       >
-        {label === undefined ? null : <Text style={styles.rowLabel}>{label}</Text>}
-        <View style={label === undefined ? styles.heroAssetAmount : styles.assetValue}>
-          <TokenAssetIcon asset={asset} active={active} size={22} />
-          <Text style={label === undefined ? styles.heroAssetPrimary : styles.assetAmountText}>{value}</Text>
+        {!isHero ? <Text style={styles.rowLabel}>{label}</Text> : null}
+        <View style={isHero ? styles.heroAssetAmount : styles.assetValue}>
+          {label !== undefined ? <TokenAssetIcon asset={asset} active={active} size={swapHero ? 24 : 22} /> : null}
+          <Text style={swapHero ? styles.swapAmount : isHero ? styles.heroAssetPrimary : styles.assetAmountText}>{value}</Text>
         </View>
-        <SmallChevron color={styles.rowLabel.color} up={expanded} />
+        <AppIcon name={expanded ? 'chevronUp' : 'chevronDown'} color={styles.rowLabel.color} size={16} />
       </Pressable>
       {expanded ? (
-        <Text selectable style={styles.expandedAssetIdentity}>{assetIdentityLabel(asset, t)}</Text>
+        <Text selectable style={[styles.expandedAssetIdentity, isHero && styles.heroAssetIdentity]}>{assetIdentityLabel(asset, t)}</Text>
       ) : null}
-    </View>
-  );
-}
-
-function TransactionHashRow({ label, value, copyPublicText, styles }: Readonly<{
-  label: string;
-  value: string;
-  copyPublicText: (value: string) => Promise<void>;
-  styles: Styles;
-}>) {
-  return (
-    <View style={styles.row}>
-      <Text style={styles.rowLabel}>{label}</Text>
-      <View style={styles.hashValue}>
-        <CopyAddressButton key={value} address={value} copyPublicText={copyPublicText} kind="transaction-hash" />
-      </View>
     </View>
   );
 }

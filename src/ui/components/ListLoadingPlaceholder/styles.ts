@@ -5,7 +5,7 @@ import type { AppTheme } from '@ui/theme';
 export function createStyles(theme: AppTheme) {
   const shape = { backgroundColor: theme.colors.surfaceMuted, borderRadius: theme.radii.pill };
   return StyleSheet.create({
-    container: { gap: theme.spacing.xs, paddingVertical: theme.spacing.sm },
+    container: { alignSelf: 'stretch', gap: theme.spacing.xs, paddingVertical: theme.spacing.sm },
     title: { ...theme.typography.label, color: theme.colors.textPrimary },
     message: { ...theme.typography.caption, color: theme.colors.textSecondary },
     row: {

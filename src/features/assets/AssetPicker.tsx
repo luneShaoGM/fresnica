@@ -9,7 +9,8 @@ import { useAppTheme, useThemedStyles } from '../../ui/theme';
 import { useLocalization } from '../../locale';
 import type { BalanceAsset, BalanceLine } from '../../capabilities/balance/types';
 import { TokenAssetIcon } from './TokenAssetIcon';
-import { assetSelectionKey, matchesAssetSearch, sendAssetAvailability } from './assetSelection';
+import { useTokenIconContext } from './tokenIconContext';
+import { assetIssuerSublabel, assetSelectionKey, matchesAssetSearch, sendAssetAvailability } from './assetSelection';
 import { createAssetPickerStyles } from './assetPickerStyles';
 
 export function AssetPicker({
@@ -28,7 +29,7 @@ export function AssetPicker({
   disabled?: boolean;
   onSelect: (asset: BalanceAsset) => void;
   label: string;
-  purpose?: 'send';
+  purpose?: 'send' | 'swap';
   nativeSendAvailable?: string;
   compactTrigger?: boolean;
   appearance?: 'interface-flow';
@@ -38,7 +39,9 @@ export function AssetPicker({
   const styles = useThemedStyles(createAssetPickerStyles);
   const theme = useAppTheme();
   const { t } = useLocalization();
+  const { service: tokenIcons, snapshot: iconSettings } = useTokenIconContext();
   const flow = appearance === 'interface-flow';
+  const compactSwap = flow && purpose === 'swap';
   const close = () => {
     if (flow) Keyboard.dismiss();
     setOpen(false);
@@ -97,8 +100,11 @@ export function AssetPicker({
   };
   // Keep exact issuer identity in the search, accessibility and selection data.
   const issuerDisplays = new Map<string, Set<string>>();
+  const tokenCodes = new Map<string, number>();
   if (flow) {
     for (const { asset } of balances) {
+      const code = asset.code.toUpperCase();
+      tokenCodes.set(code, (tokenCodes.get(code) ?? 0) + 1);
       if (asset.kind !== 'credit') continue;
       const key = formatPublicAddress(asset.issuer);
       const issuers = issuerDisplays.get(key) ?? new Set<string>();
@@ -110,6 +116,16 @@ export function AssetPicker({
     if (asset.kind !== 'credit') return 'stellar.org';
     const compact = formatPublicAddress(asset.issuer);
     return (issuerDisplays.get(compact)?.size ?? 0) > 1 ? asset.issuer : compact;
+  };
+  const cachedDomain = (asset: BalanceAsset) =>
+    compactSwap && asset.kind === 'credit' && iconSettings.enabled ? tokenIcons?.readDomain(asset) : undefined;
+  const flowSubtitle = (asset: BalanceAsset) => {
+    if (!compactSwap || asset.kind === 'native') return flowIssuer(asset);
+    const overlappingCode = (tokenCodes.get(asset.code.toUpperCase()) ?? 0) > 1;
+    const issuer = flowIssuer(asset);
+    const domain = cachedDomain(asset);
+    // A domain is a display hint, not a substitute for the exact issuer.
+    return overlappingCode ? (domain ? `${domain} · ${issuer}` : issuer) : assetIssuerSublabel(asset.issuer, domain);
   };
   const pickerSearch = (
     <TextInput
@@ -123,13 +139,19 @@ export function AssetPicker({
       style={flow ? styles.flowSearch : styles.search}
     />
   );
-  const rows = balances.filter(line => matchesAssetSearch(line.asset, query));
+  const rows = balances.filter(
+    line =>
+      matchesAssetSearch(line.asset, query) ||
+      cachedDomain(line.asset)?.toLowerCase().includes(query.trim().toLowerCase()),
+  );
   if (flow) {
     const canOpen = !disabled && balances.length >= 2;
     const textAvailable = (asset: BalanceAsset, line?: BalanceLine) => {
+      if (purpose !== 'send') return undefined;
       const available = displayAvailability(asset, line)?.available;
-      return `${t('assets.availability.available')}: ${available === undefined
-        ? t('assets.availability.unknown') : formatDisplayAmount(available)}`;
+      return `${t('assets.availability.available')}: ${
+        available === undefined ? t('assets.availability.unknown') : formatDisplayAmount(available)
+      }`;
     };
     return (
       <>
@@ -139,26 +161,40 @@ export function AssetPicker({
           accessibilityState={{ disabled: !canOpen, expanded: open && canOpen }}
           disabled={!canOpen}
           onPress={() => setOpen(true)}
-          style={({ pressed }) => [styles.row, styles.flowTrigger, pressed && styles.flowPressed]}
+          hitSlop={compactSwap ? { top: 2, bottom: 2 } : undefined}
+          style={({ pressed }) => [
+            ...(compactSwap ? [styles.flowCompactTrigger] : [styles.row, styles.flowTrigger]),
+            pressed && styles.flowPressed,
+          ]}
         >
-          <TokenAssetIcon asset={selectedAsset} />
-          <View style={styles.flowRowBody}>
-            <Text style={styles.code}>{selectedAsset.code}</Text>
-            <Text style={styles.detail}>{flowIssuer(selectedAsset)}</Text>
-          </View>
-          {balances.length > 1 ? <AppIcon name="chevronDown" size={18} /> : null}
+          <TokenAssetIcon asset={selectedAsset} size={compactSwap ? 26 : undefined} />
+          {compactSwap ? (
+            <Text numberOfLines={1} style={[styles.code, styles.flowCompactCode]}>{selectedAsset.code}</Text>
+          ) : (
+            <View style={styles.flowRowBody}>
+              <Text style={styles.code}>{selectedAsset.code}</Text>
+              <Text style={styles.detail}>{flowSubtitle(selectedAsset)}</Text>
+            </View>
+          )}
+          {balances.length > 1 ? <AppIcon name="chevronDown" size={compactSwap ? 14 : 18} /> : null}
         </Pressable>
         <BottomSheet
-          variant="picker" visible={open && canOpen} onClose={close}
-          closeLabel={t('common.close')} avoidAndroidKeyboard
+          variant="picker"
+          visible={open && canOpen}
+          onClose={close}
+          closeLabel={t('common.close')}
+          avoidAndroidKeyboard
           pickerChrome={{ title: label, cancelLabel: t('common.cancel') }}
         >
           <View style={styles.flowSearchShell}>
             <AppIcon name="search" size={18} />
             {pickerSearch}
-            <Pressable accessibilityRole="button" accessibilityLabel={t('assets.picker.clear')}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('assets.picker.clear')}
               onPress={() => setQuery('')}
-              style={({ pressed }) => [styles.flowIconButton, pressed && styles.flowPressed]}>
+              style={({ pressed }) => [styles.flowIconButton, pressed && styles.flowPressed]}
+            >
               <AppIcon name="close" size={18} />
             </Pressable>
           </View>
@@ -174,10 +210,14 @@ export function AssetPicker({
               const blockedReason = purpose === 'send' ? sendAssetAvailability(item).blockedReason : undefined;
               const unavailable = !canOpen || blockedReason !== undefined;
               const available = textAvailable(item.asset, item);
+              const domain = cachedDomain(item.asset);
               const issuer = item.asset.kind === 'credit' ? item.asset.issuer : flowIssuer(item.asset);
+              const subtitle = flowSubtitle(item.asset);
               return (
-                <Pressable accessibilityRole="radio" accessibilityState={{ selected: isSelected, disabled: unavailable }}
-                  accessibilityLabel={`${item.asset.code}, ${issuer}, ${available}`}
+                <Pressable
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: isSelected, disabled: unavailable }}
+                  accessibilityLabel={[item.asset.code, domain, issuer, available].filter(Boolean).join(', ')}
                   accessibilityHint={blockedReason ? t(`assets.availability.send.${blockedReason}`) : undefined}
                   disabled={unavailable}
                   onPress={() => {
@@ -185,13 +225,27 @@ export function AssetPicker({
                     onSelect(item.asset);
                     close();
                   }}
-                  style={({ pressed }) => [styles.flowRow, unavailable && styles.flowUnavailable, pressed && styles.flowPressed]}
+                  style={({ pressed }) => [
+                    styles.flowRow,
+                    unavailable && styles.flowUnavailable,
+                    pressed && styles.flowPressed,
+                  ]}
                 >
                   <View style={styles.flowRowBody}>
                     <Text style={styles.code}>{item.asset.code}</Text>
-                    <Text style={styles.detail}>{flowIssuer(item.asset)}</Text>
-                    <Text style={styles.detail}>{available}</Text>
-                    {blockedReason ? <Text style={styles.detail}>{t(`assets.availability.send.${blockedReason}`)}</Text> : null}
+                    {subtitle ? (
+                      <Text
+                        numberOfLines={compactSwap && (tokenCodes.get(item.asset.code.toUpperCase()) ?? 0) <= 1 ? 1 : undefined}
+                        ellipsizeMode={domain ? 'middle' : 'tail'}
+                        style={styles.detail}
+                      >
+                        {subtitle}
+                      </Text>
+                    ) : null}
+                    {available ? <Text style={styles.detail}>{available}</Text> : null}
+                    {blockedReason ? (
+                      <Text style={styles.detail}>{t(`assets.availability.send.${blockedReason}`)}</Text>
+                    ) : null}
                   </View>
                   {isSelected ? <AppIcon name="check" size={20} /> : null}
                 </Pressable>
