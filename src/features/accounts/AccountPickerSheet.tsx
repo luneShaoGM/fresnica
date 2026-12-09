@@ -11,7 +11,7 @@ import { formatPublicAddress } from '@ui/formatPublicAddress';
 import { useThemedStyles } from '@ui/theme';
 
 import { AccountAvatar } from '../contacts/AccountAvatar';
-import { createStyles } from './AccountPickerSheet.styles';
+import { ACCOUNT_PICKER_AVATAR_SIZE, createStyles } from './AccountPickerSheet.styles';
 import { discreetAccountLabel } from './discreetAccountLabel';
 
 type Props = Readonly<{
@@ -83,7 +83,7 @@ export function AccountPickerSheet({
         onPress: () => { if (close()) onAddAccount(); },
       }] : undefined}>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
-        <View style={styles.list}>
+        <View>
           {visible
             ? accounts.map((account, index) => {
                 const selected = account.id === selectedAccountId;
@@ -105,15 +105,17 @@ export function AccountPickerSheet({
                     onPress={() => select(account.id)}
                     style={({ pressed }) => [
                       styles.row,
-                      index === accounts.length - 1 ? styles.rowLast : undefined,
                       selecting ? styles.rowDisabled : undefined,
                       pressed && !selecting ? styles.rowPressed : undefined,
                     ]}
                   >
-                    <AccountAvatar address={account.address} active={active && visible} size={32} shape="circle" />
+                    {index < accounts.length - 1 ? (
+                      <View accessible={false} pointerEvents="none" style={styles.divider} />
+                    ) : null}
+                    <AccountAvatar address={account.address} active={active && visible} size={ACCOUNT_PICKER_AVATAR_SIZE} shape="circle" />
                     <View style={styles.identity}>
                       <View style={styles.nameRow}>
-                        <Text numberOfLines={1} style={styles.label}>{label}</Text>
+                        <Text numberOfLines={2} style={styles.label}>{label}</Text>
                         {kind ? <Text style={styles.kind}>{kind}</Text> : null}
                         {readOnlyLabel ? <Text style={styles.kind}>{readOnlyLabel}</Text> : null}
                       </View>

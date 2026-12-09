@@ -2,6 +2,9 @@ import { StyleSheet } from 'react-native';
 
 import type { AppTheme } from '@ui/theme';
 
+export const ACCOUNT_PICKER_AVATAR_SIZE = 32;
+const rowGap = 12;
+
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
     scroll: { flexGrow: 0, flexShrink: 1 },
@@ -10,18 +13,21 @@ export function createStyles(theme: AppTheme) {
       paddingTop: theme.spacing.md,
       paddingBottom: theme.spacing.sm,
     },
-    list: { borderWidth: 1, borderColor: theme.colors.separatorSubtle, borderRadius: 14, overflow: 'hidden' },
     row: {
-      minHeight: 78,
+      minHeight: 62,
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 10,
-      borderBottomWidth: 1,
-      borderBottomColor: theme.colors.separatorSubtle,
-      paddingHorizontal: 10,
-      paddingVertical: 12,
+      gap: rowGap,
+      paddingVertical: theme.spacing.sm,
     },
-    rowLast: { borderBottomWidth: 0 },
+    divider: {
+      position: 'absolute',
+      bottom: 0,
+      start: ACCOUNT_PICKER_AVATAR_SIZE + rowGap,
+      end: 0,
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: theme.colors.separatorSubtle,
+    },
     rowDisabled: {
       opacity: 0.55,
     },
