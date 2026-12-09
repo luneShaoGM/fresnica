@@ -26,7 +26,7 @@ import { NativeButton } from '@ui/components/NativeButton';
 import { NativeField } from '@ui/components/NativeField';
 import { NativeStateView } from '@ui/components/NativeStateView';
 import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
-import { RefreshAction } from '@ui/components/RefreshAction';
+import { HeaderActionButton, headerRefreshAction } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { useThemedStyles } from '@ui/theme';
 
 import { useLocalization } from '../../../../locale';
@@ -521,12 +521,12 @@ export function DAppsScreen({
             <Text style={styles.title}>{t('nav.dapps')}</Text>
             <View style={styles.headerActions}>
               {canRefreshCatalog ? (
-                <RefreshAction
-                  label={t('dapps.catalog.refresh')}
-                  onPress={refreshCatalog}
-                  busy={refreshingCatalog}
-                  disabled={state.kind === 'loading'}
-                />
+                <HeaderActionButton action={headerRefreshAction({
+                  label: t('dapps.catalog.refresh'),
+                  onPress: refreshCatalog,
+                  busy: refreshingCatalog,
+                  disabled: state.kind === 'loading',
+                })} />
               ) : null}
               <Pressable
                 accessibilityLabel={t('dapps.website.customTitle')}
@@ -543,7 +543,7 @@ export function DAppsScreen({
                   setPreparedWebsite(undefined);
                   setUrlSheetOpen(true);
                 }}
-                style={styles.headerIcon}
+                style={({ pressed }) => [styles.headerControl, pressed && !opening && styles.headerControlFeedback]}
               >
                 <Text style={styles.headerGlyph}>🌐</Text>
               </Pressable>
@@ -656,7 +656,7 @@ export function DAppsScreen({
                           key={item ?? 'all'}
                           label={item ?? t('dapps.catalog.all')}
                           selected={selectedCategory === item}
-                          size="compact"
+                          appearance="filter"
                           onPress={() => setCategory(item)}
                         />
                       ))}
@@ -986,7 +986,7 @@ function InterfaceSample({
             key={item ?? 'all'}
             label={item ?? t('dapps.catalog.all')}
             selected={selectedCategory === item}
-            size="compact"
+            appearance="filter"
             onPress={() => onCategory(item)}
           />
         ))}

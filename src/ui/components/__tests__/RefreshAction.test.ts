@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, Pressable, Text } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
 import { RefreshAction } from '../RefreshAction';
 
 jest.mock('@ui/theme', () => {
@@ -16,7 +16,9 @@ it('exposes a reachable refresh action and blocks presses while busy', () => {
   const idle = RefreshAction({ label: 'Refresh activity', onPress });
   expect(idle.type).toBe(Pressable);
   expect(idle.props.accessibilityLabel).toBe('Refresh activity');
-  expect(idle.props.style.width).toBe(44);
+  const atRest = StyleSheet.flatten(idle.props.style({ pressed: false }));
+  expect(atRest).toMatchObject({ minWidth: 44, minHeight: 44, backgroundColor: 'transparent' });
+  expect(StyleSheet.flatten(idle.props.style({ pressed: true })).backgroundColor).not.toBe('transparent');
   expect((idle.props.children as React.ReactElement).type).toBe(Text);
   idle.props.onPress();
   expect(onPress).toHaveBeenCalledTimes(1);

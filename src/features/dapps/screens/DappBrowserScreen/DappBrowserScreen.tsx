@@ -4,8 +4,9 @@ import { DappCatalogIcon } from '../../DappCatalogIcon';
 import { DappDetailSheet } from '../../DappDetailSheet';
 import { createStyles as createDetailStyles } from '../DAppsScreen/styles';
 import type { DappContractTracking } from '@capabilities/dapp-interaction/dappContractTracking';
+import { AppIcon, type AppIconName } from '@ui/components/AppIcon';
 import React, { useCallback, useEffect, useRef, useState, type ComponentType, type RefAttributes } from 'react';
-import { BackHandler, Pressable, ScrollView, Text, View } from 'react-native';
+import { BackHandler, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 
 import type {
   DappBrowserNavigation,
@@ -167,7 +168,8 @@ export function DappBrowserScreen({
   const permissionHistoryPending = useRef(false);
   const [showAbout, setShowAbout] = useState(false);
   const [showConnection, setShowConnection] = useState(false);
-  const [headerHeight, setHeaderHeight] = useState(0);
+  const window = useWindowDimensions();
+  const [headerSize, setHeaderSize] = useState({ width: 0, height: 0 });
   const [showAccounts, setShowAccounts] = useState(false);
   const [switchFailed, setSwitchFailed] = useState(false);
   const [shareFailed, setShareFailed] = useState(false);
@@ -1220,7 +1222,14 @@ export function DappBrowserScreen({
     catalogEntry && readPublicDappNavigation(catalogEntry.websiteUrl)?.origin === shownOrigin
       ? catalogEntry
       : undefined;
-  const siteTitle = page.title || launchedCatalog?.title || shownOrigin;
+  const siteTitle = page.title || launchedCatalog?.title;
+  // Keep room for the actual origin, not just its icon: 5 touch targets,
+  // gaps and padding, optional catalog artwork, then a scaled text column.
+  const chromeWidth = 2 * styles.header.paddingHorizontal + 5 * styles.headerControl.minWidth +
+    4 * styles.tools.gap + styles.header.gap;
+  const identityMin = (launchedCatalog ? detailStyles.appIcon.width + styles.identity.gap : 0) +
+    150 * Math.max(1, window.fontScale);
+  const stackHeader = (headerSize.width || window.width) < chromeWidth + identityMin;
 
   const panelEpoch = documentEpoch.current;
   const ownsPanel = () =>
@@ -1262,58 +1271,58 @@ export function DappBrowserScreen({
   return (
     <Screen contentInset="none" scrollable={false}>
       <View style={styles.root}>
-        <View style={styles.header} onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)}>
-          <View style={styles.identity}>
+        <View style={[styles.header, stackHeader && styles.headerStacked]} onLayout={({ nativeEvent: { layout } }) => {
+          setHeaderSize(previous => previous.height === layout.height && previous.width === layout.width
+            ? previous : { width: layout.width, height: layout.height });
+        }}>
+          <View style={[styles.identity, stackHeader && styles.identityStacked]}>
             {launchedCatalog ? (
               <DappCatalogIcon entry={launchedCatalog} media={catalogMedia} styles={detailStyles} />
             ) : null}
-            <View style={styles.identityText}>
-              <Text numberOfLines={1} style={styles.title}>
-                {siteTitle}
-              </Text>
-              {siteTitle !== shownOrigin ? (
-                <Text selectable numberOfLines={1} style={styles.origin}>
-                  {shownOrigin}
-                </Text>
+            <ScrollView key={shownOrigin} style={[styles.identityText, { maxHeight: Math.max(44, window.height / 3) }]}
+              keyboardShouldPersistTaps="handled">
+              <Text selectable style={styles.origin}>{shownOrigin}</Text>
+              {siteTitle && siteTitle !== shownOrigin ? (
+                <Text numberOfLines={1} style={styles.title}>{siteTitle}</Text>
               ) : null}
-            </View>
+            </ScrollView>
           </View>
-          <View style={styles.tools}>
+          <View style={[styles.tools, stackHeader && styles.toolsStacked]}>
             <ToolButton
               disabled={!page.canGoBack}
-              glyph="‹"
+              icon="chevronLeft"
               label={t('dapps.browser.back')}
               onPress={() => navigateBrowser('goBack')}
               styles={styles}
             />
             <ToolButton
               disabled={!page.canGoForward}
-              glyph="›"
+              icon="chevronRight"
               label={t('dapps.browser.forward')}
               onPress={() => navigateBrowser('goForward')}
               styles={styles}
             />
             <ToolButton
-              glyph="↻"
+              icon="refresh"
               label={t('dapps.browser.reload')}
               onPress={() => navigateBrowser('reload')}
               styles={styles}
             />
+            <ToolButton
+              icon="ellipsis"
+              networkDot={current.selection.networkId === 'stellar-testnet' ? 'testnet' : 'mainnet'}
+              label={t('dapps.browser.connection')}
+              onPress={() => {
+                setShowAccounts(false);
+                setShowConnection(visible => !visible);
+              }}
+              styles={styles}
+            />
+            <ToolButton icon="close" label={t('dapps.browser.close')} onPress={close} styles={styles} />
           </View>
-          <ToolButton
-            glyph="···"
-            networkDot={current.selection.networkId === 'stellar-testnet' ? 'testnet' : 'mainnet'}
-            label={t('dapps.browser.connection')}
-            onPress={() => {
-              setShowAccounts(false);
-              setShowConnection(visible => !visible);
-            }}
-            styles={styles}
-          />
-          <ToolButton glyph="×" label={t('dapps.browser.close')} onPress={close} styles={styles} />
         </View>
         {connectionOpen ? (
-          <View style={[styles.menuOverlay, { top: headerHeight }]} accessibilityViewIsModal>
+          <View style={[styles.menuOverlay, { top: headerSize.height }]} accessibilityViewIsModal>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t('common.close')}
@@ -1596,14 +1605,14 @@ export function DappBrowserScreen({
 function ToolButton({
   disabled,
   networkDot,
-  glyph,
+  icon,
   label,
   onPress,
   styles,
 }: Readonly<{
   disabled?: boolean;
   networkDot?: 'testnet' | 'mainnet';
-  glyph: string;
+  icon: AppIconName;
   label: string;
   onPress: () => void;
   styles: ReturnType<typeof createStyles>;
@@ -1615,14 +1624,13 @@ function ToolButton({
       accessibilityState={{ disabled: disabled === true }}
       disabled={disabled}
       onPress={onPress}
-      style={[styles.tool, networkDot ? styles.networkTool : undefined, disabled ? styles.toolDisabled : undefined]}
+      style={({ pressed }) => [styles.headerControl, networkDot && styles.networkTool, disabled && styles.toolDisabled,
+        pressed && !disabled && styles.headerControlFeedback]}
     >
       {networkDot ? (
         <View style={[styles.networkDot, networkDot === 'testnet' ? styles.testnetDot : styles.mainnetDot]} />
       ) : null}
-      <Text allowFontScaling={false} style={styles.toolGlyph}>
-        {glyph}
-      </Text>
+      <AppIcon name={icon} size={20} />
     </Pressable>
   );
 }

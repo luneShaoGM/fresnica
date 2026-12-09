@@ -21,6 +21,18 @@ export function createStyles(theme: AppTheme) {
       paddingHorizontal: theme.spacing.md,
       paddingVertical: theme.spacing.sm,
     },
+    filter: {
+      minHeight: 44,
+      paddingHorizontal: 10,
+      paddingVertical: 9,
+      borderWidth: 1,
+      borderRadius: 12,
+      borderColor: theme.colors.border,
+      backgroundColor: theme.colors.surface,
+    },
+    filterSelected: { borderColor: theme.colors.actionPrimary },
+    filterText: { fontSize: 12, lineHeight: 18, fontWeight: '600' },
+    filterSelectedText: { color: theme.colors.actionPrimary },
     selected: {
       backgroundColor: theme.colors.surfaceStrong,
     },

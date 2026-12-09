@@ -387,6 +387,7 @@ describe('Home native balance-state presentation', () => {
   it('keeps read-only status inside the account card and leaves bottom safe-area inset to the tab bar', () => {
     const { root } = renderHome({ kind: 'loading' }, { ...account, identityKind: 'contract' });
     expect(root.props.safeAreaEdges).toEqual(['top', 'right', 'left']);
+    expect(root.props.safeAreaTone).toBe('surface');
     const summary = findElement(root, node => node.type === AccountSummary);
     expect(summary?.props).toMatchObject({ isReadOnly: true });
     expect(findElement(root, node => node.type === PinnedNativeAssetRow)).toBeUndefined();
@@ -399,6 +400,7 @@ describe('Home native balance-state presentation', () => {
     const { createStyles } = require('../styles');
     const styles = createStyles(require('../../../ui/theme').defaultTheme);
     expect(styles.brand).toMatchObject({ fontSize: 16 });
+    expect(styles.header.backgroundColor).toBe(defaultTheme.colors.surface);
     expect(styles.brandMark).toMatchObject({ width: 28, height: 28, borderRadius: 14, overflow: 'hidden' });
     expect(styles.networkText).toMatchObject({ fontSize: 13, lineHeight: 18 });
     expect(styles.action).toMatchObject({ minHeight: 64, borderRadius: 16, paddingHorizontal: 6 });

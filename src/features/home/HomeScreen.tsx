@@ -293,7 +293,7 @@ export function HomeScreen({
     ) : null;
 
   return (
-    <Screen scrollable={false} contentInset="none" safeAreaEdges={['top', 'right', 'left']}>
+    <Screen scrollable={false} contentInset="none" safeAreaEdges={['top', 'right', 'left']} safeAreaTone="surface">
       <View style={styles.homeLayout}>
         <ScrollView
           style={styles.headerScroll}

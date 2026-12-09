@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { AccessibilityInfo, ScrollView, StyleSheet, Text } from 'react-native';
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { AccountRecord } from '@capabilities/account/types';
 import { AppIcon } from '@ui/components/AppIcon';
 import { BottomSheet } from '@ui/components/BottomSheet';
+import { createStyles as sheetStyles } from '@ui/components/BottomSheet/styles';
 import { NativeButton } from '@ui/components/NativeButton';
+import { defaultTheme } from '@ui/theme';
 
 import { AccountAvatar } from '../../contacts/AccountAvatar';
 import { AccountPickerSheet } from '../AccountPickerSheet';
@@ -146,6 +148,9 @@ describe('AccountPickerSheet', () => {
     const firstSlot = React.Children.toArray(first.props.children).at(-1);
     const selectedSlot = React.Children.toArray(selected.props.children).at(-1);
     expect(React.isValidElement<TestElementProps>(firstSlot) && firstSlot.props.children).toBeNull();
+    expect(React.isValidElement<React.ComponentProps<typeof View>>(selectedSlot) && StyleSheet.flatten(selectedSlot.props.style)).toMatchObject({
+      alignItems: 'center', width: sheetStyles(defaultTheme).pickerClose.width,
+    });
     const icon = React.isValidElement<TestElementProps>(selectedSlot) && selectedSlot.props.children;
     expect(React.isValidElement(icon) && icon.type).toBe(AppIcon);
     expect(React.isValidElement(icon) && icon.props).toMatchObject({ name: 'check', size: 20 });
@@ -207,13 +212,31 @@ describe('AccountPickerSheet', () => {
     const { root } = renderPicker();
     const scroll = root.props.children as React.ReactElement<React.ComponentProps<typeof ScrollView>>;
     expect(scroll.type).toBe(ScrollView);
-    expect(StyleSheet.flatten(scroll.props.contentContainerStyle)).toMatchObject({ paddingHorizontal: 15, paddingTop: 16 });
+    const headerStyles = sheetStyles(defaultTheme);
+    expect(StyleSheet.flatten(scroll.props.contentContainerStyle)).toMatchObject({
+      paddingLeft: headerStyles.pickerHeader.paddingHorizontal,
+      paddingRight: headerStyles.pickerHeader.paddingHorizontal,
+      paddingTop: defaultTheme.spacing.md,
+    });
     const children = React.Children.toArray(scroll.props.children) as React.ReactElement<React.ComponentProps<typeof Text>>[];
     expect(children).toHaveLength(2);
-    const [card, failure] = children;
-    expect(StyleSheet.flatten(card.props.style)).toMatchObject({ borderRadius: 14, overflow: 'hidden' });
+    const [list, failure] = children;
+    expect(StyleSheet.flatten(list.props.style)?.borderWidth ?? 0).toBe(0);
+    const rows = React.Children.toArray(list.props.children) as React.ReactElement<React.ComponentProps<typeof Pressable>>[];
+    const dividers = rows.map(row => {
+      const rowStyle = row.props.style;
+      const layout = StyleSheet.flatten(typeof rowStyle === 'function' ? rowStyle({ pressed: false }) : rowStyle);
+      expect(layout?.minHeight).toBe(62);
+      expect(layout?.height).toBeUndefined();
+      const contents = row.props.children;
+      const divider = React.Children.toArray(typeof contents === 'function' ? contents({ pressed: false }) : contents).find(
+        child => React.isValidElement<React.ComponentProps<typeof View>>(child) && child.props.pointerEvents === 'none',
+      );
+      return React.isValidElement<React.ComponentProps<typeof View>>(divider) ? StyleSheet.flatten(divider.props.style) : undefined;
+    });
+    expect(dividers).toEqual([expect.objectContaining({ start: 0, end: 0, height: StyleSheet.hairlineWidth }), undefined]);
     const sizes: number[] = [];
-    visit(card, element => {
+    visit(list, element => {
       if (element.type === AccountAvatar) sizes.push((element.props as React.ComponentProps<typeof AccountAvatar>).size ?? 0);
     });
     expect(sizes).toEqual([32, 32]);

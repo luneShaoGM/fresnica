@@ -1,8 +1,10 @@
 import { StyleSheet } from 'react-native';
+import { headerControlStyles } from '@ui/components/CenteredPageHeader/headerControlStyles';
 import type { AppTheme } from '../../../../ui/theme';
 
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
+    ...headerControlStyles(theme),
     root: { flex: 1, backgroundColor: theme.colors.background },
     header: {
       paddingHorizontal: 10,
@@ -12,24 +14,18 @@ export function createStyles(theme: AppTheme) {
       gap: 8,
       backgroundColor: theme.colors.surface,
     },
+    headerStacked: { flexDirection: 'column', alignItems: 'stretch' },
     identity: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
+    identityStacked: { flex: 0 },
     identityText: { flex: 1, minWidth: 0 },
-    title: { fontSize: 14, fontWeight: '700', color: theme.colors.textPrimary },
-    tools: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    tool: {
-      width: 36,
-      height: 36,
-      borderRadius: 18,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    networkTool: { width: 46, flexDirection: 'row', gap: 4 },
+    title: { fontSize: 12, color: theme.colors.textSecondary },
+    tools: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+    toolsStacked: { justifyContent: 'flex-end', flexWrap: 'wrap' },
+    networkTool: { flexDirection: 'row', gap: 3 },
     networkDot: { width: 7, height: 7, borderRadius: 4 },
     mainnetDot: { backgroundColor: theme.colors.positive },
     testnetDot: { backgroundColor: theme.colors.warning },
     toolDisabled: { opacity: 0.35 },
-    toolGlyph: { color: theme.colors.textPrimary, fontSize: 20, lineHeight: 24 },
     browser: { flex: 1 },
     menuOverlay: { ...StyleSheet.absoluteFill, zIndex: 1, alignItems: 'flex-end' },
     menuBackdrop: { ...StyleSheet.absoluteFill },
@@ -45,7 +41,7 @@ export function createStyles(theme: AppTheme) {
       backgroundColor: theme.colors.surface,
     },
     menuContent: { padding: 12, gap: 8 },
-    origin: { fontSize: 11, color: theme.colors.textPrimary },
+    origin: { fontSize: 14, fontWeight: '700', color: theme.colors.textPrimary },
     heading: { fontSize: 17, fontWeight: '700', color: theme.colors.textPrimary },
     notice: { fontSize: 12, lineHeight: 18, color: theme.colors.textSecondary, padding: 8 },
     permission: {

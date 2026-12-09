@@ -1,6 +1,8 @@
 import React from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Image, StyleSheet, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
+import { AppIcon } from '@ui/components/AppIcon';
+import { HeaderActionButton } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { SelectableChip } from '@ui/components/SelectableChip';
 import { defaultTheme } from '@ui/theme';
@@ -180,6 +182,7 @@ type NodeProps = Readonly<{
   accessibilityState?: { selected?: boolean; busy?: boolean; disabled?: boolean };
   selected?: boolean;
   size?: string;
+  appearance?: 'filter';
   autoCapitalize?: string;
   autoCorrect?: boolean;
   secureTextEntry?: boolean;
@@ -401,6 +404,11 @@ describe('dApp catalog pull to refresh', () => {
     const selectAction = (tree: React.ReactNode) =>
       elements(tree).find(node => node.props.accessibilityLabel === 'dapps.catalog.refresh');
     expect(first?.props.refreshing).toBe(false);
+    expect(elements(initial).some(node => node.type === HeaderActionButton)).toBe(true);
+    const idleIcon = selectAction(initial)?.props.children as unknown as (state: { pressed: boolean }) => React.ReactElement<{ children: React.ReactNode }>;
+    expect(React.Children.toArray(idleIcon({ pressed: false }).props.children)[0]).toMatchObject({
+      type: AppIcon, props: { name: 'refresh', size: 20 },
+    });
     expect(selectAction(initial)?.props).toMatchObject({
       accessibilityRole: 'button',
       focusable: true,
@@ -410,7 +418,9 @@ describe('dApp catalog pull to refresh', () => {
     selectAction(initial)?.props.onPress?.();
     const waiting = await renderCatalog(catalog);
     expect(selectRefresh(waiting)?.props.refreshing).toBe(true);
-    expect(selectAction(waiting)?.props).toMatchObject({ disabled: true, accessibilityState: { disabled: true } });
+    expect(selectAction(waiting)?.props).toMatchObject({
+      disabled: true, accessibilityState: { disabled: true, busy: true }, children: { type: ActivityIndicator },
+    });
     expect(
       elements(waiting).some(node => node.props.accessibilityLabel === 'dapps.website.openInApp: Demo Exchange'),
     ).toBe(true);
@@ -633,7 +643,7 @@ describe('DAppsScreen native field and catalog states', () => {
     expect(nodes.some(node => node.props.children === 'dapps.catalog.sample.directory.title')).toBe(true);
     expect(field?.props.secureTextEntry).toBeUndefined();
     expect(button?.props.label).toBe('dapps.catalog.previewClear');
-    expect(nodes.some(node => node.type === SelectableChip && node.props.size === 'compact')).toBe(true);
+    expect(nodes.some(node => node.type === SelectableChip && node.props.appearance === 'filter')).toBe(true);
 
     field?.props.onChangeText?.('missing-sample');
     beginRender();
@@ -651,16 +661,16 @@ describe('DAppsScreen native field and catalog states', () => {
     expect(cleared.some(node => node.props.children === 'dapps.catalog.sample.tools.title')).toBe(true);
   });
 
-  it('keeps category filtering in dApps while rendering shared compact chips', async () => {
+  it('keeps category filtering in dApps while rendering shared filter buttons', async () => {
     const utility = { ...entry, id: 'utility', title: 'Utility dApp', category: 'Utility' };
     const catalog: DappCatalogPort = {
       load: jest.fn().mockResolvedValue({ kind: 'ready', entries: [entry, utility] }),
     };
     const initial = elements(await renderCatalog(catalog));
     const exchange = initial.find(node => node.type === SelectableChip && node.props.label === 'Exchange');
+    expect(exchange?.props.appearance).toBe('filter');
 
     expect(exchange?.props.selected).toBe(false);
-    expect(exchange?.props.size).toBe('compact');
     exchange?.props.onPress?.();
     beginRender();
     const filtered = elements(DAppsScreen({ catalog, openExternalUrl }));

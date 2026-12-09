@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Text, FlatList } from 'react-native';
+import { Text, FlatList, StyleSheet, type ViewStyle } from 'react-native';
 import { AccountIdentityCard, Screen } from '@ui/components';
 import { ActivityFiltersSheet, type ActivityDisplayFilters } from '../ActivityFiltersSheet';
 import { TokenAssetIcon } from '../../assets/TokenAssetIcon';
@@ -228,6 +228,32 @@ describe('ActivityScreen filter/search closure', () => {
     mockedUseEffect.mockReset();
     mockedLoadHistoryPage.mockReset();
   });
+  it('keeps the top bar free of a wallet caption and spaces the action icons', () => {
+    const { root } = renderScreen([]);
+    expect(findElement(root, element => element.props.accessibilityRole === 'header')).toBeDefined();
+    expect(createStyles(defaultTheme).headerActions).toMatchObject({ gap: defaultTheme.spacing.sm });
+    const trigger = findElement(root, element => element.props.accessibilityLabel === 'Filter activity');
+    expect(trigger).toBeDefined();
+    const style = trigger?.props.style as (state: { pressed: boolean }) => ViewStyle[];
+    expect(StyleSheet.flatten(style({ pressed: false }))).toMatchObject({
+      backgroundColor: 'transparent', borderRadius: defaultTheme.radii.md, minWidth: 44, minHeight: 44,
+    });
+    expect(StyleSheet.flatten(style({ pressed: true }))?.backgroundColor).toBe(defaultTheme.colors.actionPrimarySubtle);
+    expect(createStyles(defaultTheme).filterChip.borderRadius).toBe(defaultTheme.radii.md);
+  });
+
+  it('keeps the selected account identifiable with no matching activity', () => {
+    const address = 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN';
+    const draw = (label: string) =>
+      renderScreen([], 'payments', 'nothing-matches', undefined, false, new Set(), false, false, {
+        ...account, label, address,
+      }).root;
+    const visible = (label: string, expected: string) =>
+      findElement(draw(label), node => node.type === Text && node.props.children === expected);
+    expect(visible('Savings', 'Account: Savings')).toBeDefined();
+    expect(visible(' ', 'Account: GA5Z...KZVN')).toBeDefined();
+  });
+
   it('opens a compact filter sheet while keeping search and the default list uncluttered', () => {
     const { root, setters } = renderScreen([trustline('trustline-1'), unsupported('other-1')]);
     const list = findElement(root, element => element.type === FlatList);

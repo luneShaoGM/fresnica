@@ -10,6 +10,7 @@ export type SelectableChipProps = Readonly<{
   selected: boolean;
   onPress: () => void;
   size?: 'compact' | 'regular';
+  appearance?: 'filter';
   accessibilityRole?: 'button' | 'radio';
   disabled?: boolean;
 }>;
@@ -19,10 +20,12 @@ export function SelectableChip({
   selected,
   onPress,
   size = 'regular',
+  appearance,
   accessibilityRole = 'button',
   disabled = false,
 }: SelectableChipProps) {
   const styles = useThemedStyles(createStyles);
+  const filter = appearance === 'filter';
 
   return (
     <Pressable
@@ -32,8 +35,8 @@ export function SelectableChip({
       onPress={onPress}
       style={({ pressed }) => [
         styles.chip,
-        size === 'compact' ? styles.compact : styles.regular,
-        selected ? styles.selected : undefined,
+        filter ? styles.filter : size === 'compact' ? styles.compact : styles.regular,
+        selected ? (filter ? styles.filterSelected : styles.selected) : undefined,
         pressed && !disabled ? styles.pressed : undefined,
         disabled ? styles.disabled : undefined,
       ]}
@@ -41,8 +44,8 @@ export function SelectableChip({
       <Text
         style={[
           styles.text,
-          size === 'compact' ? styles.compactText : styles.regularText,
-          selected ? styles.selectedText : undefined,
+          filter ? styles.filterText : size === 'compact' ? styles.compactText : styles.regularText,
+          selected ? (filter ? styles.filterSelectedText : styles.selectedText) : undefined,
         ]}
       >
         {label}

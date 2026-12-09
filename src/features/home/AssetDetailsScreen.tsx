@@ -42,7 +42,7 @@ export function AssetDetailsScreen({ account, asset, dependencies, active, inval
               accessibilityLabel={t('common.back')}
               accessibilityRole="button"
               onPress={onBack}
-              style={styles.backButton}
+              style={({ pressed }) => [styles.headerControl, pressed && styles.headerControlFeedback]}
             >
               <Text style={styles.backGlyph}>‹</Text>
             </Pressable>

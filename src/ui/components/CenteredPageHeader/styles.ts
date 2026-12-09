@@ -1,8 +1,10 @@
 import { StyleSheet } from 'react-native';
+import { headerControlStyles } from './headerControlStyles';
 import type { AppTheme } from '@ui/theme';
 
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
+    ...headerControlStyles(theme),
     header: {
       minHeight: 58,
       flexDirection: 'row',
@@ -17,7 +19,9 @@ export function createStyles(theme: AppTheme) {
     alignStart: { alignItems: 'flex-start' },
     alignEnd: { alignItems: 'flex-end' },
     side: { width: 72, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-    action: { minWidth: 44, minHeight: 44, alignItems: 'flex-end', justifyContent: 'center' },
+    action: { alignItems: 'flex-end' },
+    iconAnchor: { alignItems: 'center', justifyContent: 'center' },
+    iconFeedback: { position: 'absolute', width: 36, height: 36, borderRadius: theme.radii.md },
     actionText: { ...theme.typography.caption, color: theme.colors.textPrimary, textAlign: 'center' },
     title: {
       flex: 1,

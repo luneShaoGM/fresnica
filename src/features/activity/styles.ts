@@ -1,4 +1,5 @@
 import { StyleSheet } from 'react-native';
+import { headerControlStyles } from '@ui/components/CenteredPageHeader/headerControlStyles';
 
 import type { AppTheme } from '@ui/theme';
 
@@ -6,6 +7,7 @@ export const activityAvatarSize = 40;
 
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
+    ...headerControlStyles(theme),
     safeArea: {
       flex: 1,
       backgroundColor: theme.colors.background,
@@ -26,24 +28,16 @@ export function createStyles(theme: AppTheme) {
       ...theme.typography.title,
       color: theme.colors.textPrimary,
     },
-    accountCaption: {
+    viewingAccount: {
       ...theme.typography.caption,
-      color: theme.colors.textTertiary,
-      marginTop: theme.spacing.xs,
+      color: theme.colors.textSecondary,
+      paddingHorizontal: theme.spacing.md,
+      paddingBottom: theme.spacing.xs,
     },
-    headerButton: {
-      width: 44,
-      height: 44,
-      borderRadius: theme.radii.pill,
+    headerActions: {
+      flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    headerButtonText: {
-      fontSize: 20,
-      lineHeight: 24,
-      fontWeight: '700',
-      color: theme.colors.surfaceStrong,
+      gap: theme.spacing.sm,
     },
     controls: {
       paddingBottom: theme.spacing.sm,
@@ -99,7 +93,7 @@ export function createStyles(theme: AppTheme) {
     filterChip: {
       minHeight: 44,
       maxWidth: '100%',
-      borderRadius: theme.radii.pill,
+      borderRadius: theme.radii.md,
       paddingHorizontal: theme.spacing.md,
       paddingVertical: theme.spacing.xs,
       alignItems: 'center',

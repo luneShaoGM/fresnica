@@ -39,6 +39,7 @@
   "activity.visibility.showMarked": "Show hidden activity",
   "activity.visibility.hideMarked": "Hide marked activity",
   "activity.title": "Activity",
+  "activity.viewingAccount": "Account: {{account}}",
   "activity.refreshNotice.failed": "Unable to refresh activity.",
   "activity.refreshNotice.stale": "Activity may be out of date.",
   "activity.refresh": "Refresh activity",

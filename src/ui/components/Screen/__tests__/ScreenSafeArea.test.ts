@@ -1,17 +1,35 @@
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Screen } from '../Screen';
+import { createAppearanceTheme } from '../../../theme/appearanceTheme';
+
+let mockTheme: ReturnType<typeof createAppearanceTheme> | undefined;
 
 jest.mock('@ui/theme', () => {
   const actual = jest.requireActual<typeof import('@ui/theme')>('@ui/theme');
   return {
     ...actual,
-    useThemedStyles: (factory: (theme: typeof actual.defaultTheme) => unknown) => factory(actual.defaultTheme),
+    useThemedStyles: (factory: (theme: typeof actual.defaultTheme) => unknown) => factory(mockTheme ?? actual.defaultTheme),
   };
 });
 
 describe('shared Screen safe area contract', () => {
+  afterEach(() => {
+    mockTheme = undefined;
+  });
+
+  it.each([false, true])('matches opt-in safe area to the surface without repainting the body (dark=%s)', dark => {
+    mockTheme = createAppearanceTheme(dark);
+    const defaults = Screen({ scrollable: false });
+    const surface = Screen({ scrollable: false, safeAreaTone: 'surface', safeAreaEdges: ['top', 'right', 'left'] });
+    expect(StyleSheet.flatten(defaults.props.style).backgroundColor).toBe(mockTheme.colors.background);
+    expect(StyleSheet.flatten(surface.props.style).backgroundColor).toBe(mockTheme.colors.surface);
+    expect(StyleSheet.flatten(surface.props.children.props.style).backgroundColor).toBe(mockTheme.colors.background);
+    expect(surface.props.edges).toEqual(['top', 'right', 'left']);
+  });
+
   it('keeps bottom inset by default for details and forms', () => {
     const root = Screen({ scrollable: false, children: React.createElement(React.Fragment) });
     expect(root.type).toBe(SafeAreaView);

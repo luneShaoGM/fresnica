@@ -4,7 +4,6 @@ import {
   mergeHistoryEntries,
   type HistoryWindow,
 } from '@capabilities/history/loadHistoryWindow';
-import { formatPublicAddress as shortAddress } from '@ui/formatPublicAddress';
 import { isPathSwap } from '@capabilities/history/pathPaymentHistory';
 import { isDustHistory, isNormallyHiddenHistory } from '@capabilities/history/historyDisplayVisibility';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -12,7 +11,7 @@ import { ActivityIndicator, Pressable, RefreshControl, FlatList, Text, View } fr
 
 import { AccountIdentityCard, Screen } from '@ui/components';
 import { AppIcon } from '@ui/components/AppIcon';
-import Svg, { Path } from 'react-native-svg';
+import { formatPublicAddress } from '@ui/formatPublicAddress';
 import { ActivityFiltersSheet } from './ActivityFiltersSheet';
 import { matchesActivityQuantity, type ActivityQuantityFilter } from './activityQuantityFilter';
 import { activityDateLabel, localActivityDay } from './activityDate';
@@ -24,7 +23,7 @@ import { TokenAssetPair } from '../assets/TokenAssetPair';
 import { NativeButton } from '@ui/components/NativeButton';
 import { NativeField } from '@ui/components/NativeField';
 import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
-import { RefreshAction } from '@ui/components/RefreshAction';
+import { HeaderActionButton, headerRefreshAction } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 
 import type { AccountRecord } from '@capabilities/account/types';
 import {
@@ -497,30 +496,28 @@ export function ActivityScreen({
   return (
     <Screen scrollable={false} contentInset="none" safeAreaEdges={['top', 'right', 'left']}>
       <View style={styles.header}>
-        <View style={styles.headerIdentity}>
-          <Text style={styles.title}>{t('activity.title')}</Text>
-          <Text numberOfLines={1} style={styles.accountCaption}>
-            {account.label || shortAddress(account.address)}
-          </Text>
+        <Text accessibilityRole="header" style={[styles.headerIdentity, styles.title]}>{t('activity.title')}</Text>
+        <View style={styles.headerActions}>
+          <HeaderActionButton action={headerRefreshAction({
+            label: t('activity.refresh'),
+            onPress: manualRefresh,
+            busy: headReadPending || refreshing,
+            disabled: !active || state.kind === 'loading',
+          })} />
+          <Pressable
+            accessibilityLabel={t('activity.filters.title')}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: filtersOpen }}
+            onPress={() => setFiltersOpen(true)}
+            style={({ pressed }) => [styles.headerControl, (pressed || filtersOpen) && styles.headerControlFeedback]}
+          >
+            <AppIcon name="listFilter" size={20} />
+          </Pressable>
         </View>
-        <RefreshAction
-          label={t('activity.refresh')}
-          onPress={manualRefresh}
-          busy={headReadPending || refreshing}
-          disabled={!active || state.kind === 'loading'}
-        />
-        <Pressable
-          accessibilityLabel={t('activity.filters.title')}
-          accessibilityRole="button"
-          accessibilityState={{ expanded: filtersOpen }}
-          onPress={() => setFiltersOpen(true)}
-          style={({ pressed }) => [styles.headerButton, pressed ? styles.pressed : undefined]}
-        >
-          <Svg width={24} height={24} viewBox="0 0 24 24" fill="none" accessible={false}>
-            <Path d="M4 6h16M7 12h10M10 18h4" stroke={theme.colors.textPrimary} strokeWidth={2} strokeLinecap="round" />
-          </Svg>
-        </Pressable>
       </View>
+      <Text style={styles.viewingAccount} numberOfLines={1}>
+        {t('activity.viewingAccount', { account: account.label?.trim() || formatPublicAddress(account.address) })}
+      </Text>
 
       {renderActivityEntries({
         now: calendarNow, locale, dateFormatter, timeFormatter, identityNames, avatarActive: active,

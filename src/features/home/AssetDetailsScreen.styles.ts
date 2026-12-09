@@ -1,15 +1,16 @@
 import {StyleSheet} from 'react-native';
+import { headerControlStyles } from '@ui/components/CenteredPageHeader/headerControlStyles';
 
 import type {AppTheme} from '@ui/theme';
 
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
+    ...headerControlStyles(theme),
     headerBar: {
       paddingHorizontal: theme.spacing.md,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: theme.colors.border,
     },
-    backButton: {width: 40, height: 40, alignItems: 'center', justifyContent: 'center'},
     backGlyph: {fontSize: 36, lineHeight: 38, fontWeight: '300', color: theme.colors.secondary},
     content: {flex: 1},
     ready: {flex: 1},
