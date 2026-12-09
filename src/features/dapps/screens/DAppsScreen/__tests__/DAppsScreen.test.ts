@@ -658,7 +658,7 @@ describe('DAppsScreen native field and catalog states', () => {
     expect(cleared.some(node => node.props.children === 'dapps.catalog.sample.tools.title')).toBe(true);
   });
 
-  it('keeps category filtering in dApps while rendering shared compact chips', async () => {
+  it('keeps category filtering in dApps while rendering shared filter buttons', async () => {
     const utility = { ...entry, id: 'utility', title: 'Utility dApp', category: 'Utility' };
     const catalog: DappCatalogPort = {
       load: jest.fn().mockResolvedValue({ kind: 'ready', entries: [entry, utility] }),
@@ -668,7 +668,6 @@ describe('DAppsScreen native field and catalog states', () => {
     expect(exchange?.props.appearance).toBe('filter');
 
     expect(exchange?.props.selected).toBe(false);
-    expect(exchange?.props.size).toBe('compact');
     exchange?.props.onPress?.();
     beginRender();
     const filtered = elements(DAppsScreen({ catalog, openExternalUrl }));
