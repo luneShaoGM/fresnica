@@ -8,6 +8,7 @@ export function createStyles(theme: AppTheme) {
       flex: 1,
       backgroundColor: theme.colors.background,
     },
+    safeAreaSurface: { backgroundColor: theme.colors.surface },
     scrollView: {
       flex: 1,
       backgroundColor: theme.colors.background,

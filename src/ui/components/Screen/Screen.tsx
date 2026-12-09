@@ -16,6 +16,7 @@ export type ScreenProps = React.PropsWithChildren<
     scrollable?: boolean;
     contentInset?: 'default' | 'none';
     safeAreaEdges?: readonly Edge[];
+    safeAreaTone?: 'background' | 'surface';
     contentContainerStyle?: StyleProp<ViewStyle>;
   }>
 >;
@@ -30,6 +31,7 @@ export function Screen({
   scrollable = true,
   contentInset = 'default',
   safeAreaEdges = ['top', 'right', 'bottom', 'left'],
+  safeAreaTone = 'background',
   contentContainerStyle,
 }: ScreenProps) {
   const styles = useThemedStyles(createStyles);
@@ -51,7 +53,10 @@ export function Screen({
   ];
 
   return (
-    <SafeAreaView edges={safeAreaEdges} style={styles.safeArea}>
+    <SafeAreaView
+      edges={safeAreaEdges}
+      style={safeAreaTone === 'surface' ? [styles.safeArea, styles.safeAreaSurface] : styles.safeArea}
+    >
       {scrollable ? (
         <ScrollView
           contentContainerStyle={containerStyle}
