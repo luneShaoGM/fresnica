@@ -939,6 +939,63 @@ it.each([
   expect(domain).not.toHaveBeenCalled();
 });
 
+it.each([false, true])('distinguishes an issued asset across orders sharing a ticker and domain (compact collision=%s)', async collision => {
+  const first = { ...usd, issuer: 'GABC' + 'A'.repeat(48) + 'CDEF' };
+  const second = { ...usd, issuer: (collision ? 'GABC' : 'GBCD') + 'B'.repeat(48) + 'CDEF' };
+  const offers = [
+    { ...existingOffer, id: '101', buying: first },
+    { ...existingOffer, id: '102', buying: second },
+    { ...existingOffer, id: '103', selling: second, buying: first },
+    { ...existingOffer, id: '104', buying: { ...first, code: 'EUR' } },
+  ];
+  mockKind = 'orders';
+  jest.mocked(product.list).mockResolvedValueOnce({ ...list, offers });
+  render();
+  mockEffects.forEach(effect => effect());
+  await settle();
+  const tree = render();
+  jest.spyOn(iconContext, 'useTokenIconContext').mockReturnValue({
+    snapshot: { enabled: true, revision: 0, retryRevision: 0 },
+    service: { available: true, getSnapshot: jest.fn(), subscribe: jest.fn(), setEnabled: jest.fn(),
+      setReadable: jest.fn(), readIcon: jest.fn(), readDomain: () => 'shared.example', rejectIcon: jest.fn(),
+      loadIcon: jest.fn(), close: jest.fn() },
+  });
+  for (const offer of offers) {
+    const row = tree.find(node => node.key === offer.id && node.props.accessibilityRole === 'button')!;
+    const visible = nodes(row).filter(node => typeof node.type === 'function' && node.type.name === 'MarketOfferIssuerSummary')
+      .map(node => (node.type as (props: Node['props']) => Node)(node.props));
+    const legs = (['selling', 'buying'] as const).flatMap(leg => {
+      const asset = offer[leg];
+      return asset.kind === 'credit' && asset.code === usd.code ? [{ leg, asset }] : [];
+    });
+    expect(visible).toHaveLength(legs.length);
+    legs.forEach(({ leg, asset }, index) => {
+      const prefix = 'market.' + leg + ': ' + asset.code;
+      const abbreviated = compactReviewValue(asset.issuer);
+      const expected = collision ? asset.issuer : abbreviated;
+      expect(visible[index].props.children).toBe(prefix + ' · shared.example · ' + expected);
+      expect(visible[index].props.numberOfLines).toBeUndefined();
+      expect(row.props.accessibilityLabel).toContain(prefix + ' · ' + asset.issuer);
+    });
+    if (!legs.length) expect(row.props.accessibilityLabel).not.toContain('market.');
+  }
+});
+
+it('labels native XLM separately from issued XLM when they appear in different orders', async () => {
+  mockKind = 'orders';
+  const issued = { ...usd, code: 'XLM' };
+  jest.mocked(product.list).mockResolvedValueOnce({ ...list, offers: [
+    existingOffer, { ...existingOffer, id: '43', selling: issued },
+  ] });
+  render();
+  mockEffects.forEach(effect => effect());
+  await settle();
+  const tree = render();
+  const label = (key: string) => tree.find(node => node.key === key && node.props.accessibilityRole === 'button')!.props.accessibilityLabel;
+  expect(label('42')).toContain('market.selling: XLM · assets.picker.native');
+  expect(label('43')).toContain('market.selling: XLM · ' + issued.issuer);
+});
+
 it('shows both names and exact issuers when the order uses two assets with the same code', async () => {
   jest.spyOn(iconContext, 'useTokenIconContext').mockReturnValue({
     snapshot: { enabled: true, revision: 0, retryRevision: 0 },

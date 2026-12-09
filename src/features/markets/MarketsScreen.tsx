@@ -1,4 +1,5 @@
 import { formatDisplayAmount } from '@ui/formatDisplayAmount';
+import { formatPublicAddress } from '@ui/formatPublicAddress';
 import { isWalletBiometricCancellation } from '@capabilities/transaction/walletReviewAuthentication';
 import { AssetPicker } from '@features/assets/AssetPicker';
 import { TokenAssetIcon } from '@features/assets/TokenAssetIcon';
@@ -715,6 +716,7 @@ export function MarketsScreen({
   const createOfferButton = kind === 'orders' ? (
     <NativeButton appearance="interface-flow" label={t('market.create')} disabled={!active || !canSign || !data} onPress={() => openOffer()} />
   ) : null;
+  const orderIdentities = orderListIdentities(kind === 'orders' ? data?.offers ?? [] : []);
   const orderRows = kind === 'orders' && data?.offers.length ? (
     <View>
       {data.offers.map((offer, index, offers) => {
@@ -723,8 +725,13 @@ export function MarketsScreen({
         const title = `${selling.code} → ${buying.code}`;
         const price = priceText(offer);
         const quantity = shownAmount(offer.amount);
-        const ambiguous = selling.kind === 'credit' && buying.kind === 'credit' &&
-          selling.code.toUpperCase() === buying.code.toUpperCase() && selling.issuer !== buying.issuer;
+        const identities = (['selling', 'buying'] as const).flatMap(leg => {
+          const asset = offer[leg];
+          if (!orderIdentities.ambiguous(asset)) return [];
+          const prefix = t('market.' + leg) + ': ' + assetCode(asset);
+          const exact = asset.kind === 'credit' ? asset.issuer : t('assets.picker.native');
+          return [{ leg, asset, prefix, exact }];
+        });
         return renderActivityListItem({
           itemKey: offer.id,
           styles: activityStyles,
@@ -733,12 +740,14 @@ export function MarketsScreen({
           disabled: !active,
           onOpen: () => openOffer(offer),
           label: [title, price, `${quantity} ${selling.code}`,
-            ...(ambiguous ? [selling.issuer, buying.issuer] : [])].join(', '),
+            ...identities.map(({ prefix, exact }) => prefix + ' · ' + exact)].join(', '),
           children: <>
             <View style={activityStyles.activitySubject}>
               <TokenAssetPair first={selling} second={buying} active={active} />
               {renderActivityIdentity(title, price, activityStyles,
-                ambiguous ? <MarketOfferIssuerSummary offer={offer} styles={styles} /> : undefined, 2)}
+                identities.length ? identities.map(({ leg, asset, prefix, exact }) =>
+                  <MarketOfferIssuerSummary key={leg} asset={asset} prefix={prefix} exact={exact}
+                    forceFull={orderIdentities.collisions.has(exact)} styles={styles} />) : undefined, 2)}
             </View>
             <View style={activityStyles.activityTrailing}>
               {renderActivityAmount(quantity, selling, active, activityStyles)}
@@ -1278,14 +1287,31 @@ function ReviewedOrderIdentity({ asset, pair, collisions, styles }: Readonly<{
     forceFull={collisions.has(asset.issuer)} style={styles.label} />;
 }
 
-function MarketOfferIssuerSummary({ offer, styles }: Readonly<{
-  offer: Offer; styles: ReturnType<typeof createStyles>;
+// Compare exact assets across the account's whole list, not just the two legs of one offer.
+function orderListIdentities(offers: readonly Offer[]) {
+  const firstByCode = new Map<string, string>();
+  const ambiguousCodes = new Set<string>();
+  const issuers = new Set<string>();
+  for (const { selling, buying } of offers) {
+    for (const asset of [selling, buying]) {
+      const code = assetCode(asset).toUpperCase();
+      const key = assetKey(asset);
+      if (!firstByCode.has(code)) firstByCode.set(code, key);
+      else if (firstByCode.get(code) !== key) ambiguousCodes.add(code);
+      if (asset.kind === 'credit') issuers.add(asset.issuer);
+    }
+  }
+  return { ambiguous: (asset: Asset) => ambiguousCodes.has(assetCode(asset).toUpperCase()),
+    collisions: findReviewValueCollisions([...issuers]) };
+}
+
+function MarketOfferIssuerSummary({ asset, prefix, exact, forceFull, styles }: Readonly<{
+  asset: Asset; prefix: string; exact: string; forceFull: boolean; styles: ReturnType<typeof createStyles>;
 }>) {
   const { service, snapshot } = useTokenIconContext();
-  const pair = [offer.selling, offer.buying];
-  const subtitle = cachedAssetSubtitles(pair, asset => snapshot.enabled ? service?.readDomain(asset) : undefined);
-  const labels = pair.flatMap(asset => asset.kind === 'credit' ? [subtitle(asset).text] : []);
-  return <Text style={styles.listSubtitle}>{labels.join(' → ')}</Text>;
+  const domain = asset.kind === 'credit' && snapshot.enabled ? service?.readDomain(asset) : undefined;
+  const identity = asset.kind === 'native' || forceFull ? exact : formatPublicAddress(exact);
+  return <Text style={styles.listSubtitle}>{[prefix, domain, identity].filter(Boolean).join(' · ')}</Text>;
 }
 
 function MarketOfferAssets({ offer, showIssuers = false, styles }: Readonly<{
