@@ -11,7 +11,7 @@ import type { DappCatalogEntry } from '@capabilities/dapp-catalog/catalog';
 import type { AccountRecord } from '@capabilities/account/types';
 import type { DappAssetRequest } from '../../../../../capabilities/dapp-interaction/dappAssetRequest';
 import React from 'react';
-import { StyleSheet, type TextStyle, type StyleProp } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, type TextStyle, type StyleProp } from 'react-native';
 
 import type {
   DappBrowserSurfaceProps,
@@ -26,6 +26,10 @@ import type {
   DappPermissionStore,
 } from '../../../../../capabilities/dapp-interaction/dappPermissionStore';
 
+let mockWindow = { width: 390, height: 844, fontScale: 1, scale: 2 };
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true, default: () => mockWindow,
+}));
 jest.mock('../../../../../locale', () => ({ useLocalization: () => ({ t: (key: string) => key }) }));
 jest.mock('../../../../../ui/components', () => ({
   Screen: ({ children }: { children: React.ReactNode }) => children,
@@ -193,6 +197,8 @@ type NodeProps = Readonly<{
   selectable?: boolean;
   style?: StyleProp<TextStyle>;
   onPress?: () => void;
+  onLayout?: (event: { nativeEvent: { layout: { height: number; width: number } } }) => void;
+  numberOfLines?: number;
   selectedAccountId?: string;
   accounts?: readonly AccountRecord[];
   onSelectAccount?: (id: string) => Promise<void>;
@@ -231,6 +237,7 @@ function find(
   return undefined;
 }
 beforeEach(() => {
+  mockWindow = { width: 390, height: 844, fontScale: 1, scale: 2 };
   testTracking = undefined;
   testCatalogEntry = undefined;
   testSwitch = undefined;
@@ -3018,6 +3025,52 @@ it('retires the original bridge before handing an account switch to wallet navig
   web?.props.onMessage?.(request('REQUEST_ACCESS', 500), 'https://demo.example.org');
   expect(replies).not.toHaveBeenCalled();
   expect(find(render(), node => node.type === BrowserSurface)).toBeUndefined();
+});
+
+it.each([
+  [320, 1, true], [600, 1, false], [540, 2, true],
+] as const)('keeps the trusted origin and five 44-dp targets visible at %s dp / font scale %s', (width, fontScale, stacked) => {
+  mockWindow = { ...mockWindow, width, fontScale };
+  const origin = 'https://demo.example.org';
+  testCatalogEntry = { id: 'test', title: 'Directory label', description: '', category: 'Tools', websiteUrl: origin };
+  const web = find(render(), node => node.type === BrowserSurface);
+  web?.props.onNavigation?.({ url: origin + '/start?private=1', title: origin, canGoBack: false, canGoForward: false });
+  const header = find(render(), node => !!node.props.onLayout)!;
+  expect(StyleSheet.flatten(header.props.style)?.flexDirection).toBe(stacked ? 'column' : 'row');
+  const groups = React.Children.toArray(header.props.children) as React.ReactElement<NodeProps>[];
+  expect(groups).toHaveLength(2);
+  const [identity, tools] = groups;
+  expect(StyleSheet.flatten(identity.props.style)?.flex).toBe(stacked ? 0 : 1);
+  // A long origin can wrap and scroll without pushing Close off the screen.
+  const bounded = find(identity, node => node.type === ScrollView);
+  expect(StyleSheet.flatten(bounded?.props.style)?.maxHeight).toBe(mockWindow.height / 3);
+  const originText = find(identity, node => node.props.selectable === true);
+  expect(originText?.props.children).toBe(origin);
+  expect(originText?.props.numberOfLines).toBeUndefined();
+  expect(find(tools, node => !!node.props.selectable)).toBeUndefined();
+  const entries = React.Children.toArray(tools.props.children) as React.ReactElement<NodeProps>[];
+  expect(entries.map(button => button.props.label)).toEqual(['back', 'forward', 'reload', 'connection', 'close']
+    .map(key => 'dapps.browser.' + key));
+  for (const entry of entries) {
+    const button = (entry.type as (props: NodeProps) => React.ReactElement<React.ComponentProps<typeof Pressable>>)(entry.props);
+    expect(button.type).toBe(Pressable);
+    const appearance = button.props.style;
+    expect(StyleSheet.flatten(typeof appearance === 'function' ? appearance({ pressed: false }) : appearance))
+      .toMatchObject({ minWidth: 44, minHeight: 44 });
+  }
+});
+
+it('uses the measured toolbar width in split view and keeps a spoofed title subordinate to the real origin', () => {
+  mockWindow = { ...mockWindow, width: 800 };
+  const initial = render();
+  const web = find(initial, node => node.type === BrowserSurface);
+  web?.props.onNavigation?.({ url: 'https://demo.example.org/start?private=1', title: 'https://fake.example',
+    canGoBack: false, canGoForward: false });
+  find(initial, node => !!node.props.onLayout)?.props.onLayout?.({ nativeEvent: { layout: { width: 320, height: 96 } } });
+  const header = find(render(), node => !!node.props.onLayout)!;
+  expect(StyleSheet.flatten(header.props.style)?.flexDirection).toBe('column');
+  expect(find(header, node => !!node.props.selectable)?.props.children).toBe('https://demo.example.org');
+  expect(find(header, node => node.props.children === 'https://fake.example')?.props.selectable).not.toBe(true);
 });
 
 it('puts catalog details behind the browser menu and removes identity on an origin change', () => {
