@@ -115,10 +115,11 @@ export function AssetPicker({
       issuerDisplays.set(key, issuers);
     }
   }
+  const hasIssuerCollision = (shortened: string) => (issuerDisplays.get(shortened)?.size ?? 0) > 1;
   const flowIssuer = (asset: BalanceAsset) => {
     if (asset.kind !== 'credit') return 'stellar.org';
     const compact = formatPublicAddress(asset.issuer);
-    return (issuerDisplays.get(compact)?.size ?? 0) > 1 ? asset.issuer : compact;
+    return hasIssuerCollision(compact) ? asset.issuer : compact;
   };
   const cachedDomain = (asset: BalanceAsset) =>
     (compactSwap || purpose === 'order') && asset.kind === 'credit' && iconSettings.enabled ? tokenIcons?.readDomain(asset) : undefined;
@@ -148,6 +149,8 @@ export function AssetPicker({
       cachedDomain(line.asset)?.toLowerCase().includes(query.trim().toLowerCase()),
   );
   if (flow) {
+    const wrapSelectedIssuer = purpose === 'send' && selectedAsset?.kind === 'credit'
+      && hasIssuerCollision(formatPublicAddress(selectedAsset.issuer));
     const textAvailable = (asset: BalanceAsset, line?: BalanceLine) => {
       if (purpose !== 'send') return undefined;
       const available = displayAvailability(asset, line)?.available;
@@ -177,7 +180,7 @@ export function AssetPicker({
           ) : (
             <View style={styles.flowRowBody}>
               <Text style={styles.code}>{selectedAsset.code}</Text>
-              <Text numberOfLines={1} style={styles.detail}>{flowSubtitle(selectedAsset)}</Text>
+              <Text numberOfLines={wrapSelectedIssuer ? undefined : 1} style={styles.detail}>{flowSubtitle(selectedAsset)}</Text>
             </View>
           )}
           {hasChoices ? <AppIcon name="chevronDown" size={compactSwap ? 14 : 18} /> : null}

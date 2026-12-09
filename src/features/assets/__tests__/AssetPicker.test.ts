@@ -238,6 +238,24 @@ it('renders the Interface Flow picker using spendable balances, exact issuers an
   expect(find<React.ComponentProps<typeof BottomSheet>>(h.draw(), BottomSheet).props.visible).toBe(false);
 });
 
+it('wraps a selected Send issuer when shortened addresses collide, but keeps an unambiguous abbreviation on one line', () => {
+  const first = { ...usd, issuer: 'GA2KWAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFHHH7' };
+  const second = { ...usd, issuer: 'GA2KWAAADUAAAAAAAAAAAAAADSWQAAAAAAAAAAAAAAAAAAAAAAAFHHH7' };
+  for (const [assets, subtitle, lines] of [
+    [[first, second], first.issuer, undefined],
+    [[first], 'GA2K...HHH7', 1],
+  ] as const) {
+    const source = assets.map(asset => ({ asset, balance: '10' }));
+    const root = harness(source, 'send', first, undefined, 'interface-flow').draw();
+    const trigger = find<React.ComponentProps<typeof Pressable>>(root, Pressable, props =>
+      props.accessibilityLabel?.startsWith('Assets: USD,') === true,
+    );
+    expect(trigger.props.accessibilityLabel).toContain(first.issuer);
+    const detail = find<React.ComponentProps<typeof Text>>(trigger, Text, props => props.children === subtitle);
+    expect(detail.props.numberOfLines).toBe(lines);
+  }
+});
+
 it('keeps the compact Swap trigger single-line while the list prefers the cached domain', () => {
   mockDomains.enabled = true;
   mockDomains.lookup.mockReturnValue('issuer.example');
