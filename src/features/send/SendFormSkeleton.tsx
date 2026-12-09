@@ -57,7 +57,7 @@ export function SendFormSkeleton({ payerPicker, children }: React.PropsWithChild
         {children}
       </ScrollView>
       <View style={form.bottomBar} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <SkeletonBlock style={[form.reviewButton, shape.footer]} />
+        <SkeletonBlock style={form.reviewButton} />
       </View>
     </>
   );

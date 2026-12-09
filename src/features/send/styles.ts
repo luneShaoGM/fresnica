@@ -211,6 +211,5 @@ export function createSendSkeletonStyles(theme: AppTheme) {
     amountRow: { minHeight: 48, justifyContent: 'space-between' },
     amount: { width: '22%', height: theme.typography.title.fontSize },
     currency: { width: '12%', height: theme.typography.label.fontSize },
-    footer: { backgroundColor: theme.colors.surfaceMuted },
   });
 }

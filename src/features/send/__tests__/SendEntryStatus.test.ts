@@ -1,19 +1,24 @@
 import { SkeletonBlock } from '@ui/components/SkeletonBlock/SkeletonBlock';
 import React from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
 
+import { createAppearanceTheme } from '@ui/theme/appearanceTheme';
+import type { AppTheme } from '@ui/theme';
 import { SendFormSkeleton } from '../SendFormSkeleton';
 import { NativeStateView } from '@ui/components/NativeStateView';
 
 import { SendEntryStatus } from '../SendEntryStatus';
+
+let mockTheme: AppTheme | undefined;
+afterEach(() => { mockTheme = undefined; });
 
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null, StateView: () => null }));
 jest.mock('../../../ui/theme', () => {
   const actual = jest.requireActual('../../../ui/theme') as typeof import('../../../ui/theme');
   return {
     ...actual,
-    useAppTheme: () => actual.defaultTheme,
-    useThemedStyles: (factory: (theme: typeof actual.defaultTheme) => unknown) => factory(actual.defaultTheme),
+    useAppTheme: () => mockTheme ?? actual.defaultTheme,
+    useThemedStyles: (factory: (theme: AppTheme) => unknown) => factory(mockTheme ?? actual.defaultTheme),
   };
 });
 jest.mock('../../../locale', () => ({
@@ -29,6 +34,7 @@ type NodeProps = Readonly<{
   description?: string;
   tone?: string;
   action?: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
 }>;
 
 function elements(node: React.ReactNode): React.ReactElement<NodeProps>[] {
@@ -63,6 +69,20 @@ describe('Send entry status', () => {
       'send.form.asset', 'send.form.amount', 'send.form.amountHint',
     ]);
     expect(content.some(node => node.type === Pressable || node.type === TextInput)).toBe(false);
+  });
+
+  it.each([false, true])('uses a visible shared fill on cards and the footer (dark=%s)', dark => {
+    const theme = createAppearanceTheme(dark);
+    mockTheme = theme;
+    const blocks = elements(SendFormSkeleton({})).filter(node => node.type === SkeletonBlock);
+    expect(blocks).toHaveLength(9);
+    for (const block of blocks) {
+      const placeholder = SkeletonBlock({ style: block.props.style });
+      const fill = StyleSheet.flatten(placeholder.props.style)?.backgroundColor;
+      expect(fill).toBe(theme.colors.border);
+      expect(fill).not.toBe(theme.colors.surface);
+      expect(fill).not.toBe(theme.colors.background);
+    }
   });
 
   it('keeps the actual payer control and recovery message outside decorative placeholders', () => {

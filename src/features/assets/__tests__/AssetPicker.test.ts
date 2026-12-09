@@ -82,6 +82,15 @@ function harness(
     },
   };
 }
+it.each([
+  ['swap', false], ['send', true], ['order', true],
+] as const)('scopes native-first picker ordering to Send and Orders (%s)', (purpose, nativeFirst) => {
+  const supplied = [balances[1], balances[0]];
+  const h = harness(supplied, purpose, native, undefined, 'interface-flow');
+  find<React.ComponentProps<typeof Pressable>>(h.draw(), Pressable).props.onPress?.({} as never);
+  const list = find<React.ComponentProps<typeof FlatList<BalanceLine>>>(h.draw(), FlatList).props;
+  expect(list.data).toEqual(nativeFirst ? balances : supplied);
+});
 it('lets an unselected quote-asset picker open with only one eligible asset', () => {
   const h = harness([balances[1]], 'order', null, undefined, 'interface-flow');
   const trigger = find<React.ComponentProps<typeof Pressable>>(h.draw(), Pressable, props => props.accessibilityLabel === 'Assets');

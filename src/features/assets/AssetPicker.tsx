@@ -143,7 +143,10 @@ export function AssetPicker({
       style={flow ? styles.flowSearch : styles.search}
     />
   );
-  const rows = nativeAssetFirst(balances, line => line.asset).filter(
+  const ordered = purpose === 'send' || purpose === 'order'
+    ? nativeAssetFirst(balances, line => line.asset)
+    : balances;
+  const rows = ordered.filter(
     line =>
       matchesAssetSearch(line.asset, query) ||
       cachedDomain(line.asset)?.toLowerCase().includes(query.trim().toLowerCase()),

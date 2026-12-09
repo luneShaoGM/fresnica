@@ -225,9 +225,16 @@ export function SendFlowScreen({
           setMemoValue(prefill.memoValue);
         } else {
           const exactAsset = initialAsset ?? payerDraft?.asset;
-          const requested = exactAsset
-            ? selectable.find(line => sameBalanceAsset(line.asset, exactAsset))
-            : nativeAssetFirst(selectable, line => line.asset).find(line => sendAssetAvailability(line).blockedReason === undefined);
+          let requested: BalanceLine | undefined;
+          if (exactAsset) {
+            requested = selectable.find(line => sameBalanceAsset(line.asset, exactAsset));
+          } else {
+            const eligible = nativeAssetFirst(selectable, line => line.asset)
+              .filter(line => sendAssetAvailability(line).blockedReason === undefined);
+            requested = eligible.find(line =>
+              line.asset.kind !== 'native' || maxSendAmount(snapshot, line.asset) !== undefined,
+            ) ?? eligible[0]; // Keep the form available for a balance recheck when nothing is spendable yet.
+          }
           if (!requested) {
             setLoadState({
               kind: 'blocked',
@@ -716,7 +723,7 @@ export function SendFlowScreen({
         balances={loadState.balances}
         nativeAvailable={loadState.nativeAvailable}
         canPayFee={loadState.canPayFee}
-        selectedAsset={selectedAsset ?? nativeAssetFirst(loadState.balances, line => line.asset)[0].asset}
+        selectedAsset={selectedAsset ?? loadState.balances[0].asset}
         destination={destination}
         recipientError={selfRecipient ? t('send.form.selfRecipient') :
           invalidRecipient === destination ? t('send.form.invalidRecipient') : undefined}

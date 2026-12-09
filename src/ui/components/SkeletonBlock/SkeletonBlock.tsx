@@ -7,5 +7,5 @@ import { createStyles } from './styles';
 /** Decorative shape; the containing region owns its single loading announcement. */
 export function SkeletonBlock({ style }: Readonly<{ style: StyleProp<ViewStyle> }>) {
   const styles = useThemedStyles(createStyles);
-  return <View style={[styles.fill, style]} />;
+  return <View style={[styles.shape, style, styles.fill]} />;
 }
