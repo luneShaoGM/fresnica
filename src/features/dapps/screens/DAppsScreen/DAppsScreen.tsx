@@ -656,7 +656,7 @@ export function DAppsScreen({
                           key={item ?? 'all'}
                           label={item ?? t('dapps.catalog.all')}
                           selected={selectedCategory === item}
-                          size="compact"
+                          appearance="filter"
                           onPress={() => setCategory(item)}
                         />
                       ))}
@@ -986,7 +986,7 @@ function InterfaceSample({
             key={item ?? 'all'}
             label={item ?? t('dapps.catalog.all')}
             selected={selectedCategory === item}
-            size="compact"
+            appearance="filter"
             onPress={() => onCategory(item)}
           />
         ))}

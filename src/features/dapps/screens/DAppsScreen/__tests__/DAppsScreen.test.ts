@@ -639,7 +639,7 @@ describe('DAppsScreen native field and catalog states', () => {
     expect(nodes.some(node => node.props.children === 'dapps.catalog.sample.directory.title')).toBe(true);
     expect(field?.props.secureTextEntry).toBeUndefined();
     expect(button?.props.label).toBe('dapps.catalog.previewClear');
-    expect(nodes.some(node => node.type === SelectableChip && node.props.size === 'compact')).toBe(true);
+    expect(nodes.some(node => node.type === SelectableChip && node.props.appearance === 'filter')).toBe(true);
 
     field?.props.onChangeText?.('missing-sample');
     beginRender();
@@ -664,6 +664,7 @@ describe('DAppsScreen native field and catalog states', () => {
     };
     const initial = elements(await renderCatalog(catalog));
     const exchange = initial.find(node => node.type === SelectableChip && node.props.label === 'Exchange');
+    expect(exchange?.props.appearance).toBe('filter');
 
     expect(exchange?.props.selected).toBe(false);
     expect(exchange?.props.size).toBe('compact');
