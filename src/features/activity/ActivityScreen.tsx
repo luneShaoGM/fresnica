@@ -11,6 +11,7 @@ import { ActivityIndicator, Pressable, RefreshControl, FlatList, Text, View } fr
 
 import { AccountIdentityCard, Screen } from '@ui/components';
 import { AppIcon } from '@ui/components/AppIcon';
+import { formatPublicAddress } from '@ui/formatPublicAddress';
 import { ActivityFiltersSheet } from './ActivityFiltersSheet';
 import { matchesActivityQuantity, type ActivityQuantityFilter } from './activityQuantityFilter';
 import { activityDateLabel, localActivityDay } from './activityDate';
@@ -514,6 +515,9 @@ export function ActivityScreen({
           </Pressable>
         </View>
       </View>
+      <Text style={styles.viewingAccount} numberOfLines={1}>
+        {t('activity.viewingAccount', { account: account.label?.trim() || formatPublicAddress(account.address) })}
+      </Text>
 
       {renderActivityEntries({
         now: calendarNow, locale, dateFormatter, timeFormatter, identityNames, avatarActive: active,

@@ -39,6 +39,7 @@
   "activity.visibility.showMarked": "显示隐藏的记录",
   "activity.visibility.hideMarked": "隐藏已标记的记录",
   "activity.title": "活动",
+  "activity.viewingAccount": "账户：{{account}}",
   "activity.refreshNotice.failed": "无法刷新活动。",
   "activity.refreshNotice.stale": "活动可能不是最新的。",
   "activity.refresh": "刷新活动",

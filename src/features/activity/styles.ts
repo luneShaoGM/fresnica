@@ -28,6 +28,12 @@ export function createStyles(theme: AppTheme) {
       ...theme.typography.title,
       color: theme.colors.textPrimary,
     },
+    viewingAccount: {
+      ...theme.typography.caption,
+      color: theme.colors.textSecondary,
+      paddingHorizontal: theme.spacing.md,
+      paddingBottom: theme.spacing.xs,
+    },
     headerActions: {
       flexDirection: 'row',
       alignItems: 'center',

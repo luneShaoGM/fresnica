@@ -242,6 +242,18 @@ describe('ActivityScreen filter/search closure', () => {
     expect(createStyles(defaultTheme).filterChip.borderRadius).toBe(defaultTheme.radii.md);
   });
 
+  it('keeps the selected account identifiable with no matching activity', () => {
+    const address = 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN';
+    const draw = (label: string) =>
+      renderScreen([], 'payments', 'nothing-matches', undefined, false, new Set(), false, false, {
+        ...account, label, address,
+      }).root;
+    const visible = (label: string, expected: string) =>
+      findElement(draw(label), node => node.type === Text && node.props.children === expected);
+    expect(visible('Savings', 'Account: Savings')).toBeDefined();
+    expect(visible(' ', 'Account: GA5Z…KZVN')).toBeDefined();
+  });
+
   it('opens a compact filter sheet while keeping search and the default list uncluttered', () => {
     const { root, setters } = renderScreen([trustline('trustline-1'), unsupported('other-1')]);
     const list = findElement(root, element => element.type === FlatList);

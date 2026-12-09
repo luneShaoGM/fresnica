@@ -39,6 +39,7 @@
   "activity.visibility.showMarked": "顯示隱藏的紀錄",
   "activity.visibility.hideMarked": "隱藏已標記的紀錄",
   "activity.title": "活動",
+  "activity.viewingAccount": "帳戶：{{account}}",
   "activity.refreshNotice.failed": "無法重新整理活動。",
   "activity.refreshNotice.stale": "活動可能不是最新的。",
   "activity.refresh": "重新整理活動",
