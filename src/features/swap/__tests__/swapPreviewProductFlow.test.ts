@@ -119,6 +119,23 @@ describe('Swap product read-only quote → prepare → exact-XDR review', () => 
     expect(loadAccountBalances).toHaveBeenCalledWith(account.address);
   });
 
+  it('retains full trustlines as pay candidates but marks them unavailable as receive defaults', async () => {
+    const { deps, loadAccountBalances } = fixture();
+    loadAccountBalances.mockResolvedValueOnce({
+      status: 'active', address: account.address,
+      balances: [
+        { kind: 'native', balance: '10' },
+        { ...USD, balance: '25', limit: '25' },
+        { kind: 'credit', code: 'EUR', issuer: 'GOTHER', balance: '0', limit: '25' },
+      ],
+    });
+    await expect(loadSwapPreviewAssets(deps as never, account, () => true)).resolves.toEqual([
+      { ...XLM, balance: '10' },
+      { ...USD, balance: '25', defaultReceiveUnavailable: true },
+      { kind: 'credit', code: 'EUR', issuer: 'GOTHER', balance: '0' },
+    ]);
+  });
+
   it('blocks stale active account from revealing balances after awaited Horizon read', async () => {
     const { deps, loadAccountBalances } = fixture();
     let active = true;

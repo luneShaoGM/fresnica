@@ -1,4 +1,4 @@
-import { projectCreditBalanceAvailability } from '../creditBalanceAvailability';
+import { canDefaultReceive, projectCreditBalanceAvailability } from '../creditBalanceAvailability';
 import type { BalanceLine } from '../types';
 
 function credit(overrides: Partial<BalanceLine> = {}): BalanceLine {
@@ -108,4 +108,12 @@ describe('credit balance display availability', () => {
     expect(result.available).toBeUndefined();
     expect(result).toMatchObject({ canSend: false, sendBlockedReason: 'unknown' });
   });
+});
+
+it('excludes known blocked or full trustlines from receiving defaults, but allows empty holdings', () => {
+  expect(canDefaultReceive(credit({ balance: '0' }))).toBe(true);
+  expect(canDefaultReceive(credit({ isAuthorized: false, isAuthorizedToMaintainLiabilities: true }))).toBe(false);
+  expect(canDefaultReceive(credit({ balance: '17', limit: '20', buyingLiabilities: '3' }))).toBe(false);
+  expect(canDefaultReceive(credit({ balance: '20', limit: '20', buyingLiabilities: undefined }))).toBe(false);
+  expect(canDefaultReceive({ asset: { kind: 'native', code: 'XLM' }, balance: '0' })).toBe(true);
 });

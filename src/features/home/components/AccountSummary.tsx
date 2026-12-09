@@ -40,18 +40,20 @@ export function AccountSummary({
       onPress={onOpenAccountPicker}
       style={({ pressed }) => [styles.accountSwitchContainer, pressed ? styles.pressed : undefined]}
     >
-      {address ? <AccountAvatar address={address} active={active} /> : null}
+      {address ? <AccountAvatar address={address} active={active} size={38} /> : null}
       <View style={styles.accountTextBlock}>
-        <Text numberOfLines={1} style={styles.accountLabel}>
-          {label}
-        </Text>
+        <View style={styles.accountNameRow}>
+          <Text numberOfLines={1} style={styles.accountLabel}>
+            {label}
+          </Text>
+          {readOnlyLabel ? <Text style={styles.accountKindBadge}>{readOnlyLabel}</Text> : null}
+        </View>
         {maskedAddress ? (
           <Text numberOfLines={1} selectable style={styles.accountAddress}>
             {maskedAddress}
           </Text>
         ) : null}
       </View>
-      {readOnlyLabel ? <Text style={styles.accountKindBadge}>{readOnlyLabel}</Text> : null}
       <SmallChevron color={theme.colors.textSecondary} up={pickerVisible} />
     </Pressable>
   );

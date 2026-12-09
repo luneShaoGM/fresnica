@@ -1722,5 +1722,15 @@
   "home.assets.poolPositionsNotListed": "Liquidity-pool positions not shown in this list: {{count}}.",
   "activity.filters.allAssets": "All assets",
   "activity.filters.anyAmount": "Any amount",
-  "activity.filters.amountValue": "Quantity"
+  "activity.filters.amountValue": "Quantity",
+  "home.asset.favorite": "Add to favorites",
+  "home.asset.unfavorite": "Remove from favorites",
+  "home.asset.favoriteError": "Couldn’t update favorites. Try again.",
+  "home.assetOptions.title": "Asset options",
+  "home.assetFilters.starredOnly": "Starred assets only",
+  "home.assetFilters.hideZero": "Hide zero-balance assets",
+  "home.assetFilters.on": "On",
+  "home.assetFilters.off": "Off",
+  "home.assetFilters.noMatches": "No other assets match these filters",
+  "home.assetFilters.clear": "Clear filters"
 }

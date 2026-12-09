@@ -20,13 +20,15 @@ import ContactRound from 'lucide-react-native/icons/contact-round';
 import ScanLine from 'lucide-react-native/icons/scan-line';
 import Search from 'lucide-react-native/icons/search';
 import Wallet from 'lucide-react-native/icons/wallet';
+import ListFilter from 'lucide-react-native/icons/list-filter';
+import Star from 'lucide-react-native/icons/star';
 import X from 'lucide-react-native/icons/x';
 import { useAppTheme } from '@ui/theme';
 
 const icons = { copy: Copy, chevronRight: ChevronRight,
   arrowDownLeft: ArrowDownLeft, arrowRightLeft: ArrowRightLeft, arrowUpRight: ArrowUpRight, fileText: FileText, history: History, plus: Plus, refresh: RefreshCw, settings: SlidersHorizontal, switchAssets: ArrowDownUp,
   check: Check, chevronDown: ChevronDown, arrowLeft: ArrowLeft, chevronUp: ChevronUp, wallet: Wallet, close: X, contact: ContactRound,
-  search: Search, scan: ScanLine, warning: CircleAlert, clock: Clock } as const;
+  search: Search, scan: ScanLine, warning: CircleAlert, clock: Clock, listFilter: ListFilter, star: Star, starFilled: Star } as const;
 
 export type AppIconName = keyof typeof icons;
 
@@ -38,5 +40,6 @@ export function AppIcon({ name, color, size = 20 }: Readonly<{
 }>) {
   const theme = useAppTheme();
   const Icon = icons[name];
-  return <Icon accessible={false} size={size} color={color ?? theme.colors.textPrimary} strokeWidth={1.9} />;
+  const tint = color ?? theme.colors.textPrimary;
+  return <Icon accessible={false} size={size} color={tint} fill={name === 'starFilled' ? tint : undefined} strokeWidth={1.9} />;
 }

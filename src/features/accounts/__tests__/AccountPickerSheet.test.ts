@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { AccessibilityInfo, ScrollView, Text } from 'react-native';
+import { AccessibilityInfo, ScrollView, StyleSheet, Text } from 'react-native';
 
 import type { AccountRecord } from '@capabilities/account/types';
+import { AppIcon } from '@ui/components/AppIcon';
 import { BottomSheet } from '@ui/components/BottomSheet';
 import { NativeButton } from '@ui/components/NativeButton';
 
+import { AccountAvatar } from '../../contacts/AccountAvatar';
 import { AccountPickerSheet } from '../AccountPickerSheet';
 
 jest.mock('react', () => {
@@ -83,13 +85,10 @@ function renderPicker(overrides: Partial<React.ComponentProps<typeof AccountPick
   return { root: AccountPickerSheet(props), ...props };
 }
 
-function addButton(root: React.ReactNode): React.ReactElement<React.ComponentProps<typeof NativeButton>> {
-  let match: React.ReactElement<TestElementProps> | undefined;
-  visit(root, element => {
-    if (element.type === NativeButton) match = element;
-  });
-  if (!match) throw new Error('missing add account button');
-  return match as React.ReactElement<React.ComponentProps<typeof NativeButton>>;
+function headerAdd(root: React.ReactElement<React.ComponentProps<typeof BottomSheet>>) {
+  const action = root.props.headerActions?.find(item => item.label === 'Add account');
+  if (!action) throw new Error('missing add account header action');
+  return action;
 }
 
 const selectionError = 'Unable to save the default account. Your current account was not changed.';
@@ -128,8 +127,8 @@ describe('AccountPickerSheet', () => {
     const { root, onRequestClose, onSelectAccount } = renderPicker();
 
     expect(root.type).toBe(BottomSheet);
-    expect(findByLabel(root, 'one').props.accessibilityState).toMatchObject({ selected: true });
-    const second = findByLabel(root, 'two, Read-only');
+    expect(findByLabel(root, 'one, Gone').props.accessibilityState).toMatchObject({ selected: true });
+    const second = findByLabel(root, 'two, Read-only, Gtwo');
     expect(second.props.accessibilityState).toMatchObject({ selected: false });
 
     await (second.props.onPress as () => Promise<void>)();
@@ -138,11 +137,29 @@ describe('AccountPickerSheet', () => {
     expect(onRequestClose).toHaveBeenCalledTimes(1);
   });
 
+  it('uses only a trailing selection check and keeps the read-only label visible', () => {
+    const { root } = renderPicker({ selectedAccountId: 'two' });
+    const first = findByLabel(root, 'one, Gone');
+    const selected = findByLabel(root, 'two, Read-only, Gtwo');
+    expect(first.props.accessibilityState?.selected).toBe(false);
+    expect(selected.props.accessibilityState?.selected).toBe(true);
+    const firstSlot = React.Children.toArray(first.props.children).at(-1);
+    const selectedSlot = React.Children.toArray(selected.props.children).at(-1);
+    expect(React.isValidElement<TestElementProps>(firstSlot) && firstSlot.props.children).toBeNull();
+    const icon = React.isValidElement<TestElementProps>(selectedSlot) && selectedSlot.props.children;
+    expect(React.isValidElement(icon) && icon.type).toBe(AppIcon);
+    expect(React.isValidElement(icon) && icon.props).toMatchObject({ name: 'check', size: 20 });
+    const labels: React.ReactNode[] = [];
+    visit(selected, node => { if (node.type === Text) labels.push(node.props.children); });
+    expect(labels).toContain('Read-only');
+    expect(labels).not.toContain('Current');
+  });
+
   it('retries default persistence when the already-current account is selected explicitly', async () => {
     const onSelectAccount = jest.fn().mockRejectedValue(new Error('write-failed'));
     const { root, onRequestClose } = renderPicker({ onSelectAccount });
 
-    await (findByLabel(root, 'one').props.onPress as () => Promise<void>)();
+    await (findByLabel(root, 'one, Gone').props.onPress as () => Promise<void>)();
 
     expect(onSelectAccount).toHaveBeenCalledWith('one');
     expect(onRequestClose).not.toHaveBeenCalled();
@@ -153,7 +170,7 @@ describe('AccountPickerSheet', () => {
     const onSelectAccount = jest.fn().mockRejectedValueOnce(new Error('write-failed')).mockResolvedValueOnce(undefined);
     const { root, onRequestClose } = renderPicker({ onSelectAccount });
 
-    const select = findByLabel(root, 'two, Read-only').props.onPress as () => Promise<void>;
+    const select = findByLabel(root, 'two, Read-only, Gtwo').props.onPress as () => Promise<void>;
     await select();
 
     expect(onRequestClose).not.toHaveBeenCalled();
@@ -162,32 +179,63 @@ describe('AccountPickerSheet', () => {
     expect(onRequestClose).toHaveBeenCalledTimes(1);
   });
 
-  it('shows the localized count and add action above the list of typed accounts', () => {
+  it('uses the shared header action instead of a second button below the list', () => {
     const contract = { ...account('three', 2), address: 'CTHREE', identityKind: 'contract' } as const;
     const { root } = renderPicker({ accounts: [account('one', 0), account('two', 1), contract] });
-    const button = addButton(root);
-    const scroller = React.Children.toArray(root.props.children.props.children).find(
-      element => React.isValidElement(element) && element.type === ScrollView,
-    );
-    const content: React.ReactNode[] = [];
-    visit(root, element => content.push(element.props.children));
-    expect(content).toEqual(expect.arrayContaining(['3 accounts']));
-    expect(button.props.label).toBe('Add account');
-    expect(scroller).toBeDefined();
-    visit(scroller, element => expect(element.type).not.toBe(NativeButton));
+    expect(root.props.headerActions).toHaveLength(1);
+    expect(headerAdd(root)).toMatchObject({ icon: 'plus', label: 'Add account', disabled: false });
+    expect(root.props.closeLabel).toBe('Close');
+    visit(root, element => expect(element.type).not.toBe(NativeButton));
     for (const [label, kind] of [
       ['one', undefined],
       ['two', 'Read-only'],
-      ['three', 'Read-only'],
+      ['three', 'Contract account'],
     ] as const) {
-      const row = findByLabel(root, kind ? `${label}, ${kind}` : label);
+      const address = label === 'three' ? 'CTHREE' : 'G' + label;
+      const row = findByLabel(root, [label, kind, label === 'three' && 'Read-only', address].filter(Boolean).join(', '));
       const rowContent: React.ReactNode[] = [];
       visit(row, element => rowContent.push(element.props.children));
       if (kind) expect(rowContent).toContain(kind);
       else expect(rowContent).not.toContain('Read-only');
       expect(rowContent).not.toContain('Classic account');
-      expect(rowContent).not.toContain('Contract account');
+      if (label === 'three') expect(rowContent).toContain('Read-only');
     }
+  });
+
+  it('leaves space above the list without helper text and keeps the failure banner below it', () => {
+    mockedUseState.mockImplementation(() => ['error', jest.fn()]);
+    const { root } = renderPicker();
+    const scroll = root.props.children as React.ReactElement<React.ComponentProps<typeof ScrollView>>;
+    expect(scroll.type).toBe(ScrollView);
+    expect(StyleSheet.flatten(scroll.props.contentContainerStyle)).toMatchObject({ paddingHorizontal: 15, paddingTop: 16 });
+    const children = React.Children.toArray(scroll.props.children) as React.ReactElement<React.ComponentProps<typeof Text>>[];
+    expect(children).toHaveLength(2);
+    const [card, failure] = children;
+    expect(StyleSheet.flatten(card.props.style)).toMatchObject({ borderRadius: 14, overflow: 'hidden' });
+    const sizes: number[] = [];
+    visit(card, element => {
+      if (element.type === AccountAvatar) sizes.push((element.props as React.ComponentProps<typeof AccountAvatar>).size ?? 0);
+    });
+    expect(sizes).toEqual([32, 32]);
+    expect(failure.props.children).toBe(selectionError);
+    expect(StyleSheet.flatten(failure.props.style)).toMatchObject({ borderWidth: 1, borderRadius: 11 });
+  });
+
+  it('omits Add where unavailable and never exposes an extra row or footer action', () => {
+    const { root } = renderPicker({ onAddAccount: undefined });
+    expect(root.props.headerActions).toBeUndefined();
+    visit(root, element => expect(element.type).not.toBe(NativeButton));
+  });
+
+  it('uses the project address format but leaves colliding addresses readable at full length', () => {
+    const first = { ...account('one', 0), address: 'G' + 'A'.repeat(55) };
+    const second = { ...account('two', 1), address: 'GAAA' + 'B'.repeat(48) + 'AAAA' };
+    const third = { ...account('three', 2), address: 'G' + 'C'.repeat(55) };
+    const { root } = renderPicker({ accounts: [first, second, third] });
+    const textValues: React.ReactNode[] = [];
+    visit(root, element => { if (element.type === Text) textValues.push(element.props.children); });
+    expect(textValues).toEqual(expect.arrayContaining([first.address, second.address, 'GCCC...CCCC']));
+    expect(textValues).not.toContain('GAAA...AAAA');
   });
 
   it('dismisses before opening Add account and handles a repeated press once', () => {
@@ -196,7 +244,7 @@ describe('AccountPickerSheet', () => {
       onRequestClose: () => calls.push('close'),
       onAddAccount: () => calls.push('add'),
     });
-    const add = addButton(root).props.onPress as () => void;
+    const add = headerAdd(root).onPress as () => void;
     add();
     add();
     expect(calls).toEqual(['close', 'add']);
@@ -211,9 +259,9 @@ describe('AccountPickerSheet', () => {
     const { root, onSelectAccount, onRequestClose, onAddAccount } = renderPicker({
       onSelectAccount: jest.fn(() => saving),
     });
-    const pending = (findByLabel(root, 'two, Read-only').props.onPress as () => Promise<void>)();
-    await (findByLabel(root, 'one').props.onPress as () => Promise<void>)();
-    (addButton(root).props.onPress as () => void)();
+    const pending = (findByLabel(root, 'two, Read-only, Gtwo').props.onPress as () => Promise<void>)();
+    await (findByLabel(root, 'one, Gone').props.onPress as () => Promise<void>)();
+    (headerAdd(root).onPress as () => void)();
     root.props.onClose();
     expect(onRequestClose).not.toHaveBeenCalled();
     expect(onAddAccount).not.toHaveBeenCalled();

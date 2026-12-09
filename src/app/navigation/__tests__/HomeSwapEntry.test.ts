@@ -5,6 +5,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import type { RequestPayer, RequestPayerSelection } from '../../../capabilities/request/requestPayers';
 import type { RequestPaymentIntent } from '../../../capabilities/request/requestUri';
 import type { AccountRecord } from '../../../capabilities/account/types';
+import { createGeneralPreferences } from '@capabilities/preferences/generalPreferences';
 import type { AppServices } from '../../createAppServices';
 import { ManageAssetsScreen } from '@features/trustlines/ManageAssetsScreen';
 import { HomeStackNavigator } from '../HomeStackNavigator';
@@ -78,10 +79,12 @@ function renderHomeEntry(
   markets = false,
   otherAccounts: readonly AccountRecord[] = [],
   requestCanPay: (id: string) => boolean = () => false,
+  generalPreferences?: AppServices['generalPreferences'],
 ) {
   const navigate = jest.fn();
   const accounts = [...(selectedAccount === account ? [account] : [account, selectedAccount]), ...otherAccounts];
   const services = {
+    generalPreferences,
     markets: markets ? { networkId: selectedAccount.networkId } : undefined,
     onboarding: { repository: { isWatchOnly: () => watchOnly } },
     ledgerReadRuntime: { subscribe: jest.fn(), getSnapshot: () => ({ foreground: true }) },
@@ -284,6 +287,40 @@ describe('Home Swap entry wiring', () => {
     expect(onOrders).toBeDefined();
     onOrders?.();
     expect(navigate).toHaveBeenCalledWith('orders', { accountId: account.id });
+  });
+  it('binds Home star changes and the Swap and SDEX draft readers to the selected account', () => {
+    const preferences = createGeneralPreferences({ load: () => undefined, save: jest.fn() });
+    const b = { ...account, id: 'second-account', address: 'GSECOND' };
+    const draw = (current: AccountRecord) => {
+      const { root } = renderHomeEntry(true, false, current, true, [], undefined, preferences);
+      const route = (name: string) => {
+        const screen = React.Children.toArray(root.props.children).find(
+          child => React.isValidElement<{ name: string }>(child) && child.props.name === name,
+        ) as React.ReactElement<{ children: (context: unknown) => React.ReactElement }>;
+        return screen.props.children({
+          route: { params: { accountId: current.id, networkId: current.networkId, asset: { kind: 'native', code: 'XLM' } } },
+          navigation: { isFocused: () => true, goBack: jest.fn(), popToTop: jest.fn() },
+        });
+      };
+      const detail = (route('asset-details').props as { children: React.ReactElement }).children;
+      const { favorite } = (detail.type as (p: unknown) => React.ReactElement<{
+        favorite: { selected: boolean; onToggle: () => void };
+      }>)(detail.props).props;
+      const orders = route('orders').props as { readFavoriteAssetKeys: () => readonly string[] };
+      const swap = route('swap');
+      const preview = (swap.type as (p: unknown) => React.ReactElement<typeof orders>)(swap.props);
+      return { favorite, orders: orders.readFavoriteAssetKeys(), swap: preview.props.readFavoriteAssetKeys() };
+    };
+    const focus = jest.mocked(useFocusEffect).mockImplementation(callback => { callback(); });
+    mockRequestReady = true;
+    try {
+      draw(account).favorite.onToggle();
+      expect(draw(b)).toMatchObject({ favorite: { selected: false }, orders: [], swap: [] });
+      expect(draw(account)).toMatchObject({ favorite: { selected: true }, orders: ['XLM'], swap: ['XLM'] });
+    } finally {
+      focus.mockReset();
+      mockRequestReady = false;
+    }
   });
   it('refuses an orders route for another account instead of silently choosing a visible account', () => {
     const { root } = renderHomeEntry(false, false, account, true);

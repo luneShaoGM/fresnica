@@ -139,6 +139,7 @@ async function settle() {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 }
 type NodeProps = {
+  selectedAsset?: React.ComponentProps<typeof AssetPicker>['selectedAsset'];
   children?: React.ReactNode;
   testID?: string;
   label?: string;
@@ -270,6 +271,48 @@ beforeEach(() => {
 afterEach(() => {
   mockSlots.forEach(slot => slot.cleanup?.());
   jest.useRealTimers();
+});
+
+it.each([false, true])('prefers native XLM among unselected Swap assets (explicit pay asset=%s)', async explicit => {
+  load.mockResolvedValueOnce([assets[1], assets[2], assets[0]]);
+  const root = await setup(explicit ? assets[1] : undefined).mount();
+  const selected = (side: 'source' | 'destination') => {
+    const picker = find(root, node => node.type === AssetPicker && node.props.label === `swap.preview.${side}`);
+    return (picker?.props as React.ComponentProps<typeof AssetPicker> | undefined)?.selectedAsset;
+  };
+  expect(selected('source')).toMatchObject(explicit ? { kind: 'credit', code: 'usd' } : { kind: 'native' });
+  expect(selected('destination')).toMatchObject(explicit ? { kind: 'credit', code: 'EUR' } : { kind: 'credit', code: 'usd' });
+});
+
+it('keeps the explicit pay asset, prefers an available starred receive asset and does not reset the draft on rerender', async () => {
+  const h = setup(assets[1]);
+  const reader = jest.fn(() => ['EUR:GOTHER']);
+  Object.assign(h.props, { readFavoriteAssetKeys: reader });
+  let tree = await h.mount();
+  const selected = (side: string) =>
+    find(tree, node => node.type === AssetPicker && node.props.label === 'swap.preview.' + side)?.props.selectedAsset;
+  expect(selected('source')).toMatchObject({ code: 'usd', issuer: 'GISSUER' });
+  expect(selected('destination')).toMatchObject({ code: 'EUR', issuer: 'GOTHER' });
+  input(tree, 'pay').props.onChangeAmount?.('2');
+  tree = h.draw({ readFavoriteAssetKeys: () => ['XLM'] });
+  expect(input(tree, 'pay').props.value).toBe('2');
+  expect(selected('destination')).toMatchObject({ code: 'EUR', issuer: 'GOTHER' });
+  expect(reader).toHaveBeenCalledTimes(1);
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
+it('does not preselect a blocked testnet USDC even if it is both official and starred', async () => {
+  const unavailable = { kind: 'credit', code: 'USDC', issuer: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
+    balance: '0', defaultReceiveUnavailable: true } as const;
+  load.mockResolvedValueOnce([unavailable, assets[0]]);
+  const h = setup();
+  Object.assign(h.props, { readFavoriteAssetKeys: () => ['USDC:' + unavailable.issuer] });
+  const tree = await h.mount();
+  const selected = find(tree, node => node.type === AssetPicker && node.props.label === 'swap.preview.destination');
+  expect(selected).toBeDefined();
+  expect(selected?.props.selectedAsset).toBeUndefined();
+  expect(find(tree, node => node.props.label === 'swap.form.switchAssets')?.props.disabled).toBe(true);
+  expect(request).not.toHaveBeenCalled();
 });
 
 it('debounces rapid Pay edits into one exact strict-send request and projects Receive', async () => {

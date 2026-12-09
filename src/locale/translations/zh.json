@@ -1722,5 +1722,15 @@
   "home.assets.poolPositionsNotListed": "此资产列表不显示 {{count}} 个流动性池仓位。",
   "activity.filters.allAssets": "全部资产",
   "activity.filters.anyAmount": "不限数量",
-  "activity.filters.amountValue": "数量"
+  "activity.filters.amountValue": "数量",
+  "home.asset.favorite": "收藏资产",
+  "home.asset.unfavorite": "取消收藏",
+  "home.asset.favoriteError": "未能更新收藏，请重试。",
+  "home.assetOptions.title": "资产选项",
+  "home.assetFilters.starredOnly": "仅看星标",
+  "home.assetFilters.hideZero": "隐藏零余额资产",
+  "home.assetFilters.on": "开启",
+  "home.assetFilters.off": "关闭",
+  "home.assetFilters.noMatches": "没有其他资产符合筛选条件",
+  "home.assetFilters.clear": "清除筛选"
 }

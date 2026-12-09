@@ -14,12 +14,18 @@ import type { FriendbotDependencies } from '../../../capabilities/network/fundTe
 import { HomeScreen } from '../HomeScreen';
 import { AssetList, PinnedNativeAssetRow } from '../components/AssetList';
 import { BalanceFreshnessNotice } from '../components/BalanceFreshnessNotice';
-import { Pressable, ScrollView, View } from 'react-native';
+import { HomeAssetFiltersSheet } from '../components/HomeAssetFiltersSheet';
+import { defaultHomeAssetFilters, type HomeAssetFilters } from '../homeAssetFilters';
+import { WalletActionIcon } from '@ui/components/SmallIcons';
+import { defaultTheme } from '@ui/theme';
+import { BottomSheet } from '@ui/components/BottomSheet';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AppBrandMark } from '@ui/components/AppBrandMark';
 import { InactiveAccountPanel } from '../components/InactiveAccountPanel';
 import { AccountSummary } from '../components/AccountSummary';
 import { AccountPickerSheet } from '@features/accounts/AccountPickerSheet';
 import { RefreshAction } from '@ui/components/RefreshAction';
+import { AppIcon } from '@ui/components/AppIcon';
 let mockFontScale = 1;
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
   __esModule: true,
@@ -85,6 +91,7 @@ type NodeProps = Readonly<{
   isReadOnly?: boolean;
   hiddenLiquidityPoolShareCount?: number;
   refreshControl?: React.ReactElement<{ onRefresh: () => void }>;
+  stickyHeaderIndices?: number[];
 }>;
 
 function findElement(
@@ -128,7 +135,7 @@ const mockedLoadBalanceSnapshot = loadBalanceSnapshot as jest.MockedFunction<typ
 function renderHome(
   state: HomeBalanceState,
   currentAccount: AccountRecord = account,
-  categoryOptions: Pick<
+  categoryOptions: Partial<Pick<
     React.ComponentProps<typeof HomeScreen>,
     | 'assetCategory'
     | 'claimableContent'
@@ -136,8 +143,14 @@ function renderHome(
     | 'onClaimablePullRefresh'
     | 'onOpenAssetCategory'
     | 'discreet'
-  > = {},
+    | 'favoriteAssetKeys'
+    | 'onManageAssets'
+    | 'canSign'
+    | 'onSwap'
+    | 'onReceive'
+  >> = {},
   refs: { current: unknown }[] = [],
+  filterState: { filters: HomeAssetFilters; open: boolean } = { filters: defaultHomeAssetFilters, open: false },
 ) {
   let refIndex = 0;
   mockedUseRef.mockImplementation((initial: unknown) => (refs[refIndex++] ??= { current: initial }));
@@ -156,6 +169,10 @@ function renderHome(
     if (index === 0) return [state, setBalanceState];
     if (index === 1) return [false, setAccountPickerVisible];
     if (index === 2) return [false, jest.fn()];
+    if (index === 4) return [filterState.filters, (next: React.SetStateAction<HomeAssetFilters>) => {
+      filterState.filters = typeof next === 'function' ? next(filterState.filters) : next;
+    }];
+    if (index === 5) return [filterState.open, (open: boolean) => { filterState.open = open; }];
     return [{}, jest.fn()];
   });
 
@@ -189,6 +206,133 @@ function renderHome(
     onSwitchNetwork,
   };
 }
+
+describe('Home asset filters', () => {
+  const native = { asset: { kind: 'native', code: 'XLM' }, balance: '1' } as const;
+  const zero = { asset: { kind: 'credit', code: 'ZERO', issuer: 'GZERO' }, balance: '0.0000000' } as const;
+  const usd = { asset: { kind: 'credit', code: 'USD', issuer: 'GUSD' }, balance: '2' } as const;
+  const state: HomeBalanceState = {
+    kind: 'ready', stale: false, refreshing: false, refreshFailed: false,
+    snapshot: { status: 'active', address: account.address, balances: [native, zero, usd], hiddenLiquidityPoolShareCount: 0 },
+  };
+  function fixture(favoriteAssetKeys: readonly string[], discreet = false, assetCategory: 'tokens' | 'pools' = 'tokens', canSign = true) {
+    const filterState = { filters: defaultHomeAssetFilters, open: false };
+    const onManageAssets = jest.fn();
+    const refs: { current: unknown }[] = [];
+    const draw = () => renderHome(state, account, {
+      favoriteAssetKeys, discreet, assetCategory, onManageAssets, canSign,
+    }, refs, filterState).root;
+    const open = () => findElement(draw(), n => n.props.accessibilityLabel === 'home.assetOptions.title')?.props.onPress?.();
+    const sheet = () => {
+      const n = findElement(draw(), e => e.type === HomeAssetFiltersSheet);
+      if (!n) throw Error('Missing asset filter sheet');
+      return n.props as React.ComponentProps<typeof HomeAssetFiltersSheet>;
+    };
+    const option = (label: string) => {
+      const entry = findElement(HomeAssetFiltersSheet(sheet()), n => n.props.label === label);
+      if (!entry) throw Error('Missing asset option: ' + label);
+      const render = entry.type as (props: NodeProps) => React.ReactElement<React.ComponentProps<typeof Pressable>>;
+      const button = render(entry.props);
+      expect(button.type).toBe(Pressable);
+      return button.props;
+    };
+    const toggle = (key: 'starredOnly' | 'hideZero') => option('home.assetFilters.' + key);
+    const add = () => option('trustlines.add.title');
+    return { draw, open, sheet, toggle, add, filterState, onManageAssets };
+  }
+  const assetList = (root: React.ReactNode) => findElement(root, n => n.type === AssetList)?.props as
+    React.ComponentProps<typeof AssetList> | undefined;
+  it('filters issued assets through the single menu and never hides XLM', () => {
+    const h = fixture(['USD:GUSD']);
+    expect(findElement(h.draw(), n => n.type === PinnedNativeAssetRow)).toBeDefined();
+    expect(findElement(h.draw(), n => n.props.accessibilityLabel === 'home.assetFilters.starredOnly')).toBeUndefined();
+    h.open();
+    expect(h.sheet().visible).toBe(true);
+    expect(h.toggle('hideZero').accessibilityState?.checked).toBe(false);
+    h.toggle('hideZero').onPress?.({} as never);
+    expect(h.toggle('hideZero').accessibilityState?.checked).toBe(true);
+    expect(assetList(h.draw())?.balances).toEqual([native, usd]);
+    h.toggle('starredOnly').onPress?.({} as never);
+    h.sheet().onClose();
+    expect(h.sheet().visible).toBe(false);
+    expect(h.filterState.filters).toEqual({ starredOnly: true, hideZero: true });
+    expect(assetList(h.draw())?.balances).toEqual([native, usd]);
+    expect(findElement(h.draw(), n => n.type === PinnedNativeAssetRow)).toBeDefined();
+    h.open();
+    h.toggle('starredOnly').onPress?.({} as never);
+    expect(assetList(h.draw())?.balances).toEqual([native, usd]);
+  });
+  it('offers to clear an empty result without changing the assets', () => {
+    const h = fixture([]);
+    h.open();
+    h.toggle('starredOnly').onPress?.({} as never);
+    h.sheet().onClose();
+    const empty = findElement(h.draw(), n => n.props.title === 'home.assetFilters.noMatches');
+    expect(empty?.type).toBe(NativeStateView);
+    expect(findElement(h.draw(), n => n.type === PinnedNativeAssetRow)).toBeDefined();
+    const clear = empty?.props.action as React.ReactElement<{ onPress: () => void }>;
+    clear.props.onPress();
+    expect(assetList(h.draw())?.balances).toEqual([native, zero, usd]);
+  });
+  it('hides the menu on other categories and does not filter by balance while discreet', () => {
+    const pools = fixture([], false, 'pools');
+    expect(findElement(pools.draw(), n => n.props.accessibilityLabel === 'home.assetOptions.title')).toBeUndefined();
+    const h = fixture([], true);
+    h.filterState.filters = { ...defaultHomeAssetFilters, hideZero: true };
+    expect(assetList(h.draw())?.balances).toEqual([native, zero, usd]);
+    h.open();
+    expect(h.toggle('hideZero')).toMatchObject({ disabled: true, accessibilityState: { checked: false } });
+    expect(h.toggle('hideZero').onPress).toBeUndefined();
+  });
+  it('shows three large buttons with distinct off, on, and primary styles and no sorting controls', () => {
+    const h = fixture([]);
+    h.open();
+    const menu = HomeAssetFiltersSheet(h.sheet());
+    const scroll = findElement(menu, n => n.type === ScrollView);
+    expect(React.Children.count(scroll?.props.children)).toBe(3);
+    const background = (props: React.ComponentProps<typeof Pressable>) =>
+      StyleSheet.flatten(typeof props.style === 'function' ? props.style({ pressed: false }) : props.style);
+    expect(background(h.toggle('starredOnly'))).toMatchObject({ minHeight: 52, backgroundColor: defaultTheme.colors.surface });
+    expect(background(h.toggle('hideZero'))).toMatchObject({ minHeight: 52, backgroundColor: defaultTheme.colors.surface });
+    h.toggle('hideZero').onPress?.({} as never);
+    expect(background(h.toggle('hideZero'))).toMatchObject({ minHeight: 52, backgroundColor: defaultTheme.colors.actionPrimarySubtle });
+    expect(background(h.add())).toMatchObject({ minHeight: 52, backgroundColor: defaultTheme.colors.actionPrimary });
+  });
+  it.each(['android', 'ios'] as const)('opens Add Asset once from the shared menu (%s)', platform => {
+    const restore = jest.replaceProperty(Platform, 'OS', platform);
+    try {
+      const h = fixture([]);
+      expect(findElement(h.draw(), n => n.props.accessibilityLabel === 'trustlines.add.title')).toBeUndefined();
+      h.open();
+      const add = h.add();
+      expect(add.disabled).toBe(false);
+      add.onPress?.({} as never);
+      add.onPress?.({} as never);
+      expect(h.sheet().visible).toBe(false);
+      expect(h.onManageAssets).toHaveBeenCalledTimes(platform === 'ios' ? 0 : 1);
+      const nextSheet = h.sheet();
+      const nativeSheet = HomeAssetFiltersSheet(nextSheet);
+      expect(nativeSheet.type).toBe(BottomSheet);
+      expect(nativeSheet.props.onDismiss).toBe(nextSheet.onDismiss);
+      nativeSheet.props.onDismiss?.();
+      nativeSheet.props.onDismiss?.();
+      expect(h.onManageAssets).toHaveBeenCalledTimes(1);
+    } finally {
+      restore.restore();
+    }
+  });
+  it('keeps read-only account filters working without allowing Add Asset', () => {
+    const h = fixture(['USD:GUSD'], false, 'tokens', false);
+    h.open();
+    expect(h.sheet().visible).toBe(true);
+    expect(h.add().disabled).toBe(true);
+    expect(h.add().onPress).toBeUndefined();
+    h.sheet().onDismiss();
+    expect(h.onManageAssets).not.toHaveBeenCalled();
+    h.toggle('starredOnly').onPress?.({} as never);
+    expect(assetList(h.draw())?.balances).toEqual([native, usd]);
+  });
+});
 
 describe('Home native balance-state presentation', () => {
   it.each([
@@ -248,6 +392,42 @@ describe('Home native balance-state presentation', () => {
     expect(findElement(root, node => node.type === PinnedNativeAssetRow)).toBeUndefined();
   });
 
+  it('uses the measured Home brand, action tiles, and asset row sizes', () => {
+    const { root } = renderHome({ kind: 'loading' });
+    const brand = findElement(root, node => node.type === AppBrandMark);
+    expect(brand?.props).toMatchObject({ variant: 'actions', size: 28 });
+    const { createStyles } = require('../styles');
+    const styles = createStyles(require('../../../ui/theme').defaultTheme);
+    expect(styles.brand).toMatchObject({ fontSize: 16 });
+    expect(styles.brandMark).toMatchObject({ width: 28, height: 28, borderRadius: 14, overflow: 'hidden' });
+    expect(styles.networkText).toMatchObject({ fontSize: 13, lineHeight: 18 });
+    expect(styles.action).toMatchObject({ minHeight: 64, borderRadius: 16, paddingHorizontal: 6 });
+    expect(styles.actionText.fontSize).toBe(13);
+    expect(styles.assetRow).toMatchObject({ minHeight: 64, gap: 12 });
+    expect(styles.assetBadge).toMatchObject({ width: 40, height: 40, borderRadius: 12 });
+  });
+
+  it('uses the same bold label weight and applies theme green only to the enabled Send and Receive tiles', () => {
+    const ready: HomeBalanceState = {
+      kind: 'ready', stale: false, refreshing: false, refreshFailed: false,
+      snapshot: { status: 'active', address: account.address, balances: [], hiddenLiquidityPoolShareCount: 0 },
+    };
+    const { root } = renderHome(ready, account, { onSwap: jest.fn(), onReceive: jest.fn() });
+    for (const [label, color] of [
+      ['nav.send', defaultTheme.colors.actionPrimary],
+      ['nav.swap', defaultTheme.colors.onActionPrimary],
+      ['receive.title', defaultTheme.colors.actionPrimary],
+    ] as const) {
+      const entry = findElement(root, n => n.props.label === label);
+      if (!entry) throw Error('Missing action: ' + label);
+      const render = entry.type as (props: NodeProps) => React.JSX.Element;
+      const button = render(entry.props);
+      expect(findElement(button, n => n.type === WalletActionIcon)?.props).toMatchObject({ color });
+      const title = findElement(button, n => n.type === Text) as React.ReactElement<React.ComponentProps<typeof Text>>;
+      expect(StyleSheet.flatten(title.props.style)).toMatchObject({ color, fontWeight: '700' });
+    }
+  });
+
   it('connects the Home network button to the chooser callback', () => {
     const { root, onSwitchNetwork } = renderHome({ kind: 'loading' });
     findElement(root, node => node.type === NetworkStatus)?.props.onPress?.();
@@ -266,18 +446,49 @@ describe('Home native balance-state presentation', () => {
     expect(findElement(root, node => node.type === ListLoadingPlaceholder)?.props.title).toBe('home.loadingAssets');
   });
 
-  it('moves the accessible refresh out of the brand bar, keeping the same pull path', async () => {
+  it('keeps accessible Refresh in the assets header, and de-duplicates button and pull', async () => {
     const { root, onManualRefresh } = renderHome({ kind: 'error', message: 'offline' });
     const brandBar = findElement(root, node =>
       React.Children.toArray(node.props.children).some(child => React.isValidElement(child) && child.type === NetworkStatus),
     );
-    expect(brandBar).toBeDefined();
+    const refresh = findElement(root, node => node.type === RefreshAction);
+    expect(refresh?.props.label).toBe('preferences.refresh');
     expect(findElement(brandBar, node => node.type === RefreshAction)).toBeUndefined();
-    const action = findElement(root, node => node.type === RefreshAction);
-    expect(action?.props).toMatchObject({ label: 'preferences.refresh', subtle: true, disabled: false });
-    const pull = findElement(root, node => node.type === ScrollView && !!node.props.refreshControl);
-    action?.props.onPress?.();
-    pull?.props.refreshControl?.props.onRefresh();
+    const pull = findElement(root, node => node.type === ScrollView && !!node.props.refreshControl)!;
+    expect(findElement(pull, node => node.type === AccountSummary)).toBeUndefined();
+    expect(findElement(pull, node => node.type === NetworkStatus)).toBeUndefined();
+    refresh?.props.onPress?.();
+    pull.props.refreshControl?.props.onRefresh();
+    for (let index = 0; index < 10; index++) await Promise.resolve();
+    expect(onManualRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['claimable', 'pools'] as const)('retains a clickable Refresh for embedded %s', assetCategory => {
+    const onEmbeddedRefresh = jest.fn();
+    const content = React.createElement(View);
+    const { root } = renderHome({ kind: 'loading' }, account, {
+      assetCategory,
+      ...(assetCategory === 'pools' ? { poolsContent: content } : { claimableContent: content }),
+      onClaimablePullRefresh: onEmbeddedRefresh,
+    });
+    const button = findElement(root, node => node.type === RefreshAction);
+    expect(button?.props).toMatchObject({ label: 'preferences.refresh', disabled: false });
+    button?.props.onPress?.();
+    expect(onEmbeddedRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers a clickable retry from the cached failure hint, without duplicating the request', async () => {
+    const { root, onManualRefresh } = renderHome({
+      kind: 'ready', stale: true, refreshing: false, refreshFailed: true,
+      snapshot: { status: 'active', address: account.address, balances: [], hiddenLiquidityPoolShareCount: 0 },
+    });
+    const notice = findElement(root, node => node.type === BalanceFreshnessNotice)!;
+    const rendered = BalanceFreshnessNotice(notice.props as React.ComponentProps<typeof BalanceFreshnessNotice>);
+    expect(findElement(rendered, node => node.props.children === 'balance.cache.failed')).toBeDefined();
+    const retry = findElement(rendered, node => node.type === NativeButton && node.props.label === 'balance.cache.retry');
+    expect(retry).toBeDefined();
+    retry?.props.onPress?.();
+    findElement(root, node => node.type === RefreshAction)?.props.onPress?.();
     for (let index = 0; index < 10; index++) await Promise.resolve();
     expect(onManualRefresh).toHaveBeenCalledTimes(1);
   });
@@ -306,10 +517,9 @@ describe('Home native balance-state presentation', () => {
       description: 'home.balancesLoadError',
     });
 
-    expect(state?.props.action).toBeUndefined();
-    const refresh = findElement(root, element => element.type === RefreshAction);
-    expect(refresh?.props.label).toBe('preferences.refresh');
-    refresh?.props.onPress?.();
+    const retry = state?.props.action as React.ReactElement<{ label: string; onPress: () => void }>;
+    expect(retry.props.label).toBe('balance.cache.retry');
+    retry.props.onPress();
     for (let index = 0; index < 10; index++) await Promise.resolve();
 
     expect(setBalanceState.mock.calls[0][0]({ kind: 'error', message: 'Previous error' })).toEqual({
@@ -527,6 +737,10 @@ describe('Home native balance-state presentation', () => {
       node => node.type === Pressable && node.props.accessibilityLabel === 'claimable.category.choose',
     )?.props.onPress?.();
     expect(openCategory).toHaveBeenCalledTimes(1);
+    const options = findElement(tokenRegions[0], node =>
+      node.type === Pressable && node.props.accessibilityLabel === 'home.assetOptions.title',
+    );
+    expect(findElement(options, node => node.type === AppIcon)?.props).toMatchObject({ name: 'listFilter', size: 18 });
 
     const claimable = renderHome(state, account, {
       assetCategory: 'claimable',
@@ -568,8 +782,8 @@ describe('Home native balance-state presentation', () => {
         finishTokenRequest = resolve;
       }));
       const tokens = renderHome(state, account, { assetCategory: 'tokens' }, refs);
-      const tokenRefresh = findElement(tokens.root, node => node.type === RefreshAction)!;
-      tokenRefresh.props.onPress?.();
+      const tokenRefresh = findElement(tokens.root, node => node.type === ScrollView && !!node.props.refreshControl)!;
+      tokenRefresh.props.refreshControl?.props.onRefresh();
       await Promise.resolve();
 
       const embedded = renderHome(
@@ -584,10 +798,9 @@ describe('Home native balance-state presentation', () => {
         },
         refs,
       );
-      const button = findElement(embedded.root, node => node.type === RefreshAction)!;
-      expect(button.props).toMatchObject({ busy: false, disabled: false });
-      button.props.onPress?.();
-      tokenRefresh.props.onPress?.();
+      const embeddedScroll = findElement(embedded.root, node => node.type === ScrollView && !!node.props.refreshControl)!;
+      embeddedScroll.props.refreshControl?.props.onRefresh();
+      tokenRefresh.props.refreshControl?.props.onRefresh();
       finishTokenRequest(state.snapshot);
 
       expect(requestEmbeddedRefresh).toHaveBeenCalledTimes(1);

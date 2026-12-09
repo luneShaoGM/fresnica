@@ -36,6 +36,7 @@ export type AppModalProps = React.PropsWithChildren<
     scrollable?: boolean;
     avoidAndroidKeyboard?: boolean;
     onRequestClose: () => void;
+    onDismiss?: ModalProps['onDismiss'];
     title?: string;
     description?: string;
     swipeToDismiss?: boolean;
@@ -53,6 +54,7 @@ export type AppModalProps = React.PropsWithChildren<
 export function AppModal({
   visible,
   onRequestClose,
+  onDismiss,
   title,
   description,
   swipeToDismiss = false,
@@ -268,6 +270,7 @@ export function AppModal({
     <Modal
       animationType={animationType}
       onRequestClose={requestDismiss}
+      onDismiss={onDismiss}
       statusBarTranslucent
       transparent
       visible={visible}

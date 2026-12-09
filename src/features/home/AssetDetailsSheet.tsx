@@ -12,6 +12,7 @@ import { TokenAssetIcon } from '../assets/TokenAssetIcon';
 import type { NativeBalanceBreakdown } from '@capabilities/balance/nativeBalanceBreakdown';
 import { BalanceFreshnessNotice } from './components/BalanceFreshnessNotice';
 import { RefreshAction } from '@ui/components/RefreshAction';
+import { AppIcon } from '@ui/components/AppIcon';
 import { NativeButton } from '@ui/components/NativeButton';
 import type { BalanceAsset, BalanceLine } from '../../capabilities/balance/types';
 import {
@@ -29,6 +30,7 @@ import { createAssetDetailsSheetStyles } from './assetDetailsSheetStyles';
 
 type Props = Readonly<{
   asset: BalanceAsset;
+  favorite?: Readonly<{ selected: boolean; onToggle: () => void; error?: boolean }>;
   account: AccountRecord;
   balanceDependencies: BalanceProductDependencies;
   active: boolean;
@@ -45,6 +47,7 @@ type ViewState =
 
 export function AssetDetailsSheet({
   asset,
+  favorite,
   account,
   balanceDependencies,
   active,
@@ -107,6 +110,18 @@ export function AssetDetailsSheet({
             <Text numberOfLines={1} style={styles.title}>
               {asset.kind === 'native' ? t('home.asset.balanceTitle') : asset.code}
             </Text>
+            {favorite ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t(favorite.selected ? 'home.asset.unfavorite' : 'home.asset.favorite')}
+                accessibilityState={{ disabled: !active, selected: favorite.selected }}
+                disabled={!active}
+                onPress={favorite.onToggle}
+                style={styles.favorite}
+              >
+                <AppIcon name={favorite.selected ? 'starFilled' : 'star'} color={theme.colors.actionPrimary} />
+              </Pressable>
+            ) : null}
             <RefreshAction
               label={t('preferences.refresh')}
               onPress={() => refresh(undefined, true)}
@@ -116,6 +131,9 @@ export function AssetDetailsSheet({
             <NativeButton label={t('common.close')} onPress={onClose} size="sm" variant="secondary" />
           </View>
         </View>
+        {favorite?.error ? (
+          <Text accessibilityRole="alert" style={styles.warning}>{t('home.asset.favoriteError')}</Text>
+        ) : null}
         <BalanceFreshnessNotice state={balanceState} onRefresh={refresh} showRefreshStatus={false} />
         {state.kind === 'loading' ? (
           <View style={styles.status}>

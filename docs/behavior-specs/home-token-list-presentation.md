@@ -153,6 +153,10 @@ presentation only.
   action is a quiet icon in the asset section with a 44-point hit target. Pull
   refresh and manual feedback remain available wherever aggregate refresh is
   supported; do not offer an inert aggregate action in the Contracts category.
+- If a refresh fails while balances are cached, keep the compact failure hint and
+  provide a localized, clickable Retry beside the feedback. It reuses the same
+  guarded refresh as the header action and the pull gesture; do not create a
+  second request or a new loading state.
 - Without accepted data, Home Tokens, Activity, and the dApp directory use one
   static row placeholder and one localized loading status. Skeleton decoration
   is hidden from assistive technology, with no shimmer or other perpetual

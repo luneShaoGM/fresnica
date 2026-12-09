@@ -1,3 +1,4 @@
+import { BottomSheet } from '@ui/components/BottomSheet';
 import React from 'react';
 import { AssetCategoryDialog } from '../AssetCategoryDialog';
 
@@ -22,7 +23,7 @@ function options(showClaimable: boolean, current: 'tokens' | 'claimable', onSele
     onClose: jest.fn(),
     onSelect,
   });
-  const nodes = React.Children.toArray(root.props.children).filter(
+  const nodes = React.Children.toArray((root.props.children as React.ReactElement<{ children?: React.ReactNode }>).props.children).filter(
     child => React.isValidElement<{ accessibilityRole?: string }>(child) && child.props.accessibilityRole === 'radio',
   ) as Option[];
   return { root, nodes, onSelect };
@@ -39,16 +40,16 @@ describe('Stellar-style Home asset category chooser', () => {
       onClose: jest.fn(),
       onSelect: select,
     });
-    const nodes = React.Children.toArray(root.props.children).filter(
+    const nodes = React.Children.toArray((root.props.children as React.ReactElement<{ children?: React.ReactNode }>).props.children).filter(
       child => React.isValidElement<{ accessibilityRole?: string }>(child) && child.props.accessibilityRole === 'radio',
     ) as Option[];
     expect(nodes.map(node => node.props.accessibilityLabel)).toEqual([
       'claimable.category.assets',
-      'market.pools',
       'claimable.category.claimable',
+      'market.pools',
     ]);
-    expect(nodes[1].props.accessibilityState.selected).toBe(true);
-    nodes[1].props.onPress();
+    expect(nodes[2].props.accessibilityState.selected).toBe(true);
+    nodes[2].props.onPress();
     expect(select).toHaveBeenCalledWith('pools');
   });
   it('shows only Assets when the current network/account has never seen Claimable and Developer Mode is off', () => {
@@ -78,16 +79,15 @@ describe('Stellar-style Home asset category chooser', () => {
       onClose: close,
       onSelect: jest.fn(),
     });
-    const heading = React.Children.toArray(root.props.children).find(
-      child => React.isValidElement<{ style?: unknown }>(child) && child.props.style !== undefined,
-    ) as React.ReactElement<{ children?: React.ReactNode }>;
-    const button = React.Children.toArray(heading.props.children).find(
-      child =>
-        React.isValidElement<{ accessibilityLabel?: string }>(child) &&
-        child.props.accessibilityLabel === 'common.close',
-    ) as React.ReactElement<{ onPress: () => void }>;
+    const heading = BottomSheet(root.props).props.swipeHeader as React.ReactElement<{ children?: React.ReactNode }>;
+    const buttons = (node: React.ReactNode): Array<React.ReactElement<{
+      children?: React.ReactNode; accessibilityLabel?: string; onPress?: () => void;
+    }>> =>
+      React.isValidElement<{ children?: React.ReactNode; accessibilityLabel?: string; onPress?: () => void }>(node)
+        ? [node, ...React.Children.toArray(node.props.children).flatMap(buttons)] : [];
+    const button = buttons(heading).find(child => child.props.accessibilityLabel === 'common.close');
     expect(button).toBeDefined();
-    button.props.onPress();
+    button?.props.onPress?.();
     expect(close).toHaveBeenCalledTimes(1);
   });
 
@@ -105,7 +105,7 @@ it('exposes contract assets only when the network-bound product is available', (
     visible: true, current: 'contracts', showClaimable: false, showContracts: true,
     onClose: jest.fn(), onSelect,
   });
-  const nodes = React.Children.toArray(root.props.children).filter(
+  const nodes = React.Children.toArray((root.props.children as React.ReactElement<{ children?: React.ReactNode }>).props.children).filter(
     child => React.isValidElement<{ accessibilityRole?: string }>(child) && child.props.accessibilityRole === 'radio',
   ) as Option[];
   expect(nodes.map(node => node.props.accessibilityLabel)).toEqual(['claimable.category.assets', 'assets.contract.category']);

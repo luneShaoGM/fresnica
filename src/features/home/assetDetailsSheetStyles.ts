@@ -17,6 +17,7 @@ export function createAssetDetailsSheetStyles(theme: AppTheme) {
       paddingHorizontal: theme.spacing.lg,
       paddingBottom: theme.spacing.md,
     },
+    favorite: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     title: { ...theme.typography.sectionTitle, color: theme.colors.textPrimary, flex: 1 },
     body: { flex: 1 },
     bodyContent: { gap: theme.spacing.md, paddingHorizontal: theme.spacing.lg, paddingBottom: theme.spacing.lg },

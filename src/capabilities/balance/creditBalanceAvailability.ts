@@ -83,3 +83,13 @@ function readAmount(value: string | undefined): bigint | undefined {
 function nonnegative(value: bigint): bigint {
   return value > 0n ? value : 0n;
 }
+
+// This is only a UI default. Ignore known blocked/full trustlines, not zero holdings;
+// the existing live transaction preflight remains authoritative.
+export function canDefaultReceive(line: BalanceLine): boolean {
+  if (line.asset.kind === 'native') return true;
+  if (line.isAuthorized === false) return false;
+  // Even if liabilities are unknown, a balance at its limit has no room.
+  const projection = projectCreditBalanceAvailability({ ...line, buyingLiabilities: line.buyingLiabilities ?? '0' });
+  return projection.receivingCapacity !== '0.0000000';
+}

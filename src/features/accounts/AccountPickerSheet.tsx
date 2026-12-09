@@ -1,14 +1,16 @@
-import { AccountAvatar } from '../contacts/AccountAvatar';
 import React, { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { isAccountReadOnly } from '@capabilities/account/isAccountReadOnly';
 import type { AccountRecord } from '@capabilities/account/types';
 import { useLocalization } from '../../locale';
+import { AppIcon } from '@ui/components/AppIcon';
 import { BottomSheet } from '@ui/components/BottomSheet';
-import { NativeButton } from '@ui/components/NativeButton';
+import { findReviewValueCollisions } from '@ui/components/ReviewDetails/ReviewDetails';
+import { formatPublicAddress } from '@ui/formatPublicAddress';
 import { useThemedStyles } from '@ui/theme';
 
+import { AccountAvatar } from '../contacts/AccountAvatar';
 import { createStyles } from './AccountPickerSheet.styles';
 import { discreetAccountLabel } from './discreetAccountLabel';
 
@@ -35,7 +37,7 @@ export function AccountPickerSheet({
   onRequestClose,
   onSelectAccount,
 }: Props) {
-  const { t, tPlural } = useLocalization();
+  const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   const [status, setStatus] = useState<'idle' | 'selecting' | 'error'>('idle');
   const closingOrSelecting = useRef(false);
@@ -70,43 +72,32 @@ export function AccountPickerSheet({
     }
   };
 
+  const collisions = visible && !hideAddresses ? findReviewValueCollisions(accounts.map(account => account.address)) : undefined;
   return (
-    <BottomSheet closeLabel={t('common.close')} onClose={close} visible={visible}>
-      <View style={styles.content}>
-        <View style={styles.header}>
-          <View style={styles.heading}>
-            <Text accessibilityRole="header" style={styles.title}>
-              {t('accounts.select.title')}
-            </Text>
-            <Text style={styles.description}>{tPlural('settings.accountCount', accounts.length)}</Text>
-          </View>
-          {onAddAccount ? (
-            <NativeButton
-              disabled={selecting}
-              label={t('accounts.add.title')}
-              onPress={() => {
-                if (close()) onAddAccount();
-              }}
-              size="sm"
-              variant="secondary"
-            />
-          ) : null}
-        </View>
-        <Text style={styles.description}>{t('accounts.select.description')}</Text>
-        {status === 'error' ? <Text style={styles.error}>{t('accounts.select.error')}</Text> : null}
-        <ScrollView contentContainerStyle={styles.list}>
+    <BottomSheet variant="content" title={t('accounts.select.title')} closeDisabled={selecting}
+      closeLabel={t('common.close')} onClose={close} visible={visible}
+      headerActions={onAddAccount ? [{
+        icon: 'plus',
+        label: t('accounts.add.title'),
+        disabled: selecting,
+        onPress: () => { if (close()) onAddAccount(); },
+      }] : undefined}>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+        <View style={styles.list}>
           {visible
             ? accounts.map((account, index) => {
                 const selected = account.id === selectedAccountId;
                 const label = hideAddresses
                   ? discreetAccountLabel(account) ?? t('home.privacy.numberedAccount', { index: index + 1 })
-                  : account.label || account.address;
+                  : account.label || t('home.privacy.numberedAccount', { index: index + 1 });
+                const fullAddress = collisions?.has(account.address) === true;
                 const readOnlyLabel = isAccountReadOnly(account.identityKind, !isWatchOnlyAccount(account.id))
                   ? t('accounts.access.readOnly')
                   : undefined;
+                const kind = account.identityKind === 'contract' ? t('accounts.select.kind.contract') : undefined;
                 return (
                   <Pressable
-                    accessibilityLabel={[label, readOnlyLabel].filter(Boolean).join(', ')}
+                    accessibilityLabel={[label, kind, readOnlyLabel, !hideAddresses && label !== account.address && account.address].filter(Boolean).join(', ')}
                     accessibilityRole="radio"
                     accessibilityState={{ disabled: selecting, selected }}
                     disabled={selecting}
@@ -114,30 +105,34 @@ export function AccountPickerSheet({
                     onPress={() => select(account.id)}
                     style={({ pressed }) => [
                       styles.row,
-                      selected ? styles.rowSelected : undefined,
+                      index === accounts.length - 1 ? styles.rowLast : undefined,
                       selecting ? styles.rowDisabled : undefined,
                       pressed && !selecting ? styles.rowPressed : undefined,
                     ]}
                   >
-                    <AccountAvatar address={account.address} active={active && visible} />
+                    <AccountAvatar address={account.address} active={active && visible} size={32} shape="circle" />
                     <View style={styles.identity}>
-                      <Text numberOfLines={1} style={styles.label}>
-                        {label}
-                      </Text>
-                      {readOnlyLabel ? <Text style={styles.kind}>{readOnlyLabel}</Text> : null}
+                      <View style={styles.nameRow}>
+                        <Text numberOfLines={1} style={styles.label}>{label}</Text>
+                        {kind ? <Text style={styles.kind}>{kind}</Text> : null}
+                        {readOnlyLabel ? <Text style={styles.kind}>{readOnlyLabel}</Text> : null}
+                      </View>
                       {hideAddresses ? null : (
-                        <Text numberOfLines={1} style={styles.address}>
-                          {account.address}
+                        <Text numberOfLines={fullAddress ? undefined : 1} style={styles.address}>
+                          {fullAddress ? account.address : formatPublicAddress(account.address)}
                         </Text>
                       )}
                     </View>
-                    {selected ? <Text style={styles.current}>{t('accounts.select.current')}</Text> : null}
+                    <View style={styles.checkSlot}>
+                      {selected ? <AppIcon name="check" size={20} /> : null}
+                    </View>
                   </Pressable>
                 );
               })
             : null}
-        </ScrollView>
-      </View>
+        </View>
+        {status === 'error' ? <Text style={styles.error}>{t('accounts.select.error')}</Text> : null}
+      </ScrollView>
     </BottomSheet>
   );
 }

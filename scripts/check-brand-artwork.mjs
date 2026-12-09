@@ -25,6 +25,7 @@ const artwork = [
   ['src/ui/assets/token/xlmSquare', 40],
   ['src/ui/assets/token/xlmSymbol', 12],
   ['src/ui/assets/brand/fresnicaMark', 36],
+  ['src/ui/assets/brand/fresnicaActionsMark', 32],
 ];
 for (const [base, points] of artwork) {
   for (const scale of [1, 2, 3]) {
