@@ -754,7 +754,7 @@ it('keeps empty or invalid recipient text out of review and clears the inline er
 });
 
 
-it('preserves the typed precision through approval without substituting it for the reviewed envelope', async () => {
+it('preserves typed precision in the draft and uses the original reviewed amount for approval and result', async () => {
   const form = await startOrdinary();
   jest.mocked(buildSendReview).mockImplementationOnce(async (deps, payer, draft) => ({
     transactionXdrBase64: 'fixed-example-envelope',
@@ -774,14 +774,13 @@ it('preserves the typed precision through approval without substituting it for t
   form().onContinue();
   await settle();
   const review = screen(draw(undefined), SendReviewScreen).props;
-  expect(review.enteredAmount).toBe('1.20');
   expect(review.review.amount).toBe('1.2000000');
   review.passphraseInput.current = { consume: jest.fn(() => 'test'), clear: jest.fn() };
   review.onConfirm();
   await settle();
   expect(jest.mocked(submitSendReview).mock.calls[0][2]).toBe(review.review);
   expect(screen(draw(undefined), SendResultScreen).props).toMatchObject({
-    enteredAmount: '1.20', payment: { amount: '1.2000000' },
+    payment: { amount: '1.2000000' },
   });
 });
 

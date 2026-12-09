@@ -16,7 +16,7 @@ import { useLocalization } from '../../locale';
 import { useAppTheme, useThemedStyles } from '../../ui/theme';
 import { sendAmountError, sendAssetKey } from './sendProductFlow';
 import { sendAssetAvailability } from '../assets/assetSelection';
-import { stripAmountPadding } from './sendAmountDisplay';
+import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import { createSendFormStyles } from './styles';
 
 type Props = Readonly<{

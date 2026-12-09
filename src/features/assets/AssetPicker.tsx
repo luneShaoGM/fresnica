@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { AppIcon } from '@ui/components/AppIcon';
-import { formatDisplayAmount } from '@ui/formatDisplayAmount';
+import { formatDisplayAmount, stripAmountPadding } from '@ui/formatDisplayAmount';
 import { formatPublicAddress } from '@ui/formatPublicAddress';
 import { BottomSheet } from '../../ui/components';
 import { NativeButton } from '../../ui/components/NativeButton';
@@ -10,7 +10,7 @@ import { useLocalization } from '../../locale';
 import type { BalanceAsset, BalanceLine } from '../../capabilities/balance/types';
 import { TokenAssetIcon } from './TokenAssetIcon';
 import { useTokenIconContext } from './tokenIconContext';
-import { assetIssuerSublabel, assetSelectionKey, matchesAssetSearch, sendAssetAvailability } from './assetSelection';
+import { assetIssuerSublabel, assetSelectionKey, matchesAssetSearch, nativeAssetFirst, sendAssetAvailability } from './assetSelection';
 import { createAssetPickerStyles } from './assetPickerStyles';
 
 export function AssetPicker({
@@ -67,9 +67,9 @@ export function AssetPicker({
   const selectedLabel = selectedAsset ? [
     `${label}: ${selectedAsset.code}`,
     selectedAsset.kind === 'credit' ? selectedAsset.issuer : t('assets.picker.native'),
-    !flow ? `${t('assets.picker.balance')}: ${selected?.balance ?? '—'}` : undefined,
+    !flow ? `${t('assets.picker.balance')}: ${selected ? stripAmountPadding(selected.balance) : '—'}` : undefined,
     !compactTrigger && selectedAvailability
-      ? `${t('assets.availability.available')}: ${selectedAvailability.available ?? t('assets.availability.unknown')}`
+      ? `${t('assets.availability.available')}: ${stripAmountPadding(selectedAvailability.available ?? t('assets.availability.unknown'))}`
       : undefined,
   ]
     .filter(Boolean)
@@ -86,12 +86,12 @@ export function AssetPicker({
           <Text style={styles.detail}>{asset.kind === 'credit' ? asset.issuer : t('assets.picker.native')}</Text>
           {compact ? null : (
             <Text style={styles.detail}>
-              {t('assets.picker.balance')}: {balance}
+              {t('assets.picker.balance')}: {stripAmountPadding(balance)}
             </Text>
           )}
           {!compact && availability ? (
             <Text style={styles.detail}>
-              {t('assets.availability.available')}: {availability.available ?? t('assets.availability.unknown')}
+              {t('assets.availability.available')}: {stripAmountPadding(availability.available ?? t('assets.availability.unknown'))}
             </Text>
           ) : null}
           {!compact && availability?.blockedReason ? (
@@ -143,7 +143,7 @@ export function AssetPicker({
       style={flow ? styles.flowSearch : styles.search}
     />
   );
-  const rows = balances.filter(
+  const rows = nativeAssetFirst(balances, line => line.asset).filter(
     line =>
       matchesAssetSearch(line.asset, query) ||
       cachedDomain(line.asset)?.toLowerCase().includes(query.trim().toLowerCase()),

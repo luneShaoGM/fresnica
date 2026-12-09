@@ -188,7 +188,7 @@ it('shows exact XLM sendable availability without changing the displayed ledger 
     Pressable,
   );
   expect(button.props.accessibilityLabel).toBe(
-    'Assets: XLM, assets.picker.native, assets.picker.balance: 10, assets.availability.available: 8.9999900',
+    'Assets: XLM, assets.picker.native, assets.picker.balance: 10, assets.availability.available: 8.99999',
   );
 });
 

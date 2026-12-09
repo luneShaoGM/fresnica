@@ -1,3 +1,4 @@
+import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import type { WalletReviewAuthentication } from '@capabilities/transaction/walletReviewAuthentication';
 import type { AccountSignerRepository } from '../../capabilities/account/AccountSignerRepository';
 import type { AccountRecord } from '../../capabilities/account/types';
@@ -103,7 +104,7 @@ export async function submitSendReview(
     recovery: dependencies.recovery,
     signer: signerResolution.signer,
     ...(appPassphrase ? { appPassphrase } : {}),
-    systemAuthReason: `${exactReview.operation === 'create-account' ? 'Create account with' : 'Send'} ${exactReview.amount} ${assetCode(exactReview.asset)}`,
+    systemAuthReason: `${exactReview.operation === 'create-account' ? 'Create account with' : 'Send'} ${stripAmountPadding(exactReview.amount)} ${assetCode(exactReview.asset)}`,
     networkPassphrase: dependencies.network.networkPassphrase,
   });
 }

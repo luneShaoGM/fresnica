@@ -257,12 +257,11 @@ it.each([['1', '0.0000001 XLM'], ['100', '0.00001 XLM'], ['10000001', '1.0000001
 );
 
 
-it.each([['1.2000000', '1.2', '1.2'], ['1.2000000', '1.20', '1.20'], ['1.2000000', '1.23', '1.2'],
-  ['1.0000000', '1', '1'], ['0.0000001', '0.0000001', '0.0000001']])(
-  'renders entered precision %s only when it equals the exact envelope amount',
-  (exactAmount, enteredAmount, expected) => {
+it.each([['1.2000000', '1.2'], ['1.0000000', '1'], ['0.0000001', '0.0000001']])(
+  'shows only significant digits from the exact reviewed envelope amount %s',
+  (exactAmount, expected) => {
     let amount: unknown;
-    visit(renderReview({ review: { ...review, amount: exactAmount }, enteredAmount }), element => {
+    visit(renderReview({ review: { ...review, amount: exactAmount } }), element => {
       if (element.type === ReviewAssetSummary) amount = (element.props as { amount?: string }).amount;
     });
     expect(amount).toBe(expected);

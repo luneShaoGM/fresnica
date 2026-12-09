@@ -114,7 +114,7 @@ const existingOffer: Offer = {
   seller: account.address,
   selling: native,
   buying: usd,
-  amount: '9',
+  amount: '9.0000000',
   price: { n: 1, d: 3 },
 };
 const recover = jest.fn(async () => undefined);
@@ -621,7 +621,7 @@ describe('S12 product lifetime and native input boundary', () => {
 describe('existing SDEX order edit', () => {
   it('prefills the remaining selling amount and limit price, and opens review without signing', async () => {
     const detail = await openExistingOrder();
-    expect(orderInput(detail, 'market.amount').props.value).toMatch(/^9(?:\.0+)?$/);
+    expect(orderInput(detail, 'market.amount').props.value).toBe('9');
     expect(orderInput(detail, 'market.price').props.value).toBe('1/3');
     expect(showsText(detail, /^market\.estimatedCounterTotal$/)).toBe(true);
     expect(showsText(detail, /^3(?:\.0+)? usd$/i)).toBe(true);
@@ -688,6 +688,7 @@ describe('existing SDEX order edit', () => {
     assertBlocked();
     for (const value of ['9.0000000', '0', '', '1.23456789']) {
       tree = editOrder(tree, 'amount', value);
+      expect(orderInput(tree, 'market.amount').props.value).toBe(value);
       assertBlocked();
     }
     tree = editOrder(tree, 'amount', '12');
@@ -771,7 +772,7 @@ describe('existing SDEX order edit', () => {
     await settle();
     expect(product.readOwnedOffer).toHaveBeenCalledWith(account.id, existingOffer.id);
     const reloaded = render();
-    expect(orderInput(reloaded, 'market.amount').props.value).toMatch(/^6(?:\.0+)?$/);
+    expect(orderInput(reloaded, 'market.amount').props.value).toBe('6');
     expect(orderInput(reloaded, 'market.price').props.value).toBe('0.5');
     expect(button(reloaded, 'market.saveChanges').props.disabled).toBe(true);
     const equivalent = editOrder(reloaded, 'price', '0.5000000');

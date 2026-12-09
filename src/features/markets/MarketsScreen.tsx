@@ -1,7 +1,8 @@
-import { formatDisplayAmount } from '@ui/formatDisplayAmount';
+import { formatDisplayAmount, stripAmountPadding } from '@ui/formatDisplayAmount';
 import { formatPublicAddress } from '@ui/formatPublicAddress';
 import { isWalletBiometricCancellation } from '@capabilities/transaction/walletReviewAuthentication';
 import { AssetPicker } from '@features/assets/AssetPicker';
+import { nativeAssetFirst } from '@features/assets/assetSelection';
 import { TokenAssetIcon } from '@features/assets/TokenAssetIcon';
 import { TokenAssetPair } from '@features/assets/TokenAssetPair';
 import { AppIcon } from '@ui/components/AppIcon';
@@ -77,6 +78,8 @@ function assetCode(asset: Asset): string {
 function iconAsset(asset: Asset) {
   return asset.kind === 'native' ? { kind: 'native' as const, code: 'XLM' as const } : asset;
 }
+const orderAmountFacts = new Set(['amount', 'fee',
+  'requestedPrice', 'requiredSelling', 'requiredBuying', 'remainingSelling', 'offerReserve', 'reserveReleased', 'sponsorReserveReleased']);
 const orderSummaryFacts = new Set(['action', 'remainingSelling']);
 const orderTechnicalFacts = new Set(['side', 'amount', 'base', 'counter', 'selling', 'buying', 'requestedPrice',
   'effectivePrice', 'operations', 'requiredSelling', 'requiredBuying', 'counterTotal']);
@@ -433,7 +436,8 @@ export function MarketsScreen({
       : fact.value === 'keep' || fact.value === 'close' || fact.value === 'all' ||
           fact.value === 'exact_shares' || fact.key === 'action' || fact.key === 'side'
         ? t('market.' + fact.value)
-        : fact.value;
+        : flow.kind === 'review' && flow.review.operation.type !== 'exit' && orderAmountFacts.has(fact.key) ? stripAmountPadding(fact.value)
+          : fact.key === 'counterTotal' ? fact.value.replace(/^\d+\.\d+(?= × )/, stripAmountPadding) : fact.value;
     return (
       <View key={fact.key} style={styles.reviewRow}>
         <Text style={styles.reviewLabel}>{t('market.' + fact.key)}</Text>
@@ -478,12 +482,12 @@ export function MarketsScreen({
   );
   const openOffer = (offer?: Offer) => {
     reset();
-    setQuantity(offer?.amount ?? '');
+    setQuantity(offer ? stripAmountPadding(offer.amount) : '');
     setPrice(offer ? editPriceText(offer.price) : '');
     setCounterQuantity('');
     setSide('sell');
-    const defaultBase = offer?.selling ?? data?.balances.find(line => line.asset.kind === 'native')?.asset ??
-      data?.balances[0]?.asset ?? { kind: 'native' as const };
+    const defaultBase = offer?.selling ?? nativeAssetFirst(data?.balances ?? [], line => line.asset)[0]?.asset ??
+      { kind: 'native' as const };
     setBase(defaultBase);
     setCounter(offer?.buying);
     setFlow({ kind: 'offer', ...(offer ? { offer } : {}) });
@@ -510,6 +514,7 @@ export function MarketsScreen({
     }
   }
   const shownAmount = (text: string) => (formatNumber ? formatNumber(text, 7) : text);
+  const shownOrderAmount = (text: string) => formatNumber ? formatNumber(text, 7) : formatDisplayAmount(text);
   const poolDetails = flow.kind === 'pool' ? flow.position : undefined;
   const offerDetails = flow.kind === 'offer' ? flow.offer : undefined;
   const sameOfferCode = offerDetails !== undefined &&
@@ -724,7 +729,7 @@ export function MarketsScreen({
         const buying = iconAsset(offer.buying);
         const title = `${selling.code} → ${buying.code}`;
         const price = priceText(offer);
-        const quantity = shownAmount(offer.amount);
+        const quantity = shownOrderAmount(offer.amount);
         const identities = (['selling', 'buying'] as const).flatMap(leg => {
           const asset = offer[leg];
           if (!orderIdentities.ambiguous(asset)) return [];
@@ -1052,7 +1057,7 @@ export function MarketsScreen({
                       ) : null}
                       <ReviewDetails label={t(canSign ? 'market.amendmentEstimate' : 'market.orderEstimate')} appearance="card">
                         {value('estimatedCounterTotal', counterEstimate === undefined
-                          ? '—' : shownAmount(counterEstimate) + ' ' + assetCode(offerDetails.buying))}
+                          ? '—' : shownOrderAmount(counterEstimate) + ' ' + assetCode(offerDetails.buying))}
                         <Text style={styles.label}>{t('market.limitFillNote')}</Text>
                       </ReviewDetails>
                       <ReviewDetails label={t('market.orderInformation')} appearance="card">

@@ -7,7 +7,7 @@ import { useLocalization } from '../../locale';
 import type { PaymentReview } from '@capabilities/payment/buildPaymentReview';
 import { ReviewAssetSummary } from '../assets/ReviewAssetSummary';
 import { CopyAddressButton } from '../accounts/CopyAddressButton';
-import { reviewedSendAmount } from './sendAmountDisplay';
+import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import type { SendSubmissionResult } from './sendProductFlow';
 
 export type SendTerminalResult = Exclude<SendSubmissionResult, { status: 'passphrase-required' }>;
@@ -16,7 +16,6 @@ type Props = Readonly<{
   recipientCard?: React.ReactNode;
   payment?: Pick<PaymentReview, 'amount' | 'asset'>;
   result: SendTerminalResult;
-  enteredAmount?: string;
   onDone: () => void;
   account?: AccountRecord;
   captureSession?: () => () => boolean;
@@ -26,7 +25,6 @@ type Props = Readonly<{
 
 export function SendResultScreen({
   result,
-  enteredAmount,
   payment,
   onDone,
   recipientCard,
@@ -101,7 +99,7 @@ export function SendResultScreen({
         layout="inline-status"
         summary={
           result.status === 'submitted' && payment ? (
-            <ReviewAssetSummary amount={reviewedSendAmount(payment.amount, enteredAmount)} asset={payment.asset} active={false} layout="centered" />
+            <ReviewAssetSummary amount={stripAmountPadding(payment.amount)} asset={payment.asset} active={false} layout="centered" />
           ) : undefined
         }
         title={t(`send.result.${result.status}.title`)}

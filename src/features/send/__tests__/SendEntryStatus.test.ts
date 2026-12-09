@@ -1,6 +1,8 @@
+import { SkeletonBlock } from '@ui/components/SkeletonBlock/SkeletonBlock';
 import React from 'react';
-import { ActivityIndicator, ScrollView, Text } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
+import { SendFormSkeleton } from '../SendFormSkeleton';
 import { NativeStateView } from '@ui/components/NativeStateView';
 
 import { SendEntryStatus } from '../SendEntryStatus';
@@ -20,6 +22,9 @@ jest.mock('../../../locale', () => ({
 
 type NodeProps = Readonly<{
   children?: React.ReactNode;
+  accessibilityRole?: string;
+  accessibilityLabel?: string;
+  importantForAccessibility?: string;
   title?: string;
   description?: string;
   tone?: string;
@@ -38,14 +43,40 @@ function elements(node: React.ReactNode): React.ReactElement<NodeProps>[] {
 }
 
 describe('Send entry status', () => {
-  it('shows only the loading message and spinner while balances are being read', () => {
-    const content = elements(SendEntryStatus({ state: { kind: 'loading' } }));
-    expect(content[0]?.type).toBe(ScrollView);
-    expect(content.filter(node => node.type === ActivityIndicator)).toHaveLength(1);
-    expect(content.filter(node => node.type === NativeStateView)).toHaveLength(0);
+  it('mirrors the details step with one busy announcement and a non-interactive fixed footer', () => {
+    const shell = SendEntryStatus({ state: { kind: 'loading' } });
+    expect(shell.type).toBe(SendFormSkeleton);
+    const tree = SendFormSkeleton({});
+    const content = elements(tree);
+    const [body, footer] = tree.props.children;
+    expect(body.type).toBe(ScrollView);
+    expect(footer.type).toBe(View);
+    expect(footer.props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(content.filter(node => node.type === SkeletonBlock)).toHaveLength(9);
+    const status = content.filter(node => node.props.accessibilityRole === 'progressbar');
+    expect(status).toHaveLength(1);
+    expect(status[0]?.props).toMatchObject({
+      accessible: true, accessibilityState: { busy: true }, accessibilityLabel: 'send.loading.balances',
+    });
+    expect(elements(status[0])[1]?.props.importantForAccessibility).toBe('no-hide-descendants');
     expect(content.filter(node => node.type === Text).map(node => node.props.children)).toEqual([
-      'send.loading.balances',
+      'send.form.asset', 'send.form.amount', 'send.form.amountHint',
     ]);
+    expect(content.some(node => node.type === Pressable || node.type === TextInput)).toBe(false);
+  });
+
+  it('keeps the actual payer control and recovery message outside decorative placeholders', () => {
+    const payerPicker = React.createElement(Pressable, { onPress: jest.fn() });
+    const shell = SendEntryStatus({ state: { kind: 'loading' }, payerPicker, recoveryError: 'Retry failed' });
+    const tree = SendFormSkeleton(shell.props);
+    const content = elements(tree);
+    const status = content.find(node => node.props.accessibilityRole === 'progressbar');
+    const payerIndex = content.findIndex(node => Object.is(node, payerPicker));
+    expect(payerIndex).toBeGreaterThan(0);
+    expect(payerIndex).toBeLessThan(content.findIndex(node => node === status));
+    expect(shell.props.children.props.children).toBe('Retry failed');
+    expect(content).toContain(shell.props.children);
+    expect(elements(status)).not.toContain(payerPicker);
   });
 
   it.each([
@@ -57,6 +88,7 @@ describe('Send entry status', () => {
   ])('keeps the original blocked title and explanation for %s', (title, message) => {
     const content = elements(SendEntryStatus({ state: { kind: 'blocked', title, description: message } }));
     expect(content.filter(node => node.type === ActivityIndicator)).toHaveLength(0);
+    expect(content.some(node => node.type === SendFormSkeleton)).toBe(false);
     const presentation = content.filter(node => node.type === NativeStateView);
     expect(presentation).toHaveLength(1);
     expect(presentation[0]?.props).toMatchObject({ title, description: message, tone: 'error' });

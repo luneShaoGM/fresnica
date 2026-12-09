@@ -25,7 +25,7 @@ const dependencies = {
 } as unknown as SendProductDependencies;
 const usd = { kind: 'credit', code: 'usd', issuer: 'GISSUER' } as const;
 const native = { kind: 'native', code: 'XLM' } as const;
-async function prepare(initialAsset: BalanceAsset, fields: Partial<BalanceLine> = {}) {
+async function prepare(initialAsset?: BalanceAsset, fields: Partial<BalanceLine> = {}, includeNative = true) {
   const setters: jest.Mock[] = [];
   jest.mocked(useState).mockImplementation((initial?: unknown) => {
     const setter = jest.fn();
@@ -37,8 +37,8 @@ async function prepare(initialAsset: BalanceAsset, fields: Partial<BalanceLine> 
     status: 'active',
     address: account.address,
     balances: [
-      { asset: native, balance: '1' },
       { asset: usd, balance: '2', isAuthorized: true, sellingLiabilities: '0', ...fields },
+      ...(includeNative ? [{ asset: native, balance: '1' }] : []),
     ],
     hiddenLiquidityPoolShareCount: 0, nativeAvailable: '0.9999900', canPayFee: true,
   });
@@ -48,6 +48,15 @@ async function prepare(initialAsset: BalanceAsset, fields: Partial<BalanceLine> 
   return setters;
 }
 describe('Send asset-sheet preselection', () => {
+  it('defaults to native XLM even when Horizon lists an issued asset first', async () => {
+    const setters = await prepare();
+    expect(setters[2]).toHaveBeenLastCalledWith(native);
+    expect(setters[0]).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'ready' }));
+  });
+  it('only falls back to an eligible asset when there is no native choice', async () => {
+    const setters = await prepare(undefined, {}, false);
+    expect(setters[2]).toHaveBeenLastCalledWith(usd);
+  });
   it('uses the exact code/issuer instead of the first balance', async () => {
     const setters = await prepare(usd);
     expect(setters[2]).toHaveBeenLastCalledWith(usd);
