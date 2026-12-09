@@ -20,6 +20,8 @@ export function createStyles(theme: AppTheme) {
     alignEnd: { alignItems: 'flex-end' },
     side: { width: 72, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
     action: { alignItems: 'flex-end' },
+    iconAnchor: { alignItems: 'center', justifyContent: 'center' },
+    iconFeedback: { position: 'absolute', width: 36, height: 36, borderRadius: theme.radii.md },
     actionText: { ...theme.typography.caption, color: theme.colors.textPrimary, textAlign: 'center' },
     title: {
       flex: 1,

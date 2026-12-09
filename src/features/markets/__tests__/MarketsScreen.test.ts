@@ -162,7 +162,8 @@ function backFromOrder(tree: Node[]) {
   );
   if (!back) throw new Error('missing-order-detail-back');
   expect(back.props.disabled).toBe(false);
-  expect(nodes(back.props.children as React.ReactNode).some(icon => icon.type === AppIcon && icon.props.name === 'arrowLeft')).toBe(true);
+  const backContent = back.props.children as (state: { pressed: boolean }) => React.ReactNode;
+  expect(nodes(backContent({ pressed: false })).some(icon => icon.type === AppIcon && icon.props.name === 'arrowLeft')).toBe(true);
   press(back);
 }
 function press(node: Node) {

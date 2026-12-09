@@ -16,6 +16,16 @@ export function headerRefreshAction(action: Omit<HeaderAction, 'icon'>): HeaderA
   return { ...action, icon: <AppIcon name="refresh" size={20} /> };
 }
 
+// Anchor feedback to the glyph, not the larger, edge-aligned navigation slot.
+function iconWithFeedback(icon: React.ReactNode, pressed: boolean, styles: ReturnType<typeof createStyles>) {
+  return (
+    <View pointerEvents="none" style={styles.iconAnchor}>
+      {pressed ? <View accessible={false} style={[styles.iconFeedback, styles.headerControlFeedback]} /> : null}
+      {icon}
+    </View>
+  );
+}
+
 export function HeaderActionButton({ action }: Readonly<{ action: HeaderAction }>) {
   const styles = useThemedStyles(createStyles);
   const disabled = !!(action.disabled || action.busy);
@@ -27,12 +37,14 @@ export function HeaderActionButton({ action }: Readonly<{ action: HeaderAction }
       disabled={disabled}
       focusable
       onPress={action.onPress}
-      style={({ pressed }) => [styles.headerControl, styles.action, pressed && !disabled && styles.headerControlFeedback]}
+      style={({ pressed }) => [styles.headerControl, styles.action,
+        pressed && !disabled && !action.icon && styles.headerControlFeedback]}
     >
       {action.busy ? (
         <ActivityIndicator color={styles.actionText.color} />
       ) : (
-        action.icon ?? <Text style={styles.actionText}>{action.label}</Text>
+        action.icon ? ({ pressed }) => iconWithFeedback(action.icon, pressed && !disabled, styles)
+          : <Text style={styles.actionText}>{action.label}</Text>
       )}
     </Pressable>
   );
@@ -70,12 +82,14 @@ export function CenteredPageHeader({
           accessibilityState={{ disabled: backDisabled }}
           disabled={backDisabled}
           onPress={onBack}
-          style={({ pressed }) => [styles.headerControl, styles.side, contentAligned && styles.alignStart, pressed && !backDisabled && styles.headerControlFeedback]}
+          style={[styles.headerControl, styles.side, contentAligned && styles.alignStart]}
         >
-          {iconStyle === 'lucide' ? (
-            <AppIcon name={close ? 'close' : 'arrowLeft'} color={styles.backGlyph.color} size={24} />
-          ) : (
-            <Text accessible={false} allowFontScaling={false} style={styles.backGlyph}>{close ? '×' : '‹'}</Text>
+          {({ pressed }) => iconWithFeedback(
+            iconStyle === 'lucide' ? (
+              <AppIcon name={close ? 'close' : 'arrowLeft'} color={styles.backGlyph.color} size={24} />
+            ) : (
+              <Text accessible={false} allowFontScaling={false} style={styles.backGlyph}>{close ? '×' : '‹'}</Text>
+            ), pressed && !backDisabled, styles,
           )}
         </Pressable>
       ) : (

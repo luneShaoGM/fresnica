@@ -405,7 +405,10 @@ describe('dApp catalog pull to refresh', () => {
       elements(tree).find(node => node.props.accessibilityLabel === 'dapps.catalog.refresh');
     expect(first?.props.refreshing).toBe(false);
     expect(elements(initial).some(node => node.type === HeaderActionButton)).toBe(true);
-    expect(selectAction(initial)?.props.children).toMatchObject({ type: AppIcon, props: { name: 'refresh', size: 20 } });
+    const idleIcon = selectAction(initial)?.props.children as unknown as (state: { pressed: boolean }) => React.ReactElement<{ children: React.ReactNode }>;
+    expect(React.Children.toArray(idleIcon({ pressed: false }).props.children)[0]).toMatchObject({
+      type: AppIcon, props: { name: 'refresh', size: 20 },
+    });
     expect(selectAction(initial)?.props).toMatchObject({
       accessibilityRole: 'button',
       focusable: true,
