@@ -1,47 +1,82 @@
-import { Image } from 'react-native';
+import React from 'react';
+import { Image, StyleSheet, View, type ImageProps, type ViewProps } from 'react-native';
+import { defaultTheme, type AppTheme } from '@ui/theme';
+import { createAppearanceTheme } from '@ui/theme/appearanceTheme';
 import { TokenAssetIcon } from '../TokenAssetIcon';
-import { TokenFallbackAvatar } from '../../../ui/components/TokenFallbackAvatar';
+import { TokenArtwork, TokenFallbackAvatar } from '../../../ui/components/TokenFallbackAvatar';
 
+let mockTheme: AppTheme = defaultTheme;
+let mockIcon: string | undefined;
 jest.mock('react', () => {
   const actual = jest.requireActual('react') as typeof import('react');
   return {
     ...actual,
-    useContext: () => null,
     useEffect: jest.fn(),
-    useRef: (initial: unknown) => ({ current: initial }),
     useState: (initial: unknown) => [initial, jest.fn()],
-    useSyncExternalStore: () => ({ enabled: false, revision: 0 }),
   };
 });
+jest.mock('@ui/theme', () => ({
+  ...jest.requireActual('@ui/theme'),
+  useThemedStyles: (factory: (theme: AppTheme) => unknown) => factory(mockTheme),
+}));
+jest.mock('../tokenIconContext', () => ({
+  useTokenIconContext: () => ({
+    service: { available: true, readIcon: () => mockIcon },
+    snapshot: { enabled: true, revision: 0, retryRevision: 0 },
+  }),
+}));
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null }));
 
+const xlm = { kind: 'native', code: 'XLM' } as const;
+const credit = { kind: 'credit', code: 'USD', issuer: 'GISSUER' } as const;
+const remote = 'data:image/png;base64,QUJD';
+
+function artwork(element: React.JSX.Element) {
+  return TokenArtwork(element.type === TokenFallbackAvatar ? TokenFallbackAvatar(element.props).props : element.props);
+}
+
 describe('shared asset icon presentation', () => {
-  it('renders bundled XLM square artwork rather than account-derived avatars', () => {
-    const native = TokenAssetIcon({ asset: { kind: 'native', code: 'XLM' } });
-    expect(native.type).toBe(Image);
+  it.each([false, true])('gives native, remote and missing artwork the same visible frame (%s dark)', dark => {
+    mockTheme = createAppearanceTheme(dark);
+    mockIcon = undefined;
+    const fallback = TokenAssetIcon({ asset: credit });
+    expect(fallback.type).toBe(TokenFallbackAvatar);
+    const native = TokenAssetIcon({ asset: xlm });
+    expect(native.type).toBe(TokenArtwork);
     expect(native.props.source).toEqual(require('../../../ui/assets/token/xlmSquare.png'));
-    expect(native.props.resizeMode).toBe('contain');
-    const activity = TokenAssetIcon({ asset: { kind: 'native', code: 'XLM' }, resizeMode: 'cover' });
-    expect(activity.props.resizeMode).toBe('cover');
-    expect(native.props.style[0]).toMatchObject({ width: 40, height: 40 });
-    const small = TokenAssetIcon({ asset: { kind: 'native', code: 'XLM' }, small: true });
-    expect(small.props.source).toEqual(native.props.source);
-    expect(small.props.style[1]).toMatchObject({ width: 16, height: 16 });
-    const home = TokenAssetIcon({ asset: { kind: 'native', code: 'XLM' }, size: 35, resizeMode: 'cover' });
-    expect(home.props.style[2]).toMatchObject({ width: 35, height: 35 });
-    expect(home.props.resizeMode).toBe('cover');
+    mockIcon = remote;
+    const loaded = TokenAssetIcon({ asset: credit });
+    expect(loaded.type).toBe(TokenArtwork);
+    expect(loaded.props.source).toEqual({ uri: remote });
+
+    for (const asset of [native, loaded, fallback]) {
+      const view = artwork(asset);
+      expect(StyleSheet.flatten(view.props.style)).toMatchObject({
+        width: 40, height: 40, borderRadius: 20, overflow: 'hidden', backgroundColor: mockTheme.colors.surface,
+      });
+      const [image, outline] = React.Children.toArray(view.props.children);
+      if (!React.isValidElement<ImageProps>(image) || !React.isValidElement<ViewProps>(outline))
+        throw new Error('missing-artwork-or-outline');
+      expect(image.type).toBe(Image);
+      expect(StyleSheet.flatten(image.props.style)).toEqual({ width: '100%', height: '100%' });
+      expect(outline.type).toBe(View);
+      expect(outline.props.pointerEvents).toBe('none');
+      expect(StyleSheet.flatten(outline.props.style)).toMatchObject({
+        position: 'absolute', borderRadius: 20, borderWidth: 1, borderColor: mockTheme.colors.border,
+      });
+    }
   });
 
-  it('uses the single local default image when public icon consent is off, not generated artwork', () => {
-    const credit = TokenAssetIcon({ asset: { kind: 'credit', code: 'USD', issuer: 'GISSUER' } });
-    expect(credit.type).toBe(TokenFallbackAvatar);
-    expect(credit.props.small).toBe(false);
-    const small = TokenAssetIcon({ asset: { kind: 'credit', code: 'USD', issuer: 'GISSUER' }, small: true });
-    expect(small.type).toBe(TokenFallbackAvatar);
-    expect(small.props.small).toBe(true);
-    const home = TokenAssetIcon({ asset: { kind: 'credit', code: 'USD', issuer: 'GISSUER' }, size: 35 });
-    expect(home.props.size).toBe(35);
-    const homeSmall = TokenAssetIcon({ asset: { kind: 'credit', code: 'USD', issuer: 'GISSUER' }, small: true, size: 12 });
-    expect(homeSmall.props.size).toBe(12);
+  it('retains per-surface size and image fit without shrinking the artwork', () => {
+    mockTheme = defaultTheme;
+    const small = artwork(TokenAssetIcon({ asset: xlm, small: true, size: 12 }));
+    expect(StyleSheet.flatten(small.props.style)).toMatchObject({ width: 12, height: 12, borderRadius: 6 });
+    const [, outline] = React.Children.toArray(small.props.children);
+    expect(React.isValidElement<ViewProps>(outline) && StyleSheet.flatten(outline.props.style)).toMatchObject({
+      borderWidth: StyleSheet.hairlineWidth, borderRadius: 6,
+    });
+    const pairIcon = TokenAssetIcon({ asset: xlm, size: 22, resizeMode: 'cover' });
+    expect(pairIcon.props.resizeMode).toBe('cover');
+    expect(StyleSheet.flatten(artwork(pairIcon).props.style)).toMatchObject({ width: 22, height: 22, borderRadius: 11 });
   });
 });

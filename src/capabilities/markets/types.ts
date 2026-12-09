@@ -43,6 +43,7 @@ export type ExitOperation = Readonly<{
   minB: string;
   close: boolean;
 }>;
+export type OfferExecution = Readonly<{ status: 'open' | 'partial' | 'filled'; remainingOpen: boolean }>;
 export type MarketOperation = OfferOperation | ExitOperation;
 export type EncodedMarketOperation =
   | OfferOperation
@@ -67,6 +68,7 @@ export interface MarketGateway extends TransactionGatewayPort {
   loadLedgerParameters(): Promise<StellarLedgerParameters>;
   loadPool(id: string): Promise<Pool>;
   listOffers(address: string): Promise<readonly Offer[]>;
+  readOfferExecution?(hash: string, source: string, operation: OfferOperation): Promise<OfferExecution | undefined>;
   loadOffer(id: string): Promise<Offer | undefined>;
   validAsset(asset: Asset): boolean;
   build(source: string, operation: MarketOperation, baseFee: string, expires: number): Promise<string>;
@@ -84,16 +86,17 @@ export type MarketDependencies = Readonly<{
 }>;
 export type OfferRequest = Readonly<{
   kind: 'offer';
-  action: 'create' | 'update' | 'cancel';
   base: Asset;
   counter: Asset;
   side: 'buy' | 'sell';
   amount: string;
-  price: string;
   offerId?: string;
   /** The canonical remaining offer shown by the editor; required for updates. */
   expectedOffer?: Offer;
-}>;
+} & (
+  | { action: 'create'; counterAmount: string; price?: never }
+  | { action: 'create' | 'update' | 'cancel'; price: string; counterAmount?: never }
+)>;
 export type ExitRequest = Readonly<{
   kind: 'exit';
   poolId: string;

@@ -1,6 +1,7 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Platform, Pressable, Text, View, type StyleProp, type TextStyle } from 'react-native';
 
+import { AppIcon } from '@ui/components/AppIcon';
 import { TransactionDetailAction } from '@ui/components/TransactionResult/TransactionDetailsSection';
 import { SmallCopy } from '@ui/components/SmallIcons';
 import { FeedbackContext } from '@ui/feedback';
@@ -16,7 +17,8 @@ type Props = Readonly<{
   numberOfLines?: number;
   addressStyle?: StyleProp<TextStyle>;
   fullHash?: boolean;
-  kind?: 'address' | 'transaction-hash';
+  kind?: 'address' | 'transaction-hash' | 'order-id';
+  appearance?: 'interface-flow';
   buttonOnly?: boolean;
 }>;
 
@@ -27,6 +29,7 @@ export function CopyAddressButton({
   addressStyle,
   kind = 'address',
   fullHash = false,
+  appearance,
   buttonOnly = false,
 }: Props) {
   const { t } = useLocalization();
@@ -34,8 +37,9 @@ export function CopyAddressButton({
   const theme = useAppTheme();
   const feedback = useContext(FeedbackContext);
   const isHash = kind === 'transaction-hash';
+  const interfaceFlow = appearance === 'interface-flow';
   const showFullHash = isHash && fullHash;
-  const compact = !isHash && numberOfLines === 1;
+  const compact = kind === 'address' && numberOfLines === 1;
   const display = isHash && !showFullHash ? formatPublicIdentifier(address) : compact ? formatPublicAddress(address) : address;
   const [status, setStatus] = useState<'idle' | 'copying' | 'copied' | 'error'>('idle');
   const mounted = useRef(true);
@@ -45,10 +49,8 @@ export function CopyAddressButton({
       mounted.current = false;
     };
   }, []);
-  const messages = {
-    copied: t(isHash ? 'activity.detail.hashCopy.success' : 'accounts.copy.success'),
-    error: t(isHash ? 'activity.detail.hashCopy.error' : 'accounts.copy.error'),
-  };
+  const copyKey = isHash ? 'activity.detail.hashCopy' : kind === 'order-id' ? 'market.copyOrderId' : 'accounts.copy';
+  const messages = { copied: t(copyKey + '.success'), error: t(copyKey + '.error') };
   const copy = async () => {
     if (status === 'copying') return;
     feedback?.();
@@ -85,24 +87,24 @@ export function CopyAddressButton({
 
   return (
     <View style={styles.copyBlock}>
-      <View style={[styles.copyAddressRow, showFullHash ? styles.copyAddressRowSpread : isHash ? styles.copyAddressRowEnd : undefined]}>
+      <View style={[styles.copyAddressRow, showFullHash ? styles.copyAddressRowSpread : isHash ? styles.copyAddressRowEnd : undefined, interfaceFlow && styles.copyAddressRowFlow]}>
         <Text
           numberOfLines={showFullHash ? undefined : numberOfLines}
           accessibilityLabel={display === address ? undefined : address}
           selectable={showFullHash || (!isHash && !compact)}
-          style={[styles.address, styles.copyAddressText, addressStyle]}
+          style={[styles.address, styles.copyAddressText, interfaceFlow && styles.copyAddressTextFlow, addressStyle]}
         >
           {display}
         </Text>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={t(isHash ? 'activity.detail.hashCopy.action' : 'accounts.copy.action')}
+          accessibilityLabel={t(copyKey + '.action')}
           accessibilityState={{ disabled: status === 'copying', busy: status === 'copying' }}
           disabled={status === 'copying'}
           onPress={copy}
-          style={({ pressed }) => [styles.copyButton, pressed || status === 'copying' ? styles.pressed : undefined]}
+          style={({ pressed }) => [styles.copyButton, interfaceFlow && styles.copyButtonFlow, pressed || status === 'copying' ? styles.pressed : undefined]}
         >
-          <SmallCopy color={theme.colors.textSecondary} />
+          {interfaceFlow ? <AppIcon name="copy" size={20} color={theme.colors.textSecondary} /> : <SmallCopy color={theme.colors.textSecondary} />}
         </Pressable>
       </View>
       {status === 'copied' || status === 'error' ? (

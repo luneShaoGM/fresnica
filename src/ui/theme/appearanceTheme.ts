@@ -2,6 +2,8 @@ import type { AppTheme, ThemeColors } from './types';
 import { interfaceFlowTheme } from './interfaceFlowTheme';
 import { defaultTheme } from './defaultTheme';
 
+const negative = '#E3A299';
+
 export const darkThemeColors: ThemeColors = {
   ...defaultTheme.colors,
   background: '#10131E',
@@ -16,9 +18,9 @@ export const darkThemeColors: ThemeColors = {
   separatorSubtle: '#3B4764',
   onSurfaceStrong: '#10131E',
   onSurfaceStrongMuted: '#303C58',
-  negative: '#FF9999',
-  negativeStrong: '#FFB3B3',
-  negativeMuted: '#4B242D',
+  negative,
+  negativeStrong: negative,
+  negativeMuted: '#39292A',
   incoming: '#91B7FF',
   positive: '#5AE2B3',
   positiveMuted: '#183D36',

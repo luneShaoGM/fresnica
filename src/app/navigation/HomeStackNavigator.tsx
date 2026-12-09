@@ -331,6 +331,7 @@ export function HomeStackNavigator({
               product={services.markets}
               selectionRevision={marketSelectionRevision}
               captureSession={captureMarketSession}
+              copyPublicText={services.copyPublicText}
               kind="orders"
               active={readRuntime.foreground}
               canSign={canSign}
@@ -660,6 +661,7 @@ function HomeWithAssetSheets({
   isSelectedAccount,
   onRecover,
   developerMode,
+  onOrders,
   receive,
   ...props
 }: Omit<React.ComponentProps<typeof HomeScreen>, 'active' | 'onManageAssets' | 'onOpenAsset' | 'onReceive'> & {
@@ -703,6 +705,11 @@ function HomeWithAssetSheets({
   );
   const renderedContractFocusEpoch = contractFocusEpoch.current;
   const [categoryPickerVisible, setCategoryPickerVisible] = useState(false);
+  const categoryPickerOpen = useRef(false);
+  const closeCategoryPicker = () => {
+    categoryPickerOpen.current = false;
+    setCategoryPickerVisible(false);
+  };
   const [refreshSignal, setRefreshSignal] = useState(0);
   const [claimableState, setClaimableState] = useState<ClaimableState>();
   const canReadClaimable =
@@ -745,7 +752,7 @@ function HomeWithAssetSheets({
     const selection = advanceHomeAssetCategory(categoryRef.current, next);
     categoryRef.current = selection;
     setCategorySelection(selection);
-    setCategoryPickerVisible(false);
+    closeCategoryPicker();
     setSheet(undefined);
   };
   const safeClaimableNowCount =
@@ -778,7 +785,10 @@ function HomeWithAssetSheets({
         discreet={discreet}
         assetCategory={assetCategory}
         claimableNowCount={safeClaimableNowCount}
-        onOpenAssetCategory={() => setCategoryPickerVisible(true)}
+        onOpenAssetCategory={() => {
+          categoryPickerOpen.current = true;
+          setCategoryPickerVisible(true);
+        }}
         onShowClaimable={showClaimable ? () => chooseCategory('claimable') : undefined}
         onClaimablePullRefresh={() => setRefreshSignal(value => value + 1)}
         contractsContent={
@@ -808,6 +818,7 @@ function HomeWithAssetSheets({
               selectionRevision={marketSelectionRevision}
               captureSession={captureMarketSession}
               kind="pools"
+              hideListHeading
               active={active}
               discreet={discreet}
               canSign={props.canSign}
@@ -864,8 +875,14 @@ function HomeWithAssetSheets({
         showPools={!!markets && props.account.identityKind === 'classic'}
         showContracts={!!contractAssets && props.account.identityKind === 'classic'}
         showClaimable={showClaimable}
-        onClose={() => setCategoryPickerVisible(false)}
+        onClose={closeCategoryPicker}
         onSelect={chooseCategory}
+        onOrders={onOrders && markets?.networkId === props.account.networkId ? () => {
+          if (!active || !categoryPickerOpen.current || !navigation.isFocused() || !isSelectedAccount()) return;
+          closeCategoryPicker();
+          setSheet(undefined);
+          onOrders();
+        } : undefined}
       />
       {active && sheet?.kind === 'add' ? (
         <AddAssetSheet

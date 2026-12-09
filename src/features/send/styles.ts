@@ -1,5 +1,6 @@
 import { StyleSheet } from 'react-native';
 
+import { tokenAvatarFrame } from '@ui/components/TokenFallbackAvatar/styles';
 import type { AppTheme } from '@ui/theme';
 
 export function createSendFormStyles(theme: AppTheme) {
@@ -198,5 +199,17 @@ export function createSendStatusStyles(theme: AppTheme) {
       gap: 10,
     },
     messageText: { fontSize: 12, lineHeight: 18, color: theme.colors.textSecondary, textAlign: 'center' },
+  });
+}
+
+export function createSendSkeletonStyles(theme: AppTheme) {
+  return StyleSheet.create({
+    wallet: { width: theme.spacing.lg, aspectRatio: 1 },
+    tokenIcon: { ...tokenAvatarFrame(false) },
+    accountName: { width: '32%', height: theme.typography.label.fontSize },
+    detailLine: { width: '45%', height: theme.typography.caption.fontSize },
+    amountRow: { minHeight: 48, justifyContent: 'space-between' },
+    amount: { width: '22%', height: theme.typography.title.fontSize },
+    currency: { width: '12%', height: theme.typography.label.fontSize },
   });
 }

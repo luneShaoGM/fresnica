@@ -49,24 +49,30 @@ function setup(networkId = 'stellar-mainnet', isNativeAvailable = true) {
 }
 
 describe('S06 token icon opt-in, fallback and lifecycle', () => {
-  it('reads domains only from the active validated asset partition without starting requests', () => {
+  it('reads names and domains only from the active validated asset partition without starting requests', () => {
     const { icons, metadata } = setup();
     const peek = jest.mocked(metadata.peek);
     peek.mockImplementation(value => value.issuer === issuer && value.code === 'Usd'
-      ? { source: 'issuer-toml', icons: [], domain: 'issuer.example' }
+      ? { source: 'issuer-toml', icons: [], domain: 'issuer.example', name: 'USD Coin' }
       : undefined);
     expect(icons.readDomain(asset)).toBeUndefined();
+    expect(icons.readName?.(asset)).toBeUndefined();
     expect(peek).not.toHaveBeenCalled();
     icons.setEnabled(true);
     expect(icons.readDomain(asset)).toBe('issuer.example');
+    expect(icons.readName?.(asset)).toBe('USD Coin');
+    expect(icons.readName?.({ ...asset, code: 'Other' })).toBeUndefined();
+    expect(icons.readName?.({ ...asset, issuer: 'invalid' })).toBeUndefined();
     expect(icons.readDomain({ ...asset, code: 'Other' })).toBeUndefined();
     expect(icons.readDomain({ ...asset, issuer: 'invalid' })).toBeUndefined();
     expect(metadata.resolve).not.toHaveBeenCalled();
     icons.setEnabled(false);
     expect(icons.readDomain(asset)).toBeUndefined();
+    expect(icons.readName?.(asset)).toBeUndefined();
     icons.setEnabled(true);
     icons.close();
     expect(icons.readDomain(asset)).toBeUndefined();
+    expect(icons.readName?.(asset)).toBeUndefined();
   });
 
   it('notifies mounted subtitles when metadata resolves without a usable image', async () => {

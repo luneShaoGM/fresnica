@@ -89,6 +89,15 @@ export function editPriceText(price: Price): string {
 export function editPrice(text: string, old?: Offer): Price {
   return old && text === editPriceText(old.price) ? old.price : rationalPrice(text);
 }
+function priceFromAmounts(base: bigint, counter: bigint): Price {
+  if (base <= 0n || counter <= 0n) throw new Error('invalid_request');
+  let a = counter, b = base;
+  while (b > 0n) [a, b] = [b, a % b];
+  const n = counter / a, d = base / a;
+  // The user's two amounts define the limit. Never substitute a rounded ratio.
+  if (n > 2_147_483_647n || d > 2_147_483_647n) throw new Error('order_amount_ratio_out_of_range');
+  return Object.freeze({ n: Number(n), d: Number(d) });
+}
 function sameOffer(a: Offer, b: Offer): boolean {
   return a.id === b.id && a.seller === b.seller &&
     assetKey(a.selling) === assetKey(b.selling) && assetKey(a.buying) === assetKey(b.buying) &&
@@ -111,8 +120,11 @@ export function offerOperation(request: OfferRequest, old?: Offer): OfferOperati
   }
   if (request.action === 'update' && (!old || !request.expectedOffer || !sameOffer(old, request.expectedOffer)))
     throw new Error('offer_state_changed');
-  const price = editPrice(request.price, request.action === 'update' && request.side === 'sell' ? old : undefined);
-  if (stroops(request.amount) <= 0n) throw new Error('invalid_request');
+  const baseAmount = stroops(request.amount);
+  if (baseAmount <= 0n) throw new Error('invalid_request');
+  const price = request.counterAmount === undefined
+    ? editPrice(request.price, request.action === 'update' && request.side === 'sell' ? old : undefined)
+    : priceFromAmounts(baseAmount, stroops(request.counterAmount));
   const selling = request.side === 'sell' ? request.base : request.counter;
   const buying = request.side === 'sell' ? request.counter : request.base;
   if (
@@ -124,7 +136,7 @@ export function offerOperation(request: OfferRequest, old?: Offer): OfferOperati
     type: request.side,
     selling,
     buying,
-    amount: amount(stroops(request.amount)),
+    amount: amount(baseAmount),
     price,
     offerId: old?.id ?? '0',
   });

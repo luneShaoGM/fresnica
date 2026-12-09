@@ -15,6 +15,8 @@ import type {
   EncodedMarketOperation,
   MarketOperation,
   Offer,
+  OfferExecution,
+  OfferOperation,
   Pool,
   Price,
 } from '../../capabilities/markets/types';
@@ -73,6 +75,44 @@ export function mapHorizonOffer(value: unknown): Offer {
     price: ratio(raw.price_r),
   };
 }
+export function decodeNewOfferExecution(resultXdr: string, operation: OfferOperation): OfferExecution | undefined {
+  if (operation.offerId !== '0' || resultXdr.length > 256_000) return undefined;
+  try {
+    const result = xdr.TransactionResult.fromXDR(resultXdr, 'base64').result;
+    if (result.type !== 'txSuccess' || result.value.length !== 1) return undefined;
+    const entry = result.value[0];
+    if (entry.type !== 'opInner') return undefined;
+    const arm = entry.value;
+    const success = operation.type === 'buy' && arm.type === 'manageBuyOffer' &&
+      arm.value.type === 'manageBuyOfferSuccess' ? arm.value.value :
+      operation.type === 'sell' && arm.type === 'manageSellOffer' &&
+      arm.value.type === 'manageSellOfferSuccess' ? arm.value.value : undefined;
+    if (!success || success.offer.type === 'manageOfferUpdated') return undefined;
+    const selling = toAsset(operation.selling).toXDRObject().toXDR('base64');
+    const buying = toAsset(operation.buying).toXDRObject().toXDR('base64');
+    const remainingOpen = success.offer.type === 'manageOfferCreated';
+    if (remainingOpen) {
+      const offer = success.offer.value;
+      if (offer.amount <= 0n || offer.selling.toXDR('base64') !== selling || offer.buying.toXDR('base64') !== buying)
+        return undefined;
+    }
+    let filled = 0n;
+    for (const claim of success.offersClaimed) {
+      const { assetSold, amountSold, assetBought, amountBought } = claim.value;
+      // Claim amounts are from the matched offer's point of view, opposite the wallet's.
+      if (assetSold.toXDR('base64') !== buying || assetBought.toXDR('base64') !== selling ||
+          amountSold < 0n || amountBought < 0n) return undefined;
+      filled += operation.type === 'buy' ? amountSold : amountBought;
+    }
+    const requested = stroops(operation.amount);
+    if (filled > requested || requested <= 0n) return undefined;
+    if (filled === 0n) return remainingOpen ? { status: 'open', remainingOpen } : undefined;
+    if (filled === requested) return remainingOpen ? undefined : { status: 'filled', remainingOpen };
+    return { status: 'partial', remainingOpen };
+  } catch {
+    return undefined;
+  }
+}
 function poolAsset(pool: Pick<Pool, 'assetA' | 'assetB' | 'protocolFee'>) {
   return new LiquidityPoolAsset(toAsset(pool.assetA), toAsset(pool.assetB), pool.protocolFee);
 }
@@ -122,6 +162,22 @@ export class StellarMarketGateway implements MarketGateway {
     return first?.type === 'liquidityPoolWithdraw' && code && meanings[code]
       ? { ...result, resultCode: meanings[code] }
       : result;
+  }
+  async readOfferExecution(hash: string, source: string, operation: OfferOperation) {
+    if (!/^[a-f0-9]{64}$/.test(hash) || operation.offerId !== '0') return undefined;
+    const value = await this.read(`/transactions/${hash}`);
+    if (!value) return undefined;
+    const raw = object(value);
+    if (raw.hash !== hash || raw.source_account !== source || raw.successful !== true ||
+        typeof raw.result_xdr !== 'string' || typeof raw.envelope_xdr !== 'string' ||
+        raw.envelope_xdr.length > 32_000) return undefined;
+    try {
+      // Independently bind the record to the intended Stellar network and original hash.
+      if (this.transactionHash(raw.envelope_xdr) !== hash) return undefined;
+      return decodeNewOfferExecution(raw.result_xdr, operation);
+    } catch {
+      return undefined;
+    }
   }
   validAsset(asset: MarketAsset) {
     return (

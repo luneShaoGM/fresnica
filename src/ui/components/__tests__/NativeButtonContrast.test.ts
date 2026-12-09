@@ -32,7 +32,7 @@ function renderLibraryButton(props: ButtonProps) {
     }
   ).render(props, null);
 }
-function renderFacade(props: ButtonProps) {
+function renderFacade(props: React.ComponentProps<typeof NativeButton>) {
   return renderLibraryButton(NativeButton(props).props);
 }
 function labelOf(button: React.ReactElement<RenderedButtonProps>) {
@@ -78,6 +78,48 @@ it.each(['quiet', 'secondary'] as const)('renders readable %s text on normal and
   }
 });
 
+it.each([false, true])('uses one danger red and readable contrast in the default and custom palettes (%s)', dark => {
+  for (const palette of [
+    undefined,
+    { primary: defaultTheme.colors.textPrimary, secondary: defaultTheme.colors.textSecondary },
+  ]) {
+    const appTheme = createAppearanceTheme(dark, palette);
+    const { negative, negativeMuted, negativeStrong, surface } = appTheme.colors;
+    mockTheme = toNativeUiTheme(appTheme, dark ? themes.dark : themes.light);
+    expect(negativeStrong).toBe(negative);
+    expect(mockTheme.colors.negative).toBe(negative);
+    expect(contrast(negative, negativeMuted)).toBeGreaterThanOrEqual(4.5);
+
+    const outline = renderFacade({ label: 'Cancel order', variant: 'danger-outline' });
+    const outlineNormal = StyleSheet.flatten(outline.props.style({ pressed: false }))!;
+    const outlinePressed = StyleSheet.flatten(outline.props.style({ pressed: true }))!;
+    expect(outlineNormal).toMatchObject({ backgroundColor: 'transparent', borderColor: negative, borderRadius: 12 });
+    expect(outlinePressed.backgroundColor).toBe(mockTheme.colors.surfaceRaised);
+    expect(StyleSheet.flatten(labelOf(outline).props.style)!.color).toBe(negative);
+    for (const background of [appTheme.colors.background, surface, mockTheme.colors.surfaceRaised]) {
+      expect(contrast(negative, background)).toBeGreaterThanOrEqual(4.5);
+    }
+
+    const confirm = renderFacade({ label: 'Delete', variant: 'danger' });
+    const filledText = StyleSheet.flatten(labelOf(confirm).props.style)!.color as string;
+    for (const pressed of [false, true]) {
+      const style = StyleSheet.flatten(confirm.props.style({ pressed }))!;
+      expect(style.backgroundColor).toBe(negative);
+      const opacity = style.opacity ?? 1;
+      expect(contrast(composite(filledText, surface, opacity), composite(negative, surface, opacity)))
+        .toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});
+
+function composite(foreground: string, background: string, opacity: number) {
+  return '#' + [1, 3, 5].map(start => {
+    const front = parseInt(foreground.slice(start, start + 2), 16);
+    const back = parseInt(background.slice(start, start + 2), 16);
+    return Math.round(front * opacity + back * (1 - opacity)).toString(16).padStart(2, '0');
+  }).join('');
+}
+
 it('preserves the filled primary surface and its pressed appearance', () => {
   const props = { label: 'Continue' };
   const direct = renderLibraryButton(props);
@@ -91,7 +133,7 @@ it('preserves the filled primary surface and its pressed appearance', () => {
   expect(mockTheme.colors.primary).toBe(defaultTheme.colors.actionPrimary);
 });
 
-it.each(['quiet', 'secondary', 'primary'] as const)(
+it.each(['quiet', 'secondary', 'primary', 'danger-outline', 'danger'] as const)(
   'keeps one callback and one feedback event for an enabled %s action',
   variant => {
     mockFeedback = jest.fn();

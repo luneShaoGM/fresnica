@@ -3,11 +3,6 @@ import { StyleSheet } from 'react-native';
 import type { AppTheme } from '@ui/theme';
 
 export const activityAvatarSize = 40;
-// Match the previous 40pt × 0.55 badge inside its original 32pt footprint.
-const activityPairBadgeSize = 22;
-const activityPairInset = (activityAvatarSize - 32) / 2;
-const activityPairRing = StyleSheet.hairlineWidth;
-export const activityPairIconSize = activityPairBadgeSize - 2 * activityPairRing;
 
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
@@ -90,21 +85,6 @@ export function createStyles(theme: AppTheme) {
       borderColor: theme.colors.border,
     },
     assetFrame: { width: activityAvatarSize, height: activityAvatarSize, borderRadius: activityAvatarSize / 2, overflow: 'hidden', flexShrink: 0 },
-    assetPair: { width: activityAvatarSize, height: activityAvatarSize, flexShrink: 0 },
-    pairLayer: {
-      position: 'absolute',
-      width: activityPairBadgeSize,
-      height: activityPairBadgeSize,
-      borderRadius: activityPairBadgeSize / 2,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderWidth: activityPairRing,
-      borderColor: theme.colors.border,
-      backgroundColor: theme.colors.background,
-      overflow: 'hidden',
-    },
-    pairFirst: { top: activityPairInset, left: activityPairInset },
-    pairSecond: { bottom: activityPairInset, right: activityPairInset },
     captionIcon: { width: 10, height: 10 },
     captionIconScale: { position: 'absolute', width: 16, height: 16, top: -3, left: -3, transform: [{ scale: 0.625 }] },
     assetVisibilityPanel: {

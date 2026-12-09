@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { AppIcon } from '@ui/components/AppIcon';
-import { formatDisplayAmount } from '@ui/formatDisplayAmount';
+import { formatDisplayAmount, stripAmountPadding } from '@ui/formatDisplayAmount';
 import { formatPublicAddress } from '@ui/formatPublicAddress';
 import { BottomSheet } from '../../ui/components';
 import { NativeButton } from '../../ui/components/NativeButton';
@@ -10,7 +10,7 @@ import { useLocalization } from '../../locale';
 import type { BalanceAsset, BalanceLine } from '../../capabilities/balance/types';
 import { TokenAssetIcon } from './TokenAssetIcon';
 import { useTokenIconContext } from './tokenIconContext';
-import { assetIssuerSublabel, assetSelectionKey, matchesAssetSearch, sendAssetAvailability } from './assetSelection';
+import { assetIssuerSublabel, assetSelectionKey, matchesAssetSearch, nativeAssetFirst, sendAssetAvailability } from './assetSelection';
 import { createAssetPickerStyles } from './assetPickerStyles';
 
 export function AssetPicker({
@@ -25,11 +25,11 @@ export function AssetPicker({
   appearance,
 }: Readonly<{
   balances: readonly BalanceLine[];
-  selectedAsset: BalanceAsset;
+  selectedAsset: BalanceAsset | undefined;
   disabled?: boolean;
   onSelect: (asset: BalanceAsset) => void;
   label: string;
-  purpose?: 'send' | 'swap';
+  purpose?: 'send' | 'swap' | 'order';
   nativeSendAvailable?: string;
   compactTrigger?: boolean;
   appearance?: 'interface-flow';
@@ -53,7 +53,8 @@ export function AssetPicker({
       setQuery('');
     }
   }, [disabled]);
-  const selected = balances.find(line => assetSelectionKey(line.asset) === assetSelectionKey(selectedAsset));
+  const selectedKey = selectedAsset && assetSelectionKey(selectedAsset);
+  const selected = balances.find(line => assetSelectionKey(line.asset) === selectedKey);
   const displayAvailability = (asset: BalanceAsset, line?: BalanceLine) =>
     purpose !== 'send'
       ? undefined
@@ -62,17 +63,19 @@ export function AssetPicker({
         : nativeSendAvailable === undefined
           ? undefined
           : { available: nativeSendAvailable, blockedReason: undefined };
-  const selectedAvailability = displayAvailability(selectedAsset, selected);
-  const selectedLabel = [
+  const selectedAvailability = selectedAsset && displayAvailability(selectedAsset, selected);
+  const selectedLabel = selectedAsset ? [
     `${label}: ${selectedAsset.code}`,
     selectedAsset.kind === 'credit' ? selectedAsset.issuer : t('assets.picker.native'),
-    !flow ? `${t('assets.picker.balance')}: ${selected?.balance ?? '—'}` : undefined,
+    !flow ? `${t('assets.picker.balance')}: ${selected ? stripAmountPadding(selected.balance) : '—'}` : undefined,
     !compactTrigger && selectedAvailability
-      ? `${t('assets.availability.available')}: ${selectedAvailability.available ?? t('assets.availability.unknown')}`
+      ? `${t('assets.availability.available')}: ${stripAmountPadding(selectedAvailability.available ?? t('assets.availability.unknown'))}`
       : undefined,
   ]
     .filter(Boolean)
-    .join(', ');
+    .join(', ') : label;
+  const hasChoices = balances.length >= (selectedAsset ? 2 : 1);
+  const canOpen = !disabled && hasChoices;
   const content = (asset: BalanceAsset, balance: string, line?: BalanceLine, compact = false) => {
     const availability = displayAvailability(asset, line);
     return (
@@ -83,12 +86,12 @@ export function AssetPicker({
           <Text style={styles.detail}>{asset.kind === 'credit' ? asset.issuer : t('assets.picker.native')}</Text>
           {compact ? null : (
             <Text style={styles.detail}>
-              {t('assets.picker.balance')}: {balance}
+              {t('assets.picker.balance')}: {stripAmountPadding(balance)}
             </Text>
           )}
           {!compact && availability ? (
             <Text style={styles.detail}>
-              {t('assets.availability.available')}: {availability.available ?? t('assets.availability.unknown')}
+              {t('assets.availability.available')}: {stripAmountPadding(availability.available ?? t('assets.availability.unknown'))}
             </Text>
           ) : null}
           {!compact && availability?.blockedReason ? (
@@ -112,15 +115,16 @@ export function AssetPicker({
       issuerDisplays.set(key, issuers);
     }
   }
+  const hasIssuerCollision = (shortened: string) => (issuerDisplays.get(shortened)?.size ?? 0) > 1;
   const flowIssuer = (asset: BalanceAsset) => {
     if (asset.kind !== 'credit') return 'stellar.org';
     const compact = formatPublicAddress(asset.issuer);
-    return (issuerDisplays.get(compact)?.size ?? 0) > 1 ? asset.issuer : compact;
+    return hasIssuerCollision(compact) ? asset.issuer : compact;
   };
   const cachedDomain = (asset: BalanceAsset) =>
-    compactSwap && asset.kind === 'credit' && iconSettings.enabled ? tokenIcons?.readDomain(asset) : undefined;
+    (compactSwap || purpose === 'order') && asset.kind === 'credit' && iconSettings.enabled ? tokenIcons?.readDomain(asset) : undefined;
   const flowSubtitle = (asset: BalanceAsset) => {
-    if (!compactSwap || asset.kind === 'native') return flowIssuer(asset);
+    if ((!compactSwap && purpose !== 'order') || asset.kind === 'native') return flowIssuer(asset);
     const overlappingCode = (tokenCodes.get(asset.code.toUpperCase()) ?? 0) > 1;
     const issuer = flowIssuer(asset);
     const domain = cachedDomain(asset);
@@ -139,13 +143,17 @@ export function AssetPicker({
       style={flow ? styles.flowSearch : styles.search}
     />
   );
-  const rows = balances.filter(
+  const ordered = purpose === 'send' || purpose === 'order'
+    ? nativeAssetFirst(balances, line => line.asset)
+    : balances;
+  const rows = ordered.filter(
     line =>
       matchesAssetSearch(line.asset, query) ||
       cachedDomain(line.asset)?.toLowerCase().includes(query.trim().toLowerCase()),
   );
   if (flow) {
-    const canOpen = !disabled && balances.length >= 2;
+    const wrapSelectedIssuer = purpose === 'send' && selectedAsset?.kind === 'credit'
+      && hasIssuerCollision(formatPublicAddress(selectedAsset.issuer));
     const textAvailable = (asset: BalanceAsset, line?: BalanceLine) => {
       if (purpose !== 'send') return undefined;
       const available = displayAvailability(asset, line)?.available;
@@ -167,16 +175,18 @@ export function AssetPicker({
             pressed && styles.flowPressed,
           ]}
         >
-          <TokenAssetIcon asset={selectedAsset} size={compactSwap ? 26 : undefined} />
-          {compactSwap ? (
+          {selectedAsset ? <TokenAssetIcon asset={selectedAsset} size={compactSwap ? 26 : undefined} /> : null}
+          {!selectedAsset ? (
+            <View style={styles.flowRowBody}><Text style={styles.code}>{label}</Text></View>
+          ) : compactSwap ? (
             <Text numberOfLines={1} style={[styles.code, styles.flowCompactCode]}>{selectedAsset.code}</Text>
           ) : (
             <View style={styles.flowRowBody}>
               <Text style={styles.code}>{selectedAsset.code}</Text>
-              <Text style={styles.detail}>{flowSubtitle(selectedAsset)}</Text>
+              <Text numberOfLines={wrapSelectedIssuer ? undefined : 1} style={styles.detail}>{flowSubtitle(selectedAsset)}</Text>
             </View>
           )}
-          {balances.length > 1 ? <AppIcon name="chevronDown" size={compactSwap ? 14 : 18} /> : null}
+          {hasChoices ? <AppIcon name="chevronDown" size={compactSwap ? 14 : 18} /> : null}
         </Pressable>
         <BottomSheet
           variant="picker"
@@ -206,7 +216,7 @@ export function AssetPicker({
             contentContainerStyle={styles.flowListContent}
             ListEmptyComponent={<Text style={styles.detail}>{t('assets.picker.empty')}</Text>}
             renderItem={({ item }) => {
-              const isSelected = assetSelectionKey(item.asset) === assetSelectionKey(selectedAsset);
+              const isSelected = assetSelectionKey(item.asset) === selectedKey;
               const blockedReason = purpose === 'send' ? sendAssetAvailability(item).blockedReason : undefined;
               const unavailable = !canOpen || blockedReason !== undefined;
               const available = textAvailable(item.asset, item);
@@ -235,7 +245,7 @@ export function AssetPicker({
                     <Text style={styles.code}>{item.asset.code}</Text>
                     {subtitle ? (
                       <Text
-                        numberOfLines={compactSwap && (tokenCodes.get(item.asset.code.toUpperCase()) ?? 0) <= 1 ? 1 : undefined}
+                        numberOfLines={(compactSwap || purpose === 'order') && (tokenCodes.get(item.asset.code.toUpperCase()) ?? 0) <= 1 ? 1 : undefined}
                         ellipsizeMode={domain ? 'middle' : 'tail'}
                         style={styles.detail}
                       >
@@ -261,15 +271,15 @@ export function AssetPicker({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={selectedLabel}
-        accessibilityState={{ disabled: disabled || balances.length < 2, expanded: open && !disabled }}
-        disabled={disabled || balances.length < 2}
+        accessibilityState={{ disabled: !canOpen, expanded: open && canOpen }}
+        disabled={!canOpen}
         onPress={() => setOpen(true)}
         style={[styles.row, compactTrigger ? styles.compactRow : undefined]}
       >
-        {content(selectedAsset, selected?.balance ?? '—', selected, compactTrigger)}
-        {balances.length > 1 ? <Text style={styles.indicator}>⌄</Text> : null}
+        {selectedAsset ? content(selectedAsset, selected?.balance ?? '—', selected, compactTrigger) : <Text style={styles.code}>{label}</Text>}
+        {hasChoices ? <Text style={styles.indicator}>⌄</Text> : null}
       </Pressable>
-      <BottomSheet visible={open && !disabled} onClose={close} closeLabel={t('common.cancel')}>
+      <BottomSheet visible={open && canOpen} onClose={close} closeLabel={t('common.cancel')}>
         <KeyboardAvoidingView style={styles.sheet} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <View style={styles.header}>
             <Text style={styles.title}>{label}</Text>
@@ -286,7 +296,7 @@ export function AssetPicker({
             contentContainerStyle={styles.list}
             ListEmptyComponent={<Text style={styles.detail}>{t('assets.picker.empty')}</Text>}
             renderItem={({ item }) => {
-              const isSelected = assetSelectionKey(item.asset) === assetSelectionKey(selectedAsset);
+              const isSelected = assetSelectionKey(item.asset) === selectedKey;
               const blockedReason = purpose === 'send' ? sendAssetAvailability(item).blockedReason : undefined;
               const unavailable = disabled || blockedReason !== undefined;
               return (

@@ -14,6 +14,13 @@ export function matchesAssetSearch(asset: BalanceAsset, query: string): boolean 
   return `${asset.code} ${asset.kind === 'credit' ? asset.issuer : ''}`.toLowerCase().includes(text);
 }
 
+/** Prefer ledger-native XLM, not any issued asset with the same code. */
+export function nativeAssetFirst<T>(choices: readonly T[], assetOf: (choice: T) => Pick<BalanceAsset, 'kind'>): readonly T[] {
+  const index = choices.findIndex(choice => assetOf(choice).kind === 'native');
+  if (index < 1) return choices;
+  return [choices[index], ...choices.slice(0, index), ...choices.slice(index + 1)];
+}
+
 export function sendSelectableBalances(balances: readonly BalanceLine[]): readonly BalanceLine[] {
   // Keep positive-balance restricted rows visible so the picker can explain why
   // they cannot be selected. Zero-balance trustlines remain Swap-only candidates.

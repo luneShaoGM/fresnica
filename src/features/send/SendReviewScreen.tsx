@@ -18,7 +18,7 @@ import {
   reviewNetworkLabel,
 } from '@ui/components/ReviewDetails/ReviewDetails';
 import { ReviewAssetSummary } from '../assets/ReviewAssetSummary';
-import { reviewedSendAmount, stripAmountPadding } from './sendAmountDisplay';
+import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import { createSendReviewStyles } from './styles';
 
 type Props = Readonly<{
@@ -27,7 +27,6 @@ type Props = Readonly<{
   recipientCard?: React.ReactNode;
   sourceCard?: React.ReactNode;
   review: PaymentReview;
-  enteredAmount?: string;
   knownIssuers?: readonly string[];
   submitting: boolean;
   passphraseRequired: boolean;
@@ -41,7 +40,6 @@ type Props = Readonly<{
 
 export function SendReviewScreen({
   review,
-  enteredAmount,
   knownIssuers = [],
   active = true,
   onCancelAuthorization,
@@ -94,7 +92,7 @@ export function SendReviewScreen({
           <ReviewAssetSummary
             layout="centered"
             label={operationLabel}
-            amount={reviewedSendAmount(review.amount, enteredAmount)}
+            amount={stripAmountPadding(review.amount)}
             asset={review.asset}
             active={active && !submitting}
             forceFullIssuer={issuer !== undefined && collisions.has(issuer)}

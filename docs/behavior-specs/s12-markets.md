@@ -15,3 +15,25 @@ On opening an existing order, the editor uses its remaining selling amount and i
 Both paths reuse SDK fresh App Passphrase and durable Transaction pending/reconciliation/invalidation. Reviews are immutable, registered by the preparing product instance, independently decoded from exact XDR and account/network-bound. Route/account/network/background retirement invalidates outstanding work. The App-owned monotonic selection revision is captured with the focus epoch and retained through review/signing, so batched A→B→A cannot revive an old confirmation; selector retirement also releases local busy controls. Inputs change only before preparation. Watch-only reads never sign. Uncertain submission offers Check status and blocks replacement for the same pool/order identity until reconciled. Secrets never enter React state/navigation/Realm.
 
 Validation: upstream arithmetic, provider validation, canonical identity, snapshot age/wall rollback, exact XDR/cleanup, reserve/liability boundaries, watch-only/lifetime cancellation, late signing and uncertain recovery. Automated/SDK fixtures are not native product-flow or Testnet execution acceptance. Stage 9 iPhone acceptance remains deferred; no L4 promotion.
+
+
+## 2026-12-08: New limit order presentation
+
+S12 / Adapt: use the existing S10 asset amount card styles and compact asset
+picker for a new order only. Select the trading pair and Buy/Sell before
+entering the two asset quantities. Derive the read-only counter-per-base
+limit from exact ledger units; block ratios that cannot be represented in
+an int32 ledger price rather than silently rounding the submitted price.
+The counter quantity is the maximum paid for a full buy or minimum received
+for a full sell at the limit; it is not a fill estimate. Changing the pair
+clears the quantities; Back from review preserves the draft. The existing Offer capability remains responsible
+for preflight, the exact reviewed XDR, authorization, submit and recovery.
+
+Show the transaction fee and the potential XLM subentry reserve as separate
+review facts. Recheck the reviewed reserve before signing a new order.
+Use the exact confirmed transaction's hash, source and network to read the
+offer result; only verified result evidence can distinguish open, partially
+filled, and fully filled. A confirmed transaction with unavailable result
+evidence remains “Order submitted”, not “Fully filled”. Checks are read-only
+and do not sign or resend. Existing edit/cancel, pool and rollout scope is
+unchanged. Native layout and real-chain acceptance remain separate.

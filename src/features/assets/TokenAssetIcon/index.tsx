@@ -1,10 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Image } from 'react-native';
 
 import type { TokenAssetIdentity } from '../../../capabilities/assets/TokenMetadataCache';
-import { TokenFallbackAvatar } from '../../../ui/components/TokenFallbackAvatar';
+import { TokenArtwork, TokenFallbackAvatar } from '../../../ui/components/TokenFallbackAvatar';
 import { useTokenIconContext } from '../tokenIconContext';
-import { styles } from './styles';
 
 export function TokenAssetIcon({
   asset,
@@ -20,7 +18,6 @@ export function TokenAssetIcon({
   size?: number;
 }>) {
   const { service, snapshot } = useTokenIconContext();
-  const dimensions = size === undefined ? undefined : { width: size, height: size };
   const code = asset.code;
   const credit = asset.kind === 'credit';
   const issuer = credit ? asset.issuer : '';
@@ -39,25 +36,21 @@ export function TokenAssetIcon({
 
   if (!credit) {
     return (
-      <Image
-        accessible={false}
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        resizeMode={resizeMode}
+      <TokenArtwork
         source={require('../../../ui/assets/token/xlmSquare.png')}
-        style={[styles.icon, small ? styles.small : undefined, dimensions]}
+        resizeMode={resizeMode}
+        size={size}
+        small={small}
       />
     );
   }
   if (!active || !snapshot.enabled || !uri) return <TokenFallbackAvatar small={small} size={size} />;
   return (
-    <Image
-      accessible={false}
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
+    <TokenArtwork
       source={{ uri }}
       resizeMode={resizeMode}
-      style={[styles.icon, small ? styles.small : undefined, dimensions]}
+      size={size}
+      small={small}
       onError={() => {
         if (credit) service?.rejectIcon({ kind: 'credit', code, issuer }, uri);
         setRetryRevision(revision => revision + 1);

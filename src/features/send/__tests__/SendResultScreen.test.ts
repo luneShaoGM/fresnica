@@ -33,7 +33,7 @@ jest.spyOn(react, 'useEffect').mockImplementation(effect => {
 const { SendResultScreen } = require('../SendResultScreen') as typeof import('../SendResultScreen');
 const account = { id: 'a', address: 'GSOURCE', networkId: 'stellar-testnet' } as AccountRecord;
 const hash = 'a'.repeat(64);
-function setup(result: SendTerminalResult, enteredAmount?: string, exactAmount = '0.0000001') {
+function setup(result: SendTerminalResult, exactAmount = '0.0000001') {
   const copy = jest.fn(async (_text: string): Promise<void> => undefined);
   const open = jest.fn(async (_url: string): Promise<void> => undefined);
   const done = jest.fn();
@@ -41,7 +41,6 @@ function setup(result: SendTerminalResult, enteredAmount?: string, exactAmount =
   const props = {
     account,
     result,
-    enteredAmount,
     payment: { amount: exactAmount, asset: { kind: 'native' as const } },
     recipientCard: 'recipient',
     captureSession: () => () => current,
@@ -172,7 +171,7 @@ it('omits explorer for an invalid hash', () => {
 });
 
 
-it.each(['1.2', '1.20'])('keeps the entered precision %s on a matching submitted amount', entered => {
-  const h = setup({ status: 'submitted', hash, authorization: 'system-auth' }, entered, '1.2000000');
-  expect(resultPanel(h.render()).props.summary).toMatchObject({ props: { amount: entered } });
+it.each([['1.2000000', '1.2'], ['0.0000001', '0.0000001']])('removes only trailing zeros from the submitted amount %s', (exact, displayed) => {
+  const h = setup({ status: 'submitted', hash, authorization: 'system-auth' }, exact);
+  expect(resultPanel(h.render()).props.summary).toMatchObject({ props: { amount: displayed } });
 });

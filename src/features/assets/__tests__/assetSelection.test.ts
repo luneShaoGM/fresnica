@@ -1,4 +1,4 @@
-import { assetSelectionKey, matchesAssetSearch, sendAssetAvailability, sendSelectableBalances } from '../assetSelection';
+import { assetSelectionKey, matchesAssetSearch, nativeAssetFirst, sendAssetAvailability, sendSelectableBalances } from '../assetSelection';
 const native = { kind: 'native', code: 'XLM' } as const;
 const usd = { kind: 'credit', code: 'USD', issuer: 'GISSUER' } as const;
 it('searches code and issuer case-insensitively and preserves issuer identity', () => {
@@ -25,4 +25,11 @@ it('keeps native and positive credit balances, including the smallest unit', () 
     { asset: { ...usd, issuer: 'GZERO' }, balance: '0.0000000' },
   ];
   expect(sendSelectableBalances(lines)).toEqual(lines.slice(0, 2));
+});
+
+it('places only ledger-native XLM first, without reordering issued choices', () => {
+  const issuedXlm = { ...usd, code: 'XLM' };
+  const issued = [issuedXlm, usd];
+  expect(nativeAssetFirst(issued, asset => asset)).toBe(issued);
+  expect(nativeAssetFirst([issuedXlm, usd, native], asset => asset)).toEqual([native, issuedXlm, usd]);
 });

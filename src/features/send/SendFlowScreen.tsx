@@ -1,6 +1,5 @@
-import { assetKey } from '@capabilities/stellar/classicAmounts';
 import { isWalletBiometricCancellation } from '@capabilities/transaction/walletReviewAuthentication';
-import { sendAssetAvailability, sendSelectableBalances } from '../assets/assetSelection';
+import { nativeAssetFirst, sendAssetAvailability, sendSelectableBalances } from '../assets/assetSelection';
 import { SelectField } from '@ui/components/SelectField';
 import { findReviewValueCollisions } from '@ui/components/ReviewDetails/ReviewDetails';
 import { formatPublicAddress } from '@ui/formatPublicAddress';
@@ -34,7 +33,7 @@ import {
   validateDestination,
   type SendProductDependencies,
 } from './sendProductFlow';
-import { stripAmountPadding } from './sendAmountDisplay';
+import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import { resolveRequestSendPrefill } from './requestSendPrefill';
 
 type LoadState =
@@ -44,8 +43,8 @@ type LoadState =
 
 type FlowState =
   | Readonly<{ kind: 'form' }>
-  | Readonly<{ kind: 'review'; review: PaymentReview; enteredAmount?: string }>
-  | Readonly<{ kind: 'result'; result: SendTerminalResult; recipient: Recipient; enteredAmount?: string; payment?: Pick<PaymentReview, 'amount' | 'asset'> }>;
+  | Readonly<{ kind: 'review'; review: PaymentReview }>
+  | Readonly<{ kind: 'result'; result: SendTerminalResult; recipient: Recipient; payment?: Pick<PaymentReview, 'amount' | 'asset'> }>;
 
 // In-memory ordinary Send fields only. Never carry review, credentials, or request authority.
 export type SendPayerDraft = Readonly<{
@@ -226,9 +225,16 @@ export function SendFlowScreen({
           setMemoValue(prefill.memoValue);
         } else {
           const exactAsset = initialAsset ?? payerDraft?.asset;
-          const requested = exactAsset
-            ? selectable.find(line => sameBalanceAsset(line.asset, exactAsset))
-            : selectable.find(line => sendAssetAvailability(line).blockedReason === undefined);
+          let requested: BalanceLine | undefined;
+          if (exactAsset) {
+            requested = selectable.find(line => sameBalanceAsset(line.asset, exactAsset));
+          } else {
+            const eligible = nativeAssetFirst(selectable, line => line.asset)
+              .filter(line => sendAssetAvailability(line).blockedReason === undefined);
+            requested = eligible.find(line =>
+              line.asset.kind !== 'native' || maxSendAmount(snapshot, line.asset) !== undefined,
+            ) ?? eligible[0]; // Keep the form available for a balance recheck when nothing is spendable yet.
+          }
           if (!requested) {
             setLoadState({
               kind: 'blocked',
@@ -325,7 +331,7 @@ export function SendFlowScreen({
         return;
       }
       reviewAuthority.current = { review, ownsRoute };
-      setFlow({ kind: 'review', review, enteredAmount: assetKey(selectedAsset) === assetKey(review.asset) ? amount : undefined });
+      setFlow({ kind: 'review', review });
     } catch (caught) {
       if (loadVersion.current === version && generation === buildGeneration.current && activeRef.current) {
         if (caught instanceof Error && caught.message === 'invalid-stellar-destination') {
@@ -446,7 +452,6 @@ export function SendFlowScreen({
         kind: 'result',
         result,
         recipient: { address: flow.review.destination, memo: flow.review.memo },
-        enteredAmount: flow.enteredAmount,
         payment: result.status === 'submitted' ? { amount: flow.review.amount, asset: flow.review.asset } : undefined,
       });
     } catch (caught) {
@@ -476,7 +481,6 @@ export function SendFlowScreen({
           setError(undefined);
         }}
         review={flow.review}
-        enteredAmount={flow.enteredAmount}
         knownIssuers={loadState.balances.flatMap(line => line.asset.kind === 'credit' ? [line.asset.issuer] : [])}
         sourceCard={
           contacts ? (
@@ -541,7 +545,6 @@ export function SendFlowScreen({
         } : undefined}
         result={flow.result}
         payment={flow.payment}
-        enteredAmount={flow.enteredAmount}
         onDone={onDone}
         recipientCard={
           contacts && flow.result.status === 'submitted' ? (

@@ -47,8 +47,8 @@ function find<P>(root: React.ReactNode, type: unknown, matches: (props: P) => bo
 }
 function harness(
   sourceBalances = balances,
-  purpose?: 'send' | 'swap',
-  selectedAsset: BalanceLine['asset'] = native,
+  purpose?: 'send' | 'swap' | 'order',
+  selectedAsset: BalanceLine['asset'] | null = native,
   nativeSendAvailable?: string,
   appearance?: 'interface-flow',
 ) {
@@ -71,7 +71,7 @@ function harness(
       cursor = 0;
       return AssetPicker({
         balances: sourceBalances,
-        selectedAsset,
+        selectedAsset: selectedAsset ?? undefined,
         label: 'Assets',
         disabled,
         onSelect,
@@ -82,6 +82,31 @@ function harness(
     },
   };
 }
+it.each([
+  ['swap', false], ['send', true], ['order', true],
+] as const)('scopes native-first picker ordering to Send and Orders (%s)', (purpose, nativeFirst) => {
+  const supplied = [balances[1], balances[0]];
+  const h = harness(supplied, purpose, native, undefined, 'interface-flow');
+  find<React.ComponentProps<typeof Pressable>>(h.draw(), Pressable).props.onPress?.({} as never);
+  const list = find<React.ComponentProps<typeof FlatList<BalanceLine>>>(h.draw(), FlatList).props;
+  expect(list.data).toEqual(nativeFirst ? balances : supplied);
+});
+it('lets an unselected quote-asset picker open with only one eligible asset', () => {
+  const h = harness([balances[1]], 'order', null, undefined, 'interface-flow');
+  const trigger = find<React.ComponentProps<typeof Pressable>>(h.draw(), Pressable, props => props.accessibilityLabel === 'Assets');
+  expect(trigger.props.accessibilityLabel).toBe('Assets');
+  expect(trigger.props.disabled).toBe(false);
+  trigger.props.onPress?.({} as never);
+  const opened = h.draw();
+  expect(find<React.ComponentProps<typeof BottomSheet>>(opened, BottomSheet).props.visible).toBe(true);
+  const list = find<React.ComponentProps<typeof FlatList<BalanceLine>>>(opened, FlatList).props;
+  const option = list.renderItem?.({ item: balances[1], index: 0, separators: {} as never }) as React.ReactElement<
+    React.ComponentProps<typeof Pressable>
+  >;
+  expect(option.props.accessibilityState?.selected).toBe(false);
+  option.props.onPress?.({} as never);
+  expect(h.onSelect).toHaveBeenCalledWith(usd);
+});
 it('opens, searches issuer, selects the exact row and closes with cleared search', () => {
   const h = harness();
   let root = h.draw();
@@ -172,7 +197,7 @@ it('shows exact XLM sendable availability without changing the displayed ledger 
     Pressable,
   );
   expect(button.props.accessibilityLabel).toBe(
-    'Assets: XLM, assets.picker.native, assets.picker.balance: 10, assets.availability.available: 8.9999900',
+    'Assets: XLM, assets.picker.native, assets.picker.balance: 10, assets.availability.available: 8.99999',
   );
 });
 
@@ -220,6 +245,24 @@ it('renders the Interface Flow picker using spendable balances, exact issuers an
   creditRow.props.onPress?.({} as never);
   expect(h.onSelect).toHaveBeenCalledWith(credit.asset);
   expect(find<React.ComponentProps<typeof BottomSheet>>(h.draw(), BottomSheet).props.visible).toBe(false);
+});
+
+it('wraps a selected Send issuer when shortened addresses collide, but keeps an unambiguous abbreviation on one line', () => {
+  const first = { ...usd, issuer: 'GA2KWAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFHHH7' };
+  const second = { ...usd, issuer: 'GA2KWAAADUAAAAAAAAAAAAAADSWQAAAAAAAAAAAAAAAAAAAAAAAFHHH7' };
+  for (const [assets, subtitle, lines] of [
+    [[first, second], first.issuer, undefined],
+    [[first], 'GA2K...HHH7', 1],
+  ] as const) {
+    const source = assets.map(asset => ({ asset, balance: '10' }));
+    const root = harness(source, 'send', first, undefined, 'interface-flow').draw();
+    const trigger = find<React.ComponentProps<typeof Pressable>>(root, Pressable, props =>
+      props.accessibilityLabel?.startsWith('Assets: USD,') === true,
+    );
+    expect(trigger.props.accessibilityLabel).toContain(first.issuer);
+    const detail = find<React.ComponentProps<typeof Text>>(trigger, Text, props => props.children === subtitle);
+    expect(detail.props.numberOfLines).toBe(lines);
+  }
 });
 
 it('keeps the compact Swap trigger single-line while the list prefers the cached domain', () => {

@@ -234,6 +234,7 @@ Capability folders should favor small intention-revealing functions and explicit
 Rules:
 
 - amounts remain exact strings/integers according to the shared contract; no JavaScript floating-point business arithmetic;
+- Send and SDEX presentation removes trailing fractional zeros without rounding. Keep identifiers, rational prices, signed amounts and editable text intact; format the reviewed ledger value, never derive a signature from its label. Without an explicit selection or existing draft, prefer eligible native XLM, not an issued asset named XLM.
 - input/output types are stable application types, not third-party SDK objects;
 - platform errors are translated before they reach presentation code;
 - security-sensitive operations fail closed;

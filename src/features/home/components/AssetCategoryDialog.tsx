@@ -16,6 +16,7 @@ type Props = Readonly<{
   showContracts?: boolean;
   onClose: () => void;
   onSelect: (category: HomeAssetCategory) => void;
+  onOrders?: () => void;
 }>;
 
 export function AssetCategoryDialog({
@@ -26,6 +27,7 @@ export function AssetCategoryDialog({
   showContracts,
   onClose,
   onSelect,
+  onOrders,
 }: Props) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
@@ -78,6 +80,16 @@ export function AssetCategoryDialog({
           </Text>
         </Pressable>
       ))}
+      {onOrders ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('market.orders')}
+          onPress={onOrders}
+          style={styles.categoryOption}
+        >
+          <Text style={styles.categoryOptionText}>{t('market.orders')}</Text>
+        </Pressable>
+      ) : null}
     </AppModal>
   );
 }
