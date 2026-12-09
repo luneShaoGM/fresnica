@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, FlatList } from 'react-native';
-import { RefreshAction } from '@ui/components/RefreshAction';
+import { HeaderActionButton } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import type { AccountRecord } from '@capabilities/account/types';
 import type { HistoryProductDependencies } from '@capabilities/history/HistoryCacheHydration';
 import { loadHistoryPage } from '@capabilities/history/loadHistoryPage';
@@ -238,15 +238,16 @@ it('prioritizes one manual refresh over background revalidation and ignores the 
   await settle();
 
   const frame = () => children(activity(1));
-  const action = frame().find(node => node.type === RefreshAction);
+  const headerAction = () => (frame().find(node => node.type === HeaderActionButton)?.props as
+    React.ComponentProps<typeof HeaderActionButton> | undefined)?.action;
   const pull = frame().find(node => node.type === FlatList)?.props.refreshControl;
-  expect(action?.props).toMatchObject({ busy: false });
-  action?.props.onPress?.();
+  expect(headerAction()).toMatchObject({ busy: false });
+  headerAction()?.onPress();
   pull?.props.onRefresh();
   await settle();
   expect(manualRefresh).toHaveBeenCalledTimes(1);
   expect(pageLoad).toHaveBeenCalledTimes(3);
-  expect(frame().find(node => node.type === RefreshAction)?.props).toMatchObject({ busy: true });
+  expect(headerAction()).toMatchObject({ busy: true });
   expect(frame().find(node => node.type === FlatList)?.props.refreshControl?.props.refreshing).toBe(true);
 
   background.resolve({ status: 'active', entries: [entry('retired')], nextCursor: 'retired-cursor' });
@@ -257,7 +258,7 @@ it('prioritizes one manual refresh over background revalidation and ignores the 
   foreground.resolve({ status: 'active', entries: [entry('3'), ...head.entries] });
   await settle();
   expect(mockSlots[0].value).toMatchObject({ entries: [entry('3'), ...head.entries], refreshing: false });
-  expect(frame().find(node => node.type === RefreshAction)?.props).toMatchObject({ busy: false });
+  expect(headerAction()).toMatchObject({ busy: false });
 });
 
 it('keeps earlier history when a new head has no overlap and only resumes online pagination after recovery', async () => {

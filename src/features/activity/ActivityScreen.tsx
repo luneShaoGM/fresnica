@@ -22,7 +22,7 @@ import { TokenAssetPair } from '../assets/TokenAssetPair';
 import { NativeButton } from '@ui/components/NativeButton';
 import { NativeField } from '@ui/components/NativeField';
 import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
-import { RefreshAction } from '@ui/components/RefreshAction';
+import { HeaderActionButton, headerRefreshAction } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 
 import type { AccountRecord } from '@capabilities/account/types';
 import {
@@ -497,12 +497,12 @@ export function ActivityScreen({
       <View style={styles.header}>
         <Text accessibilityRole="header" style={[styles.headerIdentity, styles.title]}>{t('activity.title')}</Text>
         <View style={styles.headerActions}>
-          <RefreshAction
-            label={t('activity.refresh')}
-            onPress={manualRefresh}
-            busy={headReadPending || refreshing}
-            disabled={!active || state.kind === 'loading'}
-          />
+          <HeaderActionButton action={headerRefreshAction({
+            label: t('activity.refresh'),
+            onPress: manualRefresh,
+            busy: headReadPending || refreshing,
+            disabled: !active || state.kind === 'loading',
+          })} />
           <Pressable
             accessibilityLabel={t('activity.filters.title')}
             accessibilityRole="button"

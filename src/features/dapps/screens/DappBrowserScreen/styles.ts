@@ -23,7 +23,6 @@ export function createStyles(theme: AppTheme) {
     mainnetDot: { backgroundColor: theme.colors.positive },
     testnetDot: { backgroundColor: theme.colors.warning },
     toolDisabled: { opacity: 0.35 },
-    toolGlyph: { color: theme.colors.textPrimary, fontSize: 20, lineHeight: 24 },
     browser: { flex: 1 },
     menuOverlay: { ...StyleSheet.absoluteFill, zIndex: 1, alignItems: 'flex-end' },
     menuBackdrop: { ...StyleSheet.absoluteFill },

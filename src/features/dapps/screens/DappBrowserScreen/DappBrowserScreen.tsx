@@ -4,6 +4,7 @@ import { DappCatalogIcon } from '../../DappCatalogIcon';
 import { DappDetailSheet } from '../../DappDetailSheet';
 import { createStyles as createDetailStyles } from '../DAppsScreen/styles';
 import type { DappContractTracking } from '@capabilities/dapp-interaction/dappContractTracking';
+import { AppIcon, type AppIconName } from '@ui/components/AppIcon';
 import React, { useCallback, useEffect, useRef, useState, type ComponentType, type RefAttributes } from 'react';
 import { BackHandler, Pressable, ScrollView, Text, View } from 'react-native';
 
@@ -1281,27 +1282,27 @@ export function DappBrowserScreen({
           <View style={styles.tools}>
             <ToolButton
               disabled={!page.canGoBack}
-              glyph="‹"
+              icon="chevronLeft"
               label={t('dapps.browser.back')}
               onPress={() => navigateBrowser('goBack')}
               styles={styles}
             />
             <ToolButton
               disabled={!page.canGoForward}
-              glyph="›"
+              icon="chevronRight"
               label={t('dapps.browser.forward')}
               onPress={() => navigateBrowser('goForward')}
               styles={styles}
             />
             <ToolButton
-              glyph="↻"
+              icon="refresh"
               label={t('dapps.browser.reload')}
               onPress={() => navigateBrowser('reload')}
               styles={styles}
             />
           </View>
           <ToolButton
-            glyph="···"
+            icon="ellipsis"
             networkDot={current.selection.networkId === 'stellar-testnet' ? 'testnet' : 'mainnet'}
             label={t('dapps.browser.connection')}
             onPress={() => {
@@ -1310,7 +1311,7 @@ export function DappBrowserScreen({
             }}
             styles={styles}
           />
-          <ToolButton glyph="×" label={t('dapps.browser.close')} onPress={close} styles={styles} />
+          <ToolButton icon="close" label={t('dapps.browser.close')} onPress={close} styles={styles} />
         </View>
         {connectionOpen ? (
           <View style={[styles.menuOverlay, { top: headerHeight }]} accessibilityViewIsModal>
@@ -1596,14 +1597,14 @@ export function DappBrowserScreen({
 function ToolButton({
   disabled,
   networkDot,
-  glyph,
+  icon,
   label,
   onPress,
   styles,
 }: Readonly<{
   disabled?: boolean;
   networkDot?: 'testnet' | 'mainnet';
-  glyph: string;
+  icon: AppIconName;
   label: string;
   onPress: () => void;
   styles: ReturnType<typeof createStyles>;
@@ -1621,9 +1622,7 @@ function ToolButton({
       {networkDot ? (
         <View style={[styles.networkDot, networkDot === 'testnet' ? styles.testnetDot : styles.mainnetDot]} />
       ) : null}
-      <Text allowFontScaling={false} style={styles.toolGlyph}>
-        {glyph}
-      </Text>
+      <AppIcon name={icon} size={20} />
     </Pressable>
   );
 }
