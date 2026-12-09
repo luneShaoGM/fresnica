@@ -1,4 +1,6 @@
 import { formatPublicAddress } from '@ui/formatPublicAddress';
+import { assetKey } from '../../capabilities/stellar/classicAmounts';
+import type { StellarPaymentAsset } from '../../capabilities/stellar/types';
 import type { BalanceAsset, BalanceLine } from '../../capabilities/balance/types';
 import {
   projectCreditBalanceAvailability,
@@ -19,6 +21,24 @@ export function nativeAssetFirst<T>(choices: readonly T[], assetOf: (choice: T) 
   const index = choices.findIndex(choice => assetOf(choice).kind === 'native');
   if (index < 1) return choices;
   return [choices[index], ...choices.slice(0, index), ...choices.slice(index + 1)];
+}
+
+// Circle's Classic issuers: https://developers.circle.com/stablecoins/usdc-contract-addresses
+const circleUsdc = new Map([
+  ['stellar-mainnet', 'USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN'],
+  ['stellar-testnet', 'USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5'],
+]);
+
+/** Rank only this account's offered receiving assets. The supplied order breaks ties. */
+export function preferredCounterAsset<T extends StellarPaymentAsset>(
+  assets: readonly T[], source: StellarPaymentAsset, networkId: string, favoriteKeys: readonly string[],
+): T | undefined {
+  const sourceKey = assetKey(source);
+  const candidates = assets.filter(asset => assetKey(asset) !== sourceKey);
+  const official = circleUsdc.get(networkId);
+  return candidates.find(asset => assetKey(asset) === official)
+    ?? candidates.find(asset => favoriteKeys.includes(assetKey(asset)))
+    ?? candidates[0];
 }
 
 export function sendSelectableBalances(balances: readonly BalanceLine[]): readonly BalanceLine[] {

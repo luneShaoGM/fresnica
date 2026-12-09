@@ -2,7 +2,8 @@ import { formatDisplayAmount, stripAmountPadding } from '@ui/formatDisplayAmount
 import { formatPublicAddress } from '@ui/formatPublicAddress';
 import { isWalletBiometricCancellation } from '@capabilities/transaction/walletReviewAuthentication';
 import { AssetPicker } from '@features/assets/AssetPicker';
-import { nativeAssetFirst } from '@features/assets/assetSelection';
+import { canDefaultReceive } from '@capabilities/balance/creditBalanceAvailability';
+import { nativeAssetFirst, preferredCounterAsset } from '@features/assets/assetSelection';
 import { TokenAssetIcon } from '@features/assets/TokenAssetIcon';
 import { TokenAssetPair } from '@features/assets/TokenAssetPair';
 import { AppIcon } from '@ui/components/AppIcon';
@@ -57,6 +58,7 @@ type Flow =
   | { kind: 'result'; result: Result };
 type Props = Readonly<{
   account: AccountRecord;
+  readFavoriteAssetKeys?: () => readonly string[];
   product: Markets;
   selectionRevision: number;
   captureSession: (isCurrentFocusEpoch: () => boolean) => () => boolean;
@@ -110,6 +112,7 @@ const knownErrors = new Set([
 ]);
 export function MarketsScreen({
   account,
+  readFavoriteAssetKeys,
   product,
   selectionRevision,
   captureSession,
@@ -489,7 +492,10 @@ export function MarketsScreen({
     const defaultBase = offer?.selling ?? nativeAssetFirst(data?.balances ?? [], line => line.asset)[0]?.asset ??
       { kind: 'native' as const };
     setBase(defaultBase);
-    setCounter(offer?.buying);
+    setCounter(offer ? offer.buying : preferredCounterAsset(
+      (data?.balances ?? []).filter(canDefaultReceive).map(line => line.asset),
+      defaultBase, account.networkId, readFavoriteAssetKeys?.() ?? [],
+    ));
     setFlow({ kind: 'offer', ...(offer ? { offer } : {}) });
   };
   async function reloadOffer(offer: Offer, editorEpoch: number) {

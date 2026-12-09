@@ -282,7 +282,7 @@ export function createMarkets(dependencies: MarketDependencies) {
           line.kind === 'native'
             ? [{ asset: { kind: 'native', code: 'XLM' }, balance: line.balance }]
             : line.kind === 'credit'
-              ? [{ asset: { kind: 'credit', code: line.code, issuer: line.issuer }, balance: line.balance, sellingLiabilities: line.sellingLiabilities, isAuthorized: line.isAuthorized }]
+              ? [{ asset: { kind: 'credit', code: line.code, issuer: line.issuer }, balance: line.balance, limit: line.limit, buyingLiabilities: line.buyingLiabilities, sellingLiabilities: line.sellingLiabilities, isAuthorized: line.isAuthorized }]
               : [],
         ),
       };

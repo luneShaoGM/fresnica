@@ -1722,5 +1722,15 @@
   "home.assets.poolPositionsNotListed": "此資產清單不顯示 {{count}} 個流動性池部位。",
   "activity.filters.allAssets": "全部資產",
   "activity.filters.anyAmount": "不限數量",
-  "activity.filters.amountValue": "數量"
+  "activity.filters.amountValue": "數量",
+  "home.asset.favorite": "收藏資產",
+  "home.asset.unfavorite": "取消收藏",
+  "home.asset.favoriteError": "無法更新收藏，請再試一次。",
+  "home.assetOptions.title": "資產選項",
+  "home.assetFilters.starredOnly": "僅看星標",
+  "home.assetFilters.hideZero": "隱藏零餘額資產",
+  "home.assetFilters.on": "開啟",
+  "home.assetFilters.off": "關閉",
+  "home.assetFilters.noMatches": "沒有其他資產符合篩選條件",
+  "home.assetFilters.clear": "清除篩選"
 }

@@ -1,4 +1,4 @@
-import { assetSelectionKey, matchesAssetSearch, nativeAssetFirst, sendAssetAvailability, sendSelectableBalances } from '../assetSelection';
+import { assetSelectionKey, matchesAssetSearch, nativeAssetFirst, preferredCounterAsset, sendAssetAvailability, sendSelectableBalances } from '../assetSelection';
 const native = { kind: 'native', code: 'XLM' } as const;
 const usd = { kind: 'credit', code: 'USD', issuer: 'GISSUER' } as const;
 it('searches code and issuer case-insensitively and preserves issuer identity', () => {
@@ -32,4 +32,26 @@ it('places only ledger-native XLM first, without reordering issued choices', () 
   const issued = [issuedXlm, usd];
   expect(nativeAssetFirst(issued, asset => asset)).toBe(issued);
   expect(nativeAssetFirst([issuedXlm, usd, native], asset => asset)).toEqual([native, issuedXlm, usd]);
+});
+
+describe('new pair second asset defaults', () => {
+  const main = { kind: 'credit', code: 'USDC', issuer: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN' } as const;
+  const test = { ...main, issuer: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5' };
+  const copy = { ...main, issuer: 'GANOTHER' };
+  const choices = [native, copy, usd, test, main];
+  const favorites = ['USD:GISSUER', 'USDC:GMISSING'];
+
+  it('prefers only Circle USDC on the active network, ahead of favorites or lookalikes', () => {
+    expect(preferredCounterAsset(choices, native, 'stellar-mainnet', favorites)).toBe(main);
+    expect(preferredCounterAsset(choices, native, 'stellar-testnet', favorites)).toBe(test);
+    expect(preferredCounterAsset(choices, native, 'another-network', favorites)).toBe(usd);
+    expect(preferredCounterAsset([native, copy, test, usd], native, 'stellar-mainnet', favorites)).toBe(usd);
+  });
+
+  it('excludes the full selected identity, ignores missing favorites and uses stable candidate order', () => {
+    expect(preferredCounterAsset(choices, main, 'stellar-mainnet', favorites)).toBe(usd);
+    expect(preferredCounterAsset([native, usd, copy], native, 'stellar-mainnet', ['USDC:GMISSING'])).toBe(usd);
+    expect(preferredCounterAsset([native, native], native, 'stellar-mainnet', favorites)).toBeUndefined();
+    expect(preferredCounterAsset([], usd, 'stellar-testnet', favorites)).toBeUndefined();
+  });
 });

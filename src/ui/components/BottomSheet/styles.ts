@@ -34,6 +34,7 @@ export function createStyles(theme: AppTheme) {
       borderColor: theme.colors.border,
     },
     pickerCancelText: { ...theme.typography.button, color: theme.colors.textPrimary },
+    contentPanel: { flexShrink: 1 },
     panel: {
       flex: 1,
       minHeight: 0,

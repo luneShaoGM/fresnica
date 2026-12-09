@@ -16,7 +16,7 @@ it('opens SDEX from the Assets chooser without replacing the selected asset cate
   const onSelect = jest.fn();
   const onOrders = jest.fn();
   const props = { visible: true, current: 'tokens' as const, showClaimable: true, onClose: jest.fn(), onSelect };
-  const findOrders = (element: React.JSX.Element) => React.Children.toArray(element.props.children).find(child =>
+  const findOrders = (element: React.JSX.Element) => React.Children.toArray(element.props.children.props.children).find(child =>
     React.isValidElement<React.ComponentProps<typeof Pressable>>(child) &&
     child.type === Pressable && child.props.accessibilityLabel === 'market.orders',
   );

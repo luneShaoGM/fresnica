@@ -1,4 +1,5 @@
 import React from 'react';
+import { AppIcon } from './AppIcon';
 import Svg, { Circle, Path } from 'react-native-svg';
 
 export function SmallChevron({ color, up = false }: Readonly<{ color: string; up?: boolean }>): React.JSX.Element {
@@ -50,4 +51,14 @@ export function SmallCopy({ color }: Readonly<{ color: string }>): React.JSX.Ele
       />
     </Svg>
   );
+}
+
+const walletActionIcons = { send: 'arrowUpRight', receive: 'arrowDownLeft', swap: 'arrowRightLeft' } as const;
+
+export function WalletActionIcon({ kind, color, size = 20 }: Readonly<{
+  kind: keyof typeof walletActionIcons;
+  color: string;
+  size?: number;
+}>) {
+  return <AppIcon name={walletActionIcons[kind]} color={color} size={size} />;
 }

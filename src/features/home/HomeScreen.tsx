@@ -1,9 +1,10 @@
 import type { XlmQuotePort } from '@capabilities/valuation/xlmQuote';
 import { useXlmQuote } from '@features/valuation/useXlmQuote';
 import { estimateFiat } from '@capabilities/valuation/xlmQuote';
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -21,7 +22,7 @@ import type { AccountRecord } from '../../capabilities/account/types';
 import type { BalanceProductDependencies } from '@capabilities/balance/BalanceCacheHydration';
 import { useBalanceDisplay } from './useBalanceDisplay';
 import { BalanceFreshnessNotice } from './components/BalanceFreshnessNotice';
-import type { BalanceAsset } from '../../capabilities/balance/types';
+import type { BalanceAsset, BalanceLine } from '../../capabilities/balance/types';
 import {
   fundTestnetAccountWithFriendbot,
   isFriendbotFundingAvailable,
@@ -32,17 +33,21 @@ import { AccountPickerSheet } from '@features/accounts/AccountPickerSheet';
 import { discreetAccountLabel } from '@features/accounts/discreetAccountLabel';
 import { AccountSummary } from './components/AccountSummary';
 import { AssetList, PinnedNativeAssetRow } from './components/AssetList';
+import { HomeAssetFiltersSheet } from './components/HomeAssetFiltersSheet';
+import { defaultHomeAssetFilters, filterHomeAssetBalances, type HomeAssetFilters } from './homeAssetFilters';
 import { matchingNativeBalance, useNativeBalanceBreakdown } from './useNativeBalanceBreakdown';
-import { SmallChevron, SmallClock } from '../../ui/components/SmallIcons';
+import { SmallChevron, SmallClock, WalletActionIcon } from '../../ui/components/SmallIcons';
 import { AppBrandMark } from '@ui/components/AppBrandMark';
-import { RefreshAction } from '@ui/components/RefreshAction';
+import { AppIcon } from '@ui/components/AppIcon';
+import { NativeButton } from '@ui/components/NativeButton';
 import { InactiveAccountPanel, type FriendbotFundingState } from './components/InactiveAccountPanel';
 import { NetworkStatus } from './components/NetworkStatus';
 import { createHomeViewModel, type HomeBalanceState } from './homeViewModel';
-import { createStyles } from './styles';
+import { createStyles, HOME_BRAND_SIZE } from './styles';
 
 type Props = Readonly<{
   xlmQuotes?: XlmQuotePort;
+  favoriteAssetKeys?: readonly string[];
   account: AccountRecord;
   selectableAccounts: readonly AccountRecord[];
   isWatchOnlyAccount: (accountId: string) => boolean;
@@ -56,7 +61,6 @@ type Props = Readonly<{
   assetCategory?: 'tokens' | 'claimable' | 'pools' | 'contracts';
   poolsContent?: React.ReactNode;
   contractsContent?: React.ReactNode;
-  onOrders?: () => void;
   onOpenAssetCategory?: () => void;
   onShowClaimable?: () => void;
   claimableContent?: React.ReactNode;
@@ -75,6 +79,7 @@ type Props = Readonly<{
 
 export function HomeScreen({
   xlmQuotes,
+  favoriteAssetKeys = [],
   account,
   selectableAccounts,
   isWatchOnlyAccount,
@@ -91,7 +96,6 @@ export function HomeScreen({
   claimableContent,
   poolsContent,
   contractsContent,
-  onOrders,
   onClaimablePullRefresh,
   claimableNowCount = 0,
   onOpenAsset,
@@ -117,9 +121,11 @@ export function HomeScreen({
     hasFreshInactiveSnapshot,
   } = useBalanceDisplay(account, balanceDependencies, active, invalidationRevision);
   const [accountPickerVisible, setAccountPickerVisible] = useState(false);
-  const [manualRefreshSource, setManualRefreshSource] = useState<'button' | 'pull'>();
+  const [manualRefreshing, setManualRefreshing] = useState(false);
   const manualTokenRefreshPending = useRef(false);
   const [friendbotStateByAccount, setFriendbotStateByAccount] = useState<Record<string, FriendbotFundingState>>({});
+  const [assetFilters, setAssetFilters] = useState(defaultHomeAssetFilters);
+  const [assetFiltersVisible, setAssetFiltersVisible] = useState(false);
   const currentAccountId = useRef(account.id);
   const friendbotRequestAccountIds = useRef<Set<string>>(new Set());
   currentAccountId.current = account.id;
@@ -127,7 +133,7 @@ export function HomeScreen({
     assetCategory === 'tokens' ||
     (assetCategory === 'pools' && !!poolsContent && !!onClaimablePullRefresh) ||
     (assetCategory === 'claimable' && !!claimableContent && !!onClaimablePullRefresh);
-  const manualRefresh = (source: 'button' | 'pull') => {
+  const manualRefresh = () => {
     if (!active || !canRefreshCategory) return;
     if (assetCategory !== 'tokens') {
       onClaimablePullRefresh?.();
@@ -135,10 +141,10 @@ export function HomeScreen({
     }
     if (manualTokenRefreshPending.current) return;
     manualTokenRefreshPending.current = true;
-    setManualRefreshSource(source);
+    setManualRefreshing(true);
     void Promise.resolve(refreshBalances(onManualRefresh)).finally(() => {
       manualTokenRefreshPending.current = false;
-      setManualRefreshSource(undefined);
+      setManualRefreshing(false);
       onBalanceReload?.();
     });
   };
@@ -226,8 +232,40 @@ export function HomeScreen({
     ? matchingNativeBalance(nativeDetails, nativeLine.balance, balanceState.kind !== 'ready' || balanceState.stale)
     : undefined;
 
+  const tokenSection = assetCategory === 'tokens';
+  const canFilterAssets = active && tokenSection && balanceState.kind === 'ready' && balanceState.snapshot.status === 'active';
+  const canAddAsset = canFilterAssets && viewModel.canManageAssets;
+  const addingFromFilters = useRef(false);
+  useEffect(() => {
+    if (!canFilterAssets) {
+      addingFromFilters.current = false;
+      setAssetFiltersVisible(false);
+    }
+  }, [canFilterAssets]);
+
+  const addFromFilters = () => {
+    if (!assetFiltersVisible || !canAddAsset || addingFromFilters.current) return;
+    addingFromFilters.current = true;
+    setAssetFiltersVisible(false);
+    // iOS presents both sheets from one controller; wait for the first native dismiss.
+    if (Platform.OS !== 'ios') onManageAssets();
+  };
+  const onFiltersDismissed = () => {
+    if (Platform.OS !== 'ios' || !addingFromFilters.current) return;
+    addingFromFilters.current = false;
+    if (canAddAsset) onManageAssets();
+  };
+
+  const hideZero = !discreet && assetFilters.hideZero;
+  const filtersApplied = assetFilters.starredOnly || hideZero;
+  const visibleBalances = balanceState.kind === 'ready' && balanceState.snapshot.status === 'active'
+    ? filterHomeAssetBalances(balanceState.snapshot.balances, { ...assetFilters, hideZero }, favoriteAssetKeys)
+    : [];
+  const updateFilters = (change: Partial<HomeAssetFilters>) => {
+    if (canFilterAssets) setAssetFilters(current => ({ ...current, ...change }));
+  };
   const nativeRow =
-    assetCategory === 'tokens' && nativeLine ? (
+    tokenSection && nativeLine ? (
       <PinnedNativeAssetRow
         discreet={discreet}
         showReserve={displayPreferences?.reserveDisplay}
@@ -250,15 +288,25 @@ export function HomeScreen({
 
   return (
     <Screen scrollable={false} contentInset="none" safeAreaEdges={['top', 'right', 'left']}>
-      <View style={styles.homeLayout}>
-        <ScrollView
-          style={styles.headerScroll}
-          contentContainerStyle={styles.content}
-          showsVerticalScrollIndicator={false}
-        >
+      <ScrollView
+        style={styles.homeScroll}
+        alwaysBounceVertical
+        showsVerticalScrollIndicator={false}
+        stickyHeaderIndices={nativeRow && !largeText ? [1] : undefined}
+        refreshControl={canRefreshCategory ? (
+          <RefreshControl
+            onRefresh={manualRefresh}
+            refreshing={assetCategory === 'tokens' && manualRefreshing}
+            tintColor={theme.colors.actionPrimary}
+          />
+        ) : undefined}
+      >
+        <View style={styles.content}>
           <View style={styles.header}>
             <View style={styles.brandLockup}>
-              <AppBrandMark />
+              <View style={styles.brandMark}>
+                <AppBrandMark variant="actions" size={HOME_BRAND_SIZE} />
+              </View>
               <Text numberOfLines={1} style={styles.brand}>
                 Fresnica
               </Text>
@@ -277,12 +325,13 @@ export function HomeScreen({
           />
 
           <View style={styles.actionsRow}>
-            <HomeAction enabled={viewModel.canSend} label={t('nav.send')} onPress={onSend} />
-            <HomeAction enabled={viewModel.canSwap} label={t('nav.swap')} onPress={onSwap} />
-            <HomeAction enabled={viewModel.canRequest} label={t('receive.title')} onPress={onReceive} />
+            <HomeAction kind="send" enabled={viewModel.canSend} label={t('nav.send')} onPress={onSend} />
+            <HomeAction kind="swap" enabled={viewModel.canSwap} label={t('nav.swap')} onPress={onSwap} />
+            <HomeAction kind="receive" enabled={viewModel.canRequest} label={t('receive.title')} onPress={onReceive} />
           </View>
-
-          <View style={styles.sectionHeader}>
+        </View>
+        <View style={styles.assetSectionHeader}>
+          <View style={[styles.sectionHeader, tokenSection && styles.assetSectionSpacing]}>
             <View style={styles.categoryTitleRow}>
               <Pressable
                 accessibilityRole="button"
@@ -314,56 +363,31 @@ export function HomeScreen({
                 </Pressable>
               ) : null}
             </View>
-            {onOrders || assetCategory === 'tokens' || canRefreshCategory ? (
-              <View style={styles.sectionActions}>
-                {onOrders ? (
-                  <Pressable accessibilityRole="button" onPress={onOrders} style={styles.sectionLinkButton}>
-                    <Text style={styles.sectionLink}>{t('market.orders')}</Text>
-                  </Pressable>
-                ) : null}
-                {assetCategory === 'tokens' ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ disabled: !viewModel.canManageAssets }}
-                    disabled={!viewModel.canManageAssets}
-                    onPress={viewModel.canManageAssets ? onManageAssets : undefined}
-                    style={({ pressed }) => [styles.sectionLinkButton, pressed ? styles.pressed : undefined]}
-                  >
-                    <Text style={[styles.sectionLink, !viewModel.canManageAssets ? styles.sectionLinkDisabled : undefined]}>
-                      Add asset
-                    </Text>
-                  </Pressable>
-                ) : null}
-                {canRefreshCategory ? (
-                  <RefreshAction
-                    subtle
-                    label={t('preferences.refresh')}
-                    onPress={() => manualRefresh('button')}
-                    busy={assetCategory === 'tokens' && manualRefreshSource === 'button'}
-                    disabled={!active || (assetCategory === 'tokens' && (
-                      balanceState.kind === 'loading' || manualRefreshSource === 'pull'
-                    ))}
-                  />
-                ) : null}
-              </View>
+            {tokenSection ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('home.assetOptions.title')}
+                accessibilityState={{ disabled: !canFilterAssets, expanded: canFilterAssets && assetFiltersVisible }}
+                disabled={!canFilterAssets}
+                onPress={() => {
+                  addingFromFilters.current = false;
+                  setAssetFiltersVisible(true);
+                }}
+                style={({ pressed }) => [
+                  styles.assetHeaderIcon,
+                  filtersApplied && styles.assetHeaderIconActive,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <AppIcon name="listFilter" size={18}
+                  color={filtersApplied ? theme.colors.actionPrimary : theme.colors.textSecondary} />
+              </Pressable>
             ) : null}
           </View>
-        </ScrollView>
-        {!largeText && nativeRow ? <View style={styles.nativeFixedWrap}>{nativeRow}</View> : null}
-        <ScrollView
-          style={styles.tokenScroll}
-          contentContainerStyle={styles.tokenContent}
-          refreshControl={canRefreshCategory ? (
-            <RefreshControl
-              onRefresh={() => manualRefresh('pull')}
-              refreshing={assetCategory === 'tokens' && manualRefreshSource === 'pull'}
-              tintColor={theme.colors.actionPrimary}
-            />
-          ) : undefined}
-          showsVerticalScrollIndicator={false}
-        >
-          {largeText ? freshnessNotice : null}
-          {largeText ? nativeRow : null}
+          {nativeRow}
+        </View>
+        <View style={styles.tokenContent}>
+          {freshnessNotice}
           {assetCategory === 'pools'
             ? poolsContent
             : assetCategory === 'claimable'
@@ -378,14 +402,27 @@ export function HomeScreen({
                   visibleFriendbotState,
                   verifiedInactive === true,
                   fundWithFriendbot,
-                  refreshBalances,
+                  manualRefresh,
                   onOpenAsset,
+                  visibleBalances,
+                  filtersApplied ? () => setAssetFilters(defaultHomeAssetFilters) : undefined,
                   formatNumber ? value => formatNumber(value, 7) : undefined,
                   discreet,
                 )}
-        </ScrollView>
-        {!largeText ? freshnessNotice : null}
-      </View>
+        </View>
+      </ScrollView>
+      {canFilterAssets ? (
+        <HomeAssetFiltersSheet
+          visible={assetFiltersVisible}
+          onClose={() => setAssetFiltersVisible(false)}
+          onDismiss={onFiltersDismissed}
+          filters={assetFilters}
+          discreet={discreet}
+          onChange={updateFilters}
+          canAddAsset={canAddAsset}
+          onAddAsset={addFromFilters}
+        />
+      ) : null}
       <AccountPickerSheet
         active={active}
         hideAddresses={discreet}
@@ -402,15 +439,20 @@ export function HomeScreen({
 }
 
 function HomeAction({
+  kind,
   enabled,
   label,
   onPress,
 }: Readonly<{
+  kind: 'send' | 'swap' | 'receive';
   enabled: boolean;
   label: string;
   onPress?: () => void;
 }>) {
   const styles = useThemedStyles(createStyles);
+  const theme = useAppTheme();
+  const filled = kind === 'swap';
+  const ink = filled ? theme.colors.onActionPrimary : enabled ? theme.colors.actionPrimary : theme.colors.textPrimary;
   return (
     <Pressable
       accessibilityLabel={label}
@@ -420,11 +462,13 @@ function HomeAction({
       onPress={enabled ? onPress : undefined}
       style={({ pressed }) => [
         styles.action,
+        filled ? styles.actionFilled : undefined,
         !enabled ? styles.actionDisabled : undefined,
         pressed ? styles.pressed : undefined,
       ]}
     >
-      <Text style={styles.actionText}>{label}</Text>
+      <WalletActionIcon kind={kind} color={ink} size={18} />
+      <Text style={[styles.actionText, { color: ink }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -439,6 +483,8 @@ function renderPortfolio(
   onFundWithFriendbot: () => void,
   onRefresh: () => void,
   onOpenAsset: (asset: BalanceAsset) => void,
+  visibleBalances: readonly BalanceLine[],
+  onClearFilters?: () => void,
   formatAmount?: (value: string) => string,
   discreet?: boolean,
 ): React.ReactNode {
@@ -452,6 +498,7 @@ function renderPortfolio(
         description={t('home.balancesLoadError')}
         title={t('home.balancesUnavailable')}
         tone="error"
+        action={<NativeButton label={t('balance.cache.retry')} variant="secondary" onPress={onRefresh} />}
       />
     );
   }
@@ -479,11 +526,20 @@ function renderPortfolio(
     );
   }
 
+  if (onClearFilters && !visibleBalances.some(line => line.asset.kind === 'credit')) {
+    return (
+      <NativeStateView
+        title={t('home.assetFilters.noMatches')}
+        action={<NativeButton label={t('home.assetFilters.clear')} variant="secondary" onPress={onClearFilters} />}
+      />
+    );
+  }
+
   return (
     <AssetList
       discreet={discreet}
       formatAmount={formatAmount}
-      balances={state.snapshot.balances}
+      balances={visibleBalances}
       hiddenLiquidityPoolShareCount={state.snapshot.hiddenLiquidityPoolShareCount}
       onOpenAsset={onOpenAsset}
     />

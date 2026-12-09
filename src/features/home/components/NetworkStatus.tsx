@@ -1,6 +1,7 @@
 import React from 'react';
-import { Pressable, Text } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
+import { AppIcon } from '@ui/components/AppIcon';
 import { useThemedStyles } from '@ui/theme';
 
 import { createStyles } from '../styles';
@@ -30,10 +31,11 @@ export function NetworkStatus({ networkLabel, onPress }: Props) {
         pressed ? styles.pressed : undefined,
       ]}
     >
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.networkDot} />
       <Text style={[styles.networkText, !enabled ? styles.networkTextDisabled : undefined]}>
-        Network: {networkLabel}
-        {enabled ? ' ▾' : ''}
+        {networkLabel}
       </Text>
+      {enabled ? <AppIcon name="chevronDown" size={12} color={styles.networkText.color} /> : null}
     </Pressable>
   );
 }

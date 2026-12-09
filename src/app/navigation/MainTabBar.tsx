@@ -4,6 +4,7 @@ import { ActionsFeatured } from '@features/dapps/ActionsFeatured/ActionsFeatured
 import type { DappRecentHistory } from '@capabilities/dapp-interaction/dappRecentHistory';
 import { useDappRecent } from '@features/dapps/useDappRecent';
 import type { NodeReadFailure } from '@capabilities/network/NodeReadError';
+import { AppBrandMark } from '@ui/components/AppBrandMark';
 import { NativeButton } from '@ui/components/NativeButton';
 import React, { useCallback, useEffect, useRef } from 'react';
 import type { AccountSyncMode } from '@capabilities/account-sync/AccountEffects';
@@ -442,9 +443,7 @@ export function MainTabBar({
               pressed ? styles.pressed : undefined,
             ]}
           >
-            <Text accessibilityElementsHidden style={styles.actionsPlus}>
-              +
-            </Text>
+            <AppBrandMark variant="actions" />
             <Text style={styles.actionsLabel}>{t('nav.actions')}</Text>
           </Pressable>
         </View>

@@ -23,7 +23,8 @@ import {
 import { AddAccountScreen } from '@features/accounts/AddAccountScreen';
 import { AddAssetSheet } from '@features/trustlines/AddAssetSheet';
 import { ContractAssetsPanel } from '@features/assets/ContractAssetsPanel';
-import { AssetDetailsSheet } from '@features/home/AssetDetailsSheet';
+import { AssetDetailsWithFavorites } from './AssetDetailsWithFavorites';
+import { favoriteAssetKeysForAccount } from '@capabilities/preferences/assetFavorites';
 import { HomeScreen } from '@features/home/HomeScreen';
 import { ClaimableScreen } from '@features/claimable/ClaimableScreen';
 import { AssetCategoryDialog, type HomeAssetCategory } from '@features/home/components/AssetCategoryDialog';
@@ -85,6 +86,12 @@ export function HomeStackNavigator({
   const closeNetworkSwitch = useCallback(() => setNetworkSwitchVisible(false), []);
   const selectedAccount = resolveVisibleAccount(accounts, selectedAccountId);
   const canSign = !services.onboarding.repository.isWatchOnly(selectedAccount.id);
+  const readOrderFavoriteAssetKeys = useCallback(
+    () => favoriteAssetKeysForAccount(
+      services.generalPreferences?.getSnapshot().accountFavoriteAssetKeys, selectedAccount.id, selectedAccount.networkId,
+    ),
+    [services.generalPreferences, selectedAccount.id, selectedAccount.networkId],
+  );
   const canReceive =
     requestAvailableForAccount(selectedAccount, services.request.network.id) &&
     services.request.gateway.isClassicAccountAddress(selectedAccount.address);
@@ -134,6 +141,7 @@ export function HomeStackNavigator({
           <>
             <HomeWithAssetSheets
               xlmQuotes={services.xlmQuotes}
+              generalPreferences={services.generalPreferences}
               key={JSON.stringify([selectedAccount.id, selectedAccount.networkId])}
               navigation={navigation}
               catalog={services.assetCatalog}
@@ -234,8 +242,11 @@ export function HomeStackNavigator({
               onDiscard={() => navigation.popToTop()}
             >
               {account && current ? (
-                <AssetDetailsSheet
+                <AssetDetailsWithFavorites
                   key={JSON.stringify([account.id, account.networkId, route.params.asset])}
+                  preferences={services.generalPreferences}
+                  isCurrent={() => navigation.isFocused() && selectionRef.current.selectedAccountId === account.id &&
+                    services.ledgerReadRuntime.getSnapshot().foreground}
                   account={account}
                   asset={route.params.asset}
                   balanceDependencies={services.balance}
@@ -331,8 +342,9 @@ export function HomeStackNavigator({
               product={services.markets}
               selectionRevision={marketSelectionRevision}
               captureSession={captureMarketSession}
-              copyPublicText={services.copyPublicText}
               kind="orders"
+              readFavoriteAssetKeys={readOrderFavoriteAssetKeys}
+              copyPublicText={services.copyPublicText}
               active={readRuntime.foreground}
               canSign={canSign}
               invalidationRevision={invalidationRevision}
@@ -484,6 +496,12 @@ function SwapPreviewRoute({
   // The child must mount only AFTER the route's focus epoch is established.
   // Passive effect ordering alone cannot guarantee that its initial balance
   // request captures a valid focus epoch.
+  const readFavoriteAssetKeys = useCallback(
+    () => favoriteAssetKeysForAccount(
+      services.generalPreferences?.getSnapshot().accountFavoriteAssetKeys, account?.id, services.swapPreview.network.id,
+    ),
+    [services.generalPreferences, account?.id, services.swapPreview.network.id],
+  );
   if (!active || !focusReady) return null;
   if (!account) return <SwapUnavailableScreen onDone={() => navigation.goBack()} />;
   const preview = (initialSourceAsset?: StellarPaymentAsset, historyOnly = false) => (
@@ -491,6 +509,7 @@ function SwapPreviewRoute({
       key={String(selectionRevision)}
       account={account}
       initialSourceAsset={initialSourceAsset}
+      readFavoriteAssetKeys={readFavoriteAssetKeys}
       historyOnly={historyOnly}
       historyReads={services.history}
       active={active}
@@ -647,8 +666,11 @@ function RequestRoute({
   );
 }
 
+const subscribeWithoutPreferences = () => () => {};
+
 function HomeWithAssetSheets({
   foreground,
+  generalPreferences,
   navigation,
   catalog,
   contractAssets,
@@ -660,12 +682,13 @@ function HomeWithAssetSheets({
   claimableTransaction,
   isSelectedAccount,
   onRecover,
-  developerMode,
   onOrders,
+  developerMode,
   receive,
   ...props
-}: Omit<React.ComponentProps<typeof HomeScreen>, 'active' | 'onManageAssets' | 'onOpenAsset' | 'onReceive'> & {
+}: Omit<React.ComponentProps<typeof HomeScreen>, 'active' | 'onManageAssets' | 'onOpenAsset' | 'onReceive' | 'favoriteAssetKeys'> & {
   foreground: boolean;
+  generalPreferences?: AppServices['generalPreferences'];
   navigation: NativeStackNavigationProp<HomeStackParamList, 'home'>;
   catalog: AppServices['assetCatalog'];
   contractAssets?: AppServices['contractAssets'];
@@ -677,6 +700,7 @@ function HomeWithAssetSheets({
   claimableTransaction: AppServices['claimableTransaction'];
   isSelectedAccount: () => boolean;
   onRecover: () => Promise<unknown>;
+  onOrders?: () => void;
   developerMode: boolean;
   receive?: Readonly<{
     copyPublicText: AppServices['copyPublicText'];
@@ -687,6 +711,12 @@ function HomeWithAssetSheets({
   const focused = useIsFocused();
   const active = focused && foreground;
   const discreet = useLocalization().displayPreferences?.discreetHome === true;
+  const favoriteAssetKeys = useSyncExternalStore(
+    generalPreferences?.subscribe ?? subscribeWithoutPreferences,
+    () => favoriteAssetKeysForAccount(
+      generalPreferences?.getSnapshot().accountFavoriteAssetKeys, props.account.id, props.account.networkId,
+    ),
+  );
   const [categorySelection, setCategorySelection] = useState<HomeAssetCategorySelection>({
     value: 'tokens',
     epoch: 0,
@@ -781,14 +811,12 @@ function HomeWithAssetSheets({
     <>
       <HomeScreen
         {...props}
+        favoriteAssetKeys={favoriteAssetKeys}
         active={active}
         discreet={discreet}
         assetCategory={assetCategory}
         claimableNowCount={safeClaimableNowCount}
-        onOpenAssetCategory={() => {
-          categoryPickerOpen.current = true;
-          setCategoryPickerVisible(true);
-        }}
+        onOpenAssetCategory={() => { categoryPickerOpen.current = true; setCategoryPickerVisible(true); }}
         onShowClaimable={showClaimable ? () => chooseCategory('claimable') : undefined}
         onClaimablePullRefresh={() => setRefreshSignal(value => value + 1)}
         contractsContent={
@@ -851,7 +879,9 @@ function HomeWithAssetSheets({
             />
           ) : undefined
         }
-        onManageAssets={() => setSheet({ kind: 'add' })}
+        onManageAssets={() => {
+          if (active && navigation.isFocused() && isSelectedAccount() && props.canSign) setSheet({ kind: 'add' });
+        }}
         onReceive={
           receive
             ? () => {

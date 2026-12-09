@@ -118,6 +118,7 @@ const existingOffer: Offer = {
   price: { n: 1, d: 3 },
 };
 const recover = jest.fn(async () => undefined);
+const readFavoriteAssetKeys = jest.fn<readonly string[], []>();
 let product: Markets;
 let prepare: jest.Mock, submit: jest.Mock, clear: jest.Mock;
 let background: ((state: AppStateStatus) => void) | undefined;
@@ -129,6 +130,7 @@ function render(canSign = true, discreet = false, hideListHeading = false, copyP
     MarketsScreen({
       account,
       product,
+      readFavoriteAssetKeys,
       selectionRevision: mockSelectionRevision,
       captureSession: focus => {
         const revision = mockSelectionRevision;
@@ -237,6 +239,7 @@ async function openReview() {
   return authorize(render());
 }
 beforeEach(() => {
+  readFavoriteAssetKeys.mockReset().mockReturnValue([]);
   recover.mockClear();
   mockStates = [];
   mockRefs = [];
@@ -394,6 +397,22 @@ describe('S12 product lifetime and native input boundary', () => {
     expect(submit).toHaveBeenCalledWith(review, 'transient', expect.any(Function));
     expect(submit).toHaveBeenCalledTimes(1);
   });
+  it('defaults new order pairs to an available favorite', async () => {
+    const eur = { ...usd, code: 'EUR' };
+    readFavoriteAssetKeys.mockReturnValue(['EUR:' + eur.issuer]);
+    product = { ...product, list: jest.fn(async () => ({
+      ...list, offers: [existingOffer], balances: [...list.balances, { asset: eur, balance: '0' }],
+    })) };
+    mockKind = 'orders';
+    render();
+    mockEffects.forEach(effect => effect());
+    await settle();
+    press(button(render(), 'market.create'));
+    expect(render().find(node => node.type === AssetPicker && node.props.label === 'market.counter')
+      ?.props.selectedAsset).toEqual(eur);
+    expect(readFavoriteAssetKeys).toHaveBeenCalledTimes(1);
+  });
+
   it.each([true, false])('uses the separate review prompt and reports a partial fill (remainder open: %s)', async remainingOpen => {
     mockKind = 'orders';
     const offerReview = {
@@ -410,11 +429,11 @@ describe('S12 product lifetime and native input boundary', () => {
     press(button(render(), 'market.create'));
     const detail = render();
     const pair = detail.find(node => node.props.testID === 'market-order-pair');
-    expect(detail.some(node => node.props.testID === 'market-order-amounts')).toBe(false);
+    expect(detail.some(node => node.props.testID === 'market-order-amounts')).toBe(true);
     expect(button(detail, 'market.reviewOffer').props.disabled).toBe(true);
-    const picker = nodes(pair).find(node => node.type === AssetPicker && !node.props.selectedAsset);
-    expect(picker?.props.balances).toEqual([list.balances[1]]);
-    (picker?.props.onSelect as (asset: typeof usd) => void)(usd);
+    const picker = nodes(pair).find(node => node.type === AssetPicker && node.props.label === 'market.counter');
+    expect(picker?.props.selectedAsset).toEqual(usd);
+    expect(picker?.props.balances).toEqual(list.balances);
     const picked = render();
     const amount = orderInput(picked, 'market.orderSellAmount');
     const counterAmount = orderInput(picked, 'market.limitTotalReceive');
@@ -457,7 +476,6 @@ describe('S12 product lifetime and native input boundary', () => {
       ?.props.onSelect as (asset: typeof usd | typeof list.balances[0]['asset']) => void;
     const change = (label: string, value: string) =>
       (orderInput(render(), label).props.onChangeText as (draft: string) => void)(value);
-    select('market.chooseCounterAsset')(usd);
     change('market.orderSellAmount', '1');
     change('market.limitTotalReceive', '2147.4836471');
     expect(render().some(node => node.type === Text && node.props.children === 'market.orderRatioOutOfRange')).toBe(true);
@@ -519,8 +537,8 @@ describe('S12 product lifetime and native input boundary', () => {
       mockEffects.forEach(effect => effect());
       await settle();
       press(button(render(), 'market.create'));
-      const picker = render().find(node => node.type === AssetPicker && !node.props.selectedAsset);
-      (picker?.props.onSelect as (asset: typeof usd) => void)(usd);
+      const picker = render().find(node => node.type === AssetPicker && node.props.label === 'market.counter');
+      expect(picker?.props.selectedAsset).toEqual(usd);
       (orderInput(render(), 'market.orderSellAmount').props.onChangeText as (text: string) => void)('9');
       (orderInput(render(), 'market.limitTotalReceive').props.onChangeText as (text: string) => void)('18');
       press(button(render(), 'market.reviewOffer'));
@@ -620,7 +638,9 @@ describe('S12 product lifetime and native input boundary', () => {
 
 describe('existing SDEX order edit', () => {
   it('prefills the remaining selling amount and limit price, and opens review without signing', async () => {
+    readFavoriteAssetKeys.mockReturnValue(['XLM']);
     const detail = await openExistingOrder();
+    expect(readFavoriteAssetKeys).not.toHaveBeenCalled();
     expect(orderInput(detail, 'market.amount').props.value).toBe('9');
     expect(orderInput(detail, 'market.price').props.value).toBe('1/3');
     expect(showsText(detail, /^market\.estimatedCounterTotal$/)).toBe(true);

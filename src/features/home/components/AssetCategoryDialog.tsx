@@ -1,7 +1,8 @@
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text } from 'react-native';
 
-import { AppModal } from '@ui/components';
+import { AppIcon } from '@ui/components/AppIcon';
+import { BottomSheet } from '@ui/components/BottomSheet';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../../locale';
 import { createStyles } from '../styles';
@@ -19,6 +20,13 @@ type Props = Readonly<{
   onOrders?: () => void;
 }>;
 
+const labels: Record<HomeAssetCategory, string> = {
+  tokens: 'claimable.category.assets',
+  claimable: 'claimable.category.claimable',
+  pools: 'market.pools',
+  contracts: 'assets.contract.category',
+};
+
 export function AssetCategoryDialog({
   visible,
   current,
@@ -33,63 +41,44 @@ export function AssetCategoryDialog({
   const styles = useThemedStyles(createStyles);
   const categories: HomeAssetCategory[] = [
     'tokens',
-    ...(showContracts ? ['contracts' as const] : []),
-    ...(showPools ? ['pools' as const] : []),
     ...(showClaimable ? ['claimable' as const] : []),
+    ...(showPools ? ['pools' as const] : []),
+    ...(showContracts ? ['contracts' as const] : []),
   ];
   return (
-    <AppModal visible={visible} onRequestClose={onClose} scrollable>
-      <View style={styles.categoryDialogHeading}>
-        <Text style={styles.sectionTitle}>{t('claimable.category.choose')}</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('common.close')}
-          onPress={onClose}
-          style={styles.categoryDialogClose}
-        >
-          <Text style={styles.sectionLink}>{t('common.close')}</Text>
-        </Pressable>
-      </View>
-      {categories.map(category => (
-        <Pressable
-          key={category}
-          accessibilityRole="radio"
-          accessibilityLabel={t(
-            category === 'pools'
-              ? 'market.pools'
-              : category === 'contracts'
-                ? 'assets.contract.category'
-                : category === 'tokens'
-                  ? 'claimable.category.assets'
-                  : 'claimable.category.claimable',
-          )}
-          accessibilityState={{ selected: current === category }}
-          onPress={() => onSelect(category)}
-          style={[styles.categoryOption, current === category ? styles.categoryOptionSelected : undefined]}
-        >
-          <Text style={styles.categoryOptionText}>
-            {t(
-              category === 'pools'
-                ? 'market.pools'
-                : category === 'contracts'
-                  ? 'assets.contract.category'
-                  : category === 'tokens'
-                    ? 'claimable.category.assets'
-                    : 'claimable.category.claimable',
-            )}
-          </Text>
-        </Pressable>
-      ))}
-      {onOrders ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('market.orders')}
-          onPress={onOrders}
-          style={styles.categoryOption}
-        >
-          <Text style={styles.categoryOptionText}>{t('market.orders')}</Text>
-        </Pressable>
-      ) : null}
-    </AppModal>
+    <BottomSheet
+      visible={visible}
+      onClose={onClose}
+      closeLabel={t('common.close')}
+      variant="content"
+      title={t('claimable.category.choose')}
+    >
+      <ScrollView contentContainerStyle={styles.categoryList} style={styles.categoryScroll}>
+        {categories.map(category => (
+          <Pressable
+            key={category}
+            accessibilityRole="radio"
+            accessibilityLabel={t(labels[category])}
+            accessibilityState={{ selected: current === category }}
+            onPress={() => onSelect(category)}
+            style={({ pressed }) => [styles.categoryOption, pressed && styles.pressed]}
+          >
+            <Text style={styles.categoryOptionText}>{t(labels[category])}</Text>
+            {current === category ? <AppIcon name="check" size={18} /> : null}
+          </Pressable>
+        ))}
+        {onOrders ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('market.orders')}
+            onPress={onOrders}
+            style={({ pressed }) => [styles.categoryOption, pressed && styles.pressed]}
+          >
+            <Text style={styles.categoryOptionText}>{t('market.orders')}</Text>
+            <AppIcon name="chevronRight" size={18} />
+          </Pressable>
+        ) : null}
+      </ScrollView>
+    </BottomSheet>
   );
 }

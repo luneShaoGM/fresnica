@@ -11,6 +11,7 @@ import { CenteredPageHeader, headerRefreshAction } from '@ui/components/Centered
 import { assetKey } from '../../capabilities/stellar/classicAmounts';
 import { PassphrasePrompt } from '../../ui/components/PassphrasePrompt/PassphrasePrompt';
 import { AssetPicker } from '../assets/AssetPicker';
+import { preferredCounterAsset } from '../assets/assetSelection';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Modal, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -70,6 +71,7 @@ type ViewState =
 type Props = Readonly<{
   account: AccountRecord;
   initialSourceAsset?: StellarPaymentAsset;
+  readFavoriteAssetKeys?: () => readonly string[];
   historyOnly?: boolean;
   historyReads?: HistoryProductDependencies;
   active: boolean;
@@ -104,6 +106,7 @@ function rateLabel(
 export function SwapPreviewScreen({
   account,
   initialSourceAsset,
+  readFavoriteAssetKeys,
   historyOnly = false,
   historyReads,
   active,
@@ -187,6 +190,8 @@ export function SwapPreviewScreen({
   const historySelectionRef = useRef(historySelection);
   historySelectionRef.current = historySelection;
   const reconcileAttempt = useRef(0);
+  const favoritesReader = useRef(readFavoriteAssetKeys);
+  favoritesReader.current = readFavoriteAssetKeys;
   const chainScope = JSON.stringify([account.id, account.networkId, account.address, selectedAccountId, foreground]);
   useEffect(() => {
     historySelectionRef.current = undefined;
@@ -321,6 +326,7 @@ export function SwapPreviewScreen({
     } catch (caught) {
       if (valid()) setReconcileError(errorText(caught, t));
     }
+    const favoriteKeys = historyOnly ? [] : favoritesReader.current?.() ?? [];
     if (historyOnly) setLoading(false);
     else
       loadSwapPreviewAssets(dependencies, account, valid)
@@ -330,11 +336,14 @@ export function SwapPreviewScreen({
             ? available.findIndex(asset => assetKey(asset) === assetKey(initialSourceAsset))
             : Math.max(0, available.findIndex(asset => asset.kind === 'native'));
           if (source < 0) throw new Error('swap-initial-asset-unavailable');
-          const destination = available.findIndex(asset => assetKey(asset) !== assetKey(available[source]));
-          if (destination < 0) throw new Error('swap-assets-unavailable');
+          if (available.length < 2) throw new Error('swap-assets-unavailable');
+          const counter = preferredCounterAsset(
+            available.filter(asset => !asset.defaultReceiveUnavailable), available[source], account.networkId, favoriteKeys,
+          );
+          const destination = counter ? available.indexOf(counter) : -1;
           setSourceIndex(source);
           setDestinationIndex(destination);
-          setAssets(available);
+          setAssets(available.map(({ defaultReceiveUnavailable: _defaultOnly, ...asset }) => asset));
         })
         .catch(caught => {
           if (!valid()) return;
@@ -1194,9 +1203,9 @@ export function SwapPreviewScreen({
               <NativeIconButton
                 label={t('swap.form.switchAssets')}
                 icon={<AppIcon name="switchAssets" />}
-                disabled={preparing}
+                disabled={preparing || destinationIndex < 0}
                 onPress={() => {
-                  if (preparing) return;
+                  if (preparing || destinationIndex < 0) return;
                   chooseSource(destinationIndex);
                   setDestinationIndex(sourceIndex);
                   setMode('strict_send');
@@ -1220,7 +1229,7 @@ export function SwapPreviewScreen({
                   <AssetPicker
                     key={`${account.id}:${account.networkId}:${account.address}`}
                     balances={pickerBalances}
-                    selectedAsset={pickerBalances[destinationIndex].asset}
+                    selectedAsset={pickerBalances[destinationIndex]?.asset}
                     disabled={preparing || !active}
                     label={t('swap.preview.destination')}
                     appearance="interface-flow"
@@ -1235,7 +1244,7 @@ export function SwapPreviewScreen({
                           (line.asset.kind !== 'credit' ||
                             (asset.kind === 'credit' && line.asset.issuer === asset.issuer)),
                       );
-                      if (index < 0) return;
+                      if (index < 0 || (index === sourceIndex && destinationIndex < 0)) return;
                       setDestinationIndex(index);
                       if (index === sourceIndex) chooseSource(destinationIndex);
                       setMode('strict_send');

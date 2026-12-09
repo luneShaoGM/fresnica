@@ -11,4 +11,11 @@ describe('shared Fresnica rocket logo', () => {
     expect(root.props.resizeMode).toBe('contain');
     expect(AppBrandMark().props.style).toEqual(root.props.style);
   });
+  it('uses the designer’s tiled Actions rocket without changing the default logo', () => {
+    const root = AppBrandMark({ variant: 'actions' });
+    expect(root.props.source).toEqual(require('../../assets/brand/fresnicaActionsMark.png'));
+    expect(root.props.style).toEqual({ width: 32, height: 32 });
+    expect(root.props.accessible).toBe(false);
+  });
+
 });

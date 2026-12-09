@@ -1,3 +1,5 @@
+import { validateAccountFavoriteAssetKeys, validateFavoriteAssetKeys, type AccountFavoriteAssetKeys, type FavoriteAssetKeys } from './assetFavorites';
+
 export type ThemeMode = 'light' | 'dark' | 'system' | 'image';
 export type ImagePalette = Readonly<{ primary: string; secondary: string }>;
 export type GeneralPreferences = Readonly<{
@@ -9,6 +11,9 @@ export type GeneralPreferences = Readonly<{
   reserveDisplay: boolean;
   activityFexShortcut?: boolean;
   discreetHome?: boolean;
+  /** Legacy network-only marks have no recorded owner; retain for downgrade, never use as account defaults. */
+  favoriteAssetKeys?: FavoriteAssetKeys;
+  accountFavoriteAssetKeys?: AccountFavoriteAssetKeys;
 }>;
 export const DEFAULT_GENERAL_PREFERENCES: GeneralPreferences = Object.freeze({
   theme: 'system',
@@ -63,6 +68,8 @@ export function validateGeneralPreferences(raw: unknown): GeneralPreferences {
     });
   }
   if (value.theme === 'image' && !imagePalette) throw new Error('image-palette-required');
+  const accountFavoriteAssetKeys = validateAccountFavoriteAssetKeys(value.accountFavoriteAssetKeys);
+  const favoriteAssetKeys = validateFavoriteAssetKeys(value.favoriteAssetKeys);
   return Object.freeze({
     theme: value.theme as ThemeMode,
     currency: value.currency as GeneralPreferences['currency'],
@@ -71,6 +78,8 @@ export function validateGeneralPreferences(raw: unknown): GeneralPreferences {
     reserveDisplay: value.reserveDisplay as boolean,
     ...(typeof value.discreetHome === 'boolean' ? { discreetHome: value.discreetHome } : {}),
     ...(imagePalette ? { imagePalette } : {}),
+    ...(accountFavoriteAssetKeys ? { accountFavoriteAssetKeys } : {}),
+    ...(favoriteAssetKeys ? { favoriteAssetKeys } : {}),
     ...(typeof value.activityFexShortcut === 'boolean' ? { activityFexShortcut: value.activityFexShortcut } : {}),
   });
 }

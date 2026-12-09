@@ -94,11 +94,11 @@ it('aligns a mainnet estimate beside Reserved while keeping independent accessib
   const reserve = elements(metadataRow, View).find(node =>
     (node.props as { accessibilityLabel?: string }).accessibilityLabel?.startsWith('home.asset.reserved'),
   );
-  expect(reserve?.props).toMatchObject({ accessibilityLabel: 'home.asset.reserved 2.0000000 XLM' });
+  expect(reserve?.props).toMatchObject({ accessibilityLabel: 'home.asset.reserved 2 XLM' });
   expect(texts(metadataRow)).toContain('≈ 1.00 USD');
   const identity = elements(assetRow, Pressable)[0].props as { onPress: () => void };
   const amount = elements(assetRow, Pressable)[1].props as { onPress: () => void; accessibilityLabel: string };
-  expect(amount.accessibilityLabel).toBe('10.0000000 XLM');
+  expect(amount.accessibilityLabel).toBe('10 XLM');
   amount.onPress();
   expect(onOpenAsset).not.toHaveBeenCalled();
   expect(texts(render())).toContain('≈ 5.00 USD');
@@ -198,7 +198,7 @@ it.each([true, false])(
       expect(buttons).toHaveLength(2);
       expect(buttons[1].props).toMatchObject({
         disabled: true,
-        accessibilityLabel: '10.0000000 XLM',
+        accessibilityLabel: '10 XLM',
         accessibilityHint: 'home.asset.fiatUnavailable',
       });
       expect(onOpenAsset).not.toHaveBeenCalled();
@@ -311,7 +311,7 @@ describe('Home asset identity and exact amount presentation', () => {
     rows.forEach((row, index) => {
       const props = row.props as { accessibilityLabel: string; onPress: () => void };
       const line = [credit, second][index];
-      expect(props.accessibilityLabel).toBe(`USD ${line.asset.issuer} balance ${line.balance}`);
+      expect(props.accessibilityLabel).toBe(`USD ${line.asset.issuer} balance ${['3', '9,007,199,254,740,993.1234567'][index]}`);
       props.onPress();
       expect(onOpenAsset).toHaveBeenLastCalledWith(line.asset);
     });

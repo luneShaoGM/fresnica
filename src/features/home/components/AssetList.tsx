@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { TokenAssetIcon } from '../../assets/TokenAssetIcon';
+import { assetIssuerSublabel } from '../../assets/assetSelection';
 import { useTokenIconContext } from '../../assets/tokenIconContext';
 import { Image, Pressable, Text, useWindowDimensions, View } from 'react-native';
 
@@ -8,7 +9,6 @@ import type { NativeBalanceBreakdown } from '../../../capabilities/balance/nativ
 import { useAppTheme, useThemedStyles } from '@ui/theme';
 import { SmallLock } from '@ui/components/SmallIcons';
 import { useLocalization } from '../../../locale';
-import { maskAddress } from '../homeViewModel';
 import { createStyles } from '../styles';
 import { formatHomeAmount } from '../formatHomeAmount';
 
@@ -52,60 +52,65 @@ export function AssetList({
 
   return (
     <View>
-      {issued.map(line => {
-        const assetKey = line.asset.kind === 'native' ? 'XLM' : `${line.asset.code}:${line.asset.issuer}`;
+      <View style={styles.issuedAssetGroup}>
+        {issued.map((line, index) => {
+          const assetKey = line.asset.kind === 'native' ? 'XLM' : `${line.asset.code}:${line.asset.issuer}`;
 
-        return (
-          <Pressable
-            accessibilityLabel={
-              discreet
-                ? `${line.asset.code}, ${t('home.privacy.balanceHidden')}`
-                : `${line.asset.code} ${line.asset.kind === 'credit' ? line.asset.issuer : ''} balance ${line.balance}`
-            }
-            accessibilityRole="button"
-            key={assetKey}
-            onPress={() => onOpenAsset(line.asset)}
-            style={({ pressed }) => [
-              styles.assetRow,
-              largeText ? styles.assetRowLargeText : undefined,
-              pressed ? styles.pressed : undefined,
-            ]}
-          >
-            <View style={styles.assetBadge}>
-              <TokenAssetIcon asset={line.asset} size={35} resizeMode="cover" />
-            </View>
-
-            <View style={[styles.assetIdentity, largeText ? styles.assetIdentityLargeText : undefined]}>
-              <Text numberOfLines={largeText ? undefined : 1} ellipsizeMode="middle" style={styles.assetCode}>
-                {line.asset.code}
-              </Text>
-              {discreet ? null : (
-                <Text numberOfLines={1} style={styles.assetIssuer}>
-                  {line.asset.kind === 'credit'
-                    ? (snapshot.enabled ? service?.readDomain(line.asset) : undefined) || maskAddress(line.asset.issuer)
-                    : 'Stellar native asset'}
-                </Text>
-              )}
-            </View>
-
-            <View style={[styles.assetBalanceBlock, largeText ? styles.assetBalanceLargeText : undefined]}>
-              <View style={styles.assetAmountRow}>
-                <View style={styles.assetSmallIcon}>
-                  <TokenAssetIcon asset={line.asset} small size={12} />
-                </View>
-                <Text
-                  numberOfLines={largeText ? undefined : 1}
-                  ellipsizeMode="tail"
-                  selectable={!discreet}
-                  style={styles.assetBalance}
-                >
-                  {discreet ? '••••' : formatAmount(line.balance)}
-                </Text>
+          return (
+            <Pressable
+              accessibilityLabel={
+                discreet
+                  ? `${line.asset.code}, ${t('home.privacy.balanceHidden')}`
+                  : `${line.asset.code} ${line.asset.kind === 'credit' ? line.asset.issuer : ''} balance ${formatAmount(line.balance)}`
+              }
+              accessibilityRole="button"
+              key={assetKey}
+              onPress={() => onOpenAsset(line.asset)}
+              style={({ pressed }) => [
+                styles.assetRow,
+                styles.issuedAssetRow,
+                index < issued.length - 1 ? styles.issuedAssetDivider : undefined,
+                largeText ? styles.assetRowLargeText : undefined,
+                pressed ? styles.pressed : undefined,
+              ]}
+            >
+              <View style={styles.assetBadge}>
+                <TokenAssetIcon asset={line.asset} size={40} resizeMode="cover" />
               </View>
-            </View>
-          </Pressable>
-        );
-      })}
+
+              <View style={[styles.assetIdentity, largeText ? styles.assetIdentityLargeText : undefined]}>
+                <Text numberOfLines={largeText ? undefined : 1} ellipsizeMode="middle" style={styles.assetCode}>
+                  {line.asset.code}
+                </Text>
+                {discreet ? null : (
+                  <Text numberOfLines={1} style={styles.assetIssuer}>
+                    {line.asset.kind === 'credit'
+                      ? assetIssuerSublabel(
+                          line.asset.issuer,
+                          snapshot.enabled ? service?.readDomain(line.asset) : undefined,
+                        )
+                      : 'Stellar native asset'}
+                  </Text>
+                )}
+              </View>
+
+              <View style={[styles.assetBalanceBlock, largeText ? styles.assetBalanceLargeText : undefined]}>
+                <View style={styles.assetAmountRow}>
+                  <TokenAssetIcon asset={line.asset} small size={12} />
+                  <Text
+                    numberOfLines={largeText ? undefined : 1}
+                    ellipsizeMode="tail"
+                    selectable={!discreet}
+                    style={styles.assetBalance}
+                  >
+                    {discreet ? '••••' : formatAmount(line.balance)}
+                  </Text>
+                </View>
+              </View>
+            </Pressable>
+          );
+        })}
+      </View>
 
       {hiddenPoolNotice}
     </View>
@@ -113,7 +118,7 @@ export function AssetList({
 }
 
 // Separate from the independently scrolling issued-asset list. Native XLM is
-// never reorderable or filtered out and can show trustworthy reserve metadata.
+// kept in the pinned position even when the issued list is filtered and can show trustworthy reserve metadata.
 export function PinnedNativeAssetRow({
   line,
   discreet = false,
@@ -166,7 +171,7 @@ export function PinnedNativeAssetRow({
           style={styles.nativeIdentityButton}
         >
           <View style={styles.assetBadge}>
-            <TokenAssetIcon asset={line.asset} size={35} resizeMode="cover" />
+            <TokenAssetIcon asset={line.asset} size={28} resizeMode="cover" />
           </View>
           <View style={styles.assetIdentity}>
             <Text numberOfLines={1} style={styles.nativeAssetCode}>
@@ -185,9 +190,11 @@ export function PinnedNativeAssetRow({
               ? t('home.privacy.balanceHidden')
               : fiatVisible
                 ? `${t('preferences.estimate')}: ≈ ${formatFiat(availableFiat!)} ${currency}`
-                : `${breakdown?.available ?? line.balance} XLM`
+                : `${formatAmount(breakdown?.available ?? line.balance)} XLM`
           }
-          accessibilityHint={discreet ? undefined : t(canToggle ? 'home.asset.toggleFiat' : 'home.asset.fiatUnavailable')}
+          accessibilityHint={
+            discreet ? undefined : t(canToggle ? 'home.asset.toggleFiat' : 'home.asset.fiatUnavailable')
+          }
           accessibilityState={{ disabled: !canToggle }}
           disabled={!canToggle}
           onPress={toggleBalance}
@@ -215,7 +222,7 @@ export function PinnedNativeAssetRow({
         <View style={styles.nativeBreakdownRow}>
           <View
             accessible
-            accessibilityLabel={`${t('home.asset.reserved')} ${breakdown?.reserved ?? '—'} XLM`}
+            accessibilityLabel={`${t('home.asset.reserved')} ${breakdown ? formatAmount(breakdown.reserved) : '—'} XLM`}
             style={styles.nativeReserveGroup}
           >
             <View style={styles.nativeReserveLock}>
