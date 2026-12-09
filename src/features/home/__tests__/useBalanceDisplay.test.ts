@@ -746,7 +746,7 @@ it('places Home cached failure feedback outside both scroll regions and clears i
   expect(homeFrame(current, 2).notice).toBeUndefined();
 });
 
-it('only shows manual feedback on the page-wide Home pull refresh', async () => {
+it.each(['button', 'pull'] as const)('only shows the feedback at the deliberate Home %s refresh', async source => {
   const current = setup();
   current.gateway.loadAccountBalances.mockResolvedValue({ status: 'inactive', address: 'GA' });
   homeFrame(current);
@@ -755,15 +755,15 @@ it('only shows manual feedback on the page-wide Home pull refresh', async () => 
   const ready = homeFrame(current);
   const response = deferred<StellarAccountBalanceResult>();
   current.gateway.loadAccountBalances.mockReturnValueOnce(response.promise);
-  expect(ready.refreshAction).toBeUndefined();
-  ready.onPullRefresh?.();
+  if (source === 'button') ready.refreshAction?.onPress?.();
+  else ready.onPullRefresh?.();
   await settle();
   const pending = homeFrame(current);
-  expect(pending.refreshAction).toBeUndefined();
-  expect(pending.refreshing).toBe(true);
+  expect(pending.refreshAction?.busy).toBe(source === 'button');
+  expect(pending.refreshing).toBe(source === 'pull');
   response.resolve({ status: 'inactive', address: 'GA' });
   await settle();
   const done = homeFrame(current);
-  expect(done.refreshAction).toBeUndefined();
+  expect(done.refreshAction?.busy).toBe(false);
   expect(done.refreshing).toBe(false);
 });

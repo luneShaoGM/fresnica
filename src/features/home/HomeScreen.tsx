@@ -40,6 +40,7 @@ import { SmallChevron, SmallClock, WalletActionIcon } from '../../ui/components/
 import { AppBrandMark } from '@ui/components/AppBrandMark';
 import { AppIcon } from '@ui/components/AppIcon';
 import { NativeButton } from '@ui/components/NativeButton';
+import { RefreshAction } from '@ui/components/RefreshAction';
 import { InactiveAccountPanel, type FriendbotFundingState } from './components/InactiveAccountPanel';
 import { NetworkStatus } from './components/NetworkStatus';
 import { createHomeViewModel, type HomeBalanceState } from './homeViewModel';
@@ -121,7 +122,7 @@ export function HomeScreen({
     hasFreshInactiveSnapshot,
   } = useBalanceDisplay(account, balanceDependencies, active, invalidationRevision);
   const [accountPickerVisible, setAccountPickerVisible] = useState(false);
-  const [manualRefreshing, setManualRefreshing] = useState(false);
+  const [manualRefreshSource, setManualRefreshSource] = useState<'button' | 'pull'>();
   const manualTokenRefreshPending = useRef(false);
   const [friendbotStateByAccount, setFriendbotStateByAccount] = useState<Record<string, FriendbotFundingState>>({});
   const [assetFilters, setAssetFilters] = useState(defaultHomeAssetFilters);
@@ -133,7 +134,7 @@ export function HomeScreen({
     assetCategory === 'tokens' ||
     (assetCategory === 'pools' && !!poolsContent && !!onClaimablePullRefresh) ||
     (assetCategory === 'claimable' && !!claimableContent && !!onClaimablePullRefresh);
-  const manualRefresh = () => {
+  const manualRefresh = (source: 'button' | 'pull') => {
     if (!active || !canRefreshCategory) return;
     if (assetCategory !== 'tokens') {
       onClaimablePullRefresh?.();
@@ -141,10 +142,10 @@ export function HomeScreen({
     }
     if (manualTokenRefreshPending.current) return;
     manualTokenRefreshPending.current = true;
-    setManualRefreshing(true);
+    setManualRefreshSource(source);
     void Promise.resolve(refreshBalances(onManualRefresh)).finally(() => {
       manualTokenRefreshPending.current = false;
-      setManualRefreshing(false);
+      setManualRefreshSource(undefined);
       onBalanceReload?.();
     });
   };
@@ -283,25 +284,22 @@ export function HomeScreen({
     ) : null;
   const freshnessNotice =
     assetCategory === 'tokens' ? (
-      <BalanceFreshnessNotice state={balanceState} onRefresh={refreshBalances} showRefreshStatus={false} />
+      <BalanceFreshnessNotice
+        state={balanceState}
+        onRefresh={() => manualRefresh('button')}
+        showRefreshStatus={false}
+        retryOnFailure
+      />
     ) : null;
 
   return (
     <Screen scrollable={false} contentInset="none" safeAreaEdges={['top', 'right', 'left']}>
-      <ScrollView
-        style={styles.homeScroll}
-        alwaysBounceVertical
-        showsVerticalScrollIndicator={false}
-        stickyHeaderIndices={nativeRow && !largeText ? [1] : undefined}
-        refreshControl={canRefreshCategory ? (
-          <RefreshControl
-            onRefresh={manualRefresh}
-            refreshing={assetCategory === 'tokens' && manualRefreshing}
-            tintColor={theme.colors.actionPrimary}
-          />
-        ) : undefined}
-      >
-        <View style={styles.content}>
+      <View style={styles.homeLayout}>
+        <ScrollView
+          style={styles.headerScroll}
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+        >
           <View style={styles.header}>
             <View style={styles.brandLockup}>
               <View style={styles.brandMark}>
@@ -329,8 +327,6 @@ export function HomeScreen({
             <HomeAction kind="swap" enabled={viewModel.canSwap} label={t('nav.swap')} onPress={onSwap} />
             <HomeAction kind="receive" enabled={viewModel.canRequest} label={t('receive.title')} onPress={onReceive} />
           </View>
-        </View>
-        <View style={styles.assetSectionHeader}>
           <View style={[styles.sectionHeader, tokenSection && styles.assetSectionSpacing]}>
             <View style={styles.categoryTitleRow}>
               <Pressable
@@ -363,31 +359,58 @@ export function HomeScreen({
                 </Pressable>
               ) : null}
             </View>
-            {tokenSection ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t('home.assetOptions.title')}
-                accessibilityState={{ disabled: !canFilterAssets, expanded: canFilterAssets && assetFiltersVisible }}
-                disabled={!canFilterAssets}
-                onPress={() => {
-                  addingFromFilters.current = false;
-                  setAssetFiltersVisible(true);
-                }}
-                style={({ pressed }) => [
-                  styles.assetHeaderIcon,
-                  filtersApplied && styles.assetHeaderIconActive,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <AppIcon name="listFilter" size={18}
-                  color={filtersApplied ? theme.colors.actionPrimary : theme.colors.textSecondary} />
-              </Pressable>
+            {tokenSection || canRefreshCategory ? (
+              <View style={styles.sectionActions}>
+                {tokenSection ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('home.assetOptions.title')}
+                    accessibilityState={{ disabled: !canFilterAssets, expanded: canFilterAssets && assetFiltersVisible }}
+                    disabled={!canFilterAssets}
+                    onPress={() => {
+                      addingFromFilters.current = false;
+                      setAssetFiltersVisible(true);
+                    }}
+                    style={({ pressed }) => [
+                      styles.assetHeaderIcon,
+                      filtersApplied && styles.assetHeaderIconActive,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <AppIcon name="listFilter" size={18}
+                      color={filtersApplied ? theme.colors.actionPrimary : theme.colors.textSecondary} />
+                  </Pressable>
+                ) : null}
+                {canRefreshCategory ? (
+                  <RefreshAction
+                    subtle
+                    label={t('preferences.refresh')}
+                    onPress={() => manualRefresh('button')}
+                    busy={tokenSection && manualRefreshSource === 'button'}
+                    disabled={!active || (tokenSection && (
+                      balanceState.kind === 'loading' || manualRefreshSource === 'pull'
+                    ))}
+                  />
+                ) : null}
+              </View>
             ) : null}
           </View>
-          {nativeRow}
-        </View>
-        <View style={styles.tokenContent}>
-          {freshnessNotice}
+        </ScrollView>
+        {!largeText && nativeRow ? <View style={styles.nativeFixedWrap}>{nativeRow}</View> : null}
+        <ScrollView
+          style={styles.tokenScroll}
+          contentContainerStyle={styles.tokenContent}
+          refreshControl={canRefreshCategory ? (
+            <RefreshControl
+              onRefresh={() => manualRefresh('pull')}
+              refreshing={tokenSection && manualRefreshSource === 'pull'}
+              tintColor={theme.colors.actionPrimary}
+            />
+          ) : undefined}
+          showsVerticalScrollIndicator={false}
+        >
+          {largeText ? freshnessNotice : null}
+          {largeText ? nativeRow : null}
           {assetCategory === 'pools'
             ? poolsContent
             : assetCategory === 'claimable'
@@ -402,15 +425,16 @@ export function HomeScreen({
                   visibleFriendbotState,
                   verifiedInactive === true,
                   fundWithFriendbot,
-                  manualRefresh,
+                  () => manualRefresh('button'),
                   onOpenAsset,
                   visibleBalances,
                   filtersApplied ? () => setAssetFilters(defaultHomeAssetFilters) : undefined,
                   formatNumber ? value => formatNumber(value, 7) : undefined,
                   discreet,
                 )}
-        </View>
-      </ScrollView>
+        </ScrollView>
+        {!largeText ? freshnessNotice : null}
+      </View>
       {canFilterAssets ? (
         <HomeAssetFiltersSheet
           visible={assetFiltersVisible}

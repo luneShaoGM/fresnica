@@ -114,7 +114,8 @@ export function AccountPickerSheet({
                     <View style={styles.identity}>
                       <View style={styles.nameRow}>
                         <Text numberOfLines={1} style={styles.label}>{label}</Text>
-                        {kind || readOnlyLabel ? <Text style={styles.kind}>{kind ?? readOnlyLabel}</Text> : null}
+                        {kind ? <Text style={styles.kind}>{kind}</Text> : null}
+                        {readOnlyLabel ? <Text style={styles.kind}>{readOnlyLabel}</Text> : null}
                       </View>
                       {hideAddresses ? null : (
                         <Text numberOfLines={fullAddress ? undefined : 1} style={styles.address}>

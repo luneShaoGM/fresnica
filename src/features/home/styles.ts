@@ -14,8 +14,10 @@ export function createStyles(theme: AppTheme) {
     color: theme.colors.secondary,
   };
   return StyleSheet.create({
-    homeScroll: { flex: 1 },
-    assetSectionHeader: { paddingHorizontal: 16, backgroundColor: theme.colors.background },
+    homeLayout: { flex: 1 },
+    headerScroll: { maxHeight: '55%', flexGrow: 0, flexShrink: 1 },
+    nativeFixedWrap: { paddingHorizontal: 16 },
+    tokenScroll: { flex: 1 },
     tokenContent: { paddingHorizontal: 16, paddingBottom: theme.spacing.sm },
     pinnedNative: {
       marginBottom: theme.spacing.xs,
@@ -199,6 +201,7 @@ export function createStyles(theme: AppTheme) {
       gap: theme.spacing.sm,
       marginBottom: 0,
     },
+    sectionActions: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs },
     sectionTitle: {
       flexShrink: 1,
       ...theme.typography.sectionTitle,
@@ -396,6 +399,7 @@ export function createStyles(theme: AppTheme) {
       backgroundColor: theme.colors.surfaceMuted,
     },
     balanceHintText: { ...theme.typography.caption, color: theme.colors.textSecondary },
+    balanceRetry: { alignSelf: 'flex-start' },
     freshness: { gap: theme.spacing.xs, paddingVertical: theme.spacing.sm },
     pressed: {
       opacity: 0.68,

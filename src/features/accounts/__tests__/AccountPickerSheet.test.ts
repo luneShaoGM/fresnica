@@ -198,7 +198,7 @@ describe('AccountPickerSheet', () => {
       if (kind) expect(rowContent).toContain(kind);
       else expect(rowContent).not.toContain('Read-only');
       expect(rowContent).not.toContain('Classic account');
-      if (label === 'three') expect(rowContent).not.toContain('Read-only');
+      if (label === 'three') expect(rowContent).toContain('Read-only');
     }
   });
 
