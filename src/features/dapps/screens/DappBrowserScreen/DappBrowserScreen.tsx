@@ -1615,7 +1615,8 @@ function ToolButton({
       accessibilityState={{ disabled: disabled === true }}
       disabled={disabled}
       onPress={onPress}
-      style={[styles.tool, networkDot ? styles.networkTool : undefined, disabled ? styles.toolDisabled : undefined]}
+      style={({ pressed }) => [styles.headerControl, networkDot && styles.networkTool, disabled && styles.toolDisabled,
+        pressed && !disabled && styles.headerControlFeedback]}
     >
       {networkDot ? (
         <View style={[styles.networkDot, networkDot === 'testnet' ? styles.testnetDot : styles.mainnetDot]} />

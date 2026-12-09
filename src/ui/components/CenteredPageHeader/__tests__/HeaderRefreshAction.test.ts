@@ -1,4 +1,4 @@
-import { ActivityIndicator, Pressable } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet } from 'react-native';
 import { AppIcon } from '../../AppIcon';
 import { HeaderActionButton, headerRefreshAction } from '../CenteredPageHeader';
 
@@ -12,6 +12,8 @@ it('uses the Swap refresh glyph at rest and the same disabled spinner while refr
   const action = headerRefreshAction({ label: 'Refresh history', onPress });
   const idle = HeaderActionButton({ action });
   expect(idle.type).toBe(Pressable);
+  expect(StyleSheet.flatten(idle.props.style({ pressed: false }))).toMatchObject({ backgroundColor: 'transparent', minWidth: 44, minHeight: 44 });
+  expect(StyleSheet.flatten(idle.props.style({ pressed: true })).backgroundColor).not.toBe('transparent');
   expect(idle.props).toMatchObject({
     accessibilityLabel: 'Refresh history',
     accessibilityState: { disabled: false, busy: false },

@@ -543,7 +543,7 @@ export function DAppsScreen({
                   setPreparedWebsite(undefined);
                   setUrlSheetOpen(true);
                 }}
-                style={styles.headerIcon}
+                style={({ pressed }) => [styles.headerControl, pressed && !opening && styles.headerControlFeedback]}
               >
                 <Text style={styles.headerGlyph}>🌐</Text>
               </Pressable>

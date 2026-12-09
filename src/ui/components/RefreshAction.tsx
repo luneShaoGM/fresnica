@@ -21,7 +21,7 @@ export function RefreshAction({
       focusable
       hitSlop={4}
       onPress={onPress}
-      style={subtle ? [styles.button, styles.subtleButton] : styles.button}
+      style={({ pressed }) => [styles.headerControl, pressed && !disabled && !busy && styles.headerControlFeedback]}
     >
       {busy ? (
         <ActivityIndicator color={subtle ? theme.colors.textSecondary : theme.colors.actionPrimary} />

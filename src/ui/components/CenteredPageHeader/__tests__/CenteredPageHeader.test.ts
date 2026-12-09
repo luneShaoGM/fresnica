@@ -30,7 +30,8 @@ it('reserves equal slots around a flexible title and keeps localized Back access
   }>[];
   const styles = createStyles(defaultTheme);
   expect(left.type).toBe(Pressable);
-  expect(left.props).toMatchObject({ accessibilityLabel: '返回上一页', onPress: back, style: styles.side });
+  expect(left.props).toMatchObject({ accessibilityLabel: '返回上一页', onPress: back });
+  expect((left.props.style as (state: { pressed: boolean }) => unknown)({ pressed: false })).toEqual([styles.headerControl, styles.side, false, false]);
   expect(title.type).toBe(Text);
   expect(title.props.style).toMatchObject({ flex: 1, minWidth: 0, textAlign: 'center' });
   expect(right.props.style).toEqual(styles.side);
@@ -70,7 +71,12 @@ it('aligns both control slots to the content gutter while keeping the title cent
   const [left, title, right] = React.Children.toArray(root.props.children) as React.ReactElement<{
     style?: React.ComponentProps<typeof View>['style'];
   }>[];
-  expect(StyleSheet.flatten(left.props.style)).toMatchObject({ width: 72, minHeight: 44, alignItems: 'flex-start' });
+  const backStyle = (left as React.ReactElement<{
+    style: (state: { pressed: boolean }) => React.ComponentProps<typeof View>['style'];
+  }>).props.style;
+  expect(StyleSheet.flatten(backStyle({ pressed: false }))).toMatchObject({
+    width: 72, minHeight: 44, alignItems: 'flex-start', backgroundColor: 'transparent',
+  });
   expect(StyleSheet.flatten(right.props.style)).toMatchObject({ width: 72, alignItems: 'flex-end' });
   expect(StyleSheet.flatten(title.props.style)).toMatchObject({ textAlign: 'center' });
 });

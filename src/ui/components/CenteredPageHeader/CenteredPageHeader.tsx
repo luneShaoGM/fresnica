@@ -27,7 +27,7 @@ export function HeaderActionButton({ action }: Readonly<{ action: HeaderAction }
       disabled={disabled}
       focusable
       onPress={action.onPress}
-      style={styles.action}
+      style={({ pressed }) => [styles.headerControl, styles.action, pressed && !disabled && styles.headerControlFeedback]}
     >
       {action.busy ? (
         <ActivityIndicator color={styles.actionText.color} />
@@ -70,7 +70,7 @@ export function CenteredPageHeader({
           accessibilityState={{ disabled: backDisabled }}
           disabled={backDisabled}
           onPress={onBack}
-          style={contentAligned ? [styles.side, styles.alignStart] : styles.side}
+          style={({ pressed }) => [styles.headerControl, styles.side, contentAligned && styles.alignStart, pressed && !backDisabled && styles.headerControlFeedback]}
         >
           {iconStyle === 'lucide' ? (
             <AppIcon name={close ? 'close' : 'arrowLeft'} color={styles.backGlyph.color} size={24} />

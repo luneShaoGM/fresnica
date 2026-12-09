@@ -1,8 +1,10 @@
 import { StyleSheet } from 'react-native';
+import { headerControlStyles } from '@ui/components/CenteredPageHeader/headerControlStyles';
 import type { AppTheme } from '../../../../ui/theme';
 
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
+    ...headerControlStyles(theme),
     root: { flex: 1, backgroundColor: theme.colors.background },
     header: {
       paddingHorizontal: 10,
@@ -15,16 +17,8 @@ export function createStyles(theme: AppTheme) {
     identity: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
     identityText: { flex: 1, minWidth: 0 },
     title: { fontSize: 14, fontWeight: '700', color: theme.colors.textPrimary },
-    tools: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    tool: {
-      width: 36,
-      height: 36,
-      borderRadius: 18,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    networkTool: { width: 46, flexDirection: 'row', gap: 4 },
+    tools: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+    networkTool: { flexDirection: 'row', gap: 3 },
     networkDot: { width: 7, height: 7, borderRadius: 4 },
     mainnetDot: { backgroundColor: theme.colors.positive },
     testnetDot: { backgroundColor: theme.colors.warning },

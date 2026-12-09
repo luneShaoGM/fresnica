@@ -1,4 +1,5 @@
 import { StyleSheet } from 'react-native';
+import { headerControlStyles } from '@ui/components/CenteredPageHeader/headerControlStyles';
 
 import type { AppTheme } from '../../../../ui/theme';
 
@@ -12,6 +13,7 @@ export function createStyles(theme: AppTheme) {
   } as const;
   const initialsTypography = { fontSize: 11, fontWeight: '800' } as const;
   const styles = StyleSheet.create({
+    ...headerControlStyles(theme),
     safeArea: {
       flex: 1,
       backgroundColor: theme.colors.background,
