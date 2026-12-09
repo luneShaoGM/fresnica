@@ -65,6 +65,7 @@ export function ActivityFiltersSheet({
             <SelectableChip
               key={direction}
               label={t(`activity.filters.${direction}`)}
+              appearance="filter"
               accessibilityRole="radio"
               selected={draft.quantity.direction === direction}
               onPress={() =>
@@ -101,6 +102,7 @@ export function ActivityFiltersSheet({
             <SelectableChip
               key={comparison}
               label={t(`activity.filters.${comparison}`)}
+              appearance="filter"
               accessibilityRole="radio"
               selected={draft.quantity.comparison === comparison}
               onPress={() =>

@@ -65,6 +65,21 @@ describe('SelectableChip', () => {
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 
+  it('uses the design filter outline without changing the regular chip', () => {
+    const chip = SelectableChip({ label: 'Incoming', selected: true, appearance: 'filter', onPress: jest.fn() });
+    const label = React.Children.only(chip.props.children) as React.ReactElement<{ style: StyleProp<TextStyle> }>;
+    expect(StyleSheet.flatten(chip.props.style({ pressed: false }))).toMatchObject({
+      minHeight: 44,
+      borderRadius: 12,
+      backgroundColor: defaultTheme.colors.surface,
+      borderColor: defaultTheme.colors.actionPrimary,
+    });
+    expect(StyleSheet.flatten(label.props.style)).toMatchObject({
+      color: defaultTheme.colors.actionPrimary,
+      fontSize: 12,
+    });
+  });
+
   it('uses the compact size and disables interaction when requested', () => {
     const onPress = jest.fn();
     const chip = SelectableChip({ label: 'Exchange', selected: false, size: 'compact', disabled: true, onPress });

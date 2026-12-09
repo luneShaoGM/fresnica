@@ -182,6 +182,7 @@ type NodeProps = Readonly<{
   accessibilityState?: { selected?: boolean; busy?: boolean; disabled?: boolean };
   selected?: boolean;
   size?: string;
+  appearance?: 'filter';
   autoCapitalize?: string;
   autoCorrect?: boolean;
   secureTextEntry?: boolean;
