@@ -1,3 +1,5 @@
+import Copy from 'lucide-react-native/icons/copy';
+import ChevronRight from 'lucide-react-native/icons/chevron-right';
 import React from 'react';
 import ArrowDownLeft from 'lucide-react-native/icons/arrow-down-left';
 import ArrowRightLeft from 'lucide-react-native/icons/arrow-right-left';
@@ -21,7 +23,7 @@ import Wallet from 'lucide-react-native/icons/wallet';
 import X from 'lucide-react-native/icons/x';
 import { useAppTheme } from '@ui/theme';
 
-const icons = {
+const icons = { copy: Copy, chevronRight: ChevronRight,
   arrowDownLeft: ArrowDownLeft, arrowRightLeft: ArrowRightLeft, arrowUpRight: ArrowUpRight, fileText: FileText, history: History, plus: Plus, refresh: RefreshCw, settings: SlidersHorizontal, switchAssets: ArrowDownUp,
   check: Check, chevronDown: ChevronDown, arrowLeft: ArrowLeft, chevronUp: ChevronUp, wallet: Wallet, close: X, contact: ContactRound,
   search: Search, scan: ScanLine, warning: CircleAlert, clock: Clock } as const;

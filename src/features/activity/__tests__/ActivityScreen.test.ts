@@ -3,6 +3,7 @@ import { Text, FlatList } from 'react-native';
 import { AccountIdentityCard, Screen } from '@ui/components';
 import { ActivityFiltersSheet, type ActivityDisplayFilters } from '../ActivityFiltersSheet';
 import { TokenAssetIcon } from '../../assets/TokenAssetIcon';
+import { TokenAssetPair } from '../../assets/TokenAssetPair';
 
 import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { NativeButton } from '@ui/components/NativeButton';
@@ -581,9 +582,9 @@ it.each(['manage_buy_offer', 'manage_sell_offer', 'create_passive_sell_offer'])(
     const row = ActivityRow({ ...props, entry });
     expect(textValues(row)).toContain('XLM / USD');
     expect(textValues(row).join(' ')).not.toContain(entry.amount);
-    expect(
-      findElement(row, element => element.type === TokenAssetIcon && element.props.asset?.kind === 'credit'),
-    ).toBeDefined();
+    expect(findElement(row, element => element.type === TokenAssetPair)?.props).toMatchObject({
+      first: entry.sellingAsset, second: entry.buyingAsset,
+    });
     row.props.onPress?.();
     expect(props.onOpen).toHaveBeenCalledTimes(1);
   },

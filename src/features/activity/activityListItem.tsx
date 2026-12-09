@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import type { HistoryAsset } from '@capabilities/history/types';
 import { TokenAssetIcon } from '../assets/TokenAssetIcon';
-import { activityPairIconSize, type createStyles } from './styles';
+import type { createStyles } from './styles';
 
 type RowStyles = ReturnType<typeof createStyles>;
 
@@ -35,21 +35,6 @@ export function renderActivityListItem({
     >
       {children}
     </Pressable>
-  );
-}
-
-export function renderActivityAssetPair(
-  first: HistoryAsset, second: HistoryAsset, active: boolean, styles: RowStyles,
-) {
-  return (
-    <View style={styles.assetPair}>
-      <View style={[styles.pairLayer, styles.pairFirst]}>
-        <TokenAssetIcon asset={first} active={active} size={activityPairIconSize} resizeMode="cover" />
-      </View>
-      <View style={[styles.pairLayer, styles.pairSecond]}>
-        <TokenAssetIcon asset={second} active={active} size={activityPairIconSize} resizeMode="cover" />
-      </View>
-    </View>
   );
 }
 

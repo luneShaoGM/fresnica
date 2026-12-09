@@ -1,8 +1,8 @@
 import React from 'react';
-import { Image, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
 import { Path } from 'react-native-svg';
 import { IdentityAvatar } from '../IdentityAvatar';
-import { TokenFallbackAvatar } from '../TokenFallbackAvatar';
+import { TokenArtwork, TokenFallbackAvatar } from '../TokenFallbackAvatar';
 
 jest.mock('../../theme', () => {
   const actual = jest.requireActual('../../theme');
@@ -33,19 +33,21 @@ function nodes(root: React.ReactNode, type: unknown): Element[] {
 
 describe('S06 default token vs S22 local identity avatar presentation', () => {
   it('renders one neutral unknown-token mark without any code/issuer input or network request', () => {
-    const root = TokenFallbackAvatar({});
-    expect(nodes(root, View)).toHaveLength(1);
+    const fallback = TokenFallbackAvatar({});
+    expect(fallback.type).toBe(TokenArtwork);
+    const root = TokenArtwork(fallback.props);
+    expect(nodes(root, View)).toHaveLength(2);
     expect(nodes(root, Image)).toHaveLength(1);
     expect(nodes(root, Image)[0].props.source).toEqual(require('../TokenFallbackAvatar/assets/unknownTokenLight.png'));
-    const containerStyle = (root.props.style as ReadonlyArray<{ backgroundColor?: string } | undefined>)[0];
-    expect(containerStyle?.backgroundColor).toBeUndefined();
+    const containerStyle = StyleSheet.flatten(root.props.style);
+    expect(containerStyle).toMatchObject({ width: 40, height: 40, borderRadius: 20, overflow: 'hidden' });
 
     expect(root.props).toMatchObject({
       accessible: false,
       accessibilityElementsHidden: true,
       importantForAccessibility: 'no-hide-descendants',
     });
-    const small = TokenFallbackAvatar({ small: true });
+    const small = TokenArtwork(TokenFallbackAvatar({ small: true }).props);
     expect(nodes(small, Image)).toHaveLength(1);
     expect(small.props.style).not.toEqual(root.props.style);
     expect(nodes(small, Image)[0].props.source).toEqual(nodes(root, Image)[0].props.source);
@@ -55,7 +57,7 @@ describe('S06 default token vs S22 local identity avatar presentation', () => {
 
   it('keeps address-driven local user avatar distinct from a missing token image', () => {
     const user = IdentityAvatar({ identity: 'GCOUNTERPARTY' });
-    const token = TokenFallbackAvatar({});
+    const token = TokenArtwork(TokenFallbackAvatar({}).props);
     expect(nodes(user, Path)).toHaveLength(1);
     expect(nodes(token, Image)).toHaveLength(1);
     expect(nodes(token, Path)).toHaveLength(0);

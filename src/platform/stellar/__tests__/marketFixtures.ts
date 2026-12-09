@@ -86,7 +86,7 @@ export const account: AccountRecord = {
   updatedAt: new Date(0),
 };
 export const exit: ExitRequest = { kind: 'exit', poolId, mode: 'all', slippageBps: 50, close: false };
-export const createOffer: OfferRequest = {
+export const createOffer = {
   kind: 'offer',
   action: 'create',
   base: native,
@@ -94,7 +94,7 @@ export const createOffer: OfferRequest = {
   side: 'sell',
   amount: '1',
   price: '2',
-};
+} satisfies OfferRequest;
 export const rawOffer = {
   id: '12',
   seller: address,

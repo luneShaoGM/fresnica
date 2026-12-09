@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Platform, Pressable, Text } from 'react-native';
+import { AppIcon } from '@ui/components/AppIcon';
 import { CopyAddressButton } from '../CopyAddressButton';
 
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null }));
@@ -65,6 +66,17 @@ it('shows the full address in a detail or collision row', () => {
   expect(text.props.selectable).toBe(true);
 });
 
+it('keeps an order ID exact, selectable and labeled as an order rather than an address', async () => {
+  const id = '9007199254740993';
+  const copyPublicText = jest.fn(async () => undefined);
+  const root = CopyAddressButton({ address: id, copyPublicText, kind: 'order-id', appearance: 'interface-flow' });
+  const [text, button] = root.props.children[0].props.children;
+  expect(text.props).toMatchObject({ children: id, selectable: true });
+  expect(button.props.accessibilityLabel).toBe('market.copyOrderId.action');
+  await button.props.onPress();
+  expect(copyPublicText).toHaveBeenCalledWith(id);
+});
+
 it('handles a failed write without exposing the error and allows retry', async () => {
   const copyPublicText = jest.fn().mockRejectedValueOnce(new Error('native details')).mockResolvedValueOnce(undefined);
   const root = CopyAddressButton({ address: 'GSECOND', copyPublicText });
@@ -125,6 +137,7 @@ it.each(['copied', 'error'])('uses hash-specific accessible %s feedback', status
 
 const copyCases = [
   ['address', 'MFULL-MUXED-ADDRESS', 'accounts.copy'],
+  ['order-id', '9007199254740993', 'market.copyOrderId'],
   ['transaction-hash', 'abcdef0123456789'.repeat(4), 'activity.detail.hashCopy'],
 ] as const;
 
@@ -234,4 +247,16 @@ it('shows the full wrapping hash beside the inline copy button in Send details',
   expect(text.props.numberOfLines).toBeUndefined();
   await button.props.onPress();
   expect(copyPublicText).toHaveBeenCalledWith(hash);
+});
+
+it('uses the visual contract Lucide copy icon without changing the full address', async () => {
+  const address = 'G' + 'C'.repeat(55);
+  const copyPublicText = jest.fn().mockResolvedValue(undefined);
+  const root = CopyAddressButton({ address, copyPublicText, appearance: 'interface-flow', numberOfLines: 0 });
+  const [text, button] = root.props.children[0].props.children;
+  expect(text.props.children).toBe(address);
+  expect(button.props.children.type).toBe(AppIcon);
+  expect(button.props.children.props).toMatchObject({ name: 'copy', size: 20 });
+  await button.props.onPress();
+  expect(copyPublicText).toHaveBeenCalledWith(address);
 });

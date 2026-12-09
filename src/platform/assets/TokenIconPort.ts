@@ -225,6 +225,15 @@ export function createTokenIconPort(
     }
   }
 
+  function readDisplayMetadata(asset: TokenAssetIdentity) {
+    if (closed || !state.enabled || !available || !validTokenAsset(asset, input.networkId)) return;
+    try {
+      return input.metadata.peek(asset);
+    } catch {
+      return;
+    }
+  }
+
   return {
     available,
     getSnapshot: () => state,
@@ -268,14 +277,8 @@ export function createTokenIconPort(
       images.set(key, stored);
       return stored.dataUri;
     },
-    readDomain(asset) {
-      if (closed || !state.enabled || !available || !validTokenAsset(asset, input.networkId)) return;
-      try {
-        return input.metadata.peek(asset)?.domain;
-      } catch {
-        return;
-      }
-    },
+    readDomain: asset => readDisplayMetadata(asset)?.domain,
+    readName: asset => readDisplayMetadata(asset)?.name,
     rejectIcon(asset, uri) {
       if (closed || !state.enabled || !validTokenAsset(asset, input.networkId)) return;
       const key = keyFor(asset);

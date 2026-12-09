@@ -2,6 +2,7 @@ import React from 'react';
 import { ActivityIndicator, AppState } from 'react-native';
 import type { Markets } from '@capabilities/markets/createMarkets';
 import { account, native, usd } from '@platform/stellar/__tests__/marketFixtures';
+import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { MarketsScreen } from '../MarketsScreen';
 
@@ -11,6 +12,7 @@ let mockRef = 0;
 let mockStates: unknown[] = [];
 let mockRefs: { current: unknown }[] = [];
 let mockEffects: (() => void | (() => void))[] = [];
+let mockListRefresh: (() => void | (() => void)) | undefined;
 let mockBlur: (() => void) | undefined;
 let mockFocused = true;
 
@@ -33,8 +35,9 @@ jest.mock('react', () => ({
     return mockRefs[index] ?? (mockRefs[index] = { current: initial });
   },
   useCallback: (callback: unknown) => callback,
-  useEffect: (effect: () => void | (() => void)) => {
+  useEffect: (effect: () => void | (() => void), dependencies?: readonly unknown[]) => {
     mockEffects.push(effect);
+    if (dependencies?.some(value => typeof value === 'function' && value.name === 'loadList')) mockListRefresh = effect;
   },
 }));
 jest.mock('@react-navigation/native', () => ({
@@ -74,6 +77,7 @@ function render(overrides: Partial<ScreenProps> = {}) {
   mockState = 0;
   mockRef = 0;
   mockEffects = [];
+  mockListRefresh = undefined;
   return nodes(
     MarketsScreen({
       account,
@@ -98,11 +102,13 @@ function action(tree: Node[]) {
   return header.props.action;
 }
 const spinner = (tree: Node[]) => tree.some(node => node.type === ActivityIndicator);
+const skeleton = (tree: Node[]) => tree.some(node => node.type === ListLoadingPlaceholder);
 const contains = (tree: Node[], text: string) => tree.some(node => node.props.children === text);
 const hasOrder = (tree: Node[], id: string) => tree.some(node => node.key === id);
 function invalidate(overrides: Partial<ScreenProps> = {}) {
   render(overrides);
-  mockEffects.at(-1)?.();
+  if (!mockListRefresh) throw new Error('Expected the Orders refresh effect');
+  mockListRefresh();
 }
 async function settle() {
   for (let i = 0; i < 12; i += 1) await Promise.resolve();
@@ -117,7 +123,10 @@ function defer() {
   return { pending, resolve, reject };
 }
 async function loaded() {
-  expect(spinner(render())).toBe(true);
+  const cold = render();
+  expect(skeleton(cold)).toBe(true);
+  expect(spinner(cold)).toBe(false);
+  expect(action(cold)).toMatchObject({ busy: false, disabled: true });
   mockEffects.forEach(effect => effect());
   await settle();
   expect(hasOrder(render(), order.id)).toBe(true);
@@ -146,6 +155,7 @@ it('keeps the mounted rows and refresh button static through an unchanged shared
   const during = render();
   expect(hasOrder(during, order.id)).toBe(true);
   expect(spinner(during)).toBe(false);
+  expect(skeleton(during)).toBe(false);
   expect(action(during)).toMatchObject({ busy: false, disabled: false });
   passive.resolve({ balances: [], offers: [{ ...order }], positions: [] });
   await settle();
@@ -160,6 +170,7 @@ it('keeps a cached list unchanged on a passive failure but shows a cold failure'
   let tree = render();
   expect(contains(tree, 'market.loadError')).toBe(true);
   expect(spinner(tree)).toBe(false);
+  expect(skeleton(tree)).toBe(false);
 
   invalidate({ invalidationRevision: 1 });
   await settle();
@@ -186,6 +197,7 @@ it('supersedes an older silent request and coalesces passive invalidations durin
   const refreshing = render();
   expect(action(refreshing).busy).toBe(true);
   expect(spinner(refreshing)).toBe(false);
+  expect(skeleton(refreshing)).toBe(false);
   expect(hasOrder(refreshing, order.id)).toBe(true);
   invalidate({ invalidationRevision: 2 });
   invalidate({ invalidationRevision: 3 });

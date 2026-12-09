@@ -17,9 +17,10 @@ import { ActivityFiltersSheet } from './ActivityFiltersSheet';
 import { matchesActivityQuantity, type ActivityQuantityFilter } from './activityQuantityFilter';
 import { activityDateLabel, localActivityDay } from './activityDate';
 import type { ActivityLocalSwap } from './activityLocalSwap';
-import { renderActivityAmount, renderActivityAssetPair, renderActivityIdentity, renderActivityListItem } from './activityListItem';
+import { renderActivityAmount, renderActivityIdentity, renderActivityListItem } from './activityListItem';
 import { ActivityAccountAvatar, ActivitySymbol } from './ActivityAvatar';
 import { TokenAssetIcon } from '../assets/TokenAssetIcon';
+import { TokenAssetPair } from '../assets/TokenAssetPair';
 import { NativeButton } from '@ui/components/NativeButton';
 import { NativeField } from '@ui/components/NativeField';
 import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
@@ -985,7 +986,11 @@ export function ActivityRow({
       ) : (
         <View style={styles.activitySubject}>
           {presentation.subject.kind === 'asset-pair' ? (
-            renderActivityAssetPair(presentation.subject.source, presentation.subject.destination, avatarActive, styles)
+            <TokenAssetPair
+              first={presentation.subject.source}
+              second={presentation.subject.destination}
+              active={avatarActive}
+            />
           ) : presentation.subject.kind === 'contract' ? (
             <ActivitySymbol document />
           ) : presentation.subject.kind === 'reference' ? (

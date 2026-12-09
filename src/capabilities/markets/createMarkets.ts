@@ -1,3 +1,4 @@
+import type { OfferOperation } from './types';
 import type { BalanceLine } from '../balance/types';
 import type { AccountRecord } from '../account/types';
 import type { StellarAccountState } from '../stellar/types';
@@ -183,13 +184,15 @@ export function createMarkets(dependencies: MarketDependencies) {
       fact('selling', assetKey(operation.selling));
       fact('buying', assetKey(operation.buying));
       fact('amount', operation.amount);
-      fact('requestedPrice', request.action === 'cancel' ? '—' : request.price);
+      if (request.action === 'cancel' && old) fact('remainingSelling', old.amount);
+      if (request.price !== undefined) fact('requestedPrice', request.action === 'cancel' ? '—' : request.price);
       fact('effectivePrice', `${operation.price.n}/${operation.price.d}`);
       fact('offerId', operation.offerId);
       const liability = offerLiabilities(operation.type, operation.amount, operation.price);
       fact('requiredSelling', amount(liability.selling));
       fact('requiredBuying', amount(liability.buying));
-      fact('counterTotal', `${operation.amount} × ${operation.price.n}/${operation.price.d}`);
+      if (request.counterAmount === undefined) fact('counterTotal', `${operation.amount} × ${operation.price.n}/${operation.price.d}`);
+      if (request.action === 'create') fact('offerReserve', amount(BigInt(ledger.baseReserveStroops)));
       fact('operations', operation.type === 'buy' ? 'buy_offer' : 'sell_offer');
     }
     current();
@@ -279,13 +282,19 @@ export function createMarkets(dependencies: MarketDependencies) {
           line.kind === 'native'
             ? [{ asset: { kind: 'native', code: 'XLM' }, balance: line.balance }]
             : line.kind === 'credit'
-              ? [{ asset: { kind: 'credit', code: line.code, issuer: line.issuer }, balance: line.balance }]
+              ? [{ asset: { kind: 'credit', code: line.code, issuer: line.issuer }, balance: line.balance, sellingLiabilities: line.sellingLiabilities, isAuthorized: line.isAuthorized }]
               : [],
         ),
       };
     },
     prepare,
     readOwnedOffer: (accountId: string, id: string) => ownedOffer(account(accountId), id),
+    async readOfferExecution(id: string, hash: string, operation: OfferOperation) {
+      const source = account(id);
+      const evidence = await gateway.readOfferExecution?.(hash, source.address, operation);
+      if (account(id).address !== source.address) throw new Error('market_session_retired');
+      return evidence;
+    },
     outcome: (hash: string) => dependencies.recovery.repository.get(network.id, hash)?.state,
     async submit(review: MarketReview, passphrase: string | undefined, isCurrent: () => boolean, systemAuthReason?: string) {
       if (!isCurrent()) throw new Error('market_session_retired');
@@ -300,6 +309,9 @@ export function createMarkets(dependencies: MarketDependencies) {
         const sourceState = await state(source.id);
         const ledger = await gateway.loadLedgerParameters();
         if (review.operation.type === 'exit' || review.fee !== String(ledger.baseFeeStroops))
+          throw new Error('market_review_mismatch');
+        if (proof.request.action === 'create' &&
+            review.facts.find(fact => fact.key === 'offerReserve')?.value !== amount(BigInt(ledger.baseReserveStroops)))
           throw new Error('market_review_mismatch');
         preflightOffer(sourceState, review.operation, ledger, old);
       }

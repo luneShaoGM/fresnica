@@ -47,8 +47,8 @@ function find<P>(root: React.ReactNode, type: unknown, matches: (props: P) => bo
 }
 function harness(
   sourceBalances = balances,
-  purpose?: 'send' | 'swap',
-  selectedAsset: BalanceLine['asset'] = native,
+  purpose?: 'send' | 'swap' | 'order',
+  selectedAsset: BalanceLine['asset'] | null = native,
   nativeSendAvailable?: string,
   appearance?: 'interface-flow',
 ) {
@@ -71,7 +71,7 @@ function harness(
       cursor = 0;
       return AssetPicker({
         balances: sourceBalances,
-        selectedAsset,
+        selectedAsset: selectedAsset ?? undefined,
         label: 'Assets',
         disabled,
         onSelect,
@@ -82,6 +82,22 @@ function harness(
     },
   };
 }
+it('lets an unselected quote-asset picker open with only one eligible asset', () => {
+  const h = harness([balances[1]], 'order', null, undefined, 'interface-flow');
+  const trigger = find<React.ComponentProps<typeof Pressable>>(h.draw(), Pressable, props => props.accessibilityLabel === 'Assets');
+  expect(trigger.props.accessibilityLabel).toBe('Assets');
+  expect(trigger.props.disabled).toBe(false);
+  trigger.props.onPress?.({} as never);
+  const opened = h.draw();
+  expect(find<React.ComponentProps<typeof BottomSheet>>(opened, BottomSheet).props.visible).toBe(true);
+  const list = find<React.ComponentProps<typeof FlatList<BalanceLine>>>(opened, FlatList).props;
+  const option = list.renderItem?.({ item: balances[1], index: 0, separators: {} as never }) as React.ReactElement<
+    React.ComponentProps<typeof Pressable>
+  >;
+  expect(option.props.accessibilityState?.selected).toBe(false);
+  option.props.onPress?.({} as never);
+  expect(h.onSelect).toHaveBeenCalledWith(usd);
+});
 it('opens, searches issuer, selects the exact row and closes with cleared search', () => {
   const h = harness();
   let root = h.draw();

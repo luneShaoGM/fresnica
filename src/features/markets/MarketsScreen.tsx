@@ -1,17 +1,22 @@
+import { formatDisplayAmount } from '@ui/formatDisplayAmount';
 import { isWalletBiometricCancellation } from '@capabilities/transaction/walletReviewAuthentication';
 import { AssetPicker } from '@features/assets/AssetPicker';
+import { TokenAssetIcon } from '@features/assets/TokenAssetIcon';
+import { TokenAssetPair } from '@features/assets/TokenAssetPair';
+import { AppIcon } from '@ui/components/AppIcon';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Modal, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import type { AccountRecord } from '@capabilities/account/types';
 import { poolWithdrawalPresetAmount, poolWithdrawalPresets } from '@capabilities/liquidity-pool/exitPolicy';
 import type { Markets } from '@capabilities/markets/createMarkets';
-import type { Asset, MarketRequest, MarketReview, Offer } from '@capabilities/markets/types';
-import { editPrice, editPriceText, offerLiabilities } from '@capabilities/sdex/offerPolicy';
-import { amount, assetKey } from '@capabilities/stellar/classicAmounts';
+import type { Asset, MarketRequest, MarketReview, Offer, OfferExecution, OfferOperation } from '@capabilities/markets/types';
+import { editPrice, editPriceText, offerLiabilities, offerOperation } from '@capabilities/sdex/offerPolicy';
+import { amount, assetKey, stroops } from '@capabilities/stellar/classicAmounts';
 import { TransactionResult } from '@ui/components/TransactionResult';
-import { Screen } from '@ui/components';
-import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
+import { AccountIdentityCard, Screen } from '@ui/components';
+import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
+import { CenteredPageHeader, headerRefreshAction } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { NativeButton } from '@ui/components/NativeButton';
 import { findReviewValueCollisions, hasReviewValueCollision, ReviewDetails, ReviewPublicValue, reviewNetworkLabel } from '@ui/components/ReviewDetails/ReviewDetails';
 import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
@@ -20,6 +25,13 @@ import { useReviewAuthorization } from '@ui/components/PassphrasePrompt/useRevie
 import { useAppTheme, useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
 import { createStyles } from './styles';
+import { offerDisplayPrice } from './offerDisplayPrice';
+import { cachedAssetSubtitles } from '../assets/cachedAssetSubtitles';
+import { useTokenIconContext } from '../assets/tokenIconContext';
+import { CopyAddressButton } from '../accounts/CopyAddressButton';
+import { AccountAvatar } from '../contacts/AccountAvatar';
+import { renderActivityAmount, renderActivityIdentity, renderActivityListItem } from '../activity/activityListItem';
+import { createStyles as createActivityStyles } from '../activity/styles';
 
 type Data = Awaited<ReturnType<Markets['list']>>;
 type ListScope = Readonly<{ key: string; product: Markets }>;
@@ -31,12 +43,14 @@ function sameListScope(previous: ListScope | undefined, next: ListScope): boolea
   return previous?.key === next.key && previous.product === next.product;
 }
 type Position = Data['positions'][number];
-type Result = Readonly<{ status: string; hash?: string; code?: string }>;
+type Result = Readonly<{ status: string; hash?: string; code?: string;
+  newOrder?: Readonly<{ scope: string; operation: OfferOperation }>;
+}>;
 type Flow =
   | { kind: 'list' }
   | { kind: 'pool'; position: Position }
   | { kind: 'offer'; offer?: Offer; stale?: boolean }
-  | { kind: 'review'; review: MarketReview }
+  | { kind: 'review'; review: MarketReview; newOrder?: boolean }
   | { kind: 'result'; result: Result };
 type Props = Readonly<{
   account: AccountRecord;
@@ -51,11 +65,19 @@ type Props = Readonly<{
   refreshSignal?: number;
   isCurrentAccount: () => boolean;
   onRecover: () => Promise<unknown>;
+  copyPublicText?: (text: string) => Promise<void>;
   onBack?: () => void;
+  hideListHeading?: boolean;
 }>;
-function assetCode(asset: Parameters<typeof assetKey>[0]): string {
+function assetCode(asset: Asset): string {
   return asset.kind === 'native' ? 'XLM' : asset.code;
 }
+function iconAsset(asset: Asset) {
+  return asset.kind === 'native' ? { kind: 'native' as const, code: 'XLM' as const } : asset;
+}
+const orderSummaryFacts = new Set(['action', 'remainingSelling']);
+const orderTechnicalFacts = new Set(['side', 'amount', 'base', 'counter', 'selling', 'buying', 'requestedPrice',
+  'effectivePrice', 'operations', 'requiredSelling', 'requiredBuying', 'counterTotal']);
 const technicalReviewFacts = new Set(['poolId', 'snapshot', 'ledger']);
 const publicReviewFacts = new Set(['poolId', 'sponsor', 'base', 'counter', 'selling', 'buying', 'assetA', 'assetB']);
 const summaryReviewFacts = new Set(['action', 'side', 'mode', 'amount', 'shares', 'selling', 'buying', 'assetA', 'assetB']);
@@ -94,11 +116,14 @@ export function MarketsScreen({
   refreshSignal = 0,
   isCurrentAccount,
   onRecover,
+  copyPublicText,
   onBack,
+  hideListHeading = false,
 }: Props) {
   const { t, formatNumber } = useLocalization();
   const styles = useThemedStyles(createStyles),
     theme = useAppTheme();
+  const activityStyles = useThemedStyles(createActivityStyles);
   const focused = useIsFocused();
   const [appActive, setAppActive] = useState(
     AppState.currentState !== 'background' && AppState.currentState !== 'inactive',
@@ -122,7 +147,7 @@ export function MarketsScreen({
   const [listState, setListState] = useState<ListState>();
   const scopedList = sameListScope(listState, currentReadScope.current) ? listState : undefined;
   const data = scopedList?.data;
-  const coldLoading = scopedList?.pending === 'initial' || (!scopedList && active);
+  const coldLoading = !data && Boolean(scopedList?.pending || (!scopedList && active));
   const manualLoading = scopedList?.pending === 'manual';
   const [flow, setFlow] = useState<Flow>({ kind: 'list' });
   const displayedReview = useRef<MarketReview | undefined>(undefined);
@@ -130,6 +155,7 @@ export function MarketsScreen({
   const [error, setError] = useState('');
   const [quantity, setQuantity] = useState(''),
     [price, setPrice] = useState('');
+  const [counterQuantity, setCounterQuantity] = useState('');
   const [side, setSide] = useState<'buy' | 'sell'>('sell');
   const [base, setBase] = useState<Asset>({ kind: 'native' }),
     [counter, setCounter] = useState<Asset>();
@@ -248,7 +274,7 @@ export function MarketsScreen({
       if (current()) {
         clearAuthorization();
         reviewSession.current = current;
-        setFlow({ kind: 'review', review });
+        setFlow({ kind: 'review', review, newOrder: request.kind === 'offer' && request.action === 'create' });
       }
     } catch (failure) {
       if (current()) {
@@ -272,8 +298,12 @@ export function MarketsScreen({
   }
   const reviewExpired = (review: MarketReview) =>
     review.expiresAtUnixSeconds !== undefined && Date.now() >= review.expiresAtUnixSeconds * 1000;
-  const expireReview = () => {
+  const leaveReview = () => {
     reset();
+    if (flow.kind === 'review' && flow.newOrder) setFlow({ kind: 'offer' });
+  };
+  const expireReview = () => {
+    leaveReview();
     setError('passphrase.review.expired');
   };
   function beginAuthorization(review: MarketReview, presentedEpoch: number) {
@@ -334,6 +364,8 @@ export function MarketsScreen({
             kind: 'result',
             result: {
               status: result.status,
+              ...(flow.kind === 'review' && flow.newOrder && review.operation.type !== 'exit'
+                ? { newOrder: { scope: readScopeKey, operation: review.operation } } : {}),
               ...('hash' in result
                 ? { hash: result.hash }
                 : 'transactionHash' in result
@@ -375,11 +407,20 @@ export function MarketsScreen({
   const reviewValueCollisions = findReviewValueCollisions(
     flow.kind === 'review' ? [
       flow.review.source,
+      ...(flow.review.operation.type === 'exit' ? [] : [assetKey(flow.review.operation.selling), assetKey(flow.review.operation.buying)]),
       ...flow.review.facts.filter(fact => publicReviewFacts.has(fact.key)).map(fact => fact.value),
     ] : [],
   );
   const reviewFact = (fact: MarketReview['facts'][number]) => {
-    const text = fact.key === 'operations'
+    const op = flow.kind === 'review' && flow.newOrder ? flow.review.operation : undefined;
+    const limit = op && op.type !== 'exit' && fact.key === 'effectivePrice'
+      ? offerDisplayPrice(op.price, assetCode(op.type === 'buy' ? op.buying : op.selling),
+          assetCode(op.type === 'buy' ? op.selling : op.buying), formatNumber)
+      : undefined;
+    const liabilityAsset = op && op.type !== 'exit'
+      ? fact.key === 'requiredSelling' ? op.selling : fact.key === 'requiredBuying' ? op.buying : undefined
+      : undefined;
+    const text = liabilityAsset ? formatDisplayAmount(fact.value) + ' ' + assetCode(liabilityAsset) : limit ? `${limit} (${fact.value})` : fact.key === 'operations'
       ? t('market.op.' + fact.value)
       : fact.value === 'keep' || fact.value === 'close' || fact.value === 'all' ||
           fact.value === 'exact_shares' || fact.key === 'action' || fact.key === 'side'
@@ -431,9 +472,12 @@ export function MarketsScreen({
     reset();
     setQuantity(offer?.amount ?? '');
     setPrice(offer ? editPriceText(offer.price) : '');
+    setCounterQuantity('');
     setSide('sell');
-    setBase(offer?.selling ?? data?.balances[0]?.asset ?? { kind: 'native' });
-    setCounter(offer?.buying ?? data?.balances[1]?.asset);
+    const defaultBase = offer?.selling ?? data?.balances.find(line => line.asset.kind === 'native')?.asset ??
+      data?.balances[0]?.asset ?? { kind: 'native' as const };
+    setBase(defaultBase);
+    setCounter(offer?.buying);
     setFlow({ kind: 'offer', ...(offer ? { offer } : {}) });
   };
   async function reloadOffer(offer: Offer, editorEpoch: number) {
@@ -460,15 +504,161 @@ export function MarketsScreen({
   const shownAmount = (text: string) => (formatNumber ? formatNumber(text, 7) : text);
   const poolDetails = flow.kind === 'pool' ? flow.position : undefined;
   const offerDetails = flow.kind === 'offer' ? flow.offer : undefined;
+  const sameOfferCode = offerDetails !== undefined &&
+    assetCode(offerDetails.selling).toUpperCase() === assetCode(offerDetails.buying).toUpperCase();
   let counterEstimate: string | undefined;
+  let amendedPrice: string | undefined;
   if (offerDetails) {
     try {
-      counterEstimate = amount(offerLiabilities('sell', quantity.trim(), editPrice(price.trim(), offerDetails)).buying);
+      const offerAmount = canSign ? quantity.trim() : offerDetails.amount;
+      const offerPrice = canSign ? editPrice(price.trim(), offerDetails) : offerDetails.price;
+      counterEstimate = amount(offerLiabilities('sell', offerAmount, offerPrice).buying);
+      if (canSign) {
+        const units = stroops(offerAmount);
+        const samePrice = BigInt(offerPrice.n) * BigInt(offerDetails.price.d) ===
+          BigInt(offerDetails.price.n) * BigInt(offerPrice.d);
+        if (units > 0n && (units !== stroops(offerDetails.amount) || !samePrice))
+          amendedPrice = samePrice ? editPriceText(offerDetails.price) : price.trim();
+      }
     } catch {
       // The user can temporarily leave either input blank or enter an incomplete decimal.
     }
   }
+  const creating = flow.kind === 'offer' && !offerDetails;
+  const createReview = flow.kind === 'review' && flow.newOrder === true;
+  const offerReview = flow.kind === 'review' ? flow.review : undefined;
+  const operation = offerReview?.operation;
+  const reviewedOffer = operation?.type === 'exit' ? undefined : operation;
+  const orderFact = (key: string) => offerReview?.facts.find(fact => fact.key === key)?.value;
+  const cancelReview = orderFact('action') === 'cancel';
+  const technicalFacts = reviewedOffer ? orderTechnicalFacts : technicalReviewFacts;
+  const summaryFacts = reviewedOffer ? orderSummaryFacts : summaryReviewFacts;
+  const orderHero = reviewedOffer ? (
+    <View style={styles.card} testID="market-reviewed-order">
+      <Text accessibilityRole="header" style={styles.heading}>
+        {t(cancelReview ? 'market.cancelOffer' : orderFact('action') === 'update' ? 'market.update' : 'market.create')}
+      </Text>
+      {(['selling', 'buying'] as const).map(leg => {
+        const asset = reviewedOffer[leg];
+        const baseLeg = (leg === 'buying') === (reviewedOffer.type === 'buy');
+        const liabilityKey = leg === 'selling' ? 'requiredSelling' : 'requiredBuying';
+        const quantityText = cancelReview ? (leg === 'selling' ? orderFact('remainingSelling') : undefined)
+          : baseLeg ? reviewedOffer.amount : orderFact(liabilityKey);
+        // A rounded ledger liability is not necessarily the full order total at its limit.
+        const exactLimitTotal = !cancelReview && !baseLeg && quantityText !== undefined &&
+          stroops(quantityText) * BigInt(reviewedOffer.price.d) === stroops(reviewedOffer.amount) * BigInt(reviewedOffer.price.n);
+        const label = cancelReview ? (quantityText ? 'remainingSelling' : leg)
+          : baseLeg ? (leg === 'selling' ? 'orderSellAmount' : 'orderBuyAmount')
+          : exactLimitTotal ? (leg === 'selling' ? 'limitTotalPay' : 'limitTotalReceive') : liabilityKey;
+        return <View key={leg} style={styles.reviewAssetRow}>
+          <TokenAssetIcon asset={iconAsset(asset)} active={active} size={40} />
+          <View style={styles.listCopy}>
+            <Text style={styles.label}>{t('market.' + label)}</Text>
+            <Text selectable style={styles.heading}>
+              {(quantityText === undefined ? '' : (formatNumber ? formatNumber(quantityText, 7) : formatDisplayAmount(quantityText)) + ' ') + assetCode(asset)}
+            </Text>
+            <ReviewedOrderIdentity asset={asset} pair={reviewedOffer} collisions={reviewValueCollisions} styles={styles} />
+          </View>
+        </View>;
+      })}
+      <View style={styles.orderLimitTotal}>
+        <Text style={styles.label}>{t(cancelReview ? 'market.currentPrice' : 'market.inlineLimitPrice')}</Text>
+        <Text selectable style={styles.text}>{offerDisplayPrice(reviewedOffer.price,
+          assetCode(reviewedOffer.type === 'buy' ? reviewedOffer.buying : reviewedOffer.selling),
+          assetCode(reviewedOffer.type === 'buy' ? reviewedOffer.selling : reviewedOffer.buying), formatNumber)}</Text>
+      </View>
+    </View>
+  ) : null;
+  const orderRequest = counter ? { kind: 'offer' as const, action: 'create' as const, base, counter, side,
+    amount: quantity.trim(), counterAmount: counterQuantity.trim() } : undefined;
+  let limitPrice: string | undefined;
+  let amountIssue: string | undefined;
+  if (creating && orderRequest?.amount && orderRequest.counterAmount) {
+    try {
+      const order = offerOperation(orderRequest);
+      limitPrice = offerDisplayPrice(order.price, assetCode(base), assetCode(orderRequest.counter), formatNumber);
+    } catch (failure) {
+      amountIssue = failure instanceof Error && failure.message === 'order_amount_ratio_out_of_range'
+        ? 'market.orderRatioOutOfRange'
+        : 'market.orderInvalidAmounts';
+    }
+  }
+  const orderBalance = (asset: Asset) => {
+    if (discreet) return t('home.privacy.balanceHidden');
+    const line = data?.balances.find(item => assetKey(item.asset) === assetKey(asset));
+    if (asset.kind === 'credit' && asset.issuer !== account.address &&
+        line?.sellingLiabilities !== undefined && line.isAuthorized === true) {
+      try {
+        const free = stroops(line.balance) - stroops(line.sellingLiabilities);
+        return t('market.orderAvailable') + ': ' + formatDisplayAmount(amount(free > 0n ? free : 0n)) + ' ' + assetCode(asset);
+      } catch {
+        // Missing or invalid values do not become a spendable-balance claim.
+      }
+    }
+    return t('market.orderBalanceAtReview');
+  };
+  const orderAsset = (selected: Asset | undefined, exclude: Asset | undefined, pick: (asset: Asset) => void,
+    label: string) => (
+    <AssetPicker
+      label={label}
+      appearance="interface-flow"
+      purpose="order"
+      balances={data?.balances.filter(line => !exclude || assetKey(line.asset) !== assetKey(exclude)) ?? []}
+      selectedAsset={selected && iconAsset(selected)}
+      disabled={busy || !active}
+      onSelect={asset => {
+        if (exclude && assetKey(asset) === assetKey(exclude)) return;
+        if (!selected || assetKey(asset) !== assetKey(selected)) {
+          setQuantity('');
+          setCounterQuantity('');
+          setError('');
+          pick(asset);
+        }
+      }}
+    />
+  );
+  const orderAmount = (label: string, asset: Asset, text: string, change: (value: string) => void, spending: boolean) => (
+    <View style={styles.amountPanel}>
+      <Text style={styles.label}>{t(label)}</Text>
+      <View style={styles.amountEntry}>
+        <TextInput
+          accessibilityLabel={t(label)}
+          accessibilityHint={assetCode(asset)}
+          editable={!busy && active}
+          keyboardType="decimal-pad"
+          autoCorrect={false}
+          onChangeText={change}
+          placeholder="0"
+          style={styles.amountInput}
+          value={text}
+        />
+        <Text style={styles.text}>{assetCode(asset)}</Text>
+      </View>
+      {spending ? <Text style={styles.label}>{orderBalance(asset)}</Text> : null}
+    </View>
+  );
   const resultHash = flow.kind === 'result' ? flow.result.hash : undefined;
+  const newOrderResult = flow.kind === 'result' ? flow.result.newOrder : undefined;
+  const resultSubmitted = flow.kind === 'result' && flow.result.status === 'submitted';
+  const [confirmedOrder, setConfirmedOrder] = useState<Readonly<{
+    hash: string; scope: string; evidence: OfferExecution;
+  }>>();
+  const [fillReadRevision, setFillReadRevision] = useState(0);
+  useEffect(() => {
+    if (!active || !resultSubmitted || !resultHash || newOrderResult?.scope !== readScopeKey ||
+        typeof product.readOfferExecution !== 'function') return;
+    let live = true;
+    const lease = epoch.current;
+    const current = captureSession(() => live && activeRef.current && epoch.current === lease);
+    void product.readOfferExecution(account.id, resultHash, newOrderResult.operation).then(evidence => {
+      if (evidence && current() && isCurrentAccount())
+        setConfirmedOrder({ hash: resultHash, scope: readScopeKey, evidence });
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, [account.id, active, captureSession, fillReadRevision, isCurrentAccount, newOrderResult, product, readScopeKey,
+    resultHash, resultSubmitted]);
+  const orderExecution = confirmedOrder?.scope === readScopeKey && confirmedOrder.hash === resultHash
+    ? confirmedOrder.evidence : undefined;
   function closeResult() {
     reset();
     refresh('reconcile');
@@ -484,7 +674,9 @@ export function MarketsScreen({
       if (!current() || !isCurrentAccount()) return;
       const outcome = product.outcome(hash);
       if (outcome === 'confirmed' || outcome === 'rejected')
-        setFlow({ kind: 'result', result: { status: outcome === 'confirmed' ? 'submitted' : 'rejected', hash } });
+        setFlow(previous => previous.kind === 'result' && previous.result.hash === hash
+          ? { kind: 'result', result: { ...previous.result, status: outcome === 'confirmed' ? 'submitted' : 'rejected' } }
+          : previous);
     } catch (failure) {
       if (current()) onError(failure);
     } finally {
@@ -495,11 +687,69 @@ export function MarketsScreen({
     }
   }
   const presentedEpoch = epoch.current;
+  const priceText = (offer: Offer) => offerDisplayPrice(
+    offer.price, assetCode(offer.selling), assetCode(offer.buying), formatNumber,
+  );
+  const closeOrderEditor = () => {
+    reset();
+    refresh('reconcile');
+  };
+  const orderEditorField = (key: 'amount' | 'price', label: string, draft: string, unit: string, change: (text: string) => void) => (
+    <View style={styles.orderInputRow}>
+      <Text style={styles.label}>{label}</Text>
+      <View style={styles.amountEntry}>
+        <TextInput accessibilityLabel={t('market.' + key)} accessibilityHint={unit}
+          editable={!busy} keyboardType="decimal-pad" autoCorrect={false} value={draft}
+          onChangeText={change} style={styles.amountInput} />
+        <Text style={styles.unitText}>{unit}</Text>
+      </View>
+    </View>
+  );
+  const createOfferButton = kind === 'orders' ? (
+    <NativeButton appearance="interface-flow" label={t('market.create')} disabled={!active || !canSign || !data} onPress={() => openOffer()} />
+  ) : null;
+  const orderRows = kind === 'orders' && data?.offers.length ? (
+    <View>
+      {data.offers.map((offer, index, offers) => {
+        const selling = iconAsset(offer.selling);
+        const buying = iconAsset(offer.buying);
+        const title = `${selling.code} → ${buying.code}`;
+        const price = priceText(offer);
+        const quantity = shownAmount(offer.amount);
+        const ambiguous = selling.kind === 'credit' && buying.kind === 'credit' &&
+          selling.code.toUpperCase() === buying.code.toUpperCase() && selling.issuer !== buying.issuer;
+        return renderActivityListItem({
+          itemKey: offer.id,
+          styles: activityStyles,
+          first: index === 0,
+          last: index === offers.length - 1,
+          disabled: !active,
+          onOpen: () => openOffer(offer),
+          label: [title, price, `${quantity} ${selling.code}`,
+            ...(ambiguous ? [selling.issuer, buying.issuer] : [])].join(', '),
+          children: <>
+            <View style={activityStyles.activitySubject}>
+              <TokenAssetPair first={selling} second={buying} active={active} />
+              {renderActivityIdentity(title, price, activityStyles,
+                ambiguous ? <MarketOfferIssuerSummary offer={offer} styles={styles} /> : undefined, 2)}
+            </View>
+            <View style={activityStyles.activityTrailing}>
+              {renderActivityAmount(quantity, selling, active, activityStyles)}
+            </View>
+          </>,
+        });
+      })}
+    </View>
+  ) : null;
   const content = (
     <>
-      {onBack ? null : <Text style={styles.heading}>{t('market.' + kind)}</Text>}
+      {onBack || hideListHeading ? null : <Text style={styles.heading}>{t('market.' + kind)}</Text>}
+      {kind === 'orders' && onBack ? (
+        <AccountIdentityCard address={account.address} name={account.label} label=""
+          presentation="compact-card" avatar={<AccountAvatar address={account.address} active={active} />} />
+      ) : null}
       {!canSign ? <Text style={styles.label}>{t('market.readOnly')}</Text> : null}
-      {coldLoading || (!onBack && manualLoading) ? <ActivityIndicator color={theme.colors.actionPrimary} /> : null}
+      {coldLoading ? <ListLoadingPlaceholder title={t('common.loading')} /> : null}
       {flow.kind === 'list' && scopedList?.failed ? (
         <Text accessibilityRole="alert" style={styles.error}>
           {t('market.loadError')}
@@ -510,26 +760,11 @@ export function MarketsScreen({
           {t(error)}
         </Text>
       ) : null}
-      {kind === 'orders' ? (
-        <NativeButton label={t('market.create')} disabled={!active || !canSign || !data} onPress={() => openOffer()} />
-      ) : null}
       {data && (kind === 'orders' ? data.offers.length === 0 : data.positions.length === 0) ? (
-        <Text style={styles.label}>{t('market.empty')}</Text>
+        <Text style={[styles.label, styles.notice]}>{t('market.empty')}</Text>
       ) : null}
       {kind === 'orders'
-        ? data?.offers.map(offer => (
-            <Pressable
-              key={offer.id}
-              accessibilityRole="button"
-              disabled={!active}
-              onPress={() => openOffer(offer)}
-              style={styles.card}
-            >
-              <Text style={styles.text}>{assetKey(offer.selling) + ' → ' + assetKey(offer.buying)}</Text>
-              <Text style={styles.text}>{shownAmount(offer.amount) + ' · ' + offer.price.n + '/' + offer.price.d}</Text>
-              <Text style={styles.label}>{t('market.offerId') + ': ' + offer.id}</Text>
-            </Pressable>
-          ))
+        ? orderRows
         : data?.positions.map(position => (
             <Pressable
               key={position.id}
@@ -543,27 +778,41 @@ export function MarketsScreen({
                 setSlippage('50');
                 setFlow({ kind: 'pool', position });
               }}
-              style={styles.card}
+              style={({ pressed }) => [styles.listRow, pressed && styles.pressed]}
             >
-              <Text style={styles.text}>
-                {discreet
-                  ? position.pool
-                    ? assetCode(position.pool.assetA) + ' / ' + assetCode(position.pool.assetB)
-                    : t('market.pools')
-                  : position.pool ? assetKey(position.pool.assetA) + ' / ' + assetKey(position.pool.assetB) : position.id}
-              </Text>
-              <Text style={styles.text} accessibilityLabel={discreet ? t('home.privacy.balanceHidden') : undefined}>
+              {position.pool ? (
+                <TokenAssetPair
+                  first={iconAsset(position.pool.assetA)}
+                  second={iconAsset(position.pool.assetB)}
+                  active={active && !discreet}
+                />
+              ) : null}
+              <View style={styles.listCopy}>
+                <Text style={styles.listTitle}>
+                  {position.pool ? assetCode(position.pool.assetA) + ' / ' + assetCode(position.pool.assetB)
+                    : discreet ? t('market.pools') : position.id}
+                </Text>
+                {position.pool && !discreet ? (
+                  <Text style={styles.listSubtitle}>{assetKey(position.pool.assetA) + ' / ' + assetKey(position.pool.assetB)}</Text>
+                ) : null}
+                {position.underlyingA === undefined || position.underlyingB === undefined ? (
+                  <Text style={styles.error}>{t('market.poolUnavailable')}</Text>
+                ) : discreet ? null : (
+                  <Text style={styles.listSubtitle}>
+                    {shownAmount(position.underlyingA) + ' / ' + shownAmount(position.underlyingB)}
+                  </Text>
+                )}
+              </View>
+              <Text
+                style={[styles.listTitle, styles.poolShares]}
+                accessibilityLabel={discreet ? t('home.privacy.balanceHidden') : undefined}
+              >
                 {t('market.shares') + ': ' + (discreet ? '••••' : shownAmount(position.shares))}
               </Text>
-              {position.underlyingA === undefined || position.underlyingB === undefined ? (
-                <Text style={styles.error}>{t('market.poolUnavailable')}</Text>
-              ) : discreet ? null : (
-                <Text style={styles.label}>
-                  {shownAmount(position.underlyingA) + ' / ' + shownAmount(position.underlyingB)}
-                </Text>
-              )}
+              <AppIcon name="chevronRight" size={16} color={theme.colors.textSecondary} />
             </Pressable>
           ))}
+      {!onBack ? createOfferButton : null}
     </>
   );
   return (
@@ -571,19 +820,22 @@ export function MarketsScreen({
       {onBack ? (
         <Screen scrollable={false} contentInset="none">
           <CenteredPageHeader
+            iconStyle="lucide"
+            contentAligned
             backLabel={t('common.back')}
             title={t('market.' + kind)}
             onBack={onBack}
-            action={{
+            action={headerRefreshAction({
               label: t('market.refresh'),
               onPress: () => refresh('manual'),
               disabled: !active || coldLoading,
-              busy: manualLoading,
-            }}
+              busy: manualLoading && !coldLoading,
+            })}
           />
-          <ScrollView contentContainerStyle={styles.pageContent}>
+          <ScrollView style={styles.scroll} contentContainerStyle={styles.pageContent}>
             <View style={styles.content}>{content}</View>
           </ScrollView>
+          {createOfferButton ? <View style={styles.listFooter}>{createOfferButton}</View> : null}
         </Screen>
       ) : (
         <View style={styles.content}>{content}</View>
@@ -591,16 +843,29 @@ export function MarketsScreen({
       {active && flow.kind === 'result' ? (
         <Modal visible animationType="slide" onRequestClose={closeResult}>
           <Screen scrollable={false} contentInset="none">
+            <CenteredPageHeader iconStyle="lucide" contentAligned title={t('send.result.pageTitle')} backLabel={t('common.back')} onBack={closeResult} />
             <TransactionResult
+              layout="inline-status"
+              detailPage={newOrderResult !== undefined}
               tone={flow.result.status === 'submitted' ? 'success' : flow.result.status === 'uncertain' ? 'unverified' : 'failed'}
-              title={t('market.status.' + flow.result.status)}
+              title={t(newOrderResult && resultSubmitted
+                ? `market.orderExecution.${orderExecution?.status ?? 'unavailable'}`
+                : 'market.status.' + flow.result.status)}
               subtitle={t(flow.result.status === 'uncertain' ? 'market.uncertainAdvice' :
                 flow.result.status === 'rejected' ? (flow.result.code && knownErrors.has(flow.result.code) ?
-                  'market.error.' + flow.result.code : 'market.rejectedAdvice') : 'market.result')}
-              details={flow.result.hash ? [{ label: t('market.hash'), value: flow.result.hash }] : []}
+                  'market.error.' + flow.result.code : 'market.rejectedAdvice') : newOrderResult && resultSubmitted
+                    ? orderExecution?.status === 'partial'
+                      ? orderExecution.remainingOpen ? 'market.orderExecution.partialOpen' : 'market.orderExecution.partialClosed'
+                      : orderExecution?.status === 'open' ? 'market.orderExecution.openAdvice'
+                      : orderExecution ? 'market.result' : 'market.orderExecution.readAdvice'
+                    : 'market.result')}
+              details={flow.result.hash ? [{ label: t('market.hash'), value: flow.result.hash, ...(newOrderResult ? { stacked: true } : {}) }] : []}
               actions={flow.result.status === 'uncertain' && resultHash ? [{
                 label: t('market.check'), disabled: busy,
                 onPress: () => void checkOriginalResult(resultHash, presentedEpoch),
+              }] : newOrderResult && resultSubmitted && !orderExecution ? [{
+                label: t('market.check'), disabled: !active || newOrderResult.scope !== readScopeKey,
+                onPress: () => setFillReadRevision(value => value + 1),
               }] : []}
               notice={error ? t(error) : undefined}
               primaryAction={{ label: t('common.close'), onPress: closeResult }}
@@ -612,28 +877,38 @@ export function MarketsScreen({
           visible
           animationType="slide"
           onRequestClose={() => {
-            if (flow.kind !== 'review' || (!running.current && ticket === undefined)) reset();
+            if (flow.kind !== 'review' || (!running.current && ticket === undefined)) leaveReview();
           }}
         >
-          <Screen
-            scrollable={false}
-            title={t(
-              'market.' +
-                (flow.kind === 'review'
-                  ? 'review'
-                  : flow.kind === 'pool'
-                      ? 'poolDetails'
-                      : 'orderDetails'),
-            )}
-          >
+          <Screen scrollable={false} contentInset="none">
+            <CenteredPageHeader
+              iconStyle="lucide"
+              contentAligned
+              title={t('market.' + (flow.kind === 'review' ? 'review' : flow.kind === 'pool' ? 'poolDetails' : creating ? 'create' : 'orderDetails'))}
+              backLabel={t('common.back')}
+              backDisabled={flow.kind === 'review' && (busy || ticket !== undefined)}
+              onBack={offerDetails ? closeOrderEditor : () => {
+                if (flow.kind !== 'review' || (!running.current && ticket === undefined)) leaveReview();
+              }}
+            />
             <ScrollView
               style={styles.scroll}
-              contentContainerStyle={styles.content}
+              contentContainerStyle={creating ? styles.createContent : [styles.pageContent, styles.content]}
               keyboardShouldPersistTaps="handled"
             >
               {busy ? <ActivityIndicator color={theme.colors.actionPrimary} /> : null}
               {poolDetails ? (
                 <>
+                  {poolDetails.pool ? (
+                    <View style={styles.poolHero}>
+                      <TokenAssetPair
+                        first={iconAsset(poolDetails.pool.assetA)}
+                        second={iconAsset(poolDetails.pool.assetB)}
+                        active={active}
+                      />
+                      <Text style={styles.heading}>{assetCode(poolDetails.pool.assetA) + ' / ' + assetCode(poolDetails.pool.assetB)}</Text>
+                    </View>
+                  ) : null}
                   {value('poolId', poolDetails.id)}
                   {value('shares', shownAmount(poolDetails.shares))}
                   {poolDetails.pool ? (
@@ -653,172 +928,200 @@ export function MarketsScreen({
                   ) : (
                     <Text style={styles.error}>{t('market.poolUnavailable')}</Text>
                   )}
-                  <Text style={styles.label}>{t('market.liveWarning')}</Text>
-                  <View style={styles.row}>
-                    {choose('all', all, () => setAll(true))}
-                    {choose('partial', !all, () => {
-                      setAll(false);
-                      setClose(false);
-                    })}
-                  </View>
-                  {poolDetails.pool && canSign ? (
+                  {canSign ? (
                     <>
-                      <Text style={styles.label}>{t('market.withdrawalPresets')}</Text>
+                      <Text style={styles.label}>{t('market.liveWarning')}</Text>
                       <View style={styles.row}>
-                        {poolWithdrawalPresets.map(percent => {
-                          const shares = poolWithdrawalPresetAmount(poolDetails.shares, percent);
-                          return (
-                            <NativeButton
-                              key={percent}
-                              label={`${percent}%`}
-                              variant="secondary"
-                              size="sm"
-                              disabled={busy || !shares}
-                              onPress={() => {
-                                if (!shares) return;
-                                setAll(percent === 100);
-                                setQuantity(percent === 100 ? '' : shares);
-                                if (percent !== 100) setClose(false);
-                              }}
-                            />
-                          );
+                        {choose('all', all, () => setAll(true))}
+                        {choose('partial', !all, () => {
+                          setAll(false);
+                          setClose(false);
                         })}
                       </View>
+                      {poolDetails.pool ? (
+                        <>
+                          <Text style={styles.label}>{t('market.withdrawalPresets')}</Text>
+                          <View style={styles.row}>
+                            {poolWithdrawalPresets.map(percent => {
+                              const shares = poolWithdrawalPresetAmount(poolDetails.shares, percent);
+                              return (
+                                <NativeButton
+                                  key={percent}
+                                  label={`${percent}%`}
+                                  variant="secondary"
+                                  size="sm"
+                                  disabled={busy || !shares}
+                                  onPress={() => {
+                                    if (!shares) return;
+                                    setAll(percent === 100);
+                                    setQuantity(percent === 100 ? '' : shares);
+                                    if (percent !== 100) setClose(false);
+                                  }}
+                                />
+                              );
+                            })}
+                          </View>
+                        </>
+                      ) : null}
+                      {!all ? decimal('shares', quantity, setQuantity) : null}
+                      {decimal('slippage', slippage, setSlippage)}
+                      <Text style={styles.label}>{t('market.slippageHint')}</Text>
+                      <View style={styles.row}>
+                        <Text style={styles.text}>{t('market.closeLine')}</Text>
+                        <Switch
+                          accessibilityLabel={t('market.closeLine')}
+                          disabled={!all || busy}
+                          value={close}
+                          onValueChange={setClose}
+                        />
+                      </View>
+                      <Text style={styles.label}>{t('market.closeWarning')}</Text>
+                      <NativeButton
+                        label={t('market.exit')}
+                        disabled={!canSign || busy}
+                        onPress={() =>
+                          prepare({
+                            kind: 'exit',
+                            poolId: poolDetails.id,
+                            mode: all ? 'all' : 'exact_shares',
+                            shares: quantity.trim(),
+                            slippageBps: /^\d{1,4}$/.test(slippage.trim()) ? Number(slippage) : -1,
+                            close,
+                          })
+                        }
+                      />
                     </>
-                  ) : null}
-                  {!all ? decimal('shares', quantity, setQuantity) : null}
-                  {decimal('slippage', slippage, setSlippage)}
-                  <Text style={styles.label}>{t('market.slippageHint')}</Text>
-                  <View style={styles.row}>
-                    <Text style={styles.text}>{t('market.closeLine')}</Text>
-                    <Switch
-                      accessibilityLabel={t('market.closeLine')}
-                      disabled={!all || busy}
-                      value={close}
-                      onValueChange={setClose}
-                    />
-                  </View>
-                  <Text style={styles.label}>{t('market.closeWarning')}</Text>
-                  <NativeButton
-                    label={t('market.exit')}
-                    disabled={!canSign || busy}
-                    onPress={() =>
-                      prepare({
-                        kind: 'exit',
-                        poolId: poolDetails.id,
-                        mode: all ? 'all' : 'exact_shares',
-                        shares: quantity.trim(),
-                        slippageBps: /^\d{1,4}$/.test(slippage.trim()) ? Number(slippage) : -1,
-                        close,
-                      })
-                    }
-                  />
+                  ) : <Text style={styles.label}>{t('market.readOnly')}</Text>}
                 </>
               ) : null}
               {flow.kind === 'offer' ? (
                 <>
                   {offerDetails ? (
                     <>
-                      {value('offerId', offerDetails.id)}
-                      {value('selling', assetKey(offerDetails.selling))}
-                      {value('buying', assetKey(offerDetails.buying))}
-                      {value('effectivePrice', `${offerDetails.price.n}/${offerDetails.price.d}`)}
-                    </>
-                  ) : (
-                    <>
-                      <Text style={styles.label}>{t('market.pairHint')}</Text>
-                      <AssetPicker
-                        label={t('market.base')}
-                        balances={data?.balances ?? []}
-                        selectedAsset={base.kind === 'native' ? { kind: 'native', code: 'XLM' } : base}
-                        disabled={busy || !active}
-                        onSelect={setBase}
-                      />
-                      <AssetPicker
-                        label={t('market.counter')}
-                        balances={data?.balances ?? []}
-                        selectedAsset={counter?.kind === 'credit' ? counter : { kind: 'native', code: 'XLM' }}
-                        disabled={busy || !active}
-                        onSelect={setCounter}
-                      />
-                      <View style={styles.row}>
-                        {choose('sell', side === 'sell', () => setSide('sell'))}
-                        {choose('buy', side === 'buy', () => setSide('buy'))}
+                      <View style={styles.card} testID="market-order-snapshot">
+                        <View style={styles.detailPairHeader}>
+                          <TokenAssetPair
+                            first={iconAsset(offerDetails.selling)}
+                            second={iconAsset(offerDetails.buying)}
+                            active={active}
+                          />
+                          <Text selectable style={[styles.heading, styles.detailPairTitle]}>
+                            {assetCode(offerDetails.selling) + ' / ' + assetCode(offerDetails.buying)}
+                          </Text>
+                          <View style={styles.orderTags}>
+                            <Text style={styles.sellTag}>{t('market.sellingLeg') + ' ' + assetCode(offerDetails.selling)}</Text>
+                            {!flow.stale ? <Text style={styles.orderTag}>{t('market.openAtLastCheck')}</Text> : null}
+                          </View>
+                        </View>
+                        {sameOfferCode ? <MarketOfferAssets offer={offerDetails} showIssuers styles={styles} /> : null}
+                        <View style={styles.orderSummaryValues}>
+                          <View style={styles.orderMetric}>
+                            <Text style={styles.label}>{t('market.remainingAtRead')}</Text>
+                            <Text selectable style={styles.text}>{formatDisplayAmount(offerDetails.amount) + ' ' + assetCode(offerDetails.selling)}</Text>
+                          </View>
+                          <View style={styles.orderMetric}>
+                            <Text style={styles.label}>{t('market.currentPrice')}</Text>
+                            <Text selectable style={styles.text}>{priceText(offerDetails)}</Text>
+                          </View>
+                        </View>
                       </View>
+                      {canSign ? (
+                        <View style={styles.detailEditor} testID="market-order-editor">
+                          {orderEditorField('price', t('market.inlineLimitPrice'), price,
+                            assetCode(offerDetails.buying) + ' / ' + assetCode(offerDetails.selling), setPrice)}
+                          <View style={styles.orderDivider} />
+                          {orderEditorField('amount', t('market.orderSellAmount'), quantity, assetCode(offerDetails.selling), setQuantity)}
+                        </View>
+                      ) : null}
+                      <ReviewDetails label={t(canSign ? 'market.amendmentEstimate' : 'market.orderEstimate')} appearance="card">
+                        {value('estimatedCounterTotal', counterEstimate === undefined
+                          ? '—' : shownAmount(counterEstimate) + ' ' + assetCode(offerDetails.buying))}
+                        <Text style={styles.label}>{t('market.limitFillNote')}</Text>
+                      </ReviewDetails>
+                      <ReviewDetails label={t('market.orderInformation')} appearance="card">
+                        {copyPublicText ? <View style={styles.field}>
+                          <Text style={styles.label}>{t('market.offerId')}</Text>
+                          <CopyAddressButton kind="order-id" appearance="interface-flow" numberOfLines={0}
+                            address={offerDetails.id} copyPublicText={copyPublicText} />
+                        </View> : <OrderFact label={t('market.offerId')} value={offerDetails.id} styles={styles} />}
+                        {!sameOfferCode ? <MarketOfferAssets offer={offerDetails} styles={styles} /> : null}
+                        <OrderFact label={t('market.effectivePrice')} value={`${offerDetails.price.n}/${offerDetails.price.d}`} styles={styles} />
+                      </ReviewDetails>
                     </>
-                  )}
-                  {decimal('amount', quantity, setQuantity, offerDetails && assetCode(offerDetails.selling))}
-                  {decimal('price', price, setPrice, offerDetails &&
-                    assetCode(offerDetails.buying) + '/' + assetCode(offerDetails.selling))}
-                  {offerDetails ? value('estimatedCounterTotal', counterEstimate === undefined
-                    ? '—' : shownAmount(counterEstimate) + ' ' + assetCode(offerDetails.buying)) : null}
-                  {flow.stale && offerDetails ? (
+                  ) : canSign ? (
+                    <>
+                      <View style={styles.card} testID="market-order-pair">
+                        <Text style={styles.label}>{t('market.orderPair')}</Text>
+                        {orderAsset(base, undefined, asset => {
+                          if (counter && assetKey(asset) === assetKey(counter)) setCounter(base);
+                          setBase(asset);
+                        }, t('market.base'))}
+                        {orderAsset(counter, counter ? undefined : base, asset => {
+                          if (counter && assetKey(asset) === assetKey(base)) setBase(counter);
+                          setCounter(asset);
+                        }, t(counter ? 'market.counter' : 'market.chooseCounterAsset'))}
+                        {(data?.balances.length ?? 0) < 2
+                          ? <Text style={styles.label}>{t('market.orderPairUnavailable')}</Text> : null}
+                      </View>
+                      {counter ? (
+                        <View style={styles.orderAmounts} testID="market-order-amounts">
+                          <View style={styles.row} accessibilityRole="radiogroup">
+                            {(['sell', 'buy'] as const).map(next => (
+                              <Pressable key={next} accessibilityRole="radio" accessibilityState={{ selected: side === next, disabled: busy }}
+                                style={[styles.card, styles.orderSide, side === next && styles.selected]}
+                                disabled={busy} onPress={() => setSide(next)}>
+                                <Text style={styles.text}>{t('market.' + next)}</Text>
+                              </Pressable>
+                            ))}
+                          </View>
+                          {orderAmount(side === 'sell' ? 'market.orderSellAmount' : 'market.orderBuyAmount',
+                            base, quantity, setQuantity, side === 'sell')}
+                          {orderAmount(side === 'sell' ? 'market.limitTotalReceive' : 'market.limitTotalPay',
+                            counter, counterQuantity, setCounterQuantity, side === 'buy')}
+                          {limitPrice !== undefined ? (
+                            <View style={styles.orderLimitTotal}>
+                              <Text style={styles.label}>{t('market.inlineLimitPrice')}</Text>
+                              <Text selectable style={styles.text}>{limitPrice}</Text>
+                            </View>
+                          ) : null}
+                          {amountIssue ? <Text accessibilityRole="alert" style={styles.error}>{t(amountIssue)}</Text> : null}
+                        </View>
+                      ) : null}
+                      <Text style={styles.label}>{t('market.newOrderWarning')}</Text>
+                    </>
+                  ) : null}
+                  {canSign && offerDetails && flow.stale ? (
                     <>
                       <Text accessibilityRole="alert" style={styles.error}>{t('market.editStale')}</Text>
-                      <NativeButton
-                        label={t('market.reloadOffer')}
-                        disabled={busy || !active}
-                        onPress={() => reloadOffer(offerDetails, presentedEpoch)}
-                      />
+                      <NativeButton label={t('market.reloadOffer')} disabled={busy || !active}
+                        onPress={() => reloadOffer(offerDetails, presentedEpoch)} />
                     </>
-                  ) : null}
-                  <Text style={styles.label}>{t('market.offerWarning')}</Text>
-                  <NativeButton
-                    label={t('market.' + (offerDetails ? 'update' : 'create'))}
-                    disabled={!canSign || busy || !counter || flow.stale}
-                    onPress={() => {
-                      if (counter && !flow.stale)
-                        prepare({
-                          kind: 'offer',
-                          action: offerDetails ? 'update' : 'create',
-                          base,
-                          counter,
-                          side,
-                          amount: quantity.trim(),
-                          price: price.trim(),
-                          ...(offerDetails ? { offerId: offerDetails.id, expectedOffer: offerDetails } : {}),
-                        });
-                    }}
-                  />
-                  {offerDetails ? (
-                    <NativeButton
-                      label={t('market.cancelOffer')}
-                      variant="secondary"
-                      disabled={!canSign || busy}
-                      onPress={() =>
-                        prepare({
-                          kind: 'offer',
-                          action: 'cancel',
-                          base: offerDetails.selling,
-                          counter: offerDetails.buying,
-                          side: 'sell',
-                          amount: '0',
-                          price: '1',
-                          offerId: offerDetails.id,
-                        })
-                      }
-                    />
-                  ) : null}
+                  ) : !canSign ? <Text style={styles.label}>{t('market.readOnly')}</Text> : null}
                 </>
               ) : null}
               {flow.kind === 'review' ? (
                 <>
-                  <Text style={styles.label}>{t('market.reviewWarning')}</Text>
-                  <View style={styles.card}>
-                    {flow.review.facts.filter(fact => fact.key === 'action' || fact.key === 'side' || fact.key === 'mode').map(fact => (
-                      <View key={fact.key}>
-                        <Text style={styles.label}>{t('market.' + fact.key)}</Text>
-                        <Text style={styles.heading}>{t('market.' + fact.value)}</Text>
-                      </View>
-                    ))}
-                    {flow.review.facts.filter(fact => fact.key === 'amount' || fact.key === 'shares').map(fact => (
-                      <View key={fact.key}>
-                        <Text style={styles.label}>{t('market.' + fact.key)}</Text>
-                        <Text selectable style={styles.heading}>{fact.value}</Text>
-                      </View>
-                    ))}
-                    {flow.review.facts.filter(fact => ['selling', 'buying', 'assetA', 'assetB'].includes(fact.key)).map(reviewFact)}
-                  </View>
+                  {orderHero ?? <>
+                    <Text style={styles.label}>{t('market.reviewWarning')}</Text>
+                    <View style={styles.card}>
+                      {flow.review.facts.filter(fact => fact.key === 'action' || fact.key === 'side' || fact.key === 'mode').map(fact => (
+                        <View key={fact.key}>
+                          <Text style={styles.label}>{t('market.' + fact.key)}</Text>
+                          <Text style={styles.heading}>{t('market.' + fact.value)}</Text>
+                        </View>
+                      ))}
+                      {flow.review.facts.filter(fact => fact.key === 'amount' || fact.key === 'shares').map(fact => (
+                        <View key={fact.key}>
+                          <Text style={styles.label}>{t('market.' + fact.key)}</Text>
+                          <Text selectable style={styles.heading}>{fact.value}</Text>
+                        </View>
+                      ))}
+                      {flow.review.facts.filter(fact => ['selling', 'buying', 'assetA', 'assetB'].includes(fact.key)).map(reviewFact)}
+                    </View>
+                  </>}
+                  {reviewedOffer && !cancelReview ? (
+                    <Text style={styles.label}>{t(createReview ? 'market.newOrderWarning' : 'market.limitFillNote')}</Text>
+                  ) : null}
                   <View style={styles.card}>
                     <View style={styles.reviewRow}>
                       <Text style={styles.reviewLabel}>{t('market.network')}</Text>
@@ -828,12 +1131,11 @@ export function MarketsScreen({
                       <Text style={styles.reviewLabel}>{t('market.source')}</Text>
                       <ReviewPublicValue value={flow.review.source} style={styles.reviewValue} inRow forceFull={reviewValueCollisions.has(flow.review.source)} />
                     </View>
-                    {flow.review.facts.filter(fact => !technicalReviewFacts.has(fact.key) &&
-                      !summaryReviewFacts.has(fact.key)).map(reviewFact)}
+                    {flow.review.facts.filter(fact => !technicalFacts.has(fact.key) && !summaryFacts.has(fact.key)).map(reviewFact)}
                   </View>
-                  {flow.review.facts.some(fact => technicalReviewFacts.has(fact.key)) ? (
+                  {flow.review.facts.some(fact => technicalFacts.has(fact.key)) ? (
                     <ReviewDetails>
-                      {flow.review.facts.filter(fact => technicalReviewFacts.has(fact.key)).map(reviewFact)}
+                      {flow.review.facts.filter(fact => technicalFacts.has(fact.key)).map(reviewFact)}
                     </ReviewDetails>
                   ) : null}
                 </>
@@ -875,6 +1177,47 @@ export function MarketsScreen({
                 }}
               />
             ) : null}
+            {creating ? (canSign ? (
+              <View style={styles.createFooter}>
+                <NativeButton label={t('market.reviewOffer')} size="lg" appearance="interface-flow"
+                  disabled={!active || busy || !orderRequest || limitPrice === undefined}
+                  loading={busy}
+                  loadingLabel={t('swap.preview.loading')}
+                  onPress={() => {
+                    if (orderRequest && limitPrice !== undefined) void prepare(orderRequest);
+                  }} />
+              </View>
+            ) : null) : flow.kind === 'offer' && offerDetails ? (canSign ? (
+              <View style={styles.orderFooter}>
+                <View style={styles.orderFooterButton}>
+                  <NativeButton
+                    appearance="interface-flow"
+                    label={t('market.cancelOffer')}
+                    variant="danger-outline"
+                    disabled={!canSign || busy}
+                    onPress={() => prepare({
+                      kind: 'offer', action: 'cancel', base: offerDetails.selling, counter: offerDetails.buying,
+                      side: 'sell', amount: '0', price: '1', offerId: offerDetails.id,
+                    })}
+                  />
+                </View>
+                <View style={styles.orderFooterButton}>
+                  <NativeButton
+                    appearance="interface-flow"
+                    label={t('market.saveChanges')}
+                    disabled={!canSign || busy || !counter || flow.stale || amendedPrice === undefined}
+                    onPress={() => {
+                      if (canSign && !busy && counter && !flow.stale && amendedPrice !== undefined)
+                        prepare({
+                          kind: 'offer', action: 'update', base, counter, side,
+                          amount: quantity.trim(), price: amendedPrice,
+                          offerId: offerDetails.id, expectedOffer: offerDetails,
+                        });
+                    }}
+                  />
+                </View>
+              </View>
+            ) : null) : (
             <View style={styles.footer}>
               {flow.kind === 'review' ? (
                 <NativeButton
@@ -885,7 +1228,7 @@ export function MarketsScreen({
                   onPress={() => beginAuthorization(flow.review, presentedEpoch)}
                 />
               ) : null}
-              <NativeButton
+              {!createReview ? <NativeButton
                 label={t('common.close')}
                 disabled={flow.kind === 'review' && (busy || ticket !== undefined)}
                 onPress={() => {
@@ -893,11 +1236,69 @@ export function MarketsScreen({
                   refresh('reconcile');
                 }}
                 variant="secondary"
-              />
+              /> : null}
             </View>
+            )}
           </Screen>
         </Modal>
       ) : null}
     </>
   );
+}
+
+function OrderFact({ label, value, styles }: Readonly<{
+  label: string; value: string; styles: ReturnType<typeof createStyles>;
+}>) {
+  return (
+    <View style={styles.orderFact}>
+      <Text style={styles.reviewLabel}>{label}</Text>
+      <Text style={styles.reviewValue} selectable>
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+function ReviewedOrderIdentity({ asset, pair, collisions, styles }: Readonly<{
+  asset: Asset; pair: OfferOperation; collisions: ReadonlySet<string>; styles: ReturnType<typeof createStyles>;
+}>) {
+  const { t } = useLocalization();
+  const { service, snapshot } = useTokenIconContext();
+  if (asset.kind === 'native') return <Text style={styles.label}>{t('assets.picker.native')}</Text>;
+  const subtitle = cachedAssetSubtitles([pair.selling, pair.buying], value => snapshot.enabled ? service?.readDomain(value) : undefined);
+  return <ReviewPublicValue value={asset.issuer} summaryLabel={subtitle(asset).text}
+    forceFull={collisions.has(asset.issuer)} style={styles.label} />;
+}
+
+function MarketOfferIssuerSummary({ offer, styles }: Readonly<{
+  offer: Offer; styles: ReturnType<typeof createStyles>;
+}>) {
+  const { service, snapshot } = useTokenIconContext();
+  const pair = [offer.selling, offer.buying];
+  const subtitle = cachedAssetSubtitles(pair, asset => snapshot.enabled ? service?.readDomain(asset) : undefined);
+  const labels = pair.flatMap(asset => asset.kind === 'credit' ? [subtitle(asset).text] : []);
+  return <Text style={styles.listSubtitle}>{labels.join(' → ')}</Text>;
+}
+
+function MarketOfferAssets({ offer, showIssuers = false, styles }: Readonly<{
+  offer: Offer; showIssuers?: boolean; styles: ReturnType<typeof createStyles>;
+}>) {
+  const { t } = useLocalization();
+  const { service, snapshot } = useTokenIconContext();
+  return <>{(['selling', 'buying'] as const).map(leg => {
+    const asset = offer[leg];
+    const code = assetCode(asset);
+    const cachedName = asset.kind === 'credit' && snapshot.enabled ? service?.readName?.(asset) : undefined;
+    const name = cachedName && !/[\p{Cc}\p{Bidi_Control}]/u.test(cachedName) && cachedName.toUpperCase() !== code.toUpperCase()
+      ? `${cachedName} (${code})` : code;
+    return <View key={leg} style={styles.reviewRow}>
+      <Text style={styles.reviewLabel}>{t('market.' + leg)}</Text>
+      {asset.kind === 'native' || showIssuers ? (
+        <View style={styles.listCopy}>
+          <Text selectable style={styles.reviewValue}>{name}</Text>
+          {asset.kind === 'credit' ? <ReviewPublicValue value={asset.issuer} forceFull style={styles.reviewValue} /> : null}
+        </View>
+      ) : <ReviewPublicValue value={asset.issuer} summaryLabel={name} inRow style={styles.reviewValue} />}
+    </View>;
+  })}</>;
 }

@@ -10,6 +10,7 @@ export interface TokenIconPort {
   setReadable(value: boolean): void;
   readIcon(asset: TokenAssetIdentity): string | undefined;
   readDomain(asset: TokenAssetIdentity): string | undefined;
+  readName?(asset: TokenAssetIdentity): string | undefined;
   rejectIcon(asset: TokenAssetIdentity, uri: string): void;
   loadIcon(asset: TokenAssetIdentity, signal: AbortSignal): Promise<string | undefined>;
   close(): void;

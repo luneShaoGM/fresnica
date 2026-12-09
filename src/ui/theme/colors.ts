@@ -1,5 +1,7 @@
 import type { ThemeColors } from './types';
 
+const negative = '#8F4238';
+
 export const defaultThemeColors = {
   primary: '#00CA8A',
   secondary: '#181D41',
@@ -26,9 +28,9 @@ export const defaultThemeColors = {
   onSurfaceStrong: '#FFFFFF',
   onSurfaceStrongMuted: '#D7D9E3',
   overlayBackdrop: 'rgba(24, 29, 65, 0.42)',
-  negative: '#FF5B5B',
-  negativeStrong: '#C43C3C',
-  negativeMuted: 'rgba(255, 91, 91, 0.09)',
+  negative,
+  negativeStrong: negative,
+  negativeMuted: '#F9EDEB',
   incoming: '#2563EB',
   positive: '#00CA8A',
   positiveMuted: 'rgba(0, 202, 138, 0.09)',

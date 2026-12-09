@@ -1,7 +1,6 @@
-import { Image } from 'react-native';
 import type { TokenIconPort } from '../../../capabilities/assets/TokenIcons';
 import { createTokenIconPort, TOKEN_ICON_FRESHNESS_MS } from '../../../platform/assets/TokenIconPort';
-import { TokenFallbackAvatar } from '../../../ui/components/TokenFallbackAvatar';
+import { TokenArtwork, TokenFallbackAvatar } from '../../../ui/components/TokenFallbackAvatar';
 import { TokenAssetIcon } from '../TokenAssetIcon';
 
 type AnyEffect = Readonly<{ deps?: readonly unknown[]; cleanup?: () => void }>;
@@ -116,7 +115,7 @@ describe('S06 shared icon cache recovery across mounted UI consumers', () => {
     revision += 1;
     render();
     const updated = render();
-    expect(updated.type).toBe(Image);
+    expect(updated.type).toBe(TokenArtwork);
     expect(updated.props.source.uri).toBe(dataUri);
     expect(loadIcon).toHaveBeenCalledTimes(1);
 
@@ -157,14 +156,14 @@ it('recovers identical bytes restored after a decode failure and follows shared 
   };
   render();
   const image = render();
-  expect(image.type).toBe(Image);
+  expect(image.type).toBe(TokenArtwork);
   image.props.onError();
   expect(render().type).toBe(TokenFallbackAvatar);
   // A separate successful consumer restores exactly the same image bytes.
   cached = dataUri;
   revision += 1;
   render();
-  expect(render().type).toBe(Image);
+  expect(render().type).toBe(TokenArtwork);
   cached = undefined;
   revision += 1;
   expect(render().type).toBe(TokenFallbackAvatar);
@@ -175,7 +174,7 @@ it('recovers identical bytes restored after a decode failure and follows shared 
   mockRuntime.refs = [];
   mockRuntime.effects = [];
   render();
-  expect(render().type).toBe(Image);
+  expect(render().type).toBe(TokenArtwork);
   mockRuntime.service = undefined;
 });
 
@@ -205,26 +204,26 @@ it.each([true, false])('keeps stale bytes visible while mounted and refreshes on
     mockRuntime.runEffects();
     return element;
   };
-  expect(render().type).toBe(Image);
+  expect(render().type).toBe(TokenArtwork);
   const baselineLoads = load.mock.calls.length;
   expect(readIcon).toHaveBeenCalledTimes(1);
   const revisionBeforeExpiry = service.getSnapshot().revision;
   if (!succeeds) readIcon.mockRejectedValueOnce(new Error('offline'));
   now += TOKEN_ICON_FRESHNESS_MS;
   // Expiry does not erase accepted bytes or start a polling/re-render loop.
-  expect(render().type).toBe(Image);
+  expect(render().type).toBe(TokenArtwork);
   expect(service.getSnapshot().revision).toBe(revisionBeforeExpiry);
   expect(load).toHaveBeenCalledTimes(baselineLoads);
   service.setReadable(false);
   service.setReadable(true);
-  expect(render().type).toBe(Image);
+  expect(render().type).toBe(TokenArtwork);
   expect(load).toHaveBeenCalledTimes(baselineLoads + 1);
   render();
   render();
   expect(load).toHaveBeenCalledTimes(baselineLoads + 1);
   await new Promise<void>(resolve => setImmediate(resolve));
   expect(readIcon).toHaveBeenCalledTimes(2);
-  expect(render().type).toBe(Image);
+  expect(render().type).toBe(TokenArtwork);
   render();
   render();
   // Success and failure both settle without a retry loop on cache revisions.
@@ -267,7 +266,7 @@ it('does not cancel enrichment when the known image becomes visible', async () =
   };
   expect(render().type).toBe(TokenFallbackAvatar);
   await new Promise<void>(resolve => setImmediate(resolve));
-  expect(render().type).toBe(Image);
+  expect(render().type).toBe(TokenArtwork);
   expect(enrichmentSignal.aborted).toBe(false);
   finish();
   await new Promise<void>(resolve => setImmediate(resolve));
@@ -299,7 +298,7 @@ it('does not start an eviction/reload loop when more than 24 identities are moun
   };
   render();
   await new Promise<void>(resolve => setImmediate(resolve));
-  expect(render().type).toBe(Image);
+  expect(render().type).toBe(TokenArtwork);
   await Promise.all(Array.from({ length: 24 }, (_, index) => service.loadIcon({ ...asset, code: 'T' + index }, new AbortController().signal)));
   expect(render().type).toBe(TokenFallbackAvatar);
   render();
@@ -342,7 +341,7 @@ it('hydrates a mounted icon when offline detection interrupts the initial disk r
   service.setReadable(false);
   render();
   await new Promise<void>(resolve => setImmediate(resolve));
-  expect(render().type).toBe(Image);
+  expect(render().type).toBe(TokenArtwork);
   finishOld({ ...cached, dataUri: 'data:image/png;base64,b2xk' });
   await new Promise<void>(resolve => setImmediate(resolve));
   expect(render().props.source.uri).toBe(dataUri);
