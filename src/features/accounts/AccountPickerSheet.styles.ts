@@ -9,7 +9,8 @@ export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
     scroll: { flexGrow: 0, flexShrink: 1 },
     content: {
-      paddingHorizontal: 15,
+      paddingLeft: theme.spacing.md,
+      paddingRight: theme.spacing.sm + theme.spacing.xs,
       paddingTop: theme.spacing.md,
       paddingBottom: theme.spacing.sm,
     },
@@ -23,7 +24,7 @@ export function createStyles(theme: AppTheme) {
     divider: {
       position: 'absolute',
       bottom: 0,
-      start: ACCOUNT_PICKER_AVATAR_SIZE + rowGap,
+      start: 0,
       end: 0,
       height: StyleSheet.hairlineWidth,
       backgroundColor: theme.colors.separatorSubtle,
@@ -63,7 +64,7 @@ export function createStyles(theme: AppTheme) {
       paddingHorizontal: 4,
       paddingVertical: 1,
     },
-    checkSlot: { width: 20, flexShrink: 0 },
+    checkSlot: { width: 44, flexShrink: 0, alignItems: 'center' },
     error: {
       marginTop: 12,
       paddingHorizontal: 12,
