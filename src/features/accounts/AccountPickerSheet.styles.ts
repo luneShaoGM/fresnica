@@ -10,7 +10,7 @@ export function createStyles(theme: AppTheme) {
     scroll: { flexGrow: 0, flexShrink: 1 },
     content: {
       paddingLeft: theme.spacing.md,
-      paddingRight: theme.spacing.sm + theme.spacing.xs,
+      paddingRight: theme.spacing.md,
       paddingTop: theme.spacing.md,
       paddingBottom: theme.spacing.sm,
     },

@@ -149,7 +149,7 @@ describe('AccountPickerSheet', () => {
     const selectedSlot = React.Children.toArray(selected.props.children).at(-1);
     expect(React.isValidElement<TestElementProps>(firstSlot) && firstSlot.props.children).toBeNull();
     expect(React.isValidElement<React.ComponentProps<typeof View>>(selectedSlot) && StyleSheet.flatten(selectedSlot.props.style)).toMatchObject({
-      alignItems: 'center', width: sheetStyles(defaultTheme).action.width,
+      alignItems: 'center', width: sheetStyles(defaultTheme).pickerClose.width,
     });
     const icon = React.isValidElement<TestElementProps>(selectedSlot) && selectedSlot.props.children;
     expect(React.isValidElement(icon) && icon.type).toBe(AppIcon);
@@ -214,8 +214,8 @@ describe('AccountPickerSheet', () => {
     expect(scroll.type).toBe(ScrollView);
     const headerStyles = sheetStyles(defaultTheme);
     expect(StyleSheet.flatten(scroll.props.contentContainerStyle)).toMatchObject({
-      paddingLeft: headerStyles.header.paddingLeft,
-      paddingRight: headerStyles.header.paddingRight,
+      paddingLeft: headerStyles.pickerHeader.paddingHorizontal,
+      paddingRight: headerStyles.pickerHeader.paddingHorizontal,
       paddingTop: defaultTheme.spacing.md,
     });
     const children = React.Children.toArray(scroll.props.children) as React.ReactElement<React.ComponentProps<typeof Text>>[];
