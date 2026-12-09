@@ -1,3 +1,4 @@
+import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import React, { useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
@@ -51,7 +52,7 @@ function BlendAuthorizationDetails({
   const styles = useThemedStyles(createConnectSheetStyles);
   const auth = operation.blendAuthorization;
   if (!auth) return null;
-  const debit = operation.amount + ' ' + operation.assetCode;
+  const debit = stripAmountPadding(operation.amount) + ' ' + operation.assetCode;
   return (
     <>
       {auth.transfersXlmToPool ? (
@@ -295,7 +296,7 @@ export function DappSignSheet(props: Props) {
                     ['dapps.sign.destination', authorizationIntent.destination],
                     [
                       cappedWithdrawal ? 'dapps.sign.maximumAmount' : 'dapps.sign.amount',
-                      authorizationIntent.amount + ' ' + authorizationIntent.assetCode,
+                      stripAmountPadding(authorizationIntent.amount) + ' ' + authorizationIntent.assetCode,
                     ],
                     ['dapps.signAuth.expires', String(authorizationIntent.expiresAtLedger)],
                   ] as const
@@ -348,12 +349,12 @@ export function DappSignSheet(props: Props) {
                 {intent.classicCombination ? (
                   <View style={styles.card}>
                     <Text style={styles.cardLabel}>{t('dapps.combination.totalDebit')}</Text>
-                    <Text selectable style={styles.cardValue}>{intent.classicCombination.maxDebitedXlm} XLM</Text>
+                    <Text selectable style={styles.cardValue}>{stripAmountPadding(intent.classicCombination.maxDebitedXlm)} XLM</Text>
                     {intent.classicCombination.kind === 'account-funding' ? (
                       <>
                         <Text style={styles.cardLabel}>{t('dapps.combination.accountReserve')}</Text>
                         <Text selectable style={styles.cardValue}>
-                          {intent.classicCombination.fundingReservePerAccountXlm} XLM
+                          {stripAmountPadding(intent.classicCombination.fundingReservePerAccountXlm)} XLM
                         </Text>
                         <Text style={styles.hint}>{t('dapps.combination.fundingNotice')}</Text>
                       </>
@@ -362,7 +363,7 @@ export function DappSignSheet(props: Props) {
                     ) : (
                       <>
                         <Text style={styles.cardLabel}>{t('dapps.combination.trustlineReserve')}</Text>
-                        <Text selectable style={styles.cardValue}>{intent.classicCombination.lockedReserveXlm} XLM</Text>
+                        <Text selectable style={styles.cardValue}>{stripAmountPadding(intent.classicCombination.lockedReserveXlm)} XLM</Text>
                         <Text style={styles.hint}>{t('dapps.combination.swapNotice')}</Text>
                         {intent.classicCombination.issuerCanClawBack ? (
                           <Text style={styles.hint}>{t('dapps.combination.clawbackNotice')}</Text>
@@ -419,14 +420,14 @@ export function DappSignSheet(props: Props) {
                         <ReviewPublicValue value={t('dapps.sign.offerBuying') + ': ' + buyingName} style={styles.cardValue} forceFull={hasReviewValueCollision(buyingName, fullValues)} />
                         {old ? (
                           <ReviewPublicValue
-                            value={t('dapps.sign.offerCurrent') + ': ' + old.amount + ' ' + quantityAsset(operation.selling) + ' · ' + old.price.n + '/' + old.price.d + ' ' + quantityAsset(operation.buying) + ' / ' + quantityAsset(operation.selling)}
+                            value={t('dapps.sign.offerCurrent') + ': ' + stripAmountPadding(old.amount) + ' ' + quantityAsset(operation.selling) + ' · ' + old.price.n + '/' + old.price.d + ' ' + quantityAsset(operation.buying) + ' / ' + quantityAsset(operation.selling)}
                             style={styles.cardValue}
                             forceFull={hasReviewValueCollision(quantityAsset(operation.selling), fullValues) || hasReviewValueCollision(quantityAsset(operation.buying), fullValues)}
                           />
                         ) : null}
                         {!cancelling ? (
                           <>
-                            <ReviewPublicValue value={t('dapps.sign.amount') + ': ' + operation.amount + ' ' + quantityAsset(unit)} style={styles.cardValue} forceFull={hasReviewValueCollision(quantityAsset(unit), fullValues)} />
+                            <ReviewPublicValue value={t('dapps.sign.amount') + ': ' + stripAmountPadding(operation.amount) + ' ' + quantityAsset(unit)} style={styles.cardValue} forceFull={hasReviewValueCollision(quantityAsset(unit), fullValues)} />
                             <ReviewPublicValue value={t('dapps.sign.offerPrice') + ': ' + operation.price.n + '/' + operation.price.d + ' ' + quantityAsset(quote) + ' / ' + quantityAsset(unit)} style={styles.cardValue} forceFull={hasReviewValueCollision(quantityAsset(quote), fullValues) || hasReviewValueCollision(quantityAsset(unit), fullValues)} />
                           </>
                         ) : null}
@@ -445,8 +446,8 @@ export function DappSignSheet(props: Props) {
                           style={styles.cardValue}
                           forceFull={fullValues.has(operation.destination)}
                         />
-                        <ReviewPublicValue value={t(strictSend ? 'dapps.sign.exactSend' : 'dapps.sign.maximumSend') + ': ' + operation.sendAmount + ' ' + assetName(operation.sendAsset)} style={styles.cardValue} forceFull={hasReviewValueCollision(assetName(operation.sendAsset), fullValues)} />
-                        <ReviewPublicValue value={t(strictSend ? 'dapps.sign.minimumReceive' : 'dapps.sign.exactReceive') + ': ' + operation.destinationAmount + ' ' + assetName(operation.destinationAsset)} style={styles.cardValue} forceFull={hasReviewValueCollision(assetName(operation.destinationAsset), fullValues)} />
+                        <ReviewPublicValue value={t(strictSend ? 'dapps.sign.exactSend' : 'dapps.sign.maximumSend') + ': ' + stripAmountPadding(operation.sendAmount) + ' ' + assetName(operation.sendAsset)} style={styles.cardValue} forceFull={hasReviewValueCollision(assetName(operation.sendAsset), fullValues)} />
+                        <ReviewPublicValue value={t(strictSend ? 'dapps.sign.minimumReceive' : 'dapps.sign.exactReceive') + ': ' + stripAmountPadding(operation.destinationAmount) + ' ' + assetName(operation.destinationAsset)} style={styles.cardValue} forceFull={hasReviewValueCollision(assetName(operation.destinationAsset), fullValues)} />
                         <ReviewPublicValue value={t('dapps.sign.intermediateAssets') + ': ' + (operation.path.length === 0 ? t('dapps.sign.none') : operation.path.map(assetName).join(' → '))} style={styles.cardValue} forceFull={operation.path.some(asset => asset.issuer !== undefined && fullValues.has(asset.issuer))} />
                       </View>
                     );
@@ -497,7 +498,7 @@ export function DappSignSheet(props: Props) {
                             <Text style={styles.hint}>{t('dapps.sign.trustlineReserve')}</Text>
                           ) : null}
                           <Text selectable style={styles.cardValue}>
-                            {t('dapps.sign.trustlineLimit')}: {operation.limit}
+                            {t('dapps.sign.trustlineLimit')}: {stripAmountPadding(operation.limit)}
                           </Text>
                         </>
                       ) : (
@@ -508,7 +509,7 @@ export function DappSignSheet(props: Props) {
                           forceFull={fullValues.has(operation.destination)}
                         />
                           <Text selectable style={styles.cardValue}>
-                            {t('dapps.sign.amount')}: {operation.amount}
+                            {t('dapps.sign.amount')}: {stripAmountPadding(operation.amount)}
                           </Text>
                         </>
                       )}

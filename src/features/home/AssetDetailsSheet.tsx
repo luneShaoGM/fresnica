@@ -1,3 +1,4 @@
+import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import React, { useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -294,7 +295,7 @@ function BalanceDetailRow({
     <View style={styles.cardRow}>
       <Text style={styles.cardLabel}>{label}</Text>
       <Text selectable style={styles.cardValue}>
-        {value}
+        {stripAmountPadding(value)}
       </Text>
     </View>
   );
@@ -343,7 +344,7 @@ function IssuedAsset({
     <View style={styles.details}>
       <View style={styles.balanceBlock}>
         <TokenAssetIcon asset={asset} />
-        <Text style={styles.amount}>{line.balance}</Text>
+        <Text style={styles.amount}>{stripAmountPadding(line.balance)}</Text>
         <Text style={styles.code}>{asset.code}</Text>
       </View>
       <View style={styles.card}>
@@ -362,7 +363,7 @@ function IssuedAsset({
         {line.limit ? (
           <View style={styles.cardRow}>
             <Text style={styles.cardLabel}>{t('home.asset.limit')}</Text>
-            <Text style={styles.cardValue}>{line.limit}</Text>
+            <Text style={styles.cardValue}>{stripAmountPadding(line.limit)}</Text>
           </View>
         ) : null}
         <BalanceDetailRow
@@ -451,7 +452,7 @@ function BalanceCard({
       <Text style={styles.cardTitle}>{label}</Text>
       <View style={styles.cardRow}>
         <Text style={styles.cardLabel}>XLM</Text>
-        <Text style={styles.cardValue}>{value}</Text>
+        <Text style={styles.cardValue}>{stripAmountPadding(value)}</Text>
       </View>
     </View>
   );

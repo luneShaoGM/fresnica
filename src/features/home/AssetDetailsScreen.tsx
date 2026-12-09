@@ -1,3 +1,4 @@
+import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import React from 'react';
 import { useLocalization } from '../../locale';
 import { TokenAssetIcon } from '../assets/TokenAssetIcon';
@@ -123,7 +124,7 @@ function renderContent(
             </View>
             <Text style={styles.assetCode}>{asset.code}</Text>
             <Text selectable style={styles.balance}>
-              {state.line.balance}
+              {stripAmountPadding(state.line.balance)}
             </Text>
             <Text style={styles.balanceLabel}>
               {stale ? t('balance.cache.balanceLabel') : 'Current network balance'}

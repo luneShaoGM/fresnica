@@ -1,3 +1,4 @@
+import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import React from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
@@ -149,7 +150,7 @@ export function RequestFormScreen(props: Props) {
                 </Text>
                 {fiat.previewXlm ? (
                   <Text accessibilityLiveRegion="polite" style={styles.fieldHint}>
-                    {t('request.fiat.preview', { amount: fiat.previewXlm })}
+                    {t('request.fiat.preview', { amount: stripAmountPadding(fiat.previewXlm) })}
                   </Text>
                 ) : fiat.value && fiat.rate ? (
                   <Text style={styles.warning}>{t('request.fiat.invalid')}</Text>

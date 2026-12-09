@@ -278,6 +278,10 @@ Otherwise keep it under `features/<feature>/components`.
 
 Do not create a global `Modules` bucket that accumulates feature-specific business components.
 
+### Currency amounts
+
+On read-only wallet surfaces (including accessibility labels), show all significant digits but no fractional padding: `10.0000000 → 10`, `1.0203000 → 1.0203`, `0.0000001 → 0.0000001`. Format the original decimal string with `@ui/formatDisplayAmount` or the existing localized number formatter at the asset’s precision; do not convert wallet amounts to JavaScript numbers. Seed order editors with ungrouped, unpadded decimals; never reformat the user’s text on each keystroke. Formatting is not a source for transaction or signature data, and does not change fiat, percent, memo or identifier conventions.
+
 ## 9. Theme and styling
 
 The current one-file theme will be split into explicit semantic tokens as the Stellar UI is rebuilt.

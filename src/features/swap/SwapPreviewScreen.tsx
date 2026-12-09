@@ -1385,7 +1385,7 @@ export function SwapPreviewScreen({
                           style={[styles.route, view.selected === quote ? styles.routeSelected : undefined]}
                         >
                           <Text style={styles.choiceText}>
-                            {quote.sourceAmount} → {quote.destinationAmount}
+                            {formatDisplayAmount(quote.sourceAmount)} → {formatDisplayAmount(quote.destinationAmount)}
                           </Text>
                           <Text style={styles.secondary}>
                             {t('swap.preview.path')}:{' '}

@@ -1,3 +1,4 @@
+import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import { isWalletBiometricCancellation } from '@capabilities/transaction/walletReviewAuthentication';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Modal, Pressable, ScrollView, Text, View } from 'react-native';
@@ -394,7 +395,7 @@ export function ClaimableScreen({
         <CenteredPageHeader title={t('claimable.review')} backLabel={t('common.back')} onBack={closeReview} backDisabled={submitting || ticket !== undefined} />
         <ScrollView contentContainerStyle={styles.content} style={styles.reviewScroll}>
           <Text style={styles.helper}>{t('claimable.reviewWarning')}</Text>
-          <ReviewAssetSummary label={t('claimable.claim')} asset={flow.review.asset} amount={flow.review.amount} active={active && !submitting} forceFullIssuer={issuer !== undefined && collisions.has(issuer)} />
+          <ReviewAssetSummary label={t('claimable.claim')} asset={flow.review.asset} amount={stripAmountPadding(flow.review.amount)} active={active && !submitting} forceFullIssuer={issuer !== undefined && collisions.has(issuer)} />
           {flow.review.risk !== 'SAFE' ? <Text style={styles.error}>{t('claimable.caution')}</Text> : null}
           <View style={styles.detailCard}>
             <ClaimablePair styles={styles} label={t('claimable.source')} value={flow.review.source} publicIdentity forceFull={collisions.has(flow.review.source)} />
@@ -500,7 +501,7 @@ export function ClaimableScreen({
       <Pressable
         key={row.id}
         accessibilityRole="button"
-        accessibilityLabel={[row.asset.code, discreet ? t('home.privacy.balanceHidden') : row.amount, availability, timing]
+        accessibilityLabel={[row.asset.code, discreet ? t('home.privacy.balanceHidden') : stripAmountPadding(row.amount), availability, timing]
           .filter(Boolean)
           .join(' ')}
         onPress={() => {
@@ -531,7 +532,7 @@ export function ClaimableScreen({
         </View>
         <View style={styles.amountColumn}>
           <Text numberOfLines={1} style={styles.amount}>
-            {discreet ? '••••' : row.amount}
+            {discreet ? '••••' : stripAmountPadding(row.amount)}
           </Text>
           <Text
             numberOfLines={1}
@@ -634,7 +635,7 @@ export function ClaimableScreen({
               ) : null}
             </View>
             <Text selectable style={[styles.amount, styles.detailAmount]}>
-              {selected.amount}
+              {stripAmountPadding(selected.amount)}
             </Text>
           </View>
           <View

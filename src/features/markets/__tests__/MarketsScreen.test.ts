@@ -314,7 +314,7 @@ describe('S12 product lifetime and native input boundary', () => {
     const partial = render();
     expect(
       partial.find(node => node.type === TextInput && node.props.accessibilityLabel === 'market.shares')?.props.value,
-    ).toBe('1.2500000');
+    ).toBe('1.25');
     expect(
       partial.find(node => node.props.accessibilityLabel === 'market.closeLine')?.props,
     ).toMatchObject({ disabled: true, value: false });
@@ -326,7 +326,7 @@ describe('S12 product lifetime and native input boundary', () => {
         kind: 'exit',
         poolId,
         mode: 'exact_shares',
-        shares: '1.2500000',
+        shares: '1.25',
         slippageBps: 50,
         close: false,
       },

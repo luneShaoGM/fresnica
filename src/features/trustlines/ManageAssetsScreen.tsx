@@ -1,3 +1,4 @@
+import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import { isWalletBiometricCancellation } from '@capabilities/transaction/walletReviewAuthentication';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { findReviewValueCollisions, ReviewPublicValue, reviewNetworkLabel } from '@ui/components/ReviewDetails/ReviewDetails';
@@ -374,7 +375,7 @@ export function ManageAssetsScreen({
             <ReviewRow label={t('review.network')} value={reviewNetworkLabel(review.networkId)} />
             <ReviewRow
               label={t('trustlines.review.resultingLimit')}
-              value={review.limit ?? t('trustlines.review.removeLimit')}
+              value={stripAmountPadding(review.limit ?? t('trustlines.review.removeLimit'))}
             />
             <ReviewRow
               label={t('trustlines.review.fee')}
@@ -601,10 +602,10 @@ export function ManageAssetsScreen({
                       <Text numberOfLines={1} style={styles.assetIssuer}>
                         {asset.issuer}
                       </Text>
-                      <Text style={styles.balance}>{t('trustlines.asset.balance', { balance: line.balance })}</Text>
+                      <Text style={styles.balance}>{t('trustlines.asset.balance', { balance: stripAmountPadding(line.balance) })}</Text>
                       <Text style={styles.limitText}>
                         {t('trustlines.asset.limit', {
-                          limit: line.limit ?? t('trustlines.value.unavailable'),
+                          limit: stripAmountPadding(line.limit ?? t('trustlines.value.unavailable')),
                         })}
                       </Text>
                     </View>
@@ -622,7 +623,7 @@ export function ManageAssetsScreen({
                             code: asset.code,
                             issuer: asset.issuer,
                             ...(line.limit === undefined ? {} : { currentLimit: line.limit }),
-                            value: line.limit ?? '',
+                            value: stripAmountPadding(line.limit ?? ''),
                           });
                         }}
                         style={({ pressed }) => [
@@ -658,7 +659,7 @@ export function ManageAssetsScreen({
                       </Text>
                       <Text style={styles.limitEditorMeta}>
                         {t('trustlines.limit.current', {
-                          limit: limitEditor.currentLimit ?? t('trustlines.value.unavailable'),
+                          limit: stripAmountPadding(limitEditor.currentLimit ?? t('trustlines.value.unavailable')),
                         })}
                       </Text>
                       <TextInput
