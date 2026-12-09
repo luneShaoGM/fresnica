@@ -41,7 +41,7 @@ export function hasReviewValueCollision(value: string, collisions: ReadonlySet<s
 
 export function compactReviewValue(value: string): string {
   const collisions = findReviewValueCollisions([value]);
-  return value.replace(reviewToken, full => collisions.has(full) ? full : compactReviewToken(full));
+  return value.replace(reviewToken, full => (collisions.has(full) ? full : compactReviewToken(full)));
 }
 
 export function reviewNetworkLabel(networkId: string): string {
@@ -55,17 +55,19 @@ export function ReviewPublicValue({
   style,
   inRow = false,
   forceFull = false,
+  summaryLabel,
 }: Readonly<{
   value: string;
   style?: StyleProp<TextStyle>;
   inRow?: boolean;
   forceFull?: boolean;
+  summaryLabel?: string;
 }>) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   const theme = useAppTheme();
   const [expanded, setExpanded] = useState(false);
-  const summary = forceFull ? value : compactReviewValue(value);
+  const summary = forceFull ? value : summaryLabel || compactReviewValue(value);
   if (summary === value)
     return (
       <Text selectable style={style}>
@@ -76,13 +78,15 @@ export function ReviewPublicValue({
     <View style={[styles.value, inRow ? styles.rowValue : undefined]}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={value}
+        accessibilityLabel={summaryLabel && !forceFull ? `${summaryLabel}, ${value}` : value}
         accessibilityHint={t(expanded ? 'review.hideValue' : 'review.showValue')}
         accessibilityState={{ expanded }}
         onPress={() => setExpanded(previous => !previous)}
         style={styles.toggle}
       >
-        <Text style={[style, styles.preview]}>{summary}</Text>
+        <Text numberOfLines={summaryLabel ? 1 : undefined} style={[style, styles.preview]}>
+          {summary}
+        </Text>
         <SmallChevron color={theme.colors.textSecondary} up={expanded} />
       </Pressable>
       {expanded ? (
@@ -94,23 +98,57 @@ export function ReviewPublicValue({
   );
 }
 
-export function ReviewDetails({ children, label, appearance }: React.PropsWithChildren<{ label?: string; appearance?: 'card' }>) {
+export function ReviewRows({ children }: React.PropsWithChildren) {
+  const styles = useThemedStyles(createStyles);
+  return (
+    <View>
+      {React.Children.toArray(children).map((row, index) => (
+        <View key={index} style={[styles.dividedRow, index > 0 ? styles.rowDivider : undefined]}>
+          {row}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+export function ReviewDetails({
+  children,
+  label,
+  appearance,
+  alwaysOpen = false,
+}: React.PropsWithChildren<{ label?: string; appearance?: 'card' | 'section'; alwaysOpen?: boolean }>) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   const theme = useAppTheme();
   const [expanded, setExpanded] = useState(false);
+  if (alwaysOpen) {
+    return (
+      <View style={appearance === 'card' ? styles.cardContent : styles.details}>
+        <Text accessibilityRole="header" style={styles.staticHeading}>
+          {label ?? t('review.details')}
+        </Text>
+        {children}
+      </View>
+    );
+  }
   return (
-    <View style={appearance === 'card' ? styles.detailsCard : styles.details}>
+    <View style={appearance ? styles.detailsCard : styles.details}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded }}
         onPress={() => setExpanded(previous => !previous)}
-        style={appearance === 'card' ? [styles.detailsToggle, styles.cardToggle, expanded ? styles.cardToggleExpanded : undefined] : styles.detailsToggle}
+        style={
+          appearance
+            ? [styles.detailsToggle, styles.cardToggle, expanded ? styles.cardToggleExpanded : undefined]
+            : styles.detailsToggle
+        }
       >
         <Text style={styles.detailsLabel}>{label ?? t('review.details')}</Text>
-        {appearance === 'card' ? (
+        {appearance ? (
           <AppIcon name={expanded ? 'chevronUp' : 'chevronDown'} color={theme.colors.textSecondary} size={18} />
-        ) : <SmallChevron color={theme.colors.textSecondary} up={expanded} />}
+        ) : (
+          <SmallChevron color={theme.colors.textSecondary} up={expanded} />
+        )}
       </Pressable>
       {expanded ? (
         <View style={appearance === 'card' ? [styles.content, styles.cardContent] : styles.content}>{children}</View>

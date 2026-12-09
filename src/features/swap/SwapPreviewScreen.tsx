@@ -1,16 +1,37 @@
+import type { HistoryProductDependencies } from '@capabilities/history/HistoryCacheHydration';
+import { readHistoryCacheSnapshotBestEffort } from '@capabilities/history/HistoryCacheHydration';
+import type { HistoryEntry } from '@capabilities/history/types';
+import { loadSwapChainHistory, projectSwapHistory, swapActivityEntries } from './swapHistory';
+import { renderActivityEntries } from '../activity/ActivityScreen';
+import { OperationDetailsScreen } from '../activity/OperationDetailsScreen';
+import { transactionExplorerUrl } from '@capabilities/network/transactionExplorer';
+import { createStyles as createActivityStyles } from '../activity/styles';
 import { isWalletBiometricCancellation } from '@capabilities/transaction/walletReviewAuthentication';
-import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
+import { CenteredPageHeader, headerRefreshAction } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { assetKey } from '../../capabilities/stellar/classicAmounts';
 import { PassphrasePrompt } from '../../ui/components/PassphrasePrompt/PassphrasePrompt';
 import { AssetPicker } from '../assets/AssetPicker';
-import { AccountAvatar } from '../contacts/AccountAvatar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Modal, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { AccountIdentityCard, Screen } from '@ui/components';
+import { BottomSheet, Screen } from '@ui/components';
+import { AppIcon } from '@ui/components/AppIcon';
+import { NativeIconButton } from '@ui/components/NativeIconButton';
+import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
+import { formatDisplayAmount, stripAmountPadding } from '@ui/formatDisplayAmount';
+import { formatSwapFee, swapQuoteProtectionDisplay, swapQuoteRate, swapAssetCode, swapRouteLabels } from './swapDisplay';
+import { SwapAmountsSummary } from './SwapAmountsSummary';
+import { SwapQuoteDetails, SwapQuoteLine } from './SwapQuoteDetails';
 import { NativeButton } from '@ui/components/NativeButton';
-import { findReviewValueCollisions, hasReviewValueCollision, ReviewDetails, ReviewPublicValue, reviewNetworkLabel } from '@ui/components/ReviewDetails/ReviewDetails';
-import { ReviewAssetSummary } from '../assets/ReviewAssetSummary';
+import {
+  findReviewValueCollisions,
+  hasReviewValueCollision,
+  ReviewDetails,
+  ReviewRows,
+  ReviewPublicValue,
+  reviewNetworkLabel,
+} from '@ui/components/ReviewDetails/ReviewDetails';
 import { useThemedStyles } from '../../ui/theme';
 import { useLocalization } from '../../locale';
 import type { AccountRecord } from '../../capabilities/account/types';
@@ -44,12 +65,13 @@ type ViewState =
   | Readonly<{ kind: 'form' }>
   | Readonly<{ kind: 'quotes'; quotes: readonly PathPaymentQuote[]; selected: PathPaymentQuote }>
   | Readonly<{ kind: 'review'; review: PreparedPathPaymentReview }>
-  | Readonly<{ kind: 'result'; result: SwapTerminalResult }>;
+  | Readonly<{ kind: 'result'; result: SwapTerminalResult; review?: PreparedPathPaymentReview }>;
 
 type Props = Readonly<{
   account: AccountRecord;
   initialSourceAsset?: StellarPaymentAsset;
   historyOnly?: boolean;
+  historyReads?: HistoryProductDependencies;
   active: boolean;
   foreground: boolean;
   selectedAccountId: string;
@@ -69,10 +91,21 @@ function fullPath(assets: readonly StellarPaymentAsset[]): string {
   return assets.length === 0 ? '—' : assets.map(assetLabel).join(' → ');
 }
 
+function rateLabel(
+  sourceAmount: string,
+  destinationAmount: string,
+  sourceAsset: StellarPaymentAsset,
+  destinationAsset: StellarPaymentAsset,
+): string {
+  const rate = swapQuoteRate(sourceAmount, destinationAmount);
+  return rate ? `1 ${swapAssetCode(sourceAsset)} ≈ ${rate} ${swapAssetCode(destinationAsset)}` : '—';
+}
+
 export function SwapPreviewScreen({
   account,
   initialSourceAsset,
   historyOnly = false,
+  historyReads,
   active,
   foreground,
   selectedAccountId,
@@ -83,8 +116,9 @@ export function SwapPreviewScreen({
   copyPublicText,
   openExternalUrl,
 }: Props) {
-  const { t } = useLocalization();
+  const { locale, t, formatNumber } = useLocalization();
   const styles = useThemedStyles(createSwapPreviewStyles);
+  const activityStyles = useThemedStyles(createActivityStyles);
   const [assets, setAssets] = useState<Awaited<ReturnType<typeof loadSwapPreviewAssets>>>([]);
   const [loading, setLoading] = useState(true);
   const [assetLoadRevision, setAssetLoadRevision] = useState(0);
@@ -96,13 +130,15 @@ export function SwapPreviewScreen({
   const [slippageInput, setSlippageInput] = useState('50');
   const [view, setView] = useState<ViewState>({ kind: 'form' });
   const reviewCollisions = findReviewValueCollisions(
-    view.kind === 'review' ? [
-      view.review.source,
-      view.review.destination,
-      assetLabel(view.review.sourceAsset),
-      assetLabel(view.review.destinationAsset),
-      fullPath(view.review.path),
-    ] : [],
+    view.kind === 'review'
+      ? [
+          view.review.source,
+          view.review.destination,
+          assetLabel(view.review.sourceAsset),
+          assetLabel(view.review.destinationAsset),
+          fullPath(view.review.path),
+        ]
+      : [],
   );
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -114,14 +150,23 @@ export function SwapPreviewScreen({
   const [reconciling, setReconciling] = useState(false);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [spendable, setSpendable] = useState<
-    | Readonly<{ kind: 'loading' | 'unavailable'; key: string }>
-    | Readonly<{ kind: 'ready'; key: string; amount: string }>
-  >({ kind: 'unavailable', key: '' });
+    | Readonly<{ kind: 'loading' | 'unavailable'; key: string; generation: number; estimatedFeeStroops?: number }>
+    | Readonly<{ kind: 'ready'; key: string; generation: number; amount: string; estimatedFeeStroops?: number }>
+  >({ kind: 'loading', key: '', generation: 0 });
   const [spendableRevision, setSpendableRevision] = useState(0);
   const [maxLoading, setMaxLoading] = useState(false);
   const [quoteExpiryRevision, setQuoteExpiryRevision] = useState(0);
   const [authorizing, setAuthorizing] = useState(false);
   const [directOnly, setDirectOnly] = useState(false);
+  const [requoting, setRequoting] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [chainRevision, setChainRevision] = useState(0);
+  const [chain, setChain] = useState<Readonly<{
+    scope: string;
+    status: 'loading' | 'ready' | 'unavailable';
+    entries: readonly HistoryEntry[];
+  }>>();
+  const [historySelection, setHistorySelection] = useState<Readonly<{ scope: string; operationId: string }>>();
   const attempt = useRef(0);
   const locked = useRef(false);
   const submitLocked = useRef(false);
@@ -134,8 +179,20 @@ export function SwapPreviewScreen({
   const draftRevision = useRef(0);
   const renderedDraftRevision = draftRevision.current;
   const maxReadLocked = useRef(false);
+  const historyVisibleRef = useRef(historyOnly || historyOpen);
+  historyVisibleRef.current = historyOnly || historyOpen;
+  const chainAttempt = useRef(0);
   const maxSurfaceRef = useRef(view.kind === 'form' || view.kind === 'quotes');
   maxSurfaceRef.current = view.kind === 'form' || view.kind === 'quotes';
+  const historySelectionRef = useRef(historySelection);
+  historySelectionRef.current = historySelection;
+  const reconcileAttempt = useRef(0);
+  const chainScope = JSON.stringify([account.id, account.networkId, account.address, selectedAccountId, foreground]);
+  useEffect(() => {
+    historySelectionRef.current = undefined;
+    setHistorySelection(undefined);
+  }, [active, chainScope]);
+  useEffect(() => () => { reconcileAttempt.current += 1; }, [active, captureSession, chainScope, execution]);
   const pickerBalances = assets.map(asset => ({
     asset: asset.kind === 'native' ? ({ kind: 'native', code: 'XLM' } as const) : asset,
     balance: asset.balance,
@@ -147,6 +204,22 @@ export function SwapPreviewScreen({
     account.address,
     selectedSourceAsset ? assetLabel(selectedSourceAsset) : '',
   ]);
+
+  const visibleSpendable =
+    active &&
+    foreground &&
+    !loading &&
+    selectedAccountId === account.id &&
+    spendable.key === spendableKey &&
+    spendable.generation === spendableAttempt.current
+      ? spendable
+      : ({ kind: 'loading', estimatedFeeStroops: undefined } as const);
+  const readySpendableGeneration = visibleSpendable.kind === 'ready' ? visibleSpendable.generation : undefined;
+
+  const chooseSource = (index: number) => {
+    if (index !== sourceIndex) spendableAttempt.current += 1;
+    setSourceIndex(index);
+  };
 
   const clearPassphrase = useCallback(() => {
     securePassphraseInput.current?.clear();
@@ -165,12 +238,46 @@ export function SwapPreviewScreen({
     clearTimeout(quoteTimer.current);
     locked.current = false;
     setBusy(false);
+    setRequoting(false);
     setError(undefined);
     setPassphraseRequired(true);
     clearPassphrase();
     setView({ kind: 'form' });
     setSettingsVisible(false);
   }, [clearPassphrase]);
+
+  const historyVisible = historyOnly || historyOpen;
+  useEffect(() => {
+    const generation = ++chainAttempt.current;
+    if (!historyVisible || !foreground || !active || selectedAccountId !== account.id || historyReads?.networkId !== account.networkId) {
+      setChain(undefined);
+      return;
+    }
+    const session = captureSession();
+    const valid = () => chainAttempt.current === generation && foregroundRef.current && session();
+    if (!valid()) return;
+    const cached = readHistoryCacheSnapshotBestEffort(historyReads, account)?.entries ?? [];
+    setChain(previous => ({
+      scope: chainScope,
+      status: 'loading',
+      entries: previous?.scope === chainScope ? previous.entries : cached,
+    }));
+    void loadSwapChainHistory(historyReads, account, valid)
+      .then(entries => {
+        if (valid()) setChain({ scope: chainScope, status: 'ready', entries });
+      })
+      .catch(() => {
+        if (!valid()) return;
+        setChain(previous => ({
+          scope: chainScope,
+          status: 'unavailable',
+          entries: previous?.scope === chainScope ? previous.entries : cached,
+        }));
+      });
+    return () => {
+      chainAttempt.current += 1;
+    };
+  }, [account, active, captureSession, chainRevision, chainScope, foreground, historyReads, historyVisible, selectedAccountId]);
 
   useEffect(() => {
     const generation = ++attempt.current;
@@ -181,6 +288,7 @@ export function SwapPreviewScreen({
     setDestinationIndex(1);
     setMode('strict_send');
     setDirectOnly(false);
+    setRequoting(false);
     setSettingsVisible(false);
     setAmount('');
     setView({ kind: 'form' });
@@ -218,12 +326,14 @@ export function SwapPreviewScreen({
       loadSwapPreviewAssets(dependencies, account, valid)
         .then(available => {
           if (!valid()) return;
-          const index = initialSourceAsset
+          const source = initialSourceAsset
             ? available.findIndex(asset => assetKey(asset) === assetKey(initialSourceAsset))
-            : 0;
-          if (index < 0) throw new Error('swap-initial-asset-unavailable');
-          setSourceIndex(index);
-          setDestinationIndex(index === 0 ? 1 : 0);
+            : Math.max(0, available.findIndex(asset => asset.kind === 'native'));
+          if (source < 0) throw new Error('swap-initial-asset-unavailable');
+          const destination = available.findIndex(asset => assetKey(asset) !== assetKey(available[source]));
+          if (destination < 0) throw new Error('swap-assets-unavailable');
+          setSourceIndex(source);
+          setDestinationIndex(destination);
           setAssets(available);
         })
         .catch(caught => {
@@ -250,71 +360,81 @@ export function SwapPreviewScreen({
     t,
   ]);
 
-  const startQuote = useCallback(async () => {
-    if (
-      renderedDraftRevision !== draftRevision.current ||
-      !foregroundRef.current ||
-      busy ||
-      maxLoading ||
-      locked.current ||
-      assets.length < 2 ||
-      !isQuotableSwapAmount(amount)
-    )
-      return;
-    clearTimeout(quoteTimer.current);
-    const sourceAsset = assets[sourceIndex];
-    const destinationAsset = assets[destinationIndex];
-    if (!sourceAsset || !destinationAsset) return;
-    // Invalidate callbacks captured by the discarded quote even if the refresh fails.
-    draftRevision.current += 1;
-    locked.current = true;
-    const generation = ++attempt.current;
-    const session = captureSession();
-    const valid = () => generation === attempt.current && foregroundRef.current && session();
-    setBusy(true);
-    setError(undefined);
-    setView({ kind: 'form' });
-    setSettingsVisible(false);
-    try {
-      const result = await requestSwapPreviewQuotes(
-        dependencies,
-        account,
-        {
-          mode,
-          fixedAmount: amount,
-          ...(directOnly ? { directOnly: true } : {}),
-          sourceAsset,
-          destinationAsset,
-        },
-        valid,
+  const startQuote = useCallback(
+    async (manualRefresh = false) => {
+      if (
+        renderedDraftRevision !== draftRevision.current ||
+        !foregroundRef.current ||
+        historyVisibleRef.current ||
+        busy ||
+        maxLoading ||
+        locked.current ||
+        assets.length < 2 ||
+        !isQuotableSwapAmount(amount)
+      )
+        return;
+      clearTimeout(quoteTimer.current);
+      const sourceAsset = assets[sourceIndex];
+      const destinationAsset = assets[destinationIndex];
+      if (!sourceAsset || !destinationAsset) return;
+      // Invalidate callbacks captured by the discarded quote even if the refresh fails.
+      draftRevision.current += 1;
+      locked.current = true;
+      const generation = ++attempt.current;
+      const session = captureSession();
+      const valid = () => generation === attempt.current && foregroundRef.current && session();
+      setBusy(true);
+      setRequoting(manualRefresh);
+      setError(previous =>
+        previous === t('swap.error.expired') || previous === t('swap.error.expiredTransaction') ? previous : undefined,
       );
-      if (valid()) {
-        draftRevision.current += 1;
-        setView({ kind: 'quotes', ...result, selected: result.best });
+      setView({ kind: 'form' });
+      setSettingsVisible(false);
+      try {
+        const result = await requestSwapPreviewQuotes(
+          dependencies,
+          account,
+          {
+            mode,
+            fixedAmount: amount,
+            ...(directOnly ? { directOnly: true } : {}),
+            sourceAsset,
+            destinationAsset,
+          },
+          valid,
+        );
+        if (valid()) {
+          draftRevision.current += 1;
+          setView({ kind: 'quotes', ...result, selected: result.best });
+        }
+      } catch (caught) {
+        if (valid()) setError(errorText(caught, t));
+      } finally {
+        if (generation === attempt.current) {
+          locked.current = false;
+          if (valid()) {
+            setBusy(false);
+            setRequoting(false);
+          }
+        }
       }
-    } catch (caught) {
-      if (valid()) setError(errorText(caught, t));
-    } finally {
-      if (generation === attempt.current) {
-        locked.current = false;
-        if (valid()) setBusy(false);
-      }
-    }
-  }, [
-    account,
-    amount,
-    assets,
-    busy,
-    maxLoading,
-    captureSession,
-    dependencies,
-    destinationIndex,
-    directOnly,
-    mode,
-    renderedDraftRevision,
-    sourceIndex,
-    t,
-  ]);
+    },
+    [
+      account,
+      amount,
+      assets,
+      busy,
+      maxLoading,
+      captureSession,
+      dependencies,
+      destinationIndex,
+      directOnly,
+      mode,
+      renderedDraftRevision,
+      sourceIndex,
+      t,
+    ],
+  );
 
   const quoteRequest = useRef(startQuote);
   quoteRequest.current = startQuote;
@@ -324,6 +444,8 @@ export function SwapPreviewScreen({
       !foreground ||
       selectedAccountId !== account.id ||
       loading ||
+      settingsVisible ||
+      historyVisible ||
       view.kind !== 'form' ||
       locked.current ||
       maxLoading ||
@@ -342,6 +464,8 @@ export function SwapPreviewScreen({
     foreground,
     selectedAccountId,
     loading,
+    settingsVisible,
+    historyVisible,
     view.kind,
     assets,
     amount,
@@ -361,10 +485,12 @@ export function SwapPreviewScreen({
     if (
       renderedDraftRevision !== draftRevision.current ||
       !foregroundRef.current ||
+      historyVisibleRef.current ||
       view.kind !== 'quotes' ||
       busy ||
       maxLoading ||
-      locked.current
+      locked.current ||
+      readySpendableGeneration !== spendableAttempt.current
     )
       return;
     // UI must fail before loading ledger or building XDR. The Capability
@@ -400,13 +526,51 @@ export function SwapPreviewScreen({
         if (valid()) setBusy(false);
       }
     }
-  }, [account, busy, maxLoading, captureSession, dependencies, execution, renderedDraftRevision, slippageInput, t, view]);
+  }, [
+    account,
+    busy,
+    maxLoading,
+    captureSession,
+    dependencies,
+    execution,
+    renderedDraftRevision,
+    readySpendableGeneration,
+    slippageInput,
+    t,
+    view,
+  ]);
+
+  const reviewDeadline = view.kind === 'review'
+    ? Math.min(view.review.quote.expiresAtUnixMs, view.review.expiresAtUnixSeconds * 1000)
+    : undefined;
+  const expireReview = useCallback(() => {
+    if (view.kind !== 'review' || renderedDraftRevision !== draftRevision.current) return;
+    resetQuotes();
+    setError(t(Date.now() >= view.review.expiresAtUnixSeconds * 1000
+      ? 'swap.error.expiredTransaction' : 'swap.error.expired'));
+  }, [renderedDraftRevision, resetQuotes, t, view]);
+
+  useEffect(() => {
+    if (!active || !foreground || historyVisible || submitting || reviewDeadline === undefined) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const checkExpiry = () => {
+      const remaining = reviewDeadline - Date.now();
+      if (remaining > 0) timer = setTimeout(checkExpiry, Math.min(remaining, 30_000));
+      // Let the current attempt settle; never replace a pending submission
+      // with an editable draft while the native prompt or broadcast is open.
+      else if (!submitLocked.current) expireReview();
+    };
+    checkExpiry();
+    return () => clearTimeout(timer);
+  }, [active, expireReview, foreground, historyVisible, reviewDeadline, submitting]);
 
   const confirmSwap = useCallback(async () => {
-    if (view.kind !== 'review' || busy || submitting || submitLocked.current || !foregroundRef.current) return;
-    if (Date.now() >= view.review.expiresAtUnixSeconds * 1000) {
-      clearPassphrase();
-      setError(t('swap.error.quoteExpired'));
+    if (
+      view.kind !== 'review' || renderedDraftRevision !== draftRevision.current ||
+      busy || submitting || submitLocked.current || !foregroundRef.current || historyVisibleRef.current
+    ) return;
+    if (reviewDeadline !== undefined && Date.now() >= reviewDeadline) {
+      expireReview();
       return;
     }
     // Never initiate a second trade while prior submission for this account
@@ -431,13 +595,17 @@ export function SwapPreviewScreen({
       const result = await submitSwapReview(execution, account, view.review, valid, passphrase);
       if (!valid()) return;
       if (result.status === 'passphrase-required') {
+        if (reviewDeadline !== undefined && Date.now() >= reviewDeadline) {
+          expireReview();
+          return;
+        }
         setPassphraseRequired(true);
         setAuthorizing(true);
         return;
       }
       setPassphraseRequired(true);
       setAuthorizing(false);
-      setView({ kind: 'result', result });
+      setView({ kind: 'result', result, review: view.review });
       try {
         setHistory(listSwapHistory(execution, account, valid));
       } catch {
@@ -448,9 +616,13 @@ export function SwapPreviewScreen({
     } catch (caught) {
       if (valid()) {
         if (!passphraseRequired) {
+          if (isWalletBiometricCancellation(caught)) {
+            if (reviewDeadline !== undefined && Date.now() >= reviewDeadline) expireReview();
+            else clearPassphrase();
+            return;
+          }
           clearPassphrase();
           setView({ kind: 'form' });
-          if (isWalletBiometricCancellation(caught)) return;
         }
         setError(errorText(caught, t));
       }
@@ -460,19 +632,40 @@ export function SwapPreviewScreen({
       submitLocked.current = false;
       setSubmitting(false);
     }
-  }, [account, busy, captureSession, clearPassphrase, execution, history, passphraseRequired, submitting, t, view]);
+  }, [account, busy, captureSession, clearPassphrase, execution, expireReview, history, passphraseRequired, renderedDraftRevision, reviewDeadline, submitting, t, view]);
+
+  const backFromReview = useCallback(() => {
+    if (renderedDraftRevision !== draftRevision.current || submitLocked.current || submitting) return;
+    resetQuotes();
+  }, [renderedDraftRevision, resetQuotes, submitting]);
+
+  useEffect(() => {
+    if (!active || !foreground || historyVisible || view.kind !== 'review') return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      backFromReview();
+      return true;
+    });
+    return () => back.remove();
+  }, [active, backFromReview, foreground, historyVisible, view.kind]);
 
   const checkPending = useCallback(async () => {
-    if (reconcileLocked.current || submitting || busy) return;
-    reconcileLocked.current = true;
-    const generation = ++attempt.current;
+    if (reconcileLocked.current || submitting || busy || !active ||
+        selectedAccountId !== account.id || !foregroundRef.current) return;
     const session = captureSession();
-    const valid = () => generation === attempt.current && session();
+    if (!session()) return;
+    reconcileLocked.current = true;
+    // Closing history can resume the quote timer without retiring this
+    // original-hash check. Only the owning route/account/network can apply it.
+    const generation = ++reconcileAttempt.current;
+    const valid = () => generation === reconcileAttempt.current && foregroundRef.current && session();
     setReconcileError(undefined);
     setReconciling(true);
     try {
       await reconcileSwapPending(execution, account, valid);
-      if (valid()) setHistory(listSwapHistory(execution, account, valid));
+      if (valid()) {
+        setHistory(listSwapHistory(execution, account, valid));
+        if (historyVisibleRef.current) setChainRevision(previous => previous + 1);
+      }
     } catch (caught) {
       if (valid()) setReconcileError(errorText(caught, t));
     } finally {
@@ -480,7 +673,7 @@ export function SwapPreviewScreen({
       reconcileLocked.current = false;
       setReconciling(false);
     }
-  }, [account, busy, captureSession, execution, submitting, t]);
+  }, [account, active, busy, captureSession, execution, selectedAccountId, submitting, t]);
 
   const spendableSurfaceActive = view.kind === 'form' || view.kind === 'quotes';
   useEffect(() => {
@@ -498,18 +691,21 @@ export function SwapPreviewScreen({
       return;
     const session = captureSession();
     const valid = () => generation === spendableAttempt.current && foregroundRef.current && session();
-    setSpendable({ kind: 'loading', key: spendableKey });
-    void loadSwapSourceSpendable(dependencies, account, selectedSourceAsset, valid)
+    setSpendable({ kind: 'loading', key: spendableKey, generation });
+    let estimatedFeeStroops: number | undefined;
+    void loadSwapSourceSpendable(dependencies, account, selectedSourceAsset, valid, fee => {
+      estimatedFeeStroops = fee;
+    })
       .then(amount => {
         if (!valid()) return;
         setSpendable(
           amount === undefined
-            ? { kind: 'unavailable', key: spendableKey }
-            : { kind: 'ready', key: spendableKey, amount },
+            ? { kind: 'unavailable', key: spendableKey, generation, estimatedFeeStroops }
+            : { kind: 'ready', key: spendableKey, generation, amount, estimatedFeeStroops },
         );
       })
       .catch(() => {
-        if (valid()) setSpendable({ kind: 'unavailable', key: spendableKey });
+        if (valid()) setSpendable({ kind: 'unavailable', key: spendableKey, generation });
       });
     return () => {
       spendableAttempt.current += 1;
@@ -552,9 +748,11 @@ export function SwapPreviewScreen({
       maxReadLocked.current ||
       busy ||
       locked.current ||
-      spendable.kind !== 'ready' ||
-      spendable.key !== spendableKey ||
-      !isQuotableSwapAmount(spendable.amount)
+      historyVisibleRef.current ||
+      renderedDraftRevision !== draftRevision.current ||
+      visibleSpendable.kind !== 'ready' ||
+      visibleSpendable.generation !== spendableAttempt.current ||
+      !isQuotableSwapAmount(visibleSpendable.amount)
     )
       return;
     const generation = ++spendableAttempt.current;
@@ -569,23 +767,26 @@ export function SwapPreviewScreen({
       foregroundRef.current &&
       session();
     setMaxLoading(true);
-    setSpendable({ kind: 'loading', key: spendableKey });
+    setSpendable({ kind: 'loading', key: spendableKey, generation });
     try {
-      const amount = await loadSwapSourceSpendable(dependencies, account, selectedSourceAsset, valid);
+      let estimatedFeeStroops: number | undefined;
+      const amount = await loadSwapSourceSpendable(dependencies, account, selectedSourceAsset, valid, fee => {
+        estimatedFeeStroops = fee;
+      });
       if (!valid()) return;
       setSpendable(
         amount === undefined
-          ? { kind: 'unavailable', key: spendableKey }
-          : { kind: 'ready', key: spendableKey, amount },
+          ? { kind: 'unavailable', key: spendableKey, generation, estimatedFeeStroops }
+          : { kind: 'ready', key: spendableKey, generation, amount, estimatedFeeStroops },
       );
       if (amount !== undefined && isQuotableSwapAmount(amount)) {
         maxReadLocked.current = false;
         resetQuotes();
         setMode('strict_send');
-        setAmount(amount);
+        setAmount(stripAmountPadding(amount));
       }
     } catch {
-      if (valid()) setSpendable({ kind: 'unavailable', key: spendableKey });
+      if (valid()) setSpendable({ kind: 'unavailable', key: spendableKey, generation });
     } finally {
       if (generation === spendableAttempt.current) {
         maxReadLocked.current = false;
@@ -602,6 +803,7 @@ export function SwapPreviewScreen({
   }
 
   const close = () => {
+    reconcileAttempt.current += 1;
     draftRevision.current += 1;
     spendableAttempt.current += 1;
     attempt.current += 1;
@@ -611,13 +813,62 @@ export function SwapPreviewScreen({
   };
 
   const selectedQuote = view.kind === 'quotes' ? view.selected : undefined;
+  const routeLabels = settingsVisible && view.kind === 'quotes' ? swapRouteLabels(view.quotes) : [];
   const quoteExpired = selectedQuote !== undefined && Date.now() >= selectedQuote.expiresAtUnixMs;
-  const sourceAmount = mode === 'strict_send' ? amount : (selectedQuote?.sourceAmount ?? '');
-  const destinationAmount = mode === 'strict_receive' ? amount : (selectedQuote?.destinationAmount ?? '');
+  const sourceAmount =
+    mode === 'strict_send' ? amount : selectedQuote ? stripAmountPadding(selectedQuote.sourceAmount) : '';
+  const destinationAmount =
+    mode === 'strict_receive' ? amount : selectedQuote ? stripAmountPadding(selectedQuote.destinationAmount) : '';
+  const liveQuote = selectedQuote && !quoteExpired ? selectedQuote : undefined;
+  const quoteProtection = liveQuote
+    ? swapQuoteProtectionDisplay(liveQuote, slippageInput.trim(), dependencies.quotes)
+    : undefined;
   const preparing = busy && view.kind === 'quotes';
   const directOnlyDisabled = preparing || !active || !foreground || selectedAccountId !== account.id;
-  const visibleSpendable =
-    foreground && spendable.key === spendableKey ? spendable : ({ kind: 'unavailable', key: spendableKey } as const);
+  const settingsAvailable = isQuotableSwapAmount(amount);
+  const refreshQuote = (
+    <NativeButton
+      label={t('swap.preview.requote')}
+      icon={requoting ? <ActivityIndicator color={styles.text.color} /> : undefined}
+      loading={requoting}
+      loadingLabel={t('swap.preview.loading')}
+      disabled={busy || maxLoading || submitting || authorizing || !foreground}
+      onPress={() => {
+        if (view.kind !== 'review') {
+          void startQuote(true);
+          return;
+        }
+        if (
+          renderedDraftRevision !== draftRevision.current ||
+          !foregroundRef.current ||
+          historyVisibleRef.current ||
+          locked.current ||
+          submitLocked.current ||
+          submitting ||
+          authorizing
+        )
+          return;
+        resetQuotes();
+      }}
+      appearance="interface-flow"
+      variant="quiet"
+    />
+  );
+  const routeSettings = settingsAvailable ? (
+    <View style={[styles.row, styles.quoteSettingRow]}>
+      <Text style={[styles.label, styles.flexibleText]}>{t('swap.form.multiPath')}</Text>
+      <NativeIconButton
+        label={t('swap.settings.open')}
+        icon={<AppIcon name="settings" size={18} />}
+        disabled={directOnlyDisabled}
+        onPress={() => {
+          if (!directOnlyDisabled && foregroundRef.current && !historyVisibleRef.current &&
+              renderedDraftRevision === draftRevision.current)
+            setSettingsVisible(true);
+        }}
+      />
+    </View>
+  ) : null;
   const editAmount = (nextMode: PathPaymentMode, value: string) => {
     if (preparing) return;
     setMode(nextMode);
@@ -625,105 +876,222 @@ export function SwapPreviewScreen({
     resetQuotes();
   };
 
-  const historyPanel = (
-    <>
-      {history.length > 0 || (view.kind === 'result' && view.result.status === 'uncertain') ? (
-        <View style={styles.section}>
-          <Text style={styles.label}>{t('swap.history.title')}</Text>
-          {history.map(record => (
-            <View style={styles.route} key={record.id}>
-              <Text style={styles.text}>{t('swap.history.state.' + record.state)}</Text>
-              <Text selectable style={styles.mono}>
-                {record.transactionHash}
-              </Text>
-              {record.ledger === undefined ? null : (
-                <Text style={styles.secondary}>
-                  {t('swap.history.ledger')}: {record.ledger}
-                </Text>
-              )}
-              {record.resultCode === undefined ? null : (
-                <Text style={styles.secondary}>
-                  {t('swap.result.code')}: {record.resultCode}
-                </Text>
-              )}
-            </View>
-          ))}
-          {unresolved || (view.kind === 'result' && view.result.status === 'uncertain') ? (
-            <NativeButton
-              label={reconciling ? t('swap.history.checking') : t('swap.history.check')}
-              disabled={reconciling || busy || submitting}
-              onPress={() => checkPending()}
-              size="md"
-              variant="quiet"
-            />
-          ) : null}
-        </View>
-      ) : null}
-      {reconcileError ? (
-        <Text accessibilityLiveRegion="assertive" style={styles.error}>
-          {reconcileError}
-        </Text>
-      ) : null}
-    </>
-  );
+  const openHistorySession = captureSession();
+  const openHistory = () => {
+    if (historyVisibleRef.current || !foregroundRef.current || !openHistorySession() || submitLocked.current || locked.current)
+      return;
+    historyVisibleRef.current = true;
+    clearTimeout(quoteTimer.current);
+    setHistoryOpen(true);
+  };
+  const dismissHistory = () => {
+    if (historyOnly && reconcileLocked.current) return;
+    chainAttempt.current += 1;
+    historySelectionRef.current = undefined;
+    setHistorySelection(undefined);
+    if (historyOnly) close();
+    else {
+      historyVisibleRef.current = false;
+      setChain(undefined);
+      setHistoryOpen(false);
+    }
+  };
+  const historyAction = {
+    label: t('swap.history.title'),
+    icon: <AppIcon name="history" size={20} />,
+    onPress: openHistory,
+    disabled: busy || submitting || maxLoading || !foreground,
+  };
+  const showCheck = unresolved || (view.kind === 'result' && view.result.status === 'uncertain');
+  const recoveryAction = showCheck ? (
+    <NativeButton
+      label={t('swap.history.check')}
+      loading={reconciling}
+      loadingLabel={t('swap.history.checking')}
+      disabled={reconciling || busy || submitting}
+      onPress={() => void checkPending()}
+      size="md"
+      variant="quiet"
+    />
+  ) : null;
+  const recoveryError = reconcileError ? (
+    <Text accessibilityLiveRegion="assertive" style={styles.error}>{reconcileError}</Text>
+  ) : null;
+  const scopedChain = chain?.scope === chainScope && foreground ? chain : undefined;
+  const rows = historyVisible ? projectSwapHistory(account, history, scopedChain?.entries ?? []) : [];
+  const { entries: historyEntries, localSwaps } = swapActivityEntries(account, rows);
+  const selectedHistory = active && foreground && historySelection?.scope === chainScope
+    ? historyEntries.find(entry => entry.id === historySelection.operationId)
+    : undefined;
+  const selectedLocalSwap = selectedHistory && localSwaps.get(selectedHistory.id);
+  const captureHistoryOutput = () => {
+    const session = captureSession();
+    const selection = historySelection;
+    return () => foregroundRef.current && historyVisibleRef.current && historySelectionRef.current === selection && session();
+  };
+  const pendingDetail = selectedLocalSwap?.state === 'uncertain' || selectedLocalSwap?.state === 'submitting';
+  const closeHistoryDetail = () => {
+    historySelectionRef.current = undefined;
+    setHistorySelection(undefined);
+  };
+  const historyBack = () => {
+    if (selectedHistory) closeHistoryDetail();
+    else dismissHistory();
+  };
+  const historyScreen = historyVisible ? (
+    selectedHistory ? (
+      <OperationDetailsScreen
+        key={selectedHistory.id}
+        account={account}
+        accounts={[account]}
+        operationId={selectedHistory.id}
+        dependencies={historyReads}
+        localSwap={selectedLocalSwap}
+        active={active && foreground && historyVisible}
+        invalidationRevision={chainRevision}
+        onBack={closeHistoryDetail}
+        openExternalUrl={async url => {
+          if (!captureHistoryOutput()()) throw new Error('swap-history-retired');
+          await openExternalUrl(url);
+        }}
+        copyPublicText={async value => {
+          if (!captureHistoryOutput()()) throw new Error('swap-history-retired');
+          await copyPublicText(value);
+        }}
+        projectExplorerUrl={hash => transactionExplorerUrl(account.networkId, hash)}
+        afterDetails={pendingDetail ? <>{recoveryAction}{recoveryError}</> : null}
+      />
+    ) : (
+    <Screen scrollable={false} contentInset="none">
+      {renderSwapHeader(
+        t,
+        historyBack,
+        !selectedHistory && historyOnly && reconciling,
+        t(selectedHistory ? 'activity.detail.title' : 'swap.history.title'),
+        !selectedHistory && historyReads ? headerRefreshAction({
+          label: t('swap.history.refresh'),
+          onPress: () => {
+            if (foregroundRef.current && historyVisibleRef.current && openHistorySession()) {
+              chainAttempt.current += 1;
+              setChainRevision(previous => previous + 1);
+            }
+          },
+          busy: scopedChain?.status === 'loading',
+          disabled: !foreground || reconciling,
+        }) : undefined,
+      )}
+      {renderActivityEntries({
+        entries: historyEntries, localSwaps, now: new Date(), locale, t, formatNumber, styles: activityStyles,
+        avatarActive: active && foreground,
+        onOpenOperation: operationId => {
+          if (!active || !foregroundRef.current || !historyVisibleRef.current || !openHistorySession()) return;
+          const selection = { scope: chainScope, operationId };
+          historySelectionRef.current = selection;
+          setHistorySelection(selection);
+        },
+        ListHeaderComponent: (
+          <>
+            {scopedChain?.status === 'loading' && rows.length === 0 ? <ListLoadingPlaceholder title={t('swap.preview.loading')} /> : null}
+            {scopedChain?.status === 'unavailable' ? (
+              <Text accessibilityLiveRegion="polite" style={styles.secondary}>{t('swap.history.chainUnavailable')}</Text>
+            ) : null}
+            {error && historyOnly ? <Text accessibilityLiveRegion="assertive" style={styles.error}>{error}</Text> : null}
+            {recoveryError}
+            {recoveryAction}
+            {rows.length === 0 && !reconcileError && (scopedChain?.status === 'ready' || !historyReads) ? (
+              <Text style={styles.secondary}>{t('swap.history.empty')}</Text>
+            ) : null}
+          </>
+        ),
+      })}
+    </Screen>
+    )
+  ) : null;
 
-  if (historyOnly) {
-    return (
-      <Screen scrollable={false} contentInset="none">
-        {renderSwapHeader(t, close, reconciling)}
-        <ScrollView contentContainerStyle={styles.content}>
-          <AccountIdentityCard
-            avatar={<AccountAvatar address={account.address} active={active} />}
-            address={account.address}
-            name={account.label}
-            label={t('swap.preview.account')}
-          />
-          <Text accessibilityRole="header" style={styles.heading}>
-            {t('swap.history.title')}
-          </Text>
-          {error ? (
-            <Text accessibilityLiveRegion="assertive" style={styles.error}>
-              {error}
-            </Text>
-          ) : null}
-          {historyPanel}
-        </ScrollView>
-      </Screen>
-    );
-  }
+  if (historyOnly) return historyScreen;
+  const historyModal = historyOpen && foreground ? (
+    <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={historyBack}>
+      <SafeAreaProvider>{historyScreen}</SafeAreaProvider>
+    </Modal>
+  ) : null;
 
   if (view.kind === 'result') {
     return (
       <Screen scrollable={false} contentInset="none">
+        <CenteredPageHeader
+          contentAligned
+          iconStyle="lucide"
+          title={t('send.result.pageTitle')}
+          backLabel={t('common.back')}
+          onBack={close}
+          action={historyAction}
+        />
         <SwapResultScreen
           key={JSON.stringify(view.result)}
           account={account}
           result={view.result}
+          review={view.review}
           captureSession={captureSession}
           copyPublicText={copyPublicText}
           openExternalUrl={openExternalUrl}
           onDone={close}
         >
-          {historyPanel}
+          {recoveryAction}
+          {recoveryError}
         </SwapResultScreen>
+        {historyModal}
       </Screen>
     );
   }
 
   return (
     <Screen scrollable={false} contentInset="none">
-      {renderSwapHeader(t, close, submitting)}
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-        {view.kind !== 'review' ? (
-          <AccountIdentityCard
-            avatar={<AccountAvatar address={account.address} active={active} />}
-            address={account.address}
-            name={account.label}
-            label={t('swap.preview.account')}
-          />
-        ) : null}
+      {renderSwapHeader(
+        t,
+        view.kind === 'review' ? backFromReview : close,
+        submitting,
+        view.kind === 'review' ? t('swap.preview.exactReview') : undefined,
+        view.kind === 'form' || view.kind === 'quotes' ? historyAction : undefined,
+      )}
 
-        {loading ? <ActivityIndicator accessibilityLabel={t('swap.preview.loading')} /> : null}
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+        {loading ? (
+          <View
+            testID="swap-form-skeleton"
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityState={{ busy: true }}
+            accessibilityLabel={t('swap.preview.loading')}
+          >
+            <View
+              style={styles.formSkeleton}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            >
+              {(['pay', 'receive'] as const).map(side => (
+                <React.Fragment key={side}>
+                  {side === 'receive' ? (
+                    <View style={styles.switchRow} testID="swap-skeleton-switch">
+                      <View style={[styles.skeletonFill, styles.skeletonSwitch]} />
+                    </View>
+                  ) : null}
+                  <View style={styles.amountPanel} testID={`swap-skeleton-${side}`}>
+                    <View style={[styles.skeletonFill, styles.skeletonLabel]} />
+                    <View style={[styles.amountEntry, styles.skeletonAmountEntry]}>
+                      <View style={[styles.skeletonFill, styles.skeletonAmount]} />
+                      <View style={[styles.skeletonFill, styles.skeletonAsset]} />
+                    </View>
+                    {side === 'pay' ? (
+                      <View style={[styles.row, styles.spendableRow]}>
+                        <View style={[styles.skeletonFill, styles.skeletonSpendable]} />
+                      </View>
+                    ) : null}
+                  </View>
+                </React.Fragment>
+              ))}
+            </View>
+          </View>
+        ) : null}
         {!loading && assets.length < 2 ? (
           <NativeButton
             label={t('swap.preview.retryAssets')}
@@ -734,284 +1102,365 @@ export function SwapPreviewScreen({
         ) : null}
         {(view.kind === 'form' || view.kind === 'quotes') && !loading && assets.length >= 2 ? (
           <>
-            <View style={styles.section}>
+            <View style={styles.amountPanel}>
               <Text style={styles.label}>{t('swap.preview.source')}</Text>
-              <AssetPicker
-                key={`${account.id}:${account.networkId}:${account.address}`}
-                balances={pickerBalances}
-                selectedAsset={pickerBalances[sourceIndex].asset}
-                disabled={preparing || !active}
-                label={t('swap.preview.source')}
-                onSelect={asset => {
-                  if (preparing) return;
-                  const index = pickerBalances.findIndex(
-                    line =>
-                      line.asset.kind === asset.kind &&
-                      line.asset.code === asset.code &&
-                      (line.asset.kind !== 'credit' || (asset.kind === 'credit' && line.asset.issuer === asset.issuer)),
-                  );
-                  if (index < 0) return;
-                  setSourceIndex(index);
-                  if (index === destinationIndex) setDestinationIndex(sourceIndex);
-                  setMode('strict_send');
-                  setSettingsVisible(false);
-                  setAmount('');
-                  resetQuotes();
-                }}
-              />
-              <SwapAmountInput
-                accessibilityLabel={t('swap.form.payAmount')}
-                disabled={preparing}
-                onChangeAmount={value => editAmount('strict_send', value)}
-                style={styles.input}
-                value={sourceAmount}
-              />
-              <View style={styles.row}>
-                <Text style={[styles.secondary, styles.flexibleText]}>
+              <View style={styles.amountEntry}>
+                <SwapAmountInput
+                  accessibilityLabel={t('swap.form.payAmount')}
+                  disabled={preparing}
+                  onChangeAmount={value => editAmount('strict_send', value)}
+                  style={styles.amountInput}
+                  value={sourceAmount}
+                />
+                <View style={styles.amountAsset}>
+                  <AssetPicker
+                    key={`${account.id}:${account.networkId}:${account.address}`}
+                    balances={pickerBalances}
+                    selectedAsset={pickerBalances[sourceIndex].asset}
+                    disabled={preparing || !active}
+                    label={t('swap.preview.source')}
+                    appearance="interface-flow"
+                    purpose="swap"
+                    compactTrigger
+                    onSelect={asset => {
+                      if (preparing) return;
+                      const index = pickerBalances.findIndex(
+                        line =>
+                          line.asset.kind === asset.kind &&
+                          line.asset.code === asset.code &&
+                          (line.asset.kind !== 'credit' ||
+                            (asset.kind === 'credit' && line.asset.issuer === asset.issuer)),
+                      );
+                      if (index < 0) return;
+                      chooseSource(index);
+                      if (index === destinationIndex) setDestinationIndex(sourceIndex);
+                      setMode('strict_send');
+                      setSettingsVisible(false);
+                      setAmount('');
+                      resetQuotes();
+                    }}
+                  />
+                </View>
+              </View>
+              <View style={[styles.row, styles.spendableRow]} testID="swap-spendable-row">
+                <Text numberOfLines={1} style={[styles.secondary, styles.flexibleText]}>
                   {t('swap.form.spendable')}:{' '}
                   {visibleSpendable.kind === 'ready'
-                    ? visibleSpendable.amount
+                    ? `${formatDisplayAmount(visibleSpendable.amount)} ${selectedSourceAsset ? swapAssetCode(selectedSourceAsset) : ''}`
                     : t(
                         visibleSpendable.kind === 'loading'
                           ? 'swap.form.loadingSpendable'
                           : 'swap.form.spendableUnavailable',
                       )}
                 </Text>
-                <NativeButton
-                  label={t('swap.form.max')}
-                  disabled={
-                    preparing ||
-                    maxLoading ||
-                    busy ||
-                    visibleSpendable.kind !== 'ready' ||
-                    !isQuotableSwapAmount(visibleSpendable.amount)
-                  }
-                  onPress={() => void applyMax()}
-                  size="sm"
-                  variant="quiet"
-                />
+                <View style={styles.spendableAction}>
+                  {visibleSpendable.kind === 'unavailable' ? (
+                    <NativeIconButton
+                      label={t('swap.form.retrySpendable')}
+                      icon={<AppIcon name="refresh" size={18} />}
+                      disabled={busy || maxLoading}
+                      onPress={() => {
+                        if (
+                          !foregroundRef.current ||
+                          historyVisibleRef.current ||
+                          locked.current ||
+                          renderedDraftRevision !== draftRevision.current ||
+                          visibleSpendable.generation !== spendableAttempt.current ||
+                          !captureSession()()
+                        )
+                          return;
+                        spendableAttempt.current += 1;
+                        setSpendableRevision(current => current + 1);
+                      }}
+                    />
+                  ) : (
+                    <NativeButton
+                      label={t('swap.form.max')}
+                      disabled={
+                        busy ||
+                        maxLoading ||
+                        visibleSpendable.kind !== 'ready' ||
+                        !isQuotableSwapAmount(visibleSpendable.amount)
+                      }
+                      onPress={() => void applyMax()}
+                      size="sm"
+                      variant="quiet"
+                    />
+                  )}
+                </View>
               </View>
-              {visibleSpendable.kind === 'unavailable' ? (
-                <NativeButton
-                  label={t('swap.form.retrySpendable')}
-                  disabled={maxLoading || preparing}
-                  onPress={() => setSpendableRevision(current => current + 1)}
-                  size="sm"
-                  variant="quiet"
-                />
-              ) : null}
             </View>
-            <NativeButton
-              label={t('swap.form.switchAssets')}
-              disabled={preparing}
-              size="sm"
-              variant="quiet"
-              onPress={() => {
-                if (preparing) return;
-                setSourceIndex(destinationIndex);
-                setDestinationIndex(sourceIndex);
-                setMode('strict_send');
-                setSettingsVisible(false);
-                setAmount('');
-                resetQuotes();
-              }}
-            />
-            <View style={styles.section}>
-              <Text style={styles.label}>{t('swap.preview.destination')}</Text>
-              <AssetPicker
-                key={`${account.id}:${account.networkId}:${account.address}`}
-                balances={pickerBalances}
-                selectedAsset={pickerBalances[destinationIndex].asset}
-                disabled={preparing || !active}
-                label={t('swap.preview.destination')}
-                onSelect={asset => {
+            <View style={styles.switchRow}>
+              <NativeIconButton
+                label={t('swap.form.switchAssets')}
+                icon={<AppIcon name="switchAssets" />}
+                disabled={preparing}
+                onPress={() => {
                   if (preparing) return;
-                  const index = pickerBalances.findIndex(
-                    line =>
-                      line.asset.kind === asset.kind &&
-                      line.asset.code === asset.code &&
-                      (line.asset.kind !== 'credit' || (asset.kind === 'credit' && line.asset.issuer === asset.issuer)),
-                  );
-                  if (index < 0) return;
-                  setDestinationIndex(index);
-                  if (index === sourceIndex) setSourceIndex(destinationIndex);
+                  chooseSource(destinationIndex);
+                  setDestinationIndex(sourceIndex);
                   setMode('strict_send');
                   setSettingsVisible(false);
                   setAmount('');
                   resetQuotes();
                 }}
               />
-              <SwapAmountInput
-                accessibilityLabel={t('swap.form.receiveAmount')}
-                disabled={preparing}
-                onChangeAmount={value => editAmount('strict_receive', value)}
-                style={styles.input}
-                value={destinationAmount}
-              />
             </View>
-            <View style={styles.row}>
-              <Text style={[styles.text, styles.flexibleText]}>{t('swap.form.directOnly')}</Text>
-              <Switch
-                accessibilityLabel={t('swap.form.directOnly')}
-                disabled={directOnlyDisabled}
-                value={directOnly}
-                onValueChange={value => {
-                  if (
-                    directOnlyDisabled ||
-                    !foregroundRef.current ||
-                    renderedDraftRevision !== draftRevision.current ||
-                    value === directOnly
-                  )
-                    return;
-                  resetQuotes();
-                  setDirectOnly(value);
-                }}
-              />
+            <View style={styles.amountPanel}>
+              <Text style={styles.label}>{t('swap.preview.destination')}</Text>
+              <View style={styles.amountEntry}>
+                <SwapAmountInput
+                  accessibilityLabel={t('swap.form.receiveAmount')}
+                  disabled={preparing}
+                  onChangeAmount={value => editAmount('strict_receive', value)}
+                  style={styles.amountInput}
+                  value={destinationAmount}
+                />
+                <View style={styles.amountAsset}>
+                  <AssetPicker
+                    key={`${account.id}:${account.networkId}:${account.address}`}
+                    balances={pickerBalances}
+                    selectedAsset={pickerBalances[destinationIndex].asset}
+                    disabled={preparing || !active}
+                    label={t('swap.preview.destination')}
+                    appearance="interface-flow"
+                    purpose="swap"
+                    compactTrigger
+                    onSelect={asset => {
+                      if (preparing) return;
+                      const index = pickerBalances.findIndex(
+                        line =>
+                          line.asset.kind === asset.kind &&
+                          line.asset.code === asset.code &&
+                          (line.asset.kind !== 'credit' ||
+                            (asset.kind === 'credit' && line.asset.issuer === asset.issuer)),
+                      );
+                      if (index < 0) return;
+                      setDestinationIndex(index);
+                      if (index === sourceIndex) chooseSource(destinationIndex);
+                      setMode('strict_send');
+                      setSettingsVisible(false);
+                      setAmount('');
+                      resetQuotes();
+                    }}
+                  />
+                </View>
+              </View>
             </View>
-            <Text style={styles.secondary}>{t('swap.preview.' + mode)}</Text>
-            {busy && view.kind === 'form' ? <ActivityIndicator accessibilityLabel={t('swap.preview.loading')} /> : null}
             {amount && !isQuotableSwapAmount(amount) ? (
               <Text style={styles.error}>{t('swap.amount.invalid')}</Text>
             ) : null}
           </>
         ) : null}
-        {view.kind === 'quotes' ? (
+
+        {(view.kind === 'form' || view.kind === 'quotes') && !loading && assets.length >= 2 ? (
           <>
-            <View style={styles.row}>
-              <Text style={[styles.label, styles.flexibleText]}>{t('swap.preview.routes')}</Text>
-              <NativeButton
-                label={t('swap.settings.open')}
-                disabled={busy}
-                onPress={() => setSettingsVisible(value => !value)}
-                size="sm"
-                variant="quiet"
-              />
-            </View>
-            <View style={[styles.route, styles.routeSelected]}>
-              <Text style={styles.choiceText}>
-                {view.selected.sourceAmount} → {view.selected.destinationAmount}
-              </Text>
-              <Text style={styles.secondary}>
-                {t('swap.preview.path')}: {fullPath(view.selected.path)}
-              </Text>
-            </View>
-            <Text style={styles.secondary}>
-              {t('swap.preview.quotedUntil')}: {new Date(view.selected.expiresAtUnixMs).toLocaleTimeString()}
-            </Text>
+            {liveQuote ? (
+              <SwapQuoteDetails>
+                <SwapQuoteLine
+                  label={t('swap.preview.rate')}
+                  value={rateLabel(
+                    liveQuote.sourceAmount,
+                    liveQuote.destinationAmount,
+                    liveQuote.request.sourceAsset,
+                    liveQuote.request.destinationAsset,
+                  )}
+                />
+                <SwapQuoteLine
+                  label={t(mode === 'strict_send' ? 'swap.preview.minReceive' : 'swap.preview.maxSend')}
+                  value={quoteProtection?.value ?? '—'}
+                />
+                {mode === 'strict_receive' ? (
+                  <SwapQuoteLine
+                    label={t('swap.preview.minReceive')}
+                    value={`${formatDisplayAmount(liveQuote.destinationAmount)} ${swapAssetCode(liveQuote.request.destinationAsset)}`}
+                  />
+                ) : null}
+                <SwapQuoteLine
+                  label={t('swap.preview.estimatedFee')}
+                  value={
+                    visibleSpendable.estimatedFeeStroops === undefined
+                      ? t('swap.preview.feeOnReview')
+                      : formatSwapFee(String(visibleSpendable.estimatedFeeStroops))
+                  }
+                />
+                <SwapQuoteLine
+                  label={t('swap.preview.slippagePercent')}
+                  value={/^\d+$/.test(slippageInput) ? `${Number(slippageInput) / 100}%` : slippageInput}
+                />
+                <SwapQuoteLine
+                  label={t('swap.preview.quotedUntil')}
+                  value={new Date(liveQuote.expiresAtUnixMs).toLocaleTimeString()}
+                />
+              </SwapQuoteDetails>
+            ) : null}
+            {routeSettings}
             {quoteExpired ? (
               <Text accessibilityLiveRegion="assertive" style={styles.error}>
                 {t('swap.error.expired')}
               </Text>
             ) : null}
-            {settingsVisible ? (
-              <View style={styles.section}>
-                <View style={styles.row}>
-                  <Text style={[styles.heading, styles.flexibleText]}>{t('swap.settings.title')}</Text>
-                  <NativeButton
-                    label={t('swap.settings.done')}
-                    disabled={busy}
-                    onPress={() => setSettingsVisible(false)}
-                    size="sm"
-                    variant="quiet"
+            {selectedQuote || requoting ? refreshQuote : null}
+            {settingsVisible && settingsAvailable ? (
+              <BottomSheet
+                variant="picker"
+                visible
+                onClose={() => setSettingsVisible(false)}
+                closeLabel={t('common.close')}
+                avoidAndroidKeyboard
+                pickerChrome={{ title: t('swap.settings.title'), cancelLabel: t('swap.settings.done') }}
+              >
+                <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+                  <View style={[styles.row, styles.quoteSettingRow]}>
+                    <Text style={[styles.text, styles.flexibleText]}>{t('swap.form.multiPath')}</Text>
+                    <Switch
+                      accessibilityLabel={t('swap.form.multiPath')}
+                      disabled={directOnlyDisabled}
+                      value={!directOnly}
+                      onValueChange={enabled => {
+                        const nextDirectOnly = !enabled;
+                        if (
+                          directOnlyDisabled ||
+                          !foregroundRef.current ||
+                          renderedDraftRevision !== draftRevision.current ||
+                          nextDirectOnly === directOnly
+                        )
+                          return;
+                        resetQuotes();
+                        setDirectOnly(nextDirectOnly);
+                      }}
+                    />
+                  </View>
+                  <Text style={styles.label}>{t('swap.preview.slippage')}</Text>
+                  <View style={styles.choices}>
+                    {[10, 50, 100].map(bps => (
+                      <Pressable
+                        key={bps}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: slippageInput === String(bps) }}
+                        disabled={busy}
+                        onPress={() => setSlippageInput(String(bps))}
+                        style={[styles.choice, slippageInput === String(bps) ? styles.choiceSelected : undefined]}
+                      >
+                        <Text style={styles.choiceText}>{(bps / 100).toString()}%</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                  <TextInput
+                    accessibilityLabel={t('swap.settings.customSlippage')}
+                    editable={!busy}
+                    keyboardType="number-pad"
+                    value={slippageInput}
+                    onChangeText={setSlippageInput}
+                    style={styles.input}
                   />
-                </View>
-                <Text style={styles.label}>{t('swap.preview.slippage')}</Text>
-                <View style={styles.choices}>
-                  {[10, 50, 100].map(bps => (
-                    <Pressable
-                      key={bps}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: slippageInput === String(bps) }}
-                      disabled={busy}
-                      onPress={() => setSlippageInput(String(bps))}
-                      style={[styles.choice, slippageInput === String(bps) ? styles.choiceSelected : undefined]}
-                    >
-                      <Text style={styles.choiceText}>{(bps / 100).toString()}%</Text>
-                    </Pressable>
-                  ))}
-                </View>
-                <TextInput
-                  accessibilityLabel={t('swap.settings.customSlippage')}
-                  editable={!busy}
-                  keyboardType="number-pad"
-                  value={slippageInput}
-                  onChangeText={setSlippageInput}
-                  style={styles.input}
-                />
-                <Text style={styles.secondary}>{t('swap.settings.slippageBpsHint')}</Text>
-                <Text style={styles.label}>{t('swap.preview.routes')}</Text>
-                {view.quotes.map((quote, index) => (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: view.selected === quote }}
-                    disabled={busy || maxLoading}
-                    key={String(index)}
-                    onPress={() => {
-                      if (locked.current || renderedDraftRevision !== draftRevision.current) return;
-                      draftRevision.current += 1;
-                      attempt.current += 1;
-                      setError(undefined);
-                      setView({ ...view, selected: quote });
-                    }}
-                    style={[styles.route, view.selected === quote ? styles.routeSelected : undefined]}
-                  >
-                    <Text style={styles.choiceText}>
-                      {quote.sourceAmount} → {quote.destinationAmount}
-                    </Text>
-                    <Text style={styles.secondary}>
-                      {t('swap.preview.path')}: {fullPath(quote.path)}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
+                  <Text style={styles.secondary}>{t('swap.settings.slippageBpsHint')}</Text>
+                  {view.kind === 'quotes' ? <Text style={styles.label}>{t('swap.preview.routes')}</Text> : null}
+                  {view.kind === 'quotes'
+                    ? view.quotes.map((quote, index) => (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: view.selected === quote }}
+                          accessibilityLabel={`${quote.sourceAmount} → ${quote.destinationAmount}. ${t('swap.preview.path')}: ${fullPath([
+                            quote.request.sourceAsset, ...quote.path, quote.request.destinationAsset,
+                          ])}`}
+                          disabled={busy || maxLoading}
+                          key={String(index)}
+                          onPress={() => {
+                            if (locked.current || renderedDraftRevision !== draftRevision.current) return;
+                            draftRevision.current += 1;
+                            attempt.current += 1;
+                            setError(undefined);
+                            setView({ ...view, selected: quote });
+                          }}
+                          style={[styles.route, view.selected === quote ? styles.routeSelected : undefined]}
+                        >
+                          <Text style={styles.choiceText}>
+                            {quote.sourceAmount} → {quote.destinationAmount}
+                          </Text>
+                          <Text style={styles.secondary}>
+                            {t('swap.preview.path')}:{' '}
+                            {routeLabels[index]}
+                          </Text>
+                        </Pressable>
+                      ))
+                    : null}
+                </ScrollView>
+              </BottomSheet>
             ) : null}
           </>
         ) : null}
         {view.kind === 'review' ? (
           <>
-            <Text style={styles.heading}>{t('swap.preview.exactReview')}</Text>
-            <ReviewAssetSummary
-              label={t('swap.preview.sourceAmount')}
-              asset={view.review.sourceAsset}
-              amount={view.review.quotedSourceAmount}
-              active={active && foreground && !submitting}
-              forceFullIssuer={hasReviewValueCollision(assetLabel(view.review.sourceAsset), reviewCollisions)}
-            />
-            <ReviewAssetSummary
-              label={t('swap.preview.destinationAmount')}
-              asset={view.review.destinationAsset}
-              amount={view.review.quotedDestinationAmount}
-              active={active && foreground && !submitting}
-              forceFullIssuer={hasReviewValueCollision(assetLabel(view.review.destinationAsset), reviewCollisions)}
-            />
-            <ReviewLine label={t('swap.preview.mode')} value={t('swap.preview.' + view.review.mode)} />
-            {view.review.source === view.review.destination ? (
-              <ReviewLine label={t('review.fromTo')} value={view.review.source} publicIdentity forceFull={reviewCollisions.has(view.review.source)} />
-            ) : (
-              <>
-                <ReviewLine label={t('swap.preview.from')} value={view.review.source} publicIdentity forceFull={reviewCollisions.has(view.review.source)} />
-                <ReviewLine label={t('swap.preview.to')} value={view.review.destination} publicIdentity forceFull={reviewCollisions.has(view.review.destination)} />
-              </>
-            )}
-            <ReviewLine label={t('review.network')} value={reviewNetworkLabel(view.review.networkId)} />
-            {view.review.memo ? <ReviewLine label={t('send.review.memo')} value={t('send.memo.type.' + view.review.memo.type) + ' · ' + view.review.memo.value} /> : null}
-            <ReviewLine
-              label={t(view.review.mode === 'strict_send' ? 'swap.preview.minReceive' : 'swap.preview.maxSend')}
-              value={view.review.mode === 'strict_send' ? view.review.destinationMinimum : view.review.sourceMaximum}
-            />
-            <ReviewLine label={t('swap.preview.slippage')} value={String(view.review.slippageBps)} />
-            <ReviewLine label={t('swap.preview.fee')} value={view.review.fee} />
-            <ReviewLine
-              label={t('swap.preview.expires')}
-              value={new Date(view.review.expiresAtUnixSeconds * 1000).toLocaleString()}
-            />
-            <ReviewDetails>
-              <ReviewLine label={t('swap.preview.path')} value={fullPath(view.review.path)} publicIdentity forceFull={hasReviewValueCollision(fullPath(view.review.path), reviewCollisions)} />
+            <SwapAmountsSummary review={view.review} active={active && foreground && !submitting} />
+            <SwapQuoteDetails>
+              <SwapQuoteLine
+                label={t('swap.preview.rate')}
+                value={rateLabel(
+                  view.review.quotedSourceAmount,
+                  view.review.quotedDestinationAmount,
+                  view.review.sourceAsset,
+                  view.review.destinationAsset,
+                )}
+              />
+              <SwapQuoteLine
+                label={t(view.review.mode === 'strict_send' ? 'swap.preview.minReceive' : 'swap.preview.maxSend')}
+                value={
+                  view.review.mode === 'strict_send'
+                    ? `${formatDisplayAmount(view.review.destinationMinimum)} ${swapAssetCode(view.review.destinationAsset)}`
+                    : `${formatDisplayAmount(view.review.sourceMaximum)} ${swapAssetCode(view.review.sourceAsset)}`
+                }
+              />
+              <SwapQuoteLine label={t('swap.preview.fee')} value={formatSwapFee(view.review.fee)} />
+              <SwapQuoteLine label={t('swap.preview.slippagePercent')} value={`${view.review.slippageBps / 100}%`} />
+              <SwapQuoteLine
+                label={t('swap.preview.expires')}
+                value={new Date(reviewDeadline ?? view.review.expiresAtUnixSeconds * 1000).toLocaleString()}
+              />
+            </SwapQuoteDetails>
+            <ReviewDetails appearance="card" alwaysOpen>
+              <ReviewRows>
+                <ReviewLine label={t('review.network')} value={reviewNetworkLabel(view.review.networkId)} />
+                {view.review.memo ? (
+                  <ReviewLine
+                    label={t('send.review.memo')}
+                    value={t('send.memo.type.' + view.review.memo.type) + ' · ' + view.review.memo.value}
+                  />
+                ) : null}
+                <ReviewLine label={t('swap.preview.mode')} value={t('swap.preview.' + view.review.mode)} />
+                {view.review.source === view.review.destination ? (
+                  <ReviewLine label={t('swap.preview.account')} value={view.review.source} />
+                ) : null}
+                {view.review.source !== view.review.destination ? (
+                  <ReviewLine label={t('swap.preview.from')} value={view.review.source} />
+                ) : null}
+                {view.review.source !== view.review.destination ? (
+                  <ReviewLine label={t('swap.preview.to')} value={view.review.destination} />
+                ) : null}
+                <ReviewLine
+                  label={t('swap.preview.path')}
+                  value={fullPath([view.review.sourceAsset, ...view.review.path, view.review.destinationAsset])}
+                  summaryLabel={[view.review.sourceAsset, ...view.review.path, view.review.destinationAsset]
+                    .map(swapAssetCode)
+                    .join(' → ')}
+                  publicIdentity
+                  forceFull={hasReviewValueCollision(
+                    fullPath([view.review.sourceAsset, ...view.review.path, view.review.destinationAsset]),
+                    reviewCollisions,
+                  )}
+                />
+              </ReviewRows>
             </ReviewDetails>
-            {unresolved ? <View style={styles.notice}><Text style={styles.error}>{t('swap.error.pending')}</Text></View> : null}
+            <Text style={styles.reviewDisclosure}>{t('swap.execution.authorizationNotice')}</Text>
+            {unresolved ? (
+              <View style={styles.notice}>
+                <Text style={styles.error}>{t('swap.error.pending')}</Text>
+                <NativeButton label={t('swap.history.title')} onPress={openHistory} variant="quiet" />
+              </View>
+            ) : null}
+            {refreshQuote}
           </>
         ) : null}
-        {historyPanel}
         {error ? (
           <Text accessibilityLiveRegion="assertive" style={styles.error}>
             {error}
@@ -1019,6 +1468,7 @@ export function SwapPreviewScreen({
         ) : null}
       </ScrollView>
 
+      {historyModal}
       <PassphrasePrompt
         visible={authorizing && view.kind === 'review'}
         active={foreground && active}
@@ -1027,23 +1477,28 @@ export function SwapPreviewScreen({
         label={t('swap.execution.appPassphrase')}
         hint={t('swap.execution.passphraseHint')}
         confirmLabel={t('passphrase.prompt.sign')}
+        busyLabel={t('passphrase.review.submitting')}
         cancelLabel={t('common.cancel')}
         inputRef={securePassphraseInput}
         hasValue={hasPassphrase}
         error={error}
         onPresenceChange={setHasPassphrase}
         onConfirm={() => void confirmSwap()}
-        expiresAtUnixMs={view.kind === 'review' ? view.review.expiresAtUnixSeconds * 1000 : undefined}
-        onExpire={resetQuotes}
+        expiresAtUnixMs={submitting ? undefined : reviewDeadline}
+        onExpire={expireReview}
         onCancel={() => {
           clearPassphrase();
           setError(undefined);
         }}
       />
-      <View style={styles.footer}>
-        {view.kind === 'form' ? (
+      <View style={styles.footer} testID="swap-primary-footer">
+        {loading ? (
+          <View style={[styles.skeletonFill, styles.skeletonFooter]} testID="swap-skeleton-footer" />
+        ) : view.kind === 'form' ? (
           <NativeButton
-            label={busy ? t('swap.preview.loading') : t('swap.preview.getQuotes')}
+            label={t('swap.preview.getQuotes')}
+            loading={busy && !requoting}
+            loadingLabel={t('swap.preview.loading')}
             disabled={busy || maxLoading || loading || assets.length < 2 || !isQuotableSwapAmount(amount)}
             onPress={() => startQuote()}
             size="lg"
@@ -1052,27 +1507,13 @@ export function SwapPreviewScreen({
         ) : view.kind === 'quotes' ? (
           <>
             <NativeButton
-              label={busy ? t('swap.preview.loading') : t('swap.preview.review')}
-              disabled={busy || maxLoading || quoteExpired}
+              label={t('swap.preview.review')}
+              loading={busy}
+              loadingLabel={t('swap.preview.loading')}
+              disabled={busy || maxLoading || quoteExpired || visibleSpendable.kind !== 'ready'}
               onPress={() => startReview()}
               size="lg"
               variant="primary"
-            />
-            <NativeButton
-              label={t('swap.preview.requote')}
-              disabled={busy}
-              onPress={() => startQuote()}
-              size="md"
-              variant="quiet"
-            />
-            <NativeButton
-              label={t('common.back')}
-              disabled={busy}
-              onPress={() => {
-                if (renderedDraftRevision === draftRevision.current) resetQuotes();
-              }}
-              size="sm"
-              variant="quiet"
             />
           </>
         ) : view.kind === 'review' ? (
@@ -1083,18 +1524,18 @@ export function SwapPreviewScreen({
               loadingLabel={t('passphrase.review.submitting')}
               disabled={busy || submitting || unresolved || authorizing || !foreground || !active}
               onPress={() => {
-                if (busy || submitting || unresolved || authorizing || !foregroundRef.current || !active) return;
+                if (
+                  renderedDraftRevision !== draftRevision.current ||
+                  busy || submitting || unresolved || authorizing || !foregroundRef.current || !active
+                ) return;
+                if (reviewDeadline !== undefined && Date.now() >= reviewDeadline) {
+                  expireReview();
+                  return;
+                }
                 setError(undefined);
                 if (passphraseRequired) setAuthorizing(true);
                 else void confirmSwap();
               }}
-            />
-            <NativeButton
-              label={t('swap.preview.requote')}
-              disabled={submitting}
-              onPress={resetQuotes}
-              size="md"
-              variant="quiet"
             />
           </>
         ) : null}
@@ -1103,13 +1544,29 @@ export function SwapPreviewScreen({
   );
 }
 
-function ReviewLine({ label, value, publicIdentity = false, forceFull = false }: Readonly<{ label: string; value: string; publicIdentity?: boolean; forceFull?: boolean }>) {
+function ReviewLine({
+  label,
+  value,
+  publicIdentity = false,
+  forceFull = false,
+  summaryLabel,
+}: Readonly<{ label: string; value: string; publicIdentity?: boolean; forceFull?: boolean; summaryLabel?: string }>) {
   const styles = useThemedStyles(createSwapPreviewStyles);
   return (
     <View style={styles.row}>
       <Text style={[styles.label, styles.rowLabel]}>{label}</Text>
-      {publicIdentity ? <ReviewPublicValue value={value} style={styles.rowValue} inRow forceFull={forceFull} /> : (
-        <Text selectable style={styles.rowValue}>{value}</Text>
+      {publicIdentity ? (
+        <ReviewPublicValue
+          value={value}
+          style={styles.rowValue}
+          inRow
+          forceFull={forceFull}
+          summaryLabel={summaryLabel}
+        />
+      ) : (
+        <Text selectable style={styles.rowValue}>
+          {value}
+        </Text>
       )}
     </View>
   );
@@ -1165,6 +1622,20 @@ function renderSwapHeader(
   t: ReturnType<typeof useLocalization>['t'],
   onBack: () => void,
   disabled?: boolean,
+  title = t('swap.preview.title'),
+  action?: React.ComponentProps<typeof CenteredPageHeader>['action'],
 ) {
-  return <CenteredPageHeader title={t('swap.preview.title')} backLabel={t('common.back')} onBack={onBack} backDisabled={disabled} />;
+  return (
+    <CenteredPageHeader
+      contentAligned
+      iconStyle="lucide"
+      title={title}
+      backLabel={t('common.back')}
+      onBack={onBack}
+      backDisabled={disabled}
+
+      action={action}
+
+    />
+  );
 }

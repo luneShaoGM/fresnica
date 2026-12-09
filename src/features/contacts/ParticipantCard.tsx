@@ -22,8 +22,9 @@ type Props = Recipient &
     active?: boolean;
     editable?: boolean;
     compact?: boolean;
+    displayMemo?: Recipient['memo'];
   }>;
-export function ParticipantCard({ book, label, address, memo, accounts = [], scanner, active = true, editable = true, compact = false }: Props) {
+export function ParticipantCard({ book, label, address, memo, displayMemo, accounts = [], scanner, active = true, editable = true, compact = false }: Props) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   const { contacts, failed } = useContactList(book);
@@ -32,7 +33,7 @@ export function ParticipantCard({ book, label, address, memo, accounts = [], sca
   const contact = findContact(contacts, address, memo);
   const identity = resolveLocalIdentityDisplay({
     address,
-    memo,
+    memo: displayMemo ?? memo,
     contacts,
     accounts,
     networkId: book.network.id,

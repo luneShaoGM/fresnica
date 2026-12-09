@@ -25,3 +25,12 @@ it('announces one indeterminate loading state and keeps the static rows out of a
   expect(rows.props.children).toHaveLength(3);
   expect(rows.props.children.some((row: { type: unknown }) => row.type === ActivityIndicator)).toBe(false);
 });
+
+it('uses a compact detail layout with the same loading announcement and no interactive controls', () => {
+  const loading = ListLoadingPlaceholder({ layout: 'detail', title: 'Loading operation' });
+  expect(loading.props.accessibilityLabel).toBe('Loading operation');
+  expect(loading.props.children[2].props.children).toHaveLength(2);
+  for (const row of loading.props.children[2].props.children) {
+    expect(row.props.children[0]).toBeNull();
+  }
+});

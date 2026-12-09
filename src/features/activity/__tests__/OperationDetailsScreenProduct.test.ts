@@ -1,3 +1,4 @@
+import { TransactionDetailAction } from '@ui/components/TransactionResult/TransactionDetailsSection';
 import { effectsRecord, effectsSource } from '../../../capabilities/history/__tests__/claimableEffects.fixtures';
 import { CONTRACT_HOST_FUNCTIONS } from '../../../capabilities/history/contractHistory';
 import { controlCases, controlRecord, controlSource } from '../../../capabilities/history/__tests__/classicControlHistory.fixtures';
@@ -101,6 +102,8 @@ function unsupported(reason: 'operation-type' | 'operation-shape' = 'operation-t
 type NodeProps = Readonly<{
   address?: string;
   memo?: unknown;
+  displayMemo?: unknown;
+  editable?: boolean;
   accessible?: boolean;
   accessibilityLabel?: string;
   accessibilityLiveRegion?: string;
@@ -108,6 +111,7 @@ type NodeProps = Readonly<{
   accessibilityState?: Readonly<{ busy?: boolean; disabled?: boolean }>;
   actionLabel?: string;
   children?: React.ReactNode;
+  rows?: React.ReactNode;
   label?: string;
   value?: string;
   disabled?: boolean;
@@ -123,6 +127,7 @@ type NodeProps = Readonly<{
 function visit(node: React.ReactNode, callback: (element: React.ReactElement<NodeProps>) => void): void {
   if (!React.isValidElement<NodeProps>(node)) return;
   callback(node);
+  React.Children.forEach(node.props.rows, child => visit(child, callback));
   React.Children.forEach(node.props.children, child => visit(child, callback));
 }
 
@@ -345,11 +350,10 @@ describe('OperationDetailsScreen product hardening', () => {
     const openingButton = openingChildren[0];
 
     expect(opening?.props.accessible).toBeUndefined();
-    expect(openingButton?.type).toBe(Pressable);
+    expect(openingButton?.type).toBe(TransactionDetailAction);
     expect(openingButton?.props).toMatchObject({
-      accessibilityLabel: 'Opening explorer…',
-      accessibilityRole: 'button',
-      accessibilityState: { busy: true, disabled: true },
+      label: 'Opening explorer…',
+      busy: true,
       disabled: true,
     });
 
@@ -368,11 +372,10 @@ describe('OperationDetailsScreen product hardening', () => {
     const failureText = failedChildren[1];
 
     expect(failed?.props.accessible).toBeUndefined();
-    expect(failedButton?.type).toBe(Pressable);
+    expect(failedButton?.type).toBe(TransactionDetailAction);
     expect(failedButton?.props).toMatchObject({
-      accessibilityLabel: 'View transaction in explorer',
-      accessibilityRole: 'button',
-      accessibilityState: { busy: false, disabled: false },
+      label: 'View transaction in explorer',
+      busy: false,
       disabled: false,
     });
     expect(failureText?.type).toBe(Text);
@@ -713,8 +716,9 @@ it('wraps complete conditions and detail values without truncating audit informa
   );
   expect((otherValue?.props as { numberOfLines?: number }).numberOfLines).toBeUndefined();
   const hash = renderDetail('Transaction hash');
-  const hashCopy = findElement(hash, element => element.type === CopyAddressButton);
-  expect(hashCopy?.props).toMatchObject({ address: entry.transactionHash, kind: 'transaction-hash' });
+  expect(findElement(hash, element => element.type === Text && element.props.children === entry.transactionHash)).toBeDefined();
+  const hashCopy = findElement(root, element => element.type === CopyAddressButton);
+  expect(hashCopy?.props).toMatchObject({ address: entry.transactionHash, kind: 'transaction-hash', buttonOnly: true });
   expect(hashCopy?.key).toBe(entry.transactionHash);
 });
 
@@ -988,6 +992,7 @@ it.each(assetIdentityCases)('retains the full payment asset identity for %j with
   });
   const amount = findElement(root, element => element.type === AssetAmount)!;
   expect(amount.props).toMatchObject({ asset, value: '−0.0000001 ' + asset.code, active: true });
+  expect(findElement(root, element => element.type === TokenAssetIcon)?.props).toMatchObject({ asset, active: true, size: 46 });
   expectExpandableAsset(amount, asset, identity);
   const rows = findElement(root, element => 'participants' in element.props)!;
   expect((rows.props as unknown as { participants: unknown }).participants).toEqual(entry.participants);
@@ -1028,7 +1033,11 @@ function expectExpandableAsset(row: React.ReactElement<NodeProps>, asset: Histor
   const renderRow = row.type as (props: typeof row.props) => React.ReactNode;
   mockedUseState.mockReturnValue([false, setExpanded]);
   const collapsed = renderRow(row.props);
-  expect(findElement(collapsed, element => element.type === TokenAssetIcon)?.props).toMatchObject({ asset, active: true, size: 22 });
+  const inlineIcon = findElement(collapsed, element => element.type === TokenAssetIcon);
+  if (row.props.label === undefined) expect(inlineIcon).toBeUndefined();
+  else expect(inlineIcon?.props).toMatchObject({
+    asset, active: true, size: (row.props as { swapHero?: boolean }).swapHero ? 24 : 22,
+  });
   expect(findElement(collapsed, element => element.type === Text && element.props.children === row.props.value)).toBeDefined();
   expect(findElement(collapsed, element => element.type === Text && element.props.children === identity)).toBeUndefined();
   const button = findElement(collapsed, element => element.type === Pressable)!;
@@ -1117,4 +1126,34 @@ it('keeps the recorded time and recipient memo visible without inferring a fee',
   const { t } = createLocalization('en');
   expect(findElement(root, element => element.props.label === t('activity.detail.occurredAt'))?.props.value).toBeTruthy();
   expect(findElement(root, element => element.props.label === t('contacts.memo'))?.props.value).toBe('Text: Invoice 42');
+});
+
+
+it('passes the historical memo only as recipient display context, never as an actionable memo', () => {
+  const recipientMemo = { recipient: 'GRECIPIENT', memo: { type: 'id' as const, value: '7' } };
+  const entry: HistoryEntry = {
+    ...unsupported(), kind: 'payment', direction: 'outgoing', amount: '1', asset: { kind: 'native', code: 'XLM' },
+    counterparty: recipientMemo.recipient,
+    participants: [
+      { role: 'sender', identity: 'GSENDER' },
+      { role: 'recipient', identity: recipientMemo.recipient },
+    ],
+    recipientMemo,
+  };
+  const book = {
+    network: { id: account.networkId },
+    isClassicAccountAddress: () => true,
+  } as unknown as ContactBook;
+  const { root } = renderWithState(
+    { kind: 'loaded', result: { status: 'ready', entry }, source: 'online', stale: false, refreshing: false, refreshFailed: false },
+    'idle', undefined, undefined, book,
+  );
+  const rows = findElement(root, element => 'participants' in element.props)!;
+  const rendered = (rows.type as (props: typeof rows.props) => React.ReactNode)(rows.props);
+  const recipient = findElement(rendered, node => node.type === ParticipantCard && node.props.address === recipientMemo.recipient);
+  expect(recipient?.props).toMatchObject({ displayMemo: recipientMemo.memo, editable: false });
+  expect(recipient?.props.memo).toBeUndefined();
+  const sender = findElement(rendered, node => node.type === ParticipantCard && node.props.address === 'GSENDER');
+  expect(sender?.props.editable).toBe(true);
+  expect(sender?.props.displayMemo).toBeUndefined();
 });

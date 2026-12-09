@@ -118,6 +118,7 @@ export async function loadSwapSourceSpendable(
   account: AccountRecord,
   asset: StellarPaymentAsset,
   isCurrent: () => boolean,
+  onEstimatedNetworkFee?: (feeStroops: number) => void,
 ): Promise<string | undefined> {
   assertCurrent(deps, account, isCurrent);
   const gateway = deps.prepare.preflight.gateway;
@@ -128,6 +129,8 @@ export async function loadSwapSourceSpendable(
   }
   const ledger = await gateway.loadLedgerParameters();
   assertCurrent(deps, account, isCurrent);
+  if (Number.isSafeInteger(ledger.baseFeeStroops) && ledger.baseFeeStroops > 0)
+    onEstimatedNetworkFee?.(ledger.baseFeeStroops);
   return projectPathPaymentSpendable(response.account, asset, ledger, ledger.baseFeeStroops);
 }
 

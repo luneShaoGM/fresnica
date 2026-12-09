@@ -1,10 +1,22 @@
 import React, { useEffect, useState } from 'react';
-import { FlatList, Pressable, Text, TextInput } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, TextInput } from 'react-native';
 import { AppIcon } from '@ui/components/AppIcon';
 import { BottomSheet } from '../../../ui/components';
 import { AssetPicker } from '../AssetPicker';
+import { TokenAssetIcon } from '../TokenAssetIcon';
 import type { BalanceLine } from '../../../capabilities/balance/types';
 
+const mockDomains = { enabled: false, lookup: jest.fn<string | undefined, [BalanceLine['asset']]>() };
+jest.mock('../tokenIconContext', () => ({
+  useTokenIconContext: () => ({
+    service: { readDomain: mockDomains.lookup },
+    snapshot: { enabled: mockDomains.enabled },
+  }),
+}));
+afterEach(() => {
+  mockDomains.enabled = false;
+  mockDomains.lookup.mockReset();
+});
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null }));
 jest.mock('react', () => ({ ...jest.requireActual('react'), useState: jest.fn(), useEffect: jest.fn() }));
 jest.mock('../../../locale', () => ({ useLocalization: () => ({ t: (key: string) => key }) }));
@@ -22,18 +34,24 @@ const balances: readonly BalanceLine[] = [
   { asset: native, balance: '10' },
   { asset: usd, balance: '0' },
 ];
-function find<P>(root: React.ReactNode, type: unknown): React.ReactElement<P> {
+function find<P>(root: React.ReactNode, type: unknown, matches: (props: P) => boolean = () => true): React.ReactElement<P> {
   let match: React.ReactElement<P> | undefined;
   function visit(node: React.ReactNode) {
     if (!React.isValidElement<{ children?: React.ReactNode }>(node)) return;
-    if (node.type === type) match = node as React.ReactElement<P>;
+    if (node.type === type && matches(node.props as P)) match = node as React.ReactElement<P>;
     React.Children.forEach(node.props.children, visit);
   }
   visit(root);
   if (!match) throw new Error('missing component');
   return match;
 }
-function harness(sourceBalances = balances, purpose?: 'send', selectedAsset: BalanceLine['asset'] = native, nativeSendAvailable?: string, appearance?: 'interface-flow') {
+function harness(
+  sourceBalances = balances,
+  purpose?: 'send' | 'swap',
+  selectedAsset: BalanceLine['asset'] = native,
+  nativeSendAvailable?: string,
+  appearance?: 'interface-flow',
+) {
   const slots: unknown[] = [];
   let cursor = 0;
   jest.mocked(useState).mockImplementation((initial?: unknown) => {
@@ -51,7 +69,16 @@ function harness(sourceBalances = balances, purpose?: 'send', selectedAsset: Bal
     onSelect,
     draw: (disabled = false) => {
       cursor = 0;
-      return AssetPicker({ balances: sourceBalances, selectedAsset, label: 'Assets', disabled, onSelect, purpose, nativeSendAvailable, appearance });
+      return AssetPicker({
+        balances: sourceBalances,
+        selectedAsset,
+        label: 'Assets',
+        disabled,
+        onSelect,
+        purpose,
+        nativeSendAvailable,
+        appearance,
+      });
     },
   };
 }
@@ -96,7 +123,13 @@ it.each([
 });
 
 it('allows fully authorized credit selection even when clawback is enabled', () => {
-  const credit: BalanceLine = { asset: usd, balance: '2', sellingLiabilities: '1.9999999', isAuthorized: true, isClawbackEnabled: true };
+  const credit: BalanceLine = {
+    asset: usd,
+    balance: '2',
+    sellingLiabilities: '1.9999999',
+    isAuthorized: true,
+    isClawbackEnabled: true,
+  };
   const h = harness([balances[0], credit], 'send');
   const root = h.draw();
   const list = find<React.ComponentProps<typeof FlatList<BalanceLine>>>(root, FlatList).props;
@@ -134,14 +167,21 @@ it.each([
 });
 
 it('shows exact XLM sendable availability without changing the displayed ledger balance', () => {
-  const button = find<React.ComponentProps<typeof Pressable>>(harness(balances, 'send', native, '8.9999900').draw(), Pressable);
-  expect(button.props.accessibilityLabel).toBe('Assets: XLM, assets.picker.native, assets.picker.balance: 10, assets.availability.available: 8.9999900');
+  const button = find<React.ComponentProps<typeof Pressable>>(
+    harness(balances, 'send', native, '8.9999900').draw(),
+    Pressable,
+  );
+  expect(button.props.accessibilityLabel).toBe(
+    'Assets: XLM, assets.picker.native, assets.picker.balance: 10, assets.availability.available: 8.9999900',
+  );
 });
 
 it('renders the Interface Flow picker using spendable balances, exact issuers and a selected-only check', () => {
   const credit: BalanceLine = {
     asset: { kind: 'credit', code: 'USD', issuer: 'GA2KWAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFHHH7' },
-    balance: '250', sellingLiabilities: '10', isAuthorized: true,
+    balance: '250',
+    sellingLiabilities: '10',
+    isAuthorized: true,
   };
   const other: BalanceLine = {
     asset: { kind: 'credit', code: 'USD', issuer: 'GA2KWAAADUAAAAAAAAAAAAAADSWQAAAAAAAAAAAAAAAAAAAAAAAFHHH7' },
@@ -149,19 +189,26 @@ it('renders the Interface Flow picker using spendable balances, exact issuers an
   };
   const h = harness([balances[0], credit, other], 'send', native, '8.9999900', 'interface-flow');
   let root = h.draw();
-  const trigger = React.Children.toArray((root.props as { children: React.ReactNode }).children)[0] as React.ReactElement<React.ComponentProps<typeof Pressable>>;
+  const trigger = React.Children.toArray(
+    (root.props as { children: React.ReactNode }).children,
+  )[0] as React.ReactElement<React.ComponentProps<typeof Pressable>>;
   expect(find<React.ComponentProps<typeof AppIcon>>(trigger, AppIcon).props.name).toBe('chevronDown');
   trigger.props.onPress?.({} as never);
   root = h.draw();
   const sheet = find<React.ComponentProps<typeof BottomSheet>>(root, BottomSheet).props;
   expect(sheet).toMatchObject({ visible: true, variant: 'picker', closeLabel: 'common.close' });
   const list = find<React.ComponentProps<typeof FlatList<BalanceLine>>>(root, FlatList).props;
-  const render = (item: BalanceLine, index: number) => list.renderItem?.({item, index, separators: {} as never}) as React.ReactElement<React.ComponentProps<typeof Pressable>>;
+  const render = (item: BalanceLine, index: number) =>
+    list.renderItem?.({ item, index, separators: {} as never }) as React.ReactElement<
+      React.ComponentProps<typeof Pressable>
+    >;
   expect(find<React.ComponentProps<typeof AppIcon>>(render(balances[0], 0), AppIcon).props.name).toBe('check');
   const creditRow = render(credit, 1);
   expect(creditRow.props.accessibilityLabel).toContain('240');
   expect(creditRow.props.accessibilityLabel).not.toContain('250');
-  expect(find<React.ComponentProps<typeof Text>>(creditRow, Text).props.children).toBe('assets.availability.available: 240');
+  expect(find<React.ComponentProps<typeof Text>>(creditRow, Text).props.children).toBe(
+    'assets.availability.available: 240',
+  );
   expect(() => find(creditRow, AppIcon)).toThrow('missing component');
   expect(render(other, 2).props.accessibilityLabel).toContain('assets.availability.unknown');
   expect(render(other, 2).props.disabled).toBe(true);
@@ -173,4 +220,74 @@ it('renders the Interface Flow picker using spendable balances, exact issuers an
   creditRow.props.onPress?.({} as never);
   expect(h.onSelect).toHaveBeenCalledWith(credit.asset);
   expect(find<React.ComponentProps<typeof BottomSheet>>(h.draw(), BottomSheet).props.visible).toBe(false);
+});
+
+it('keeps the compact Swap trigger single-line while the list prefers the cached domain', () => {
+  mockDomains.enabled = true;
+  mockDomains.lookup.mockReturnValue('issuer.example');
+  const root = harness(balances, 'swap', usd, undefined, 'interface-flow').draw();
+  const trigger = React.Children.toArray(
+    (root.props as { children: React.ReactNode }).children,
+  )[0] as React.ReactElement<React.ComponentProps<typeof Pressable>>;
+  const list = find<React.ComponentProps<typeof FlatList<BalanceLine>>>(root, FlatList).props;
+  const row = list.renderItem?.({ item: balances[1], index: 1, separators: {} as never });
+  expect(JSON.stringify(trigger.props.children)).not.toContain('issuer.example');
+  expect(find<React.ComponentProps<typeof Text>>(trigger, Text).props.numberOfLines).toBe(1);
+  expect(JSON.stringify(row)).toContain('issuer.example');
+  expect(JSON.stringify(row)).toContain('USD, issuer.example, GISSUER');
+});
+
+it('keeps same-code choices distinguishable even when the two issuers share a domain', () => {
+  mockDomains.enabled = true;
+  mockDomains.lookup.mockReturnValue('issuer.example');
+  const other: BalanceLine = { asset: { ...usd, issuer: 'GOTHERISSUER' }, balance: '0' };
+  const h = harness([...balances, other], 'swap', usd, undefined, 'interface-flow');
+  const root = h.draw();
+  const list = find<React.ComponentProps<typeof FlatList<BalanceLine>>>(root, FlatList).props;
+  const rendered = list.renderItem?.({ item: other, index: 2, separators: {} as never }) as React.ReactElement<
+    React.ComponentProps<typeof Pressable>
+  >;
+  expect(JSON.stringify(rendered.props.children)).toContain('issuer.example · GOTH...SUER');
+  rendered.props.onPress?.({} as never);
+  expect(h.onSelect).toHaveBeenCalledWith(other.asset);
+});
+
+it('keeps privacy-disabled domains out of Swap display and search', () => {
+  mockDomains.lookup.mockReturnValue('issuer.example');
+  const h = harness(balances, 'swap', usd, undefined, 'interface-flow');
+  const root = h.draw();
+  const trigger = React.Children.toArray(
+    (root.props as { children: React.ReactNode }).children,
+  )[0] as React.ReactElement<React.ComponentProps<typeof Pressable>>;
+  expect(JSON.stringify(trigger.props.children)).not.toContain('issuer.example');
+  expect(mockDomains.lookup).not.toHaveBeenCalled();
+  find<React.ComponentProps<typeof TextInput>>(root, TextInput).props.onChangeText?.('issuer.example');
+  expect(find<React.ComponentProps<typeof FlatList<BalanceLine>>>(h.draw(), FlatList).props.data).toEqual([]);
+});
+
+
+it('renders the design-sized Swap pill without shrinking the shared Send selector', () => {
+  const swap = harness(balances, 'swap', usd, undefined, 'interface-flow');
+  const root = swap.draw();
+  const isTrigger = (props: React.ComponentProps<typeof Pressable>) => props.accessibilityLabel?.startsWith('Assets:') === true;
+  const trigger = find(root, Pressable, isTrigger).props;
+  const state = { pressed: false };
+  expect(StyleSheet.flatten(typeof trigger.style === 'function' ? trigger.style(state) : trigger.style)).toMatchObject({
+    minHeight: 44, borderRadius: 24, paddingHorizontal: 8, gap: 5, alignSelf: 'flex-end',
+  });
+  expect(trigger.hitSlop).toMatchObject({ top: 2, bottom: 2 });
+  expect(find<React.ComponentProps<typeof TokenAssetIcon>>(React.createElement(React.Fragment, null, trigger.children as React.ReactNode), TokenAssetIcon).props.size)
+    .toBe(26);
+  expect(find<React.ComponentProps<typeof AppIcon>>(React.createElement(React.Fragment, null, trigger.children as React.ReactNode), AppIcon).props)
+    .toMatchObject({ name: 'chevronDown', size: 14 });
+  expect(trigger.accessibilityLabel).toContain(usd.issuer);
+  trigger.onPress?.({} as never);
+  expect(find<React.ComponentProps<typeof BottomSheet>>(swap.draw(), BottomSheet).props.visible).toBe(true);
+
+  const send = find<React.ComponentProps<typeof Pressable>>(
+    harness(balances, 'send', native, '7', 'interface-flow').draw(), Pressable, isTrigger,
+  ).props;
+  expect(StyleSheet.flatten(typeof send.style === 'function' ? send.style(state) : send.style)).toMatchObject({
+    minHeight: 64, borderRadius: 14,
+  });
 });

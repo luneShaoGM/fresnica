@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { AccountRecord } from '@capabilities/account/types';
 import { transactionExplorerUrl } from '@capabilities/network/transactionExplorer';
+import type { PreparedPathPaymentReview } from '@capabilities/path-payment/types';
+import { SwapAmountsSummary } from './SwapAmountsSummary';
 import type { SubmitReviewedTransactionResult } from '@capabilities/transaction/submitReviewedTransaction';
 import { TransactionResult, type TransactionResultDetail, type TransactionResultTone } from '@ui/components';
 import { useLocalization } from '../../locale';
@@ -17,6 +19,7 @@ type Props = React.PropsWithChildren<
   Readonly<{
     account: AccountRecord;
     result: SwapTerminalResult;
+    review?: PreparedPathPaymentReview;
     captureSession: () => () => boolean;
     copyPublicText: (value: string) => Promise<void>;
     openExternalUrl: (url: string) => Promise<void>;
@@ -27,6 +30,7 @@ type Props = React.PropsWithChildren<
 export function SwapResultScreen({
   account,
   result,
+  review,
   captureSession,
   copyPublicText,
   openExternalUrl,
@@ -45,8 +49,8 @@ export function SwapResultScreen({
   }, []);
   const hash = 'hash' in result ? result.hash : 'transactionHash' in result ? result.transactionHash : undefined;
   const explorer = hash ? transactionExplorerUrl(account.networkId, hash) : undefined;
-  const details: TransactionResultDetail[] = [{ label: t('swap.preview.account'), value: account.address }];
-  if (hash) details.push({ label: t('swap.history.hash'), value: hash });
+  const details: TransactionResultDetail[] = [];
+  if (hash) details.push({ label: t('activity.detail.transactionHash'), value: hash, stacked: true });
   if (result.status === 'submitted') {
     if (result.ledger !== undefined) details.push({ label: t('swap.history.ledger'), value: String(result.ledger) });
     details.push({ label: t('swap.execution.authorization'), value: result.authorization });
@@ -68,40 +72,45 @@ export function SwapResultScreen({
       if (mounted.current && current()) setOutput('failed');
     } finally {
       locked.current = false;
+      if (mounted.current && !current()) setOutput('idle');
     }
   };
 
+  const copy = hash
+    ? [
+        {
+          label: t(output === 'copied' ? 'swap.result.copiedHash' : 'swap.result.copyHash'),
+          disabled: output === 'busy',
+          onPress: () => {
+            void runOutput(() => copyPublicText(hash), 'copied');
+          },
+        },
+      ]
+    : [];
+  const open = explorer
+    ? [
+        {
+          label: t('activity.detail.explorer.open'),
+          disabled: output === 'busy',
+          onPress: () => {
+            void runOutput(() => openExternalUrl(explorer), 'idle');
+          },
+        },
+      ]
+    : [];
+  const submitted = result.status === 'submitted';
   return (
     <TransactionResult
+      layout="inline-status"
+      detailPage
+      summary={submitted && review ? <SwapAmountsSummary review={review} active={false} quoted /> : undefined}
       tone={tones[result.status]}
       title={t('swap.result.' + result.status)}
-      subtitle={t('swap.result.description.' + result.status)}
-      details={details}
+      subtitle={submitted ? undefined : t('swap.result.description.' + result.status)}
+      details={submitted ? [] : details}
+      disclosure={submitted ? { label: t('review.details'), details, actions: [...copy, ...open] } : undefined}
       notice={output === 'failed' ? t('swap.result.outputError') : undefined}
-      actions={[
-        ...(hash
-          ? [
-              {
-                label: t(output === 'copied' ? 'swap.result.copiedHash' : 'swap.result.copyHash'),
-                disabled: output === 'busy',
-                onPress: () => {
-                  void runOutput(() => copyPublicText(hash), 'copied');
-                },
-              },
-            ]
-          : []),
-        ...(explorer
-          ? [
-              {
-                label: t('activity.detail.explorer.open'),
-                disabled: output === 'busy',
-                onPress: () => {
-                  void runOutput(() => openExternalUrl(explorer), 'idle');
-                },
-              },
-            ]
-          : []),
-      ]}
+      actions={submitted ? [] : [...copy, ...open]}
       primaryAction={{ label: t('swap.preview.done'), onPress: onDone }}
     >
       {children}

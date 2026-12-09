@@ -1,7 +1,9 @@
+import { ActivityRow } from '../../activity/ActivityScreen';
+import { ReviewDetails } from '@ui/components/ReviewDetails/ReviewDetails';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { PassphrasePrompt } from '../../../ui/components/PassphrasePrompt/PassphrasePrompt';
 import React from 'react';
-import { Text } from 'react-native';
+import { FlatList, Modal, Text } from 'react-native';
 import type { AccountRecord } from '../../../capabilities/account/types';
 import type { PreparedPathPaymentReview } from '../../../capabilities/path-payment/types';
 import { NativeButton } from '../../../ui/components/NativeButton';
@@ -77,7 +79,7 @@ const review = {
   quotedSourceAmount: '5.0000000',
   quotedDestinationAmount: '10.0000000',
   path: [issued],
-  quote: { request: { mode: 'strict_send' } },
+  quote: { request: { mode: 'strict_send' }, expiresAtUnixMs: 1782000030000 },
   mode: 'strict_send',
   sendAmount: '5.0000000',
   destinationMinimum: '9.9000000',
@@ -92,6 +94,8 @@ type NodeProps = Readonly<{
   label?: string;
   onPress?: () => void;
   onConfirm?: () => Promise<void>;
+  onBack?: () => void;
+  title?: string;
   secureTextEntry?: boolean;
   disabled?: boolean;
   result?: SwapTerminalResult;
@@ -146,27 +150,112 @@ describe('Swap Preview user-visible scope', () => {
     render();
     stateSlots[0].current = [{ kind: 'native' }, issued];
     stateSlots[1].current = false;
-    stateSlots[8].current = { kind: 'review', review };
+    stateSlots[8].current = { kind: 'review', review: { ...review, path: [] } };
     const root = render();
     const buttons: string[] = [];
     const texts: unknown[] = [];
+    const accountRows: Array<{ label?: string; value?: string; publicIdentity?: boolean }> = [];
+    let detailsAlwaysOpen: boolean | undefined;
     const values: string[] = [];
     const slides: string[] = [];
     visit(root, node => {
       if (node.type === NativeButton) buttons.push(node.props.label ?? '');
-      if (node.type === NativeButton && node.props.label === 'passphrase.review.continue') slides.push(node.props.label ?? '');
+      if (node.type === NativeButton && node.props.label === 'passphrase.review.continue')
+        slides.push(node.props.label ?? '');
       if (node.type === Text) texts.push(node.props.children);
+      if (node.props.label === 'swap.preview.account') accountRows.push(node.props);
+      if (node.type === ReviewDetails) detailsAlwaysOpen = (node.props as { alwaysOpen?: boolean }).alwaysOpen;
       if (typeof node.props.value === 'string') values.push(node.props.value);
     });
     expect(slides).toEqual(['passphrase.review.continue']);
     expect(buttons).not.toContain('swap.preview.done');
     expect(buttons).not.toContain('swap.preview.review');
     expect(buttons).not.toContain('swap.preview.getQuotes');
-    expect(texts).not.toContain('swap.execution.authorizationNotice');
-    expect(values).toContain('USD · GISSUER');
-    expect(values).toContain('9.9000000');
-    expect(values).toContain('100');
+    expect(texts).toContain('swap.execution.authorizationNotice');
+    expect(detailsAlwaysOpen).toBe(true);
+    expect(accountRows).toHaveLength(1);
+    expect(accountRows[0]).toMatchObject({ value: account.address });
+    expect(accountRows[0].publicIdentity).toBeUndefined();
+    expect(values).toContain('XLM → USD · GISSUER');
+    expect(values).toContain('9.9 USD');
+    expect(values).toContain('0.00001 XLM');
   });
+
+  it('returns from Review to the same Swap draft without leaving or signing', () => {
+    const onDone = jest.fn();
+    render({ onDone });
+    stateSlots[0].current = [{ kind: 'native' }, issued];
+    stateSlots[1].current = false;
+    stateSlots[6].current = '5.25';
+    stateSlots[8].current = { kind: 'review', review };
+    let reviewBack: (() => void) | undefined;
+    let staleContinue: (() => void) | undefined;
+    visit(render({ onDone }), node => {
+      if (node.type === CenteredPageHeader && node.props.title === 'swap.preview.exactReview')
+        reviewBack = node.props.onBack;
+      if (node.type === NativeButton && node.props.label === 'passphrase.review.continue')
+        staleContinue = node.props.onPress;
+    });
+    expect(reviewBack).toBeDefined();
+    expect(staleContinue).toBeDefined();
+    reviewBack?.();
+    staleContinue?.();
+
+    expect(onDone).not.toHaveBeenCalled();
+    expect(stateSlots[6].current).toBe('5.25');
+    expect(stateSlots[8].current).toEqual({ kind: 'form' });
+    const titles: string[] = [];
+    visit(render({ onDone }), node => {
+      if (node.type === CenteredPageHeader) titles.push(node.props.title ?? '');
+      if (node.type === PassphrasePrompt) expect(node.props).toMatchObject({ visible: false });
+    });
+    expect(titles).toEqual(['swap.preview.title']);
+    expect(submitSwapReview).not.toHaveBeenCalled();
+  });
+
+  it.each(['live', 'quote expired', 'transaction expired'] as const)(
+    'handles fingerprint cancellation without falling back to password: %s',
+    async outcome => {
+      const onDone = jest.fn();
+      render({ onDone });
+      stateSlots[1].current = false;
+      stateSlots[6].current = '5.25';
+      stateSlots[8].current = { kind: 'review', review };
+      stateSlots[11].current = false; // This review offers native biometric authorization.
+      submitSwapReview.mockImplementationOnce(async () => {
+        if (outcome === 'quote expired') jest.mocked(Date.now).mockReturnValue(review.quote.expiresAtUnixMs);
+        if (outcome === 'transaction expired') jest.mocked(Date.now).mockReturnValue(review.expiresAtUnixSeconds * 1000);
+        throw Object.assign(new Error('user-cancel'), { code: 'user-cancel' });
+      });
+      const continueReview = () => {
+        let press: (() => void) | undefined;
+        visit(render({ onDone }), node => {
+          if (node.type === NativeButton && node.props.label === 'passphrase.review.continue') press = node.props.onPress;
+          if (node.type === PassphrasePrompt) expect(node.props).toMatchObject({ visible: false });
+        });
+        expect(press).toBeDefined();
+        return press?.();
+      };
+      continueReview();
+      await Promise.resolve();
+      expect(submitSwapReview).toHaveBeenCalledTimes(1);
+      expect(onDone).not.toHaveBeenCalled();
+      expect(stateSlots[6].current).toBe('5.25');
+
+      if (outcome === 'live') {
+        expect(stateSlots[8].current).toEqual({ kind: 'review', review });
+        submitSwapReview.mockRejectedValueOnce(Object.assign(new Error('user-cancel'), { code: 'user-cancel' }));
+        continueReview();
+        await Promise.resolve();
+        expect(submitSwapReview).toHaveBeenCalledTimes(2);
+        expect(submitSwapReview.mock.calls[1][2]).toBe(review);
+      } else {
+        expect(stateSlots[8].current).toEqual({ kind: 'form' });
+        expect(stateSlots[9].current).toBe(outcome === 'quote expired'
+          ? 'swap.error.expired' : 'swap.error.expiredTransaction');
+      }
+    },
+  );
 
   it('opens the password prompt after Continue without signing', () => {
     render();
@@ -209,7 +298,8 @@ describe('Swap Preview user-visible scope', () => {
     const values: string[] = [];
     visit(root, node => {
       if (node.type === Text) texts.push(node.props.children);
-      if (node.type === NativeButton && node.props.label === 'passphrase.review.continue') slides.push(node.props.label ?? '');
+      if (node.type === NativeButton && node.props.label === 'passphrase.review.continue')
+        slides.push(node.props.label ?? '');
       if (typeof node.props.value === 'string') values.push(node.props.value);
     });
     let result: SwapTerminalResult | undefined;
@@ -246,10 +336,11 @@ describe('Swap Preview user-visible scope', () => {
       if (node.type === NativeButton) labels.push(node.props.label ?? '');
     });
     expect(slide?.props.disabled).toBe(true);
-    expect(labels).toContain('swap.history.check');
+    expect(labels).toContain('swap.history.title');
+    expect(labels).not.toContain('swap.history.check');
   });
 
-  it('shows persisted terminal Swap status on reopened form without recreating a transaction', () => {
+  it('opens persisted terminal status from the top-right button without placing it on the form', () => {
     render();
     stateSlots[1].current = false;
     stateSlots[14].current = [
@@ -268,17 +359,36 @@ describe('Swap Preview user-visible scope', () => {
       },
     ];
     const root = render();
-    const texts: unknown[] = [];
-    const slides: string[] = [];
+    let action: React.ComponentProps<typeof CenteredPageHeader>['action'];
+    let rowVisibleOnForm = false;
     visit(root, node => {
-      if (node.type === Text) texts.push(node.props.children);
-      if (node.type === NativeButton && node.props.label === 'passphrase.review.continue') slides.push(node.props.label ?? '');
+      if (React.isValidElement<React.ComponentProps<typeof CenteredPageHeader>>(node) && node.type === CenteredPageHeader)
+        action = node.props.action;
+      if (node.type === Text && node.props.children === 'hash-confirmed') rowVisibleOnForm = true;
     });
-    expect(texts).toContain('swap.history.state.confirmed');
-    expect(texts).toContain('hash-confirmed');
-    expect(slides).toEqual([]);
+    expect(rowVisibleOnForm).toBe(false);
+    expect(action?.label).toBe('swap.history.title');
+    action?.onPress();
+    let modal: React.ComponentProps<typeof Modal> | undefined;
+    let list: React.ComponentProps<typeof FlatList<import('@capabilities/history/types').HistoryEntry>> | undefined;
+    visit(render(), node => {
+      if (React.isValidElement<React.ComponentProps<typeof Modal>>(node) && node.type === Modal) modal = node.props;
+      if (React.isValidElement<React.ComponentProps<typeof FlatList<import('@capabilities/history/types').HistoryEntry>>>(node) && node.type === FlatList) list = node.props;
+    });
+    expect(modal).toMatchObject({ visible: true, presentationStyle: 'fullScreen' });
+    const currentList = list;
+    const item = currentList?.data?.[0];
+    if (!item || !currentList.renderItem) throw Error('missing Activity history item');
+    const element = currentList.renderItem({ item, index: 0, separators: { highlight() {}, unhighlight() {}, updateProps() {} } });
+    visit(element, node => {
+      if (React.isValidElement<React.ComponentProps<typeof ActivityRow>>(node) && node.type === ActivityRow)
+        expect(node.props.localSwap?.state).toBe('confirmed');
+      expect(node.props.children).not.toBe('hash-confirmed');
+    });
+    modal?.onRequestClose?.({} as never);
+    visit(render(), node => expect(node.type).not.toBe(Modal));
+    expect(submitSwapReview).not.toHaveBeenCalled();
   });
-
   it('calls reviewed D1 once even if the authorization slide callback fires twice rapidly', async () => {
     submitSwapReview.mockResolvedValue({ status: 'submitted', authorization: 'passphrase', hash: 'sent-hash' });
     render();
@@ -324,7 +434,8 @@ describe('Swap Preview user-visible scope', () => {
     const values: string[] = [];
     const slides: string[] = [];
     visit(render(), node => {
-      if (node.type === NativeButton && node.props.label === 'passphrase.review.continue') slides.push(node.props.label ?? '');
+      if (node.type === NativeButton && node.props.label === 'passphrase.review.continue')
+        slides.push(node.props.label ?? '');
       if (typeof node.props.value === 'string') values.push(node.props.value);
     });
     const results: SwapTerminalResult[] = [];
@@ -355,7 +466,8 @@ describe('Swap Preview user-visible scope', () => {
     const slides: string[] = [];
     visit(render(), node => {
       if (node.type === NativeButton) buttons.push(node.props.label ?? '');
-      if (node.type === NativeButton && node.props.label === 'passphrase.review.continue') slides.push(node.props.label ?? '');
+      if (node.type === NativeButton && node.props.label === 'passphrase.review.continue')
+        slides.push(node.props.label ?? '');
     });
     expect(stateSlots[8].current).toMatchObject({
       kind: 'result',
@@ -444,12 +556,16 @@ describe('Swap Preview user-visible scope', () => {
     stateSlots[8].current = { kind: 'review', review };
     let back: React.ReactElement<React.ComponentProps<typeof CenteredPageHeader>> | undefined;
     visit(render({ onDone }), node => {
-      if (React.isValidElement<React.ComponentProps<typeof CenteredPageHeader>>(node) && node.type === CenteredPageHeader) back ??= node;
+      if (
+        React.isValidElement<React.ComponentProps<typeof CenteredPageHeader>>(node) &&
+        node.type === CenteredPageHeader
+      )
+        back ??= node;
     });
     expect(back?.props.backLabel).toBe('common.back');
     back?.props.onBack?.();
     expect(clear).toHaveBeenCalledTimes(1);
-    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone).not.toHaveBeenCalled();
     expect(stateSlots[12].current).toBe(false);
   });
 

@@ -5,12 +5,14 @@ import { AppIcon } from '../AppIcon';
 import { NativeButton } from '../NativeButton';
 import { ReviewDetails } from '../ReviewDetails/ReviewDetails';
 import { createStyles } from './styles';
+import { TransactionDetailAction, TransactionDetailField, TransactionDetailsSection } from './TransactionDetailsSection';
 
 export type TransactionResultTone = 'success' | 'failed' | 'unverified';
 export type TransactionResultDetail = Readonly<{
   label: string;
   value: string;
   valueContent?: React.ReactNode;
+  stacked?: boolean;
 }>;
 export type TransactionResultAction = Readonly<{ label: string; onPress: () => void; disabled?: boolean }>;
 type Props = React.PropsWithChildren<
@@ -19,11 +21,12 @@ type Props = React.PropsWithChildren<
     layout?: 'tinted' | 'inline-status';
     summary?: React.ReactNode;
     title: string;
-    subtitle: string;
+    subtitle?: string;
+    detailPage?: boolean;
     details: readonly TransactionResultDetail[];
     actions: readonly TransactionResultAction[];
     notice?: string;
-    disclosure?: Readonly<{ details: readonly TransactionResultDetail[]; actions: readonly TransactionResultAction[] }>;
+    disclosure?: Readonly<{ label?: string; details: readonly TransactionResultDetail[]; actions: readonly TransactionResultAction[] }>;
     primaryAction: TransactionResultAction;
   }>
 >;
@@ -40,6 +43,7 @@ export function TransactionResult({
   children,
   layout = 'tinted',
   summary,
+  detailPage = false,
 }: Props) {
   const styles = useThemedStyles(createStyles);
   const inline = layout === 'inline-status';
@@ -118,11 +122,11 @@ export function TransactionResult({
           <Text accessibilityLiveRegion="polite" style={styles.title}>
             {title}
           </Text>
-          <Text style={styles.subtitle}>{subtitle}</Text>
+          {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
         </View>
         {inline ? summary : null}
         {inline && !evidenceFirst ? children : null}
-        {details.length || actions.length || notice || (!inline && children) ? (
+        {!detailPage && (details.length || actions.length || notice || (!inline && children)) ? (
           <View style={inline ? styles.inlineCard : styles.card}>
             {renderDetails(details)}
             {renderActions(actions)}
@@ -134,13 +138,29 @@ export function TransactionResult({
             {!inline ? children : null}
           </View>
         ) : null}
-        {evidenceFirst ? children : null}
-        {disclosure ? (
+        {evidenceFirst && !detailPage ? children : null}
+        {detailPage ? (
+          <TransactionDetailsSection
+            label={disclosure?.label}
+            rows={(disclosure?.details ?? details).length ? (disclosure?.details ?? details).map((detail, index) => (
+              <React.Fragment key={index}>
+                {index > 0 ? <View style={styles.detailPageDivider} /> : null}
+                <TransactionDetailField label={detail.label} value={detail.value} stacked={detail.stacked} />
+              </React.Fragment>
+            )) : null}
+          >
+            {[...(disclosure?.actions ?? []), ...actions].map(action =>
+              <TransactionDetailAction key={action.label} {...action} />,
+            )}
+            {notice ? <Text accessibilityLiveRegion="assertive" style={styles.notice}>{notice}</Text> : null}
+          </TransactionDetailsSection>
+        ) : disclosure ? (
           <ReviewDetails appearance={inline ? 'card' : undefined}>
             {renderDetails(disclosure.details, inline)}
             {renderActions(disclosure.actions)}
           </ReviewDetails>
         ) : null}
+        {evidenceFirst && detailPage ? children : null}
       </ScrollView>
       <View style={inline ? styles.inlineFooter : styles.footer}>
         {inline ? (

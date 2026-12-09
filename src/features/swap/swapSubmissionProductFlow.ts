@@ -1,3 +1,4 @@
+import { prioritizeLocalSwapRecords } from './swapHistory';
 import type { AccountRecord } from '../../capabilities/account/types';
 import {
   submitReviewedPathPayment,
@@ -86,11 +87,14 @@ export function listSwapHistory(
   assertCurrent(deps, account, isCurrentSession);
   const records = deps.recovery.repository
     .listByAccount(deps.network.id, account.id, 'path-payment')
-    .filter(record => record.sourceAddress === account.address)
-    .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
-    .slice(0, 10);
+    .filter(record =>
+      record.networkId === deps.network.id &&
+      record.accountId === account.id &&
+      record.sourceAddress === account.address &&
+      record.intentKind === 'path-payment',
+    );
   assertCurrent(deps, account, isCurrentSession);
-  return records;
+  return prioritizeLocalSwapRecords(records);
 }
 
 /** Explicit user approval of the SAME prepared XDR, never a new quote or build. */

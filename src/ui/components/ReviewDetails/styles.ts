@@ -34,6 +34,13 @@ export function createStyles(theme: AppTheme) {
       backgroundColor: theme.colors.surfaceMuted,
     },
     detailsLabel: { ...theme.typography.label, color: theme.colors.textSecondary, flexShrink: 1 },
+    dividedRow: { paddingVertical: theme.spacing.sm },
+    rowDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.separatorSubtle },
+    staticHeading: {
+      ...theme.typography.label,
+      color: theme.colors.textPrimary,
+      paddingVertical: theme.spacing.sm,
+    },
     content: { gap: theme.spacing.sm },
   });
 }

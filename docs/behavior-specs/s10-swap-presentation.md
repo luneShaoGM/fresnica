@@ -29,3 +29,28 @@ Provenance: existing Fresnica code and new adaptation only; no Stellar/Xaman sou
 ## Route/settings parity follow-up (stacked on PR #119)
 
 The Stellar Exchange interaction reference exposes a separate settings surface with route selection and preset/custom slippage. Fresnica retains its quote identity and exact-XDR authority: the settings area can select only an already returned quote and edit explicit slippage bps, while review preparation performs all freshness/limits validation. Current bps presets 10/50/100 represent 0.1%/0.5%/1%; raw custom input is preserved for fail-closed validation. Changing the selected quote never signs or submits. This small UI follow-up intentionally does not introduce the source's legacy cached spendable balance/Max behavior; a separate current-ledger read contract is required. Clean-room UI adaptation based on observed behavior only. Native and screen-reader acceptance remains deferred.
+
+## Interface Flow 1.1 follow-up (2026-12-08)
+
+Decision: Adapt the Fresnica design prototype to the existing S10 form, quote,
+review and result; reuse S13 Activity's row/date grouping and details for Swap
+history. This is a Fresnica implementation, with no donor source copied.
+Phase 8 remains partial; this change does not promote native readiness.
+
+- Default to native XLM as the Pay asset unless the entry point selects an
+  asset. Preserve current spendable/Max guards, quote settings, rate, fees,
+  slippage and review protections. The review deadline displays the earlier
+  of the current quote and prepared transaction deadlines.
+- Back and expiry retire the old review, returning to the draft without
+  dropping assets or amounts. A fresh quote still requires a fresh review.
+  Cancelled OS biometrics never approve the review or open a password prompt.
+  A live Swap review permits a fresh, explicit biometric attempt against the
+  same reviewed XDR. The signing and submission Capability still enforces the
+  original account, network, XDR and transaction time bounds. An in-flight
+  submission settles through the existing result/recovery flow.
+- Recent Swap history combines network-scoped Activity operations with
+  compatible local pending records. A pending transaction recheck uses its
+  original hash; the history flow cannot sign or rebroadcast it.
+- The production SDK/adapter pins and biometric rollout flags are unchanged.
+  Automated, exact-HEAD independent review and native device acceptance are
+  separate gates.

@@ -1,9 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import type { AccountRecord } from '@capabilities/account/types';
 import type { StellarPaymentAsset } from '@capabilities/stellar/types';
 import { assetKey } from '@capabilities/stellar/classicAmounts';
 import { Screen } from '@ui/components';
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
+import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
+import { formatDisplayAmount } from '@ui/formatDisplayAmount';
+import { cachedAssetSubtitles } from '../assets/cachedAssetSubtitles';
+import { useTokenIconContext } from '../assets/tokenIconContext';
+import { TokenAssetIcon } from '../assets/TokenAssetIcon';
+import { swapAssetCode } from './swapDisplay';
 import { NativeButton } from '@ui/components/NativeButton';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
@@ -38,6 +45,7 @@ export function ActionsSwapEntry({
   children: (asset: StellarPaymentAsset) => React.ReactNode;
 }>) {
   const { t } = useLocalization();
+  const { service: tokenIcons, snapshot: tokenSettings } = useTokenIconContext();
   const styles = useThemedStyles(createSwapPreviewStyles);
   const [state, setState] = useState<State>({ kind: 'loading' });
   const [retry, setRetry] = useState(0);
@@ -96,10 +104,18 @@ export function ActionsSwapEntry({
     retired.current = true;
     onBack();
   };
+  const subtitle = cachedAssetSubtitles(
+    state.kind === 'ready' ? state.sources.map(source => source.asset) : [],
+    asset => tokenSettings.enabled ? tokenIcons?.readDomain(asset) : undefined,
+  );
   return (
-    <Screen>
-      <View style={styles.content}>
-        <NativeButton label={t('common.back')} onPress={close} variant="quiet" />
+    <Screen scrollable={false} contentInset="none">
+      <CenteredPageHeader
+        title={t('actions.swap.choose')}
+        backLabel={t('common.back')}
+        onBack={close}
+      />
+      <ScrollView contentContainerStyle={styles.content}>
         <NativeButton
           label={t('swap.history.title')}
           disabled={!foreground}
@@ -116,10 +132,7 @@ export function ActionsSwapEntry({
           }}
           variant="secondary"
         />
-        <Text accessibilityRole="header" style={styles.heading}>
-          {t('actions.swap.choose')}
-        </Text>
-        {state.kind === 'loading' ? <ActivityIndicator accessibilityLabel={t('swap.preview.loading')} /> : null}
+        {state.kind === 'loading' ? <ListLoadingPlaceholder title={t('swap.preview.loading')} /> : null}
         {state.kind === 'failed' ? (
           <>
             <Text accessibilityLiveRegion="polite" style={styles.error}>
@@ -142,21 +155,51 @@ export function ActionsSwapEntry({
             />
           </>
         ) : null}
-        {state.kind === 'ready'
-          ? state.sources.map(source => (
-              <NativeButton
-                key={assetKey(source.asset)}
-                label={assetKey(source.asset) + ' · ' + source.spendable}
-                disabled={!foreground}
-                onPress={() => {
-                  if (phase.current !== state || !state.isCurrent() || !state.sources.includes(source)) return;
-                  publish({ kind: 'chosen', asset: source.asset });
-                }}
-                variant="secondary"
-              />
-            ))
-          : null}
-      </View>
+        {state.kind === 'ready' ? (
+          <>
+            <View style={styles.row}>
+              <Text style={styles.label}>{t('send.form.asset')}</Text>
+              <Text style={styles.label}>{t('swap.form.spendable')}</Text>
+            </View>
+            {state.sources.map(source => {
+              const code = swapAssetCode(source.asset);
+              const issuer = source.asset.kind === 'credit' ? source.asset.issuer : undefined;
+              const balance = `${formatDisplayAmount(source.spendable)} ${code}`;
+              const asset = source.asset.kind === 'native' ? ({ kind: 'native', code: 'XLM' } as const) : source.asset;
+              const identity = asset.kind === 'credit' ? subtitle(asset) : undefined;
+              return (
+                <Pressable
+                  key={assetKey(source.asset)}
+                  accessibilityRole="button"
+                  accessibilityLabel={[code, issuer, balance].filter(Boolean).join(', ')}
+                  accessibilityState={{ disabled: !foreground }}
+                  disabled={!foreground}
+                  onPress={() => {
+                    if (phase.current !== state || !state.isCurrent() || !state.sources.includes(source)) return;
+                    publish({ kind: 'chosen', asset: source.asset });
+                  }}
+                  style={styles.route}
+                >
+                  <View style={styles.row}>
+                    <View style={styles.sourceIdentity}>
+                      <TokenAssetIcon asset={asset} />
+                      <View style={styles.sourceNames}>
+                        <Text style={styles.text}>{code}</Text>
+                        {identity ? (
+                          <Text numberOfLines={identity.numberOfLines} style={styles.secondary}>
+                            {identity.text}
+                          </Text>
+                        ) : null}
+                      </View>
+                    </View>
+                    <Text style={[styles.text, styles.rowLabel]}>{balance}</Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </>
+        ) : null}
+      </ScrollView>
     </Screen>
   );
 }

@@ -1,3 +1,4 @@
+import { formatPublicAddress } from '@ui/formatPublicAddress';
 import type { BalanceAsset, BalanceLine } from '../../capabilities/balance/types';
 import {
   projectCreditBalanceAvailability,
@@ -32,4 +33,10 @@ export function sendAssetAvailability(line: BalanceLine | undefined): Readonly<{
   if (line.asset.kind === 'native') return { available: line.balance };
   const credit = projectCreditBalanceAvailability(line);
   return { available: credit.available, blockedReason: credit.sendBlockedReason };
+}
+
+// Shared issued-asset sublabel for wallet surfaces that display a second line.
+// Only the caller's privacy-approved local metadata may supply a domain.
+export function assetIssuerSublabel(issuer: string, cachedDomain?: string): string {
+  return cachedDomain || formatPublicAddress(issuer);
 }

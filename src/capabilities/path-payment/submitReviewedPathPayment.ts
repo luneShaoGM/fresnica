@@ -173,7 +173,7 @@ export async function submitReviewedPathPayment(
   return submitReviewedTransaction({
     gateway: protectedGateway,
     sdk: guardedSdk,
-    walletReview: { auth: dependencies.walletAuthentication, displayed: review },
+    walletReview: { auth: dependencies.walletAuthentication, displayed: review, retryOnBiometricCancel: true },
     isCurrent: () => { assertSigningContext(); return true; },
     review: reviewedTransaction,
     accountId: boundAccount.id,

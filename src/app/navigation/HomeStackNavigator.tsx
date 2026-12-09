@@ -491,6 +491,7 @@ function SwapPreviewRoute({
       account={account}
       initialSourceAsset={initialSourceAsset}
       historyOnly={historyOnly}
+      historyReads={services.history}
       active={active}
       foreground={foreground}
       selectedAccountId={actualSelectedAccountId}

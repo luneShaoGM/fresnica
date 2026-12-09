@@ -1,6 +1,7 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Platform, Pressable, Text, View, type StyleProp, type TextStyle } from 'react-native';
 
+import { TransactionDetailAction } from '@ui/components/TransactionResult/TransactionDetailsSection';
 import { SmallCopy } from '@ui/components/SmallIcons';
 import { FeedbackContext } from '@ui/feedback';
 import { formatPublicAddress, formatPublicIdentifier } from '@ui/formatPublicAddress';
@@ -16,6 +17,7 @@ type Props = Readonly<{
   addressStyle?: StyleProp<TextStyle>;
   fullHash?: boolean;
   kind?: 'address' | 'transaction-hash';
+  buttonOnly?: boolean;
 }>;
 
 export function CopyAddressButton({
@@ -25,6 +27,7 @@ export function CopyAddressButton({
   addressStyle,
   kind = 'address',
   fullHash = false,
+  buttonOnly = false,
 }: Props) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
@@ -63,6 +66,22 @@ export function CopyAddressButton({
       AccessibilityInfo.announceForAccessibility(messages[result]);
     }
   };
+
+  if (buttonOnly) {
+    return (
+      <View style={styles.copyBlock}>
+        <TransactionDetailAction
+          label={t(status === 'copied' ? 'swap.result.copiedHash' : 'activity.detail.hashCopy.action')}
+          disabled={status === 'copying'}
+          busy={status === 'copying'}
+          onPress={copy}
+        />
+        {status === 'error' ? (
+          <Text accessibilityLiveRegion="polite" style={[styles.copyFeedback, styles.copyError]}>{messages.error}</Text>
+        ) : null}
+      </View>
+    );
+  }
 
   return (
     <View style={styles.copyBlock}>

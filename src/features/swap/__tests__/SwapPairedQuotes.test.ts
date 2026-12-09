@@ -1,15 +1,23 @@
+import { ActivityRow } from '../../activity/ActivityScreen';
+import { OperationDetailsScreen } from '../../activity/OperationDetailsScreen';
+import type { ActivityLocalSwap } from '../../activity/activityLocalSwap';
+import { BottomSheet } from '@ui/components';
+import { NativeIconButton } from '@ui/components/NativeIconButton';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { PassphrasePrompt } from '../../../ui/components/PassphrasePrompt/PassphrasePrompt';
 import React from 'react';
-import { Pressable, Switch, Text, TextInput, View } from 'react-native';
+import { FlatList, Modal, Pressable, Switch, Text, TextInput } from 'react-native';
 import { listSwapHistory, reconcileSwapPending, submitSwapReview } from '../swapSubmissionProductFlow';
 import type { PendingSubmissionRecord } from '@capabilities/transaction/pendingSubmission';
 import type { AccountRecord } from '@capabilities/account/types';
+import { loadHistoryPage } from '@capabilities/history/loadHistoryPage';
+import type { HistoryPage, HistoryPathPaymentEntry } from '@capabilities/history/types';
 import type { PathPaymentQuote, PreparedPathPaymentReview } from '@capabilities/path-payment/types';
 import type { StellarPaymentAsset } from '@capabilities/stellar/types';
 import { NativeButton } from '@ui/components/NativeButton';
 import { AssetPicker } from '../../assets/AssetPicker';
 import { SwapAmountInput } from '../SwapAmountInput';
+import { SwapQuoteDetails, SwapQuoteLine } from '../SwapQuoteDetails';
 import { type SwapPassphraseInputHandle } from '../SwapPassphraseInput';
 import { SwapPreviewScreen } from '../SwapPreviewScreen';
 import {
@@ -76,6 +84,7 @@ jest.mock('../swapSubmissionProductFlow', () => ({
   reconcileSwapPending: jest.fn(),
   submitSwapReview: jest.fn(),
 }));
+jest.mock('@capabilities/history/loadHistoryPage', () => ({ loadHistoryPage: jest.fn() }));
 const load = jest.mocked(loadSwapPreviewAssets);
 const spendable = jest.mocked(loadSwapSourceSpendable);
 const request = jest.mocked(requestSwapPreviewQuotes);
@@ -107,6 +116,7 @@ const assets: Awaited<ReturnType<typeof loadSwapPreviewAssets>> = [
 ];
 function quote(source = '2.0000000', destination = '3.0000000'): PathPaymentQuote {
   return {
+    request: { sourceAsset: assets[0], destinationAsset: assets[1] },
     sourceAmount: source,
     destinationAmount: destination,
     path: [],
@@ -130,8 +140,15 @@ async function settle() {
 }
 type NodeProps = {
   children?: React.ReactNode;
+  testID?: string;
   label?: string;
   accessibilityLabel?: string;
+  entry?: import('@capabilities/history/types').HistoryEntry;
+  localSwap?: ActivityLocalSwap;
+  onOpen?: () => void;
+  data?: readonly import('@capabilities/history/types').HistoryEntry[];
+  renderItem?: (info: { item: import('@capabilities/history/types').HistoryEntry; index: number }) => React.ReactNode;
+  ListHeaderComponent?: React.ReactNode;
   value?: string | boolean;
   disabled?: boolean;
   onChangeAmount?: (value: string) => void;
@@ -147,6 +164,10 @@ function find(
 ): React.ReactElement<NodeProps> | undefined {
   if (!React.isValidElement<NodeProps>(root)) return undefined;
   if (predicate(root)) return root;
+  if (root.type === FlatList) {
+    return find(root.props.ListHeaderComponent, predicate) ??
+      root.props.data?.map((item, index) => find(root.props.renderItem?.({ item, index }), predicate)).find(Boolean);
+  }
   let found: React.ReactElement<NodeProps> | undefined;
   React.Children.forEach(root.props.children, child => {
     found ??= find(child, predicate);
@@ -159,10 +180,15 @@ function button(root: React.ReactNode, label: string) {
     if (!React.isValidElement<React.ComponentProps<typeof CenteredPageHeader>>(header) || !header.props.onBack)
       throw new Error('missing-button:' + label);
     return React.createElement(NativeButton, {
-      label, onPress: header.props.onBack, disabled: header.props.backDisabled,
+      label,
+      onPress: header.props.onBack,
+      disabled: header.props.backDisabled,
     }) as React.ReactElement<NodeProps>;
   }
-  const found = find(root, node => node.type === NativeButton && node.props.label === label);
+  const found = find(
+    root,
+    node => (node.type === NativeButton || node.type === NativeIconButton) && node.props.label === label,
+  );
   if (!found) throw new Error('missing-button:' + label);
   return found;
 }
@@ -174,12 +200,16 @@ function input(root: React.ReactNode, side: 'pay' | 'receive') {
   if (!found) throw new Error('missing-input:' + side);
   return found;
 }
-function directSwitch(root: React.ReactNode) {
-  const found = find(root, node => node.type === Switch && node.props.accessibilityLabel === 'swap.form.directOnly');
-  if (!found) throw new Error('missing-direct-only-switch');
+function multiPathSwitch(root: React.ReactNode) {
+  const found = find(root, node => node.type === Switch && node.props.accessibilityLabel === 'swap.form.multiPath');
+  if (!found) throw new Error('missing-multi-path-switch');
   return found;
 }
-function setup(initialSourceAsset?: StellarPaymentAsset, historyOnly = false) {
+function setup(
+  initialSourceAsset?: StellarPaymentAsset,
+  historyOnly = false,
+  dependencies: React.ComponentProps<typeof SwapPreviewScreen>['dependencies'] = {} as never,
+) {
   let session = 0;
   const props: React.ComponentProps<typeof SwapPreviewScreen> = {
     account,
@@ -188,7 +218,7 @@ function setup(initialSourceAsset?: StellarPaymentAsset, historyOnly = false) {
     active: true,
     foreground: true,
     selectedAccountId: account.id,
-    dependencies: {} as never,
+    dependencies,
     execution: {} as never,
     captureSession: () => {
       const current = session;
@@ -229,6 +259,7 @@ beforeEach(() => {
   mockCursor = 0;
   mockEffects = [];
   load.mockReset().mockResolvedValue(assets);
+  jest.mocked(loadHistoryPage).mockReset();
   spendable.mockReset().mockResolvedValue('10.0000000');
   request.mockReset().mockResolvedValue(result());
   prepare.mockReset();
@@ -262,7 +293,7 @@ it('debounces rapid Pay edits into one exact strict-send request and projects Re
     destinationAsset: assets[1],
   });
   expect(input(root, 'pay').props.value).toBe('2');
-  expect(input(root, 'receive').props.value).toBe('3.0000000');
+  expect(input(root, 'receive').props.value).toBe('3');
 });
 it('editing Receive fixes that amount and invalidates the old derived Pay value', async () => {
   const h = setup();
@@ -281,7 +312,7 @@ it('editing Receive fixes that amount and invalidates the old derived Pay value'
   await settle();
   root = h.draw();
   expect(request.mock.calls[1][2]).toMatchObject({ mode: 'strict_receive', fixedAmount: '8' });
-  expect(input(root, 'pay').props.value).toBe('6.0000000');
+  expect(input(root, 'pay').props.value).toBe('6');
   expect(input(root, 'receive').props.value).toBe('8');
 });
 it('manual quote consumes the debounce and a failure does not create a retry loop', async () => {
@@ -320,7 +351,7 @@ it('keeps edits usable during a read and ignores obsolete completion without unl
   await settle();
   root = h.draw();
   expect(input(root, 'receive').props.value).toBe('');
-  expect(button(root, 'swap.preview.loading').props.disabled).toBe(true);
+  expect(button(root, 'swap.preview.getQuotes').props).toMatchObject({ disabled: true, loading: true });
   second.resolve(result(quote('4', '7')));
   await settle();
   root = h.draw();
@@ -333,15 +364,16 @@ it('discards late quotes when switching to direct routes and allows switching ba
   request.mockReturnValueOnce(previous.promise).mockReturnValueOnce(direct.promise);
   const h = setup();
   let root = await h.mount();
-  expect(directSwitch(root).props.value).toBe(false);
   input(root, 'receive').props.onChangeAmount?.('3');
   h.draw();
   jest.advanceTimersByTime(500);
   root = h.draw();
-  expect(directSwitch(root).props.disabled).toBe(false);
-  directSwitch(root).props.onValueChange?.(true);
+  button(root, 'swap.settings.open').props.onPress?.();
   root = h.draw();
-  expect(directSwitch(root).props.value).toBe(true);
+  expect(multiPathSwitch(root).props.value).toBe(true);
+  expect(multiPathSwitch(root).props.disabled).toBe(false);
+  multiPathSwitch(root).props.onValueChange?.(false);
+  root = h.draw();
   expect(input(root, 'receive').props.value).toBe('3');
 
   jest.advanceTimersByTime(500);
@@ -358,21 +390,42 @@ it('discards late quotes when switching to direct routes and allows switching ba
   await settle();
   root = h.draw();
   expect(input(root, 'pay').props.value).toBe('');
-  expect(button(root, 'swap.preview.loading').props.disabled).toBe(true);
+  expect(button(root, 'swap.preview.getQuotes').props).toMatchObject({ disabled: true, loading: true });
 
   direct.reject(new Error('swap-direct-route-unavailable'));
   await settle();
   root = h.draw();
   expect(find(root, node => node.type === Text && node.props.children === 'swap.error.directRoutes')).toBeDefined();
+  expect(find(root, node => node.props.label === 'swap.preview.rate')).toBeUndefined();
   expect(find(root, node => node.type === NativeButton && node.props.label === 'swap.preview.review')).toBeUndefined();
-  directSwitch(root).props.onValueChange?.(false);
+  button(root, 'swap.settings.open').props.onPress?.();
+  root = h.draw();
+  multiPathSwitch(root).props.onValueChange?.(true);
   h.draw();
   jest.advanceTimersByTime(500);
   await settle();
   root = h.draw();
   expect(request.mock.calls[2][2]).not.toHaveProperty('directOnly');
-  expect(input(root, 'pay').props.value).toBe('2.0000000');
+  expect(input(root, 'pay').props.value).toBe('2');
   expect(input(root, 'receive').props.value).toBe('3');
+});
+
+it('keeps the lower settings entry after a quote is unavailable without showing a quote', async () => {
+  request.mockRejectedValueOnce(new Error('quote_unavailable'));
+  const h = setup();
+  const form = await h.mount();
+  input(form, 'pay').props.onChangeAmount?.('2');
+  h.draw();
+  jest.advanceTimersByTime(500);
+  await settle();
+  const unavailable = h.draw();
+  expect(input(unavailable, 'pay').props.value).toBe('2');
+  expect(find(unavailable, node => node.props.label === 'swap.preview.rate')).toBeUndefined();
+  button(unavailable, 'swap.settings.open').props.onPress?.();
+  const settings = h.draw();
+  expect(multiPathSwitch(settings).props.disabled).toBe(false);
+  expect(find(settings, node => node.type === BottomSheet)).toBeDefined();
+  expect(prepare).not.toHaveBeenCalled();
 });
 
 it('invalidates the displayed route and its queued Review callback when toggled', async () => {
@@ -384,7 +437,9 @@ it('invalidates the displayed route and its queued Review callback when toggled'
   await settle();
   root = h.draw();
   const queuedReview = button(root, 'swap.preview.review').props.onPress;
-  directSwitch(root).props.onValueChange?.(true);
+  button(root, 'swap.settings.open').props.onPress?.();
+  root = h.draw();
+  multiPathSwitch(root).props.onValueChange?.(false);
   queuedReview?.();
   await settle();
   root = h.draw();
@@ -444,7 +499,7 @@ it('cancels backgrounded reads, refreshes on return and blocks late background r
   await settle();
   root = h.draw();
   expect(request).toHaveBeenCalledTimes(2);
-  expect(input(root, 'receive').props.value).toBe('3.0000000');
+  expect(input(root, 'receive').props.value).toBe('3');
 });
 it('clears debounce on close and on route/account lifetime disposal', async () => {
   const h = setup();
@@ -571,7 +626,41 @@ it('manual Requote after an existing quote does not leave a second automatic req
   expect(request).toHaveBeenCalledTimes(2);
 });
 
-it('frames the selected quote summary with the route card layout and selected highlight', async () => {
+it('keeps empty, invalid and cleared drafts free of quote fields and settings', async () => {
+  const h = setup();
+  let root = await h.mount();
+  const settings = (tree: React.ReactNode) => find(tree, node => node.props.label === 'swap.settings.open');
+  expect(settings(root)).toBeUndefined();
+  expect(find(root, node => node.props.label === 'swap.preview.rate')).toBeUndefined();
+  expect(find(root, node => node.props.label === 'swap.preview.slippagePercent')).toBeUndefined();
+  expect(find(root, node => node.props.label === 'swap.preview.estimatedFee')).toBeUndefined();
+
+  input(root, 'pay').props.onChangeAmount?.('0');
+  root = h.draw();
+  expect(settings(root)).toBeUndefined();
+  expect(find(root, node => node.type === BottomSheet)).toBeUndefined();
+
+  input(root, 'pay').props.onChangeAmount?.('2');
+  root = h.draw();
+  const order: string[] = [];
+  const visit = (node: React.ReactNode) => {
+    if (!React.isValidElement<NodeProps>(node)) return;
+    if (node.type === SwapAmountInput && node.props.accessibilityLabel) order.push(node.props.accessibilityLabel);
+    if (node.props.label === 'swap.settings.open') order.push(node.props.label);
+    React.Children.forEach(node.props.children, visit);
+  };
+  visit(root);
+  expect(order).toEqual(['swap.form.payAmount', 'swap.form.receiveAmount', 'swap.settings.open']);
+  const staleOpen = button(root, 'swap.settings.open').props.onPress;
+  input(root, 'pay').props.onChangeAmount?.('');
+  staleOpen?.();
+  root = h.draw();
+  expect(settings(root)).toBeUndefined();
+  expect(find(root, node => node.type === BottomSheet)).toBeUndefined();
+  expect(prepare).not.toHaveBeenCalled();
+});
+
+it('shows settings only below a valid pair while retaining live quote details and a single footer action', async () => {
   const h = setup();
   let root = await h.mount();
   input(root, 'pay').props.onChangeAmount?.('2');
@@ -579,11 +668,91 @@ it('frames the selected quote summary with the route card layout and selected hi
   jest.advanceTimersByTime(500);
   await settle();
   root = h.draw();
-  const summary = find(root, node => node.type === View && Array.isArray(node.props.style));
-  expect(summary).toBeDefined();
-  const [base, selected] = summary?.props.style as ReadonlyArray<Record<string, unknown>>;
-  expect(base).toMatchObject({ borderWidth: 1, paddingHorizontal: 14, paddingVertical: 14, gap: 6 });
-  expect(selected).toHaveProperty('borderColor');
+  expect(find(root, node => node.props.label === 'swap.preview.rate')).toBeDefined();
+  const footer = find(root, node => node.props.testID === 'swap-primary-footer');
+  expect(footer).toBeDefined();
+  expect(find(footer, node => node.props.label === 'swap.preview.review')).toBeDefined();
+  expect(find(footer, node => node.props.label === 'swap.preview.requote')).toBeUndefined();
+  expect(find(footer, node => node.props.label === 'common.back')).toBeUndefined();
+  expect(button(root, 'swap.preview.requote')).toBeDefined();
+  expect(JSON.stringify(root)).not.toContain('swap.preview.account');
+  button(root, 'swap.settings.open').props.onPress?.();
+  root = h.draw();
+  expect(find(root, node => node.props.accessibilityLabel === 'swap.settings.customSlippage')).toBeDefined();
+  expect(multiPathSwitch(root).props.value).toBe(true);
+});
+
+it('shares the quote card and quiet re-quote action without confusing estimated and reviewed values', async () => {
+  const current = { ...quote('2', '3'), expiresAtUnixMs: Date.now() + 5_000 };
+  request.mockResolvedValueOnce(result(current));
+  spendable.mockImplementation(async (_deps, _account, _asset, _isCurrent, onEstimate) => {
+    onEstimate?.(250);
+    return '10';
+  });
+  prepare.mockResolvedValueOnce({
+    source: account.address,
+    destination: account.address,
+    networkId: account.networkId,
+    transactionXdrBase64: 'original-xdr',
+    sourceAsset: assets[0],
+    destinationAsset: assets[1],
+    quotedSourceAmount: '2',
+    quotedDestinationAmount: '3',
+    path: [],
+    mode: 'strict_send',
+    sendAmount: '2',
+    quote: current,
+    destinationMinimum: '2.9',
+    slippageBps: 100,
+    fee: '100',
+    expiresAtUnixSeconds: 2_000_000_000,
+  });
+  const h = setup();
+  let root = await h.mount();
+  input(root, 'pay').props.onChangeAmount?.('2');
+  h.draw();
+  jest.advanceTimersByTime(500);
+  await settle();
+  root = h.draw();
+  const card = (tree: React.ReactNode) => find(tree, node => node.type === SwapQuoteDetails);
+  const field = (tree: React.ReactNode, name: string) =>
+    find(card(tree), node => node.type === SwapQuoteLine && node.props.label === name)?.props.value;
+  expect(card(root)).toBeDefined();
+  expect(field(root, 'swap.preview.rate')).toBe('1 XLM ≈ 1.5 usd');
+  expect(field(root, 'swap.preview.estimatedFee')).toBe('0.000025 XLM');
+  expect(field(root, 'swap.preview.fee')).toBeUndefined();
+  const firstRefresh = button(root, 'swap.preview.requote');
+  expect(firstRefresh.props).toMatchObject({ variant: 'quiet', appearance: 'interface-flow' });
+  button(root, 'swap.preview.review').props.onPress?.();
+  await settle();
+  root = h.draw();
+  expect(card(root)).toBeDefined();
+  expect(field(root, 'swap.preview.rate')).toBe('1 XLM ≈ 1.5 usd');
+  expect(field(root, 'swap.preview.minReceive')).toBe('2.9 usd');
+  expect(field(root, 'swap.preview.fee')).toBe('0.00001 XLM');
+  expect(field(root, 'swap.preview.estimatedFee')).toBeUndefined();
+  expect(field(root, 'swap.preview.expires')).toBe(new Date(current.expiresAtUnixMs).toLocaleString());
+  expect(find(root, node => node.props.label === 'review.network')?.props.value).toBe('Testnet');
+  expect(find(root, node => node.props.label === 'swap.preview.path')).toBeDefined();
+  const reviewRefresh = button(root, 'swap.preview.requote');
+  expect(reviewRefresh.props).toMatchObject({ variant: 'quiet', appearance: 'interface-flow' });
+  expect(find(root, node => node.type === Text && node.props.children === 'swap.execution.authorizationNotice'))
+    .toBeDefined();
+  firstRefresh.props.onPress?.();
+  expect(request).toHaveBeenCalledTimes(1);
+  button(root, 'passphrase.review.continue').props.onPress?.();
+  root = h.draw();
+  expect(button(root, 'swap.preview.requote').props.disabled).toBe(true);
+  expect(submitSwapReview).not.toHaveBeenCalled();
+  jest.advanceTimersByTime(current.expiresAtUnixMs - Date.now());
+  root = h.draw();
+  expect(input(root, 'pay').props.value).toBe('2');
+  expect(find(root, node => node.type === Text && node.props.children === 'swap.error.expired')).toBeDefined();
+  jest.advanceTimersByTime(500);
+  await settle();
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(button(h.draw(), 'swap.preview.review')).toBeDefined();
+  expect(submitSwapReview).not.toHaveBeenCalled();
 });
 
 it('projects an alternate route and prepares that exact selected quote', async () => {
@@ -608,6 +777,36 @@ it('projects an alternate route and prepares that exact selected quote', async (
   expect(input(root, 'receive').props.value).toBe('4');
   button(root, 'swap.preview.review').props.onPress?.();
   expect(prepare.mock.calls[0][2]).toBe(alternate);
+});
+
+it('distinguishes equal-value route options before selection, including abbreviated issuer collisions', async () => {
+  const first = 'GABC' + 'A'.repeat(48) + 'DEFG';
+  const second = 'GABC' + 'B'.repeat(48) + 'DEFG';
+  const third = 'GXYZ' + 'C'.repeat(48) + 'ZYXW';
+  const candidate = (issuer: string) => ({
+    ...quote('2', '3'), path: [{ kind: 'credit' as const, code: 'EUR', issuer }],
+  });
+  const best = candidate(first);
+  const alternate = candidate(second);
+  const distinct = candidate(third);
+  request.mockResolvedValueOnce({ best, quotes: [best, alternate, distinct] });
+  const h = setup();
+  let root = await h.mount();
+  input(root, 'pay').props.onChangeAmount?.('2');
+  h.draw();
+  jest.advanceTimersByTime(500);
+  await settle();
+  root = h.draw();
+  button(root, 'swap.settings.open').props.onPress?.();
+  root = h.draw();
+  [first, second, 'GXYZ...ZYXW'].forEach((issuer, index) => {
+    const row = find(root, node => node.type === Pressable && node.key === String(index));
+    expect(find(row, node => node.type === Text &&
+      React.Children.toArray(node.props.children).join('').endsWith(`XLM → EUR · ${issuer} → usd`))).toBeDefined();
+    expect(row?.props.accessibilityLabel).toContain([first, second, third][index]);
+  });
+  expect(prepare).not.toHaveBeenCalled();
+  expect(submitSwapReview).not.toHaveBeenCalled();
 });
 
 it('invalidates the old pair on explicit asset selection and preserves issuer/code identity', async () => {
@@ -766,7 +965,13 @@ it('opens Stellar-style swap settings, applies an explicit preset and closes wit
     find(root, node => node.type === TextInput && node.props.accessibilityLabel === 'swap.settings.customSlippage')
       ?.props.value,
   ).toBe('50');
-  button(root, 'swap.settings.done').props.onPress?.();
+  const sheet = find(root, node => node.type === BottomSheet);
+  expect(sheet?.props).toMatchObject({
+    variant: 'picker',
+    visible: true,
+    pickerChrome: { cancelLabel: 'swap.settings.done' },
+  });
+  if (React.isValidElement<React.ComponentProps<typeof BottomSheet>>(sheet)) sheet.props.onClose();
   root = h.draw();
   expect(
     find(root, node => node.type === TextInput && node.props.accessibilityLabel === 'swap.settings.customSlippage'),
@@ -780,19 +985,25 @@ it('shows Pay spendable and refetches live ledger bounds before applying Max', a
   let root = await h.mount();
   await settle();
   root = h.draw();
-  expect(spendable).toHaveBeenCalledWith(h.props.dependencies, account, assets[0], expect.any(Function));
+  expect(spendable).toHaveBeenCalledWith(
+    h.props.dependencies,
+    account,
+    assets[0],
+    expect.any(Function),
+    expect.any(Function),
+  );
   spendable.mockResolvedValueOnce('8.9999900');
   button(root, 'swap.form.max').props.onPress?.();
   await settle();
   root = h.draw();
   expect(spendable).toHaveBeenCalledTimes(2);
-  expect(input(root, 'pay').props.value).toBe('8.9999900');
+  expect(input(root, 'pay').props.value).toBe('8.99999');
   expect(input(root, 'receive').props.value).toBe('');
   jest.advanceTimersByTime(500);
   await settle();
   expect(request.mock.calls[0][2]).toMatchObject({
     mode: 'strict_send',
-    fixedAmount: '8.9999900',
+    fixedAmount: '8.99999',
     sourceAsset: assets[0],
   });
   expect(prepare).not.toHaveBeenCalled();
@@ -843,20 +1054,103 @@ it('drops an old source Max result after a new asset and shows the new asset onl
   expect(spendable.mock.lastCall?.[2]).toEqual(assets[1]);
 });
 
-it('keeps Max disabled when the fresh balance read fails or has zero spendable', async () => {
+it('shows the amount cards, switch and footer as placeholders on the initial read only', async () => {
+  const initial = deferred<typeof assets>();
+  const balance = deferred<string | undefined>();
+  load.mockReturnValueOnce(initial.promise);
+  spendable.mockReturnValueOnce(balance.promise);
+  const h = setup();
+  let root = h.draw();
+  const skeleton = find(root, node => node.props.testID === 'swap-form-skeleton');
+  expect(find(skeleton, node => node.props.testID === 'swap-skeleton-pay')).toBeDefined();
+  expect(find(skeleton, node => node.props.testID === 'swap-skeleton-receive')).toBeDefined();
+  expect(find(skeleton, node => node.props.testID === 'swap-skeleton-switch')).toBeDefined();
+  expect(find(root, node => node.props.testID === 'swap-skeleton-footer')).toBeDefined();
+  expect(find(root, node => node.props.label === 'swap.preview.getQuotes')).toBeUndefined();
+  initial.resolve(assets);
+  await settle();
+  root = h.draw();
+  expect(find(root, node => node.props.testID === 'swap-form-skeleton')).toBeUndefined();
+  expect(input(root, 'pay').props.value).toBe('');
+  expect(button(root, 'swap.form.max').props.disabled).toBe(true);
+  expect(find(root, node => node.props.label === 'swap.form.retrySpendable')).toBeUndefined();
+});
+
+it('holds the spendable row in place and fences old actions as direction changes', async () => {
+  const h = setup();
+  await h.mount();
+  await settle();
+  let root = h.draw();
+  const previousMax = button(root, 'swap.form.max');
+  const oldBalance = deferred<string | undefined>();
+  const newBalance = deferred<string | undefined>();
+  spendable.mockReturnValueOnce(oldBalance.promise).mockReturnValueOnce(newBalance.promise);
+  button(root, 'swap.form.switchAssets').props.onPress?.();
+  previousMax.props.onPress?.();
+  expect(spendable).toHaveBeenCalledTimes(1);
+  root = h.draw(); // Inspect the first render, before the new balance effect.
+  const loadingRow = find(root, node => node.props.testID === 'swap-spendable-row');
+  expect(loadingRow).toBeDefined();
+  expect(find(loadingRow, node => node.props.label === 'swap.form.max')?.props.disabled).toBe(true);
+  expect(find(loadingRow, node => node.props.label === 'swap.form.retrySpendable')).toBeUndefined();
+  expect(JSON.stringify(loadingRow)).not.toContain('10 XLM');
+  button(root, 'swap.form.switchAssets').props.onPress?.();
+  root = h.draw();
+  oldBalance.reject(new Error('Old source offline'));
+  await settle();
+  root = h.draw();
+  expect(find(root, node => node.props.label === 'swap.form.retrySpendable')).toBeUndefined();
+  expect(button(root, 'swap.form.max').props.disabled).toBe(true);
+  newBalance.resolve('6.0000000');
+  await settle();
+  root = h.draw();
+  expect(button(root, 'swap.form.max').props.disabled).toBe(false);
+  expect(JSON.stringify(find(root, node => node.props.testID === 'swap-spendable-row'))).toContain('6 XLM');
+});
+
+it('offers a same-row retry only after the current read fails and hides it during a retry', async () => {
   spendable.mockReset().mockRejectedValueOnce(new Error('offline'));
   const h = setup();
-  let root = await h.mount();
+  await h.mount();
+  await settle();
+  let root = h.draw();
+  const unavailableRow = find(root, node => node.props.testID === 'swap-spendable-row');
+  expect(find(unavailableRow, node => node.props.label === 'swap.form.retrySpendable')).toBeDefined();
+  expect(find(root, node => node.props.label === 'swap.form.max')).toBeUndefined();
+  const retry = deferred<string | undefined>();
+  spendable.mockReturnValueOnce(retry.promise);
+  const retryButton = button(root, 'swap.form.retrySpendable');
+  retryButton.props.onPress?.();
+  retryButton.props.onPress?.();
+  root = h.draw();
+  expect(spendable).toHaveBeenCalledTimes(2);
+  expect(button(root, 'swap.form.max').props.disabled).toBe(true);
+  expect(find(root, node => node.props.label === 'swap.form.retrySpendable')).toBeUndefined();
+  retry.resolve('0.0000000');
   await settle();
   root = h.draw();
   expect(button(root, 'swap.form.max').props.disabled).toBe(true);
-  spendable.mockResolvedValueOnce('0.0000000');
-  button(root, 'swap.form.retrySpendable').props.onPress?.();
-  h.draw();
-  await settle();
-  root = h.draw();
-  expect(button(root, 'swap.form.max').props.disabled).toBe(true);
+  expect(find(root, node => node.props.label === 'swap.form.retrySpendable')).toBeUndefined();
   expect(input(root, 'pay').props.value).toBe('');
+});
+
+it('does not start review until the current spendable balance is known', async () => {
+  const pending = deferred<string | undefined>();
+  spendable.mockReturnValueOnce(pending.promise);
+  const h = setup();
+  let root = await h.mount();
+  input(root, 'pay').props.onChangeAmount?.('2');
+  h.draw();
+  jest.advanceTimersByTime(500);
+  await settle();
+  root = h.draw();
+  const review = button(root, 'swap.preview.review');
+  expect(review.props.disabled).toBe(true);
+  review.props.onPress?.();
+  expect(prepare).not.toHaveBeenCalled();
+  pending.resolve('10.0000000');
+  await settle();
+  expect(button(h.draw(), 'swap.preview.review').props.disabled).toBe(false);
 });
 
 it('does not allow a queued review or old route choice to run during a fresh Max read', async () => {
@@ -887,7 +1181,7 @@ it('does not allow a queued review or old route choice to run during a fresh Max
   delayed.resolve('7.5000000');
   await settle();
   root = h.draw();
-  expect(input(root, 'pay').props.value).toBe('7.5000000');
+  expect(input(root, 'pay').props.value).toBe('7.5');
   expect(prepare).not.toHaveBeenCalled();
 });
 
@@ -939,7 +1233,7 @@ it.each(['route', 'review', 'requote'] as const)(
     button(root, 'swap.form.max').props.onPress?.();
     await settle();
     root = h.draw();
-    expect(input(root, 'pay').props.value).toBe('7.5000000');
+    expect(input(root, 'pay').props.value).toBe('7.5');
     expect(input(root, 'receive').props.value).toBe('');
 
     if (action === 'route') oldRoute?.props.onPress?.();
@@ -947,7 +1241,7 @@ it.each(['route', 'review', 'requote'] as const)(
     if (action === 'requote') oldRequote.props.onPress?.();
     await settle();
     root = h.draw();
-    expect(input(root, 'pay').props.value).toBe('7.5000000');
+    expect(input(root, 'pay').props.value).toBe('7.5');
     expect(input(root, 'receive').props.value).toBe('');
     expect(prepare).not.toHaveBeenCalled();
     expect(request).toHaveBeenCalledTimes(1);
@@ -972,7 +1266,7 @@ it('rejects a queued old Get Quotes callback after Max fills the new draft', asy
   oldGetQuotes.props.onPress?.();
   await settle();
   root = h.draw();
-  expect(input(root, 'pay').props.value).toBe('7.5000000');
+  expect(input(root, 'pay').props.value).toBe('7.5');
   expect(input(root, 'receive').props.value).toBe('');
   expect(request).toHaveBeenCalledTimes(1);
   expect(prepare).not.toHaveBeenCalled();
@@ -1045,6 +1339,78 @@ it.each(['review', 'route', 'requote'] as const)(
     expect(request).toHaveBeenCalledTimes(2);
   },
 );
+
+it('shows the real fee, expiry and exact rounded slippage bound only after a successful quote', async () => {
+  const h = setup(undefined, false, {
+    quotes: { nowUnixMs: Date.now, nowMonotonicMs: () => performance.now() },
+  } as never);
+  const now = Date.now();
+  const initial = quote('2', '3');
+  const valid: PathPaymentQuote = {
+    ...initial,
+    request: { ...initial.request, mode: 'strict_send', fixedAmount: '2' },
+    quotedAtUnixMs: now,
+    expiresAtUnixMs: now + 15_000,
+    quotedAtMonotonicMs: performance.now(),
+  };
+  request.mockResolvedValueOnce({ quotes: [valid, { ...valid, path: [assets[2]] }], best: valid });
+  spendable.mockImplementation(async (_deps, _account, _asset, _isCurrent, onEstimate) => {
+    onEstimate?.(250);
+    return '10';
+  });
+  let root = await h.mount();
+  input(root, 'pay').props.onChangeAmount?.('2');
+  h.draw();
+  jest.advanceTimersByTime(500);
+  await settle();
+  root = h.draw();
+  expect(find(root, node => node.props.label === 'swap.preview.estimatedFee')?.props.value).toBe('0.000025 XLM');
+  expect(find(root, node => node.props.label === 'swap.preview.minReceive')?.props.value).toBe('2.985 usd');
+  expect(find(root, node => node.props.label === 'swap.preview.quotedUntil')?.props.value).toBe(
+    new Date(valid.expiresAtUnixMs).toLocaleTimeString(),
+  );
+});
+
+it('does not dismiss open quote settings when a pending automatic quote becomes due', async () => {
+  const h = setup();
+  let root = await h.mount();
+  input(root, 'pay').props.onChangeAmount?.('2');
+  root = h.draw();
+  button(root, 'swap.settings.open').props.onPress?.();
+  root = h.draw();
+  jest.advanceTimersByTime(1000);
+  await settle();
+  expect(request).not.toHaveBeenCalled();
+  const sheet = find(root, node => node.type === BottomSheet);
+  if (!React.isValidElement<React.ComponentProps<typeof BottomSheet>>(sheet)) throw new Error('missing quote sheet');
+  sheet.props.onClose();
+  h.draw();
+  jest.advanceTimersByTime(500);
+  await settle();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it('leaves manual refresh feedback on the quiet action rather than duplicating the footer loader', async () => {
+  const first = quote('2', '3');
+  const refreshed = deferred<ReturnType<typeof result>>();
+  request.mockResolvedValueOnce(result(first)).mockReturnValueOnce(refreshed.promise);
+  const h = setup();
+  let root = await h.mount();
+  input(root, 'pay').props.onChangeAmount?.('2');
+  h.draw();
+  jest.advanceTimersByTime(500);
+  await settle();
+  root = h.draw();
+  button(root, 'swap.preview.requote').props.onPress?.();
+  root = h.draw();
+  expect(button(root, 'swap.preview.requote').props).toMatchObject({ disabled: true, loading: true });
+  expect(button(root, 'swap.preview.getQuotes').props).toMatchObject({ disabled: true, loading: false });
+  refreshed.resolve(result(quote('2', '5')));
+  await settle();
+  root = h.draw();
+  expect(button(root, 'swap.preview.requote').props.disabled).toBe(false);
+  expect(input(root, 'receive').props.value).toBe('5');
+});
 
 it('allows a new Get Quotes action after failed Requote without reviving the discarded quote', async () => {
   const oldQuote = quote('2', '3');
@@ -1175,6 +1541,31 @@ it('releases an expired Review submission only when its owner settles, then perm
   h.dispose();
 });
 
+it.each([
+  ['prefers native XLM even when the gateway lists it last', [assets[1], assets[2], assets[0]], assets[0], assets[1]],
+  ['keeps an available Pay asset when no native balance is returned', [assets[1], assets[2]], assets[1], assets[2]],
+] as const)('%s in the unseeded Swap form', async (_title, orderedAssets, source, destination) => {
+  load.mockResolvedValue(orderedAssets);
+  const h = setup();
+  const root = await h.mount();
+  const picker = (side: 'source' | 'destination') =>
+    find(root, node => node.type === AssetPicker && node.props.label === `swap.preview.${side}`);
+  const pay = picker('source')?.props as React.ComponentProps<typeof AssetPicker>;
+  const receive = picker('destination')?.props as React.ComponentProps<typeof AssetPicker>;
+  expect(pay.selectedAsset).toMatchObject(
+    source.kind === 'native' ? { kind: 'native', code: 'XLM' } : { code: source.code, issuer: source.issuer },
+  );
+  expect(receive.selectedAsset).toMatchObject({
+    kind: destination.kind,
+    code: destination.kind === 'native' ? 'XLM' : destination.code,
+  });
+  input(root, 'pay').props.onChangeAmount?.('2');
+  h.draw();
+  jest.advanceTimersByTime(500);
+  await settle();
+  expect(request.mock.calls[0][2]).toMatchObject({ sourceAsset: source, destinationAsset: destination });
+});
+
 it('revalidates the selected Actions Pay identity and keeps the initial destination distinct', async () => {
   const h = setup(assets[1]);
   let root = await h.mount();
@@ -1195,6 +1586,100 @@ it('refuses a selected Pay asset that disappeared instead of silently selecting 
   expect(prepare).not.toHaveBeenCalled();
 });
 
+it('opens on-chain history only from the top right, discards a closed result, and preserves the Swap draft', async () => {
+  const chainPage = deferred<HistoryPage>();
+  jest.mocked(loadHistoryPage).mockReturnValueOnce(chainPage.promise);
+  const stale = {
+    kind: 'path-payment', successful: true, direction: 'self',
+    id: 'old-operation', pagingToken: 'old-operation', transactionHash: 'old-hash',
+    operationType: 'path_payment_strict_send', occurredAt: '2026-12-08T00:00:00.000Z', sourceAccount: account.address,
+    sourceAmount: '1', sourceAsset: { kind: 'native', code: 'XLM' },
+    destinationAmount: '2', destinationAsset: { kind: 'credit', code: 'USD', issuer: 'GISSUER' },
+    counterparty: account.address,
+    participants: [{ role: 'sender', identity: account.address }, { role: 'recipient', identity: account.address }],
+  } satisfies HistoryPathPaymentEntry;
+  jest.mocked(listSwapHistory).mockReturnValue([pendingSwap]);
+  const currentOperation = { ...stale, transactionHash: pendingSwap.transactionHash };
+  jest.mocked(loadHistoryPage).mockResolvedValueOnce({ status: 'active', entries: [currentOperation] });
+  const h = setup();
+  h.draw({ historyReads: {
+    networkId: account.networkId,
+    gateway: {} as never,
+    cache: { getSnapshot: jest.fn(), replaceSnapshot: jest.fn(), clearPartition: jest.fn() },
+    now: () => new Date(),
+  } });
+  const form = await h.mount();
+  find(form, node => node.type === SwapAmountInput)?.props.onChangeAmount?.('1.20');
+  expect(loadHistoryPage).not.toHaveBeenCalled();
+
+  const openFromHeader = (root: React.ReactNode) => {
+    const header = find(root, node => node.type === CenteredPageHeader);
+    if (!React.isValidElement<React.ComponentProps<typeof CenteredPageHeader>>(header)) throw Error('missing header');
+    expect(header.props.action?.label).toBe('swap.history.title');
+    header.props.action?.onPress();
+    const modal = find(h.draw(), node => node.type === Modal);
+    if (!React.isValidElement<React.ComponentProps<typeof Modal>>(modal)) throw Error('missing history modal');
+    return modal;
+  };
+
+  const first = openFromHeader(h.draw());
+  expect(loadHistoryPage).toHaveBeenCalledTimes(1);
+  first.props.onRequestClose?.({} as never);
+  const closed = h.draw();
+  expect(find(closed, node => node.type === Modal)).toBeUndefined();
+  expect(find(closed, node => node.type === SwapAmountInput)?.props.value).toBe('1.20');
+  openFromHeader(closed);
+  expect(loadHistoryPage).toHaveBeenCalledTimes(2);
+  chainPage.resolve({ status: 'active', entries: [stale], nextCursor: 'old-page' });
+  await settle();
+  const current = h.draw();
+  expect(find(current, node => node.props.children === 'old-hash')).toBeUndefined();
+  expect(find(current, node => node.type === ActivityRow && node.props.localSwap !== undefined)).toBeUndefined();
+  expect(loadHistoryPage).toHaveBeenCalledTimes(2);
+  expect(find(current, node => node.props.children === pendingSwap.transactionHash)).toBeUndefined();
+  const record = find(current, node => node.type === ActivityRow && node.props.entry?.id === currentOperation.id);
+  expect(record?.props.entry).toEqual(currentOperation);
+  record?.props.onOpen?.();
+  const detailView = h.draw();
+  const detail = find(detailView, node => node.type === OperationDetailsScreen);
+  if (!React.isValidElement<React.ComponentProps<typeof OperationDetailsScreen>>(detail)) throw Error('missing Activity detail');
+  expect(detail.props.operationId).toBe(currentOperation.id);
+  expect(detail.props.localSwap).toBeUndefined();
+  const detailModal = find(detailView, node => node.type === Modal);
+  if (!React.isValidElement<React.ComponentProps<typeof Modal>>(detailModal)) throw Error('missing detail modal');
+  detailModal.props.onRequestClose?.({} as never);
+  await expect(detail.props.copyPublicText(currentOperation.transactionHash)).rejects.toThrow('swap-history-retired');
+  const returned = h.draw();
+  expect(find(returned, node => node.type === OperationDetailsScreen)).toBeUndefined();
+  expect(find(returned, node => node.type === ActivityRow && node.props.entry?.id === currentOperation.id)).toBeDefined();
+  const pendingCheck = deferred<Awaited<ReturnType<typeof reconcileSwapPending>>>();
+  jest.mocked(reconcileSwapPending).mockReturnValueOnce(pendingCheck.promise);
+  button(current, 'swap.history.check').props.onPress?.();
+  expect(reconcileSwapPending).toHaveBeenCalledTimes(1);
+  const busyModal = find(h.draw(), node => node.type === Modal);
+  if (!React.isValidElement<React.ComponentProps<typeof Modal>>(busyModal)) throw Error('missing history modal');
+  busyModal.props.onRequestClose?.({} as never);
+  expect(find(h.draw(), node => node.type === Modal)).toBeUndefined();
+  jest.advanceTimersByTime(500);
+  await settle();
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(reconcileSwapPending).mock.calls[0][2]()).toBe(true);
+  const confirmed = { ...pendingSwap, state: 'confirmed' as const };
+  jest.mocked(listSwapHistory).mockReturnValue([confirmed]);
+  pendingCheck.resolve({ pending: [], checked: [confirmed] });
+  await settle();
+  const reQuoted = h.draw();
+  expect(find(reQuoted, node => node.type === Modal)).toBeUndefined();
+  expect(find(reQuoted, node => node.type === SwapAmountInput)?.props.value).toBe('1.20');
+  jest.mocked(loadHistoryPage).mockResolvedValueOnce({ status: 'active', entries: [] });
+  openFromHeader(reQuoted);
+  await settle();
+  const checked = h.draw();
+  expect(find(checked, node => node.type === ActivityRow && node.props.localSwap?.state === 'confirmed')).toBeDefined();
+  expect(find(checked, node => node.type === NativeButton && node.props.label === 'swap.history.check')).toBeUndefined();
+  expect(submitSwapReview).not.toHaveBeenCalled();
+});
+
 it('checks an uncertain transaction in the Actions recovery view without reading Pay assets or creating a trade', async () => {
   const pending = pendingSwap;
   jest
@@ -1204,13 +1689,25 @@ it('checks an uncertain transaction in the Actions recovery view without reading
   load.mockRejectedValue(new Error('swap-assets-unavailable'));
   const h = setup(undefined, true);
   let root = await h.mount();
-  expect(find(root, node => node.props.children === 'swap.history.state.uncertain')).toBeDefined();
-  expect(find(root, node => node.props.children === pending.transactionHash)).toBeDefined();
+  const pendingRow = find(root, node => node.type === ActivityRow && node.props.localSwap?.state === 'uncertain');
+  expect(pendingRow).toBeDefined();
+  expect(find(root, node => node.props.children === pending.transactionHash)).toBeUndefined();
+  pendingRow?.props.onOpen?.();
+  root = h.draw();
+  const detail = find(root, node => node.type === OperationDetailsScreen);
+  if (!React.isValidElement<React.ComponentProps<typeof OperationDetailsScreen>>(detail)) throw Error('missing shared local detail');
+  expect(detail.props.localSwap).toMatchObject({
+    state: 'uncertain',
+    entry: { transactionHash: pending.transactionHash, kind: 'unsupported' },
+  });
+  expect(button(detail.props.afterDetails, 'swap.history.check')).toBeDefined();
+  detail.props.onBack();
+  root = h.draw();
   button(root, 'swap.history.check').props.onPress?.();
   await settle();
   root = h.draw();
   expect(reconcileSwapPending).toHaveBeenCalledWith(h.props.execution, account, expect.any(Function));
-  expect(find(root, node => node.props.children === 'swap.history.state.confirmed')).toBeDefined();
+  expect(find(root, node => node.type === ActivityRow && node.props.localSwap?.state === 'confirmed')).toBeDefined();
   expect(find(root, node => node.type === SwapAmountInput)).toBeUndefined();
   expect(load).not.toHaveBeenCalled();
   expect(spendable).not.toHaveBeenCalled();
@@ -1236,7 +1733,7 @@ it.each([
   check?.();
   expect(reconcileSwapPending).toHaveBeenCalledTimes(1);
   root = h.draw();
-  expect(button(root, 'swap.history.checking').props.disabled).toBe(true);
+  expect(button(root, 'swap.history.check').props.disabled).toBe(true);
   expect(button(root, 'common.back').props.disabled).toBe(true);
 
   h.draw({ foreground: false });
@@ -1247,21 +1744,21 @@ it.each([
   await settle();
   root = h.draw({ foreground: true });
   expect(listSwapHistory).toHaveBeenCalledTimes(1);
-  expect(find(root, node => node.props.children === 'swap.history.state.uncertain')).toBeDefined();
+  expect(find(root, node => node.type === ActivityRow && node.props.localSwap?.state === 'uncertain')).toBeDefined();
   expect(button(root, 'swap.history.check').props.disabled).toBe(false);
   expect(button(root, 'common.back').props.disabled).toBe(false);
 
   button(root, 'swap.history.check').props.onPress?.();
   expect(reconcileSwapPending).toHaveBeenCalledTimes(2);
   root = h.draw();
-  expect(button(root, 'swap.history.checking').props.disabled).toBe(true);
+  expect(button(root, 'swap.history.check').props.disabled).toBe(true);
   expect(button(root, 'common.back').props.disabled).toBe(true);
   jest.mocked(listSwapHistory).mockReturnValue([{ ...pendingSwap, state: 'confirmed' }]);
   retry.resolve({ pending: [], checked: [{ ...pendingSwap, state: 'confirmed' }] });
   await settle();
   root = h.draw();
   expect(listSwapHistory).toHaveBeenCalledTimes(2);
-  expect(find(root, node => node.props.children === 'swap.history.state.confirmed')).toBeDefined();
+  expect(find(root, node => node.type === ActivityRow && node.props.localSwap?.state === 'confirmed')).toBeDefined();
   expect(button(root, 'common.back').props.disabled).toBe(false);
   button(root, 'common.back').props.onPress?.();
   expect(h.props.onDone).toHaveBeenCalledTimes(1);
