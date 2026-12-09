@@ -218,7 +218,7 @@ export function ContactEditor({ book, initial, id, onClose, isCurrent = () => tr
                 setConfirmDelete(true);
               }
             }}
-            variant="quiet"
+            variant="danger-outline"
           />
         ) : null}
       </View>
@@ -303,7 +303,7 @@ export function ContactEditor({ book, initial, id, onClose, isCurrent = () => tr
           />
           <NativeButton
             label={t('contacts.delete')}
-            variant="primary"
+            variant="danger"
             onPress={() => {
               if (!available() || !deleting.current || !id) return;
               try {

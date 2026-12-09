@@ -9,7 +9,7 @@ import type {AccountRecord} from '../../capabilities/account/types';
 import {useLocalization} from '../../locale';
 import { CopyAddressButton } from './CopyAddressButton';
 import {useThemedStyles, type AppTheme} from '@ui/theme';
-import { contrastText } from '@ui/theme/appearanceTheme';
+import { NativeButton } from '@ui/components/NativeButton';
 
 type Props = Readonly<{
   account: AccountRecord;
@@ -171,12 +171,13 @@ export function AccountDetailsScreen({
               {t('accounts.visibility.error')}
             </Text>
           ) : null}
-          <Pressable
-            accessibilityRole="button"
+          <NativeButton
+            appearance="interface-flow"
+            size="lg"
+            label={t('accounts.delete.open')}
             onPress={openDelete}
-            style={({pressed}) => [styles.deleteAction, pressed ? styles.pressed : undefined]}>
-            <Text style={styles.deleteActionText}>{t('accounts.delete.open')}</Text>
-          </Pressable>
+            variant="danger-outline"
+          />
         </View>
 
       </ScrollView>
@@ -231,13 +232,14 @@ export function AccountDetailsScreen({
           ) : null}
           <View style={styles.renameActions}>
             <Button disabled={deleteState === 'deleting'} label={t('accounts.delete.cancel')} onPress={closeDelete} variant="secondary" />
-            <Pressable
-              accessibilityRole="button"
-              disabled={deleteState === 'deleting'}
+            <NativeButton
+              appearance="interface-flow"
+              label={t('accounts.delete.confirm')}
+              loading={deleteState === 'deleting'}
+              loadingLabel={t('accounts.delete.deleting')}
               onPress={confirmDelete}
-              style={({pressed}) => [styles.deleteConfirm, pressed && deleteState !== 'deleting' ? styles.pressed : undefined, deleteState === 'deleting' ? styles.disabled : undefined]}>
-              <Text style={styles.deleteConfirmText}>{deleteState === 'deleting' ? t('accounts.delete.deleting') : t('accounts.delete.confirm')}</Text>
-            </Pressable>
+              variant="danger"
+            />
           </View>
         </View>
       </AppModal>
@@ -305,16 +307,11 @@ function createStyles(theme: AppTheme) {
   primaryActionText: {fontSize: 15, color: theme.colors.onActionPrimary, fontWeight: '800'},
   secondaryAction: {minHeight: 52, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.surfaceMuted},
   secondaryActionText: {fontSize: 15, color: theme.colors.surfaceStrong, fontWeight: '800'},
-  deleteAction: {minHeight: 52, borderRadius: 10, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: theme.colors.negative},
-  deleteActionText: {fontSize: 15, color: theme.colors.negative, fontWeight: '800'},
-  deleteConfirm: {minHeight: 48, paddingHorizontal: theme.spacing.md, paddingVertical: theme.spacing.sm, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.negative},
-  deleteConfirmText: {textAlign: 'center', fontSize: 15, color: contrastText(theme.colors.negative), fontWeight: '800'},
   lifecycleNote: {...theme.typography.caption, color: theme.colors.textTertiary},
   lifecycleError: {...theme.typography.body, color: theme.colors.negative},
   renameContent: {gap: theme.spacing.md},
   renameActions: {gap: theme.spacing.sm},
   renameError: {...theme.typography.body, color: theme.colors.negative},
   pressed: {opacity: 0.68},
-  disabled: {opacity: 0.45},
   });
 }
