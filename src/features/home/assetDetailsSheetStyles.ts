@@ -2,6 +2,8 @@ import { StyleSheet } from 'react-native';
 
 import type { AppTheme } from '../../ui/theme';
 
+export const assetDetailsArtworkSize = 64;
+
 export function createAssetDetailsSheetStyles(theme: AppTheme) {
   return StyleSheet.create({
     sheet: { flex: 1, backgroundColor: theme.colors.surface },
@@ -90,6 +92,12 @@ export function createAssetDetailsSheetStyles(theme: AppTheme) {
     removeText: { ...theme.typography.label, color: theme.colors.negativeStrong },
     helper: { ...theme.typography.caption, color: theme.colors.textSecondary, textAlign: 'center' },
     status: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: theme.spacing.sm },
+    loadingArtwork: {
+      width: assetDetailsArtworkSize,
+      height: assetDetailsArtworkSize,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
     statusText: { ...theme.typography.body, color: theme.colors.textSecondary, textAlign: 'center' },
     disabled: { opacity: 0.45 },
   });

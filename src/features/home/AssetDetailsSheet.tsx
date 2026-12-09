@@ -27,7 +27,7 @@ import {
   resolveAssetDetailsSnapshot,
   type AssetDetailsSnapshotState,
 } from './assetDetails';
-import { createAssetDetailsSheetStyles } from './assetDetailsSheetStyles';
+import { assetDetailsArtworkSize, createAssetDetailsSheetStyles } from './assetDetailsSheetStyles';
 
 type Props = Readonly<{
   asset: BalanceAsset;
@@ -138,7 +138,9 @@ export function AssetDetailsSheet({
         <BalanceFreshnessNotice state={balanceState} onRefresh={refresh} showRefreshStatus={false} />
         {state.kind === 'loading' ? (
           <View style={styles.status}>
-            <ActivityIndicator color={theme.colors.actionPrimary} />
+            <View style={styles.loadingArtwork}>
+              <ActivityIndicator color={theme.colors.actionPrimary} />
+            </View>
             <Text style={styles.statusText}>{t('home.asset.loading')}</Text>
           </View>
         ) : state.kind === 'error' ? (
@@ -207,7 +209,7 @@ function NativeBalance({
   return (
     <View style={styles.details}>
       <View style={styles.balanceBlock}>
-        <TokenAssetIcon asset={{ kind: 'native', code: 'XLM' }} />
+        <TokenAssetIcon asset={{ kind: 'native', code: 'XLM' }} size={assetDetailsArtworkSize} />
       </View>
       <BalanceCard label={t('home.asset.accountBalance')} styles={styles} value={line.balance} />
       <BalanceCard
@@ -343,7 +345,7 @@ function IssuedAsset({
   return (
     <View style={styles.details}>
       <View style={styles.balanceBlock}>
-        <TokenAssetIcon asset={asset} />
+        <TokenAssetIcon asset={asset} size={assetDetailsArtworkSize} />
         <Text style={styles.amount}>{stripAmountPadding(line.balance)}</Text>
         <Text style={styles.code}>{asset.code}</Text>
       </View>

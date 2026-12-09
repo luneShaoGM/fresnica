@@ -8,6 +8,8 @@ import type { AccountRecord } from '../../../capabilities/account/types';
 import { createGeneralPreferences } from '@capabilities/preferences/generalPreferences';
 import type { AppServices } from '../../createAppServices';
 import { ManageAssetsScreen } from '@features/trustlines/ManageAssetsScreen';
+import { AssetDetailsSheet } from '@features/home/AssetDetailsSheet';
+import { AssetDetailsWithFavorites } from '../AssetDetailsWithFavorites';
 import { HomeStackNavigator } from '../HomeStackNavigator';
 
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null, StateView: () => null }));
@@ -436,6 +438,19 @@ describe('Home native asset details route', () => {
     content.props.onSend(params.asset);
     expect(navigation.replace).toHaveBeenCalledWith('send-form', { accountId: account.id, initialAsset: params.asset });
   });
+  it('mounts AssetDetailsSheet from the real Home native sheet route', () => {
+    const navigation = { goBack: jest.fn(), popToTop: jest.fn(), replace: jest.fn() };
+    const gate = detailsRoute().props.children({ route: { params }, navigation });
+    const favoriteContent = (gate.type as (props: unknown) => React.ReactNode)(gate.props);
+    if (!React.isValidElement<React.ComponentProps<typeof AssetDetailsWithFavorites>>(favoriteContent)) {
+      throw new Error('missing-asset-details-route');
+    }
+    expect(favoriteContent.type).toBe(AssetDetailsWithFavorites);
+    const sheet = AssetDetailsWithFavorites(favoriteContent.props);
+    expect(sheet.type).toBe(AssetDetailsSheet);
+    expect(sheet.props).toMatchObject({ asset: params.asset, account, active: true });
+  });
+
   it('keeps the watch-only signing gate when opening native asset details', () => {
     const route = detailsRoute(true);
     const navigation = { goBack: jest.fn(), popToTop: jest.fn(), replace: jest.fn() };
