@@ -251,7 +251,7 @@ describe('ActivityScreen filter/search closure', () => {
     const visible = (label: string, expected: string) =>
       findElement(draw(label), node => node.type === Text && node.props.children === expected);
     expect(visible('Savings', 'Account: Savings')).toBeDefined();
-    expect(visible(' ', 'Account: GA5Z…KZVN')).toBeDefined();
+    expect(visible(' ', 'Account: GA5Z...KZVN')).toBeDefined();
   });
 
   it('opens a compact filter sheet while keeping search and the default list uncluttered', () => {
