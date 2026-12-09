@@ -43,9 +43,10 @@ function sameListScope(previous: ListScope | undefined, next: ListScope): boolea
   return previous?.key === next.key && previous.product === next.product;
 }
 type Position = Data['positions'][number];
-type Result = Readonly<{ status: string; hash?: string; code?: string;
-  newOrder?: Readonly<{ scope: string; operation: OfferOperation }>;
-}>;
+type Result = Readonly<{ status: string; hash?: string; code?: string } & (
+  | { previousSubmission: true; newOrder?: never }
+  | { previousSubmission?: false; newOrder?: Readonly<{ scope: string; operation: OfferOperation }> }
+)>;
 type Flow =
   | { kind: 'list' }
   | { kind: 'pool'; position: Position }
@@ -355,6 +356,8 @@ export function MarketsScreen({
           else setError('market.error.general');
         }
         else {
+          // A blocking intent returns an older hash, not a submission of this draft.
+          const previousSubmission = result.status === 'uncertain' && result.reason === 'pending-reconciliation';
           epoch.current += 1;
           reviewSession.current = undefined;
           running.current = false;
@@ -364,8 +367,12 @@ export function MarketsScreen({
             kind: 'result',
             result: {
               status: result.status,
-              ...(flow.kind === 'review' && flow.newOrder && review.operation.type !== 'exit'
-                ? { newOrder: { scope: readScopeKey, operation: review.operation } } : {}),
+              ...(previousSubmission
+                ? { previousSubmission: true as const }
+                : (result.status === 'submitted' || result.status === 'uncertain') &&
+                    flow.kind === 'review' && flow.newOrder && review.operation.type !== 'exit'
+                  ? { newOrder: { scope: readScopeKey, operation: review.operation } }
+                  : {}),
               ...('hash' in result
                 ? { hash: result.hash }
                 : 'transactionHash' in result
@@ -848,10 +855,11 @@ export function MarketsScreen({
               layout="inline-status"
               detailPage={newOrderResult !== undefined}
               tone={flow.result.status === 'submitted' ? 'success' : flow.result.status === 'uncertain' ? 'unverified' : 'failed'}
-              title={t(newOrderResult && resultSubmitted
-                ? `market.orderExecution.${orderExecution?.status ?? 'unavailable'}`
-                : 'market.status.' + flow.result.status)}
-              subtitle={t(flow.result.status === 'uncertain' ? 'market.uncertainAdvice' :
+              title={t(flow.result.previousSubmission ? 'market.previousSubmission.' + flow.result.status
+                : newOrderResult && resultSubmitted ? `market.orderExecution.${orderExecution?.status ?? 'unavailable'}`
+                  : 'market.status.' + flow.result.status)}
+              subtitle={t(flow.result.previousSubmission ? 'market.previousSubmission.notSent'
+                : flow.result.status === 'uncertain' ? 'market.uncertainAdvice' :
                 flow.result.status === 'rejected' ? (flow.result.code && knownErrors.has(flow.result.code) ?
                   'market.error.' + flow.result.code : 'market.rejectedAdvice') : newOrderResult && resultSubmitted
                     ? orderExecution?.status === 'partial'

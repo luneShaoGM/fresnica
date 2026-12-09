@@ -498,6 +498,61 @@ describe('S12 product lifetime and native input boundary', () => {
     receipt().primaryAction.onPress();
     expect(receipt()).toBeUndefined();
   });
+  it.each(['previous-confirmed', 'previous-rejected', 'submitted-draft'] as const)(
+    'does not use a new draft to classify an older receipt (%s)', async testCase => {
+      const oldHash = testCase !== 'submitted-draft';
+      const hash = oldHash ? 'earlier-order-hash' : 'current-order-hash';
+      mockKind = 'orders';
+      const orderReview = {
+        ...review,
+        kind: 'offer',
+        operation: { type: 'sell', selling: native, buying: usd, amount: '9', price: { n: 2, d: 1 }, offerId: '0' },
+      } as const satisfies MarketReview;
+      prepare.mockResolvedValueOnce(orderReview);
+      submit.mockResolvedValueOnce({
+        status: 'uncertain', transactionHash: hash, ...(oldHash ? { reason: 'pending-reconciliation' } : {}),
+      });
+      const outcome = jest.fn(() => testCase === 'previous-rejected' ? 'rejected' as const : 'confirmed' as const);
+      const readOfferExecution = jest.fn(async () => ({ status: 'partial' as const, remainingOpen: true }));
+      product = { ...product, readOfferExecution, outcome };
+      render();
+      mockEffects.forEach(effect => effect());
+      await settle();
+      press(button(render(), 'market.create'));
+      const picker = render().find(node => node.type === AssetPicker && !node.props.selectedAsset);
+      (picker?.props.onSelect as (asset: typeof usd) => void)(usd);
+      (orderInput(render(), 'market.orderSellAmount').props.onChangeText as (text: string) => void)('9');
+      (orderInput(render(), 'market.limitTotalReceive').props.onChangeText as (text: string) => void)('18');
+      press(button(render(), 'market.reviewOffer'));
+      await settle();
+      authorize(render()).onConfirm();
+      await settle();
+      const receipt = () => render().find(node => node.type === TransactionResult)?.props as
+        React.ComponentProps<typeof TransactionResult>;
+      const pending = receipt();
+      expect(pending.title).toBe(oldHash ? 'market.previousSubmission.uncertain' : 'market.status.uncertain');
+      if (oldHash) expect(pending.subtitle).toBe('market.previousSubmission.notSent');
+      pending.actions?.[0]?.onPress();
+      await settle();
+      expect(outcome).toHaveBeenCalledWith(hash);
+      receipt();
+      mockEffects.forEach(effect => effect());
+      await settle();
+      if (oldHash) {
+        expect(readOfferExecution).not.toHaveBeenCalled();
+        expect(receipt()).toMatchObject({
+          title: `market.previousSubmission.${testCase === 'previous-rejected' ? 'rejected' : 'submitted'}`,
+          subtitle: 'market.previousSubmission.notSent',
+          details: [{ label: 'market.hash', value: hash }],
+          actions: [],
+        });
+      } else {
+        expect(readOfferExecution).toHaveBeenCalledWith(account.id, hash, orderReview.operation);
+        expect(receipt().title).toBe('market.orderExecution.partial');
+      }
+      expect(submit).toHaveBeenCalledTimes(1);
+    },
+  );
   it('cancel clears the credential and retires old prompt callbacks even when reopened for the same review', async () => {
     const first = await openReview();
     first.onCancel();
