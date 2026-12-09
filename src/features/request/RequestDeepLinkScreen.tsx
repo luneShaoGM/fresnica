@@ -1,3 +1,4 @@
+import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import React, { useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -82,7 +83,7 @@ function ReadyCard({ state, busy, onChoose }: Readonly<{
       <Detail label={t('request.ingress.accepted.asset')} value={asset} />
       <Detail
         label={t('request.ingress.accepted.amount')}
-        value={intent.amount ?? t('request.ingress.accepted.openAmount')}
+        value={stripAmountPadding(intent.amount ?? t('request.ingress.accepted.openAmount'))}
       />
       {intent.memo ? <Detail label={t('request.memo')} value={intent.memo.value} /> : null}
       <RequestPayerChoices selection={state} busy={busy} onChoose={onChoose} />

@@ -1,3 +1,4 @@
+import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import React, { useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -26,7 +27,7 @@ import {
   resolveAssetDetailsSnapshot,
   type AssetDetailsSnapshotState,
 } from './assetDetails';
-import { createAssetDetailsSheetStyles } from './assetDetailsSheetStyles';
+import { assetDetailsArtworkSize, createAssetDetailsSheetStyles } from './assetDetailsSheetStyles';
 
 type Props = Readonly<{
   asset: BalanceAsset;
@@ -137,7 +138,9 @@ export function AssetDetailsSheet({
         <BalanceFreshnessNotice state={balanceState} onRefresh={refresh} showRefreshStatus={false} />
         {state.kind === 'loading' ? (
           <View style={styles.status}>
-            <ActivityIndicator color={theme.colors.actionPrimary} />
+            <View style={styles.loadingArtwork}>
+              <ActivityIndicator color={theme.colors.actionPrimary} />
+            </View>
             <Text style={styles.statusText}>{t('home.asset.loading')}</Text>
           </View>
         ) : state.kind === 'error' ? (
@@ -206,7 +209,7 @@ function NativeBalance({
   return (
     <View style={styles.details}>
       <View style={styles.balanceBlock}>
-        <TokenAssetIcon asset={{ kind: 'native', code: 'XLM' }} />
+        <TokenAssetIcon asset={{ kind: 'native', code: 'XLM' }} size={assetDetailsArtworkSize} />
       </View>
       <BalanceCard label={t('home.asset.accountBalance')} styles={styles} value={line.balance} />
       <BalanceCard
@@ -294,7 +297,7 @@ function BalanceDetailRow({
     <View style={styles.cardRow}>
       <Text style={styles.cardLabel}>{label}</Text>
       <Text selectable style={styles.cardValue}>
-        {value}
+        {stripAmountPadding(value)}
       </Text>
     </View>
   );
@@ -342,8 +345,8 @@ function IssuedAsset({
   return (
     <View style={styles.details}>
       <View style={styles.balanceBlock}>
-        <TokenAssetIcon asset={asset} />
-        <Text style={styles.amount}>{line.balance}</Text>
+        <TokenAssetIcon asset={asset} size={assetDetailsArtworkSize} />
+        <Text style={styles.amount}>{stripAmountPadding(line.balance)}</Text>
         <Text style={styles.code}>{asset.code}</Text>
       </View>
       <View style={styles.card}>
@@ -362,7 +365,7 @@ function IssuedAsset({
         {line.limit ? (
           <View style={styles.cardRow}>
             <Text style={styles.cardLabel}>{t('home.asset.limit')}</Text>
-            <Text style={styles.cardValue}>{line.limit}</Text>
+            <Text style={styles.cardValue}>{stripAmountPadding(line.limit)}</Text>
           </View>
         ) : null}
         <BalanceDetailRow
@@ -451,7 +454,7 @@ function BalanceCard({
       <Text style={styles.cardTitle}>{label}</Text>
       <View style={styles.cardRow}>
         <Text style={styles.cardLabel}>XLM</Text>
-        <Text style={styles.cardValue}>{value}</Text>
+        <Text style={styles.cardValue}>{stripAmountPadding(value)}</Text>
       </View>
     </View>
   );

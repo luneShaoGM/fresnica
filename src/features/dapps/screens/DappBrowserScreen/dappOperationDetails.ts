@@ -1,3 +1,4 @@
+import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import type {
   DappOperationIntent,
   DappPathAsset,
@@ -37,7 +38,7 @@ export function dappOperationDetails(op: DappOperationIntent):
       title: 'dapps.sign.claimBalance',
       rows: [
         ['dapps.sign.balanceId', op.balanceId],
-        ['dapps.sign.amount', `${op.credit.amount} ${assetName(op.credit.asset)}`],
+        ['dapps.sign.amount', `${stripAmountPadding(op.credit.amount)} ${assetName(op.credit.asset)}`],
       ],
     };
   }
@@ -46,8 +47,8 @@ export function dappOperationDetails(op: DappOperationIntent):
       title: 'dapps.sign.createClaimableBalance',
       warning: op.refundWindow ? 'dapps.sign.refundWindowWarning' : 'dapps.sign.claimableWarning',
       rows: [
-        ['dapps.sign.amount', `${op.amount} ${assetName(op.asset)}`],
-        ['dapps.sign.claimableReserve', `${op.reserveXlm} XLM`],
+        ['dapps.sign.amount', `${stripAmountPadding(op.amount)} ${assetName(op.asset)}`],
+        ['dapps.sign.claimableReserve', `${stripAmountPadding(op.reserveXlm)} XLM`],
         ['dapps.sign.claimableReserveRelease', ''],
         ...(op.refundWindow
           ? [
@@ -72,8 +73,8 @@ export function dappOperationDetails(op: DappOperationIntent):
         warning: 'dapps.sign.poolDepositWarning',
         rows: [
           ...pool,
-          ['dapps.sign.maximumSend', `${op.maxA} ${a}`],
-          ['dapps.sign.maximumSend', `${op.maxB} ${b}`],
+          ['dapps.sign.maximumSend', `${stripAmountPadding(op.maxA)} ${a}`],
+          ['dapps.sign.maximumSend', `${stripAmountPadding(op.maxB)} ${b}`],
           ['dapps.sign.poolPriceBounds', `${op.minPrice} – ${op.maxPrice} (${a} / ${b})`],
         ],
       };
@@ -83,15 +84,15 @@ export function dappOperationDetails(op: DappOperationIntent):
         warning: op.minA === '0.0000000' || op.minB === '0.0000000' ? 'dapps.sign.poolZeroMinimum' : undefined,
         rows: [
           ...pool,
-          ['dapps.sign.poolShares', op.shares],
-          ['dapps.sign.minimumReceive', `${op.minA} ${a}`],
-          ['dapps.sign.minimumReceive', `${op.minB} ${b}`],
+          ['dapps.sign.poolShares', stripAmountPadding(op.shares)],
+          ['dapps.sign.minimumReceive', `${stripAmountPadding(op.minA)} ${a}`],
+          ['dapps.sign.minimumReceive', `${stripAmountPadding(op.minB)} ${b}`],
         ],
       };
     return {
       title: op.removing ? 'dapps.sign.poolRemoveTrustline' : 'dapps.sign.poolTrustline',
       warning: op.removing ? undefined : 'dapps.sign.trustlineReserve',
-      rows: [...pool, ['dapps.sign.trustlineLimit', op.limit]],
+      rows: [...pool, ['dapps.sign.trustlineLimit', stripAmountPadding(op.limit)]],
     };
   }
   if ('contract' in op && op.type !== 'soroban-transfer' && op.type !== 'soroban-supply-collateral') {
@@ -114,7 +115,7 @@ export function dappOperationDetails(op: DappOperationIntent):
       rows: [
         ['dapps.sign.contract', op.contract],
         ['dapps.sign.destination', op.destination],
-        [cap ? 'dapps.sign.maximumAmount' : 'dapps.sign.amount', `${op.amount} ${op.assetCode}`],
+        [cap ? 'dapps.sign.maximumAmount' : 'dapps.sign.amount', `${stripAmountPadding(op.amount)} ${op.assetCode}`],
       ],
     };
   }

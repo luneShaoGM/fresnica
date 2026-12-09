@@ -246,7 +246,7 @@ describe('S11 Claimable final review and captured route lifetime', () => {
     const elements = renderReview(() => true);
     expect(
       elements.some(element =>
-        (element.props as { accessibilityLabel?: string }).accessibilityLabel?.startsWith('USD 3.0000000'),
+        (element.props as { accessibilityLabel?: string }).accessibilityLabel?.startsWith('USD 3 '),
       ),
     ).toBe(true);
     expect(
@@ -399,7 +399,7 @@ describe('S11 Claimable final review and captured route lifetime', () => {
   it('passes the exact credit identity and amount to the compact asset summary', () => {
     const elements = renderReview();
     const summary = elements.find(element => element.type === ReviewAssetSummary);
-    expect(summary?.props).toMatchObject({ asset: creditReview.asset, amount: creditReview.amount });
+    expect(summary?.props).toMatchObject({ asset: creditReview.asset, amount: '3' });
     expect(elements.find(element => element.type === ReviewDetails)).toBeDefined();
   });
 

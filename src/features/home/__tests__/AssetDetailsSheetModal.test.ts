@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  ActivityIndicator,
   Platform,
   Pressable,
   ScrollView,
@@ -16,6 +17,7 @@ import type { BalanceAsset, BalanceLine } from '../../../capabilities/balance/ty
 import type { AccountRecord } from '../../../capabilities/account/types';
 import type { BalanceProductDependencies } from '../../../capabilities/balance/BalanceCacheHydration';
 import { InMemoryBalanceCacheRepository } from '../../../platform/persistence/memory/InMemoryBalanceCacheRepository';
+import { TokenAssetIcon } from '../../assets/TokenAssetIcon';
 import { AssetDetailsSheet } from '../AssetDetailsSheet';
 
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null, StateView: () => null }));
@@ -196,6 +198,14 @@ describe('native asset sheet content', () => {
     expect(result.type).toBe(SafeAreaView);
     expect(result.props.children.type).toBe(ScrollView);
     expect(result.props.children.props.nestedScrollEnabled).toBe(true);
+    if (kind === 'loading') {
+      const placeholder = nodes(result).find(node => node.type === View
+        && React.isValidElement(node.props.children) && node.props.children.type === ActivityIndicator);
+      expect(StyleSheet.flatten(placeholder?.props.style)).toEqual({
+        width: 64, height: 64, alignItems: 'center', justifyContent: 'center',
+      });
+      expect(nodes(result).some(node => node.type === TokenAssetIcon)).toBe(false);
+    }
   });
   it.each([
     { kind: 'native' as const, code: 'XLM' as const },
@@ -227,7 +237,17 @@ describe('native asset sheet content', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     const body = React.Children.toArray(scroll.props.children).at(-1) as React.ReactElement;
     const renderBody = body.type as (props: unknown) => React.ReactElement;
-    expect(nodes(renderBody(body.props)).some(node => node.type === ScrollView)).toBe(false);
+    const content = nodes(renderBody(body.props));
+    expect(content.some(node => node.type === ScrollView)).toBe(false);
+    const icons = content.filter(node => node.type === TokenAssetIcon);
+    expect(icons).toHaveLength(1);
+    expect(icons[0]?.props).toMatchObject({ asset, size: 64 });
+    const iconParent = content.find(node => React.Children.toArray(node.props.children)
+      .some(child => React.isValidElement(child) && child.type === TokenAssetIcon));
+    expect(StyleSheet.flatten(iconParent?.props.style)).toMatchObject({ alignItems: 'center' });
+    for (const key of ['borderRadius', 'overflow', 'backgroundColor']) {
+      expect(StyleSheet.flatten(iconParent?.props.style)).not.toHaveProperty(key);
+    }
     expect(result.props.onAccessibilityEscape).toBe(onClose);
   });
 });

@@ -80,7 +80,7 @@ function assetCode(asset: Asset): string {
 function iconAsset(asset: Asset) {
   return asset.kind === 'native' ? { kind: 'native' as const, code: 'XLM' as const } : asset;
 }
-const orderAmountFacts = new Set(['amount', 'fee',
+const amountFacts = new Set(['amount', 'shares', 'fee', 'expectedA', 'expectedB', 'minimumA', 'minimumB',
   'requestedPrice', 'requiredSelling', 'requiredBuying', 'remainingSelling', 'offerReserve', 'reserveReleased', 'sponsorReserveReleased']);
 const orderSummaryFacts = new Set(['action', 'remainingSelling']);
 const orderTechnicalFacts = new Set(['side', 'amount', 'base', 'counter', 'selling', 'buying', 'requestedPrice',
@@ -439,7 +439,7 @@ export function MarketsScreen({
       : fact.value === 'keep' || fact.value === 'close' || fact.value === 'all' ||
           fact.value === 'exact_shares' || fact.key === 'action' || fact.key === 'side'
         ? t('market.' + fact.value)
-        : flow.kind === 'review' && flow.review.operation.type !== 'exit' && orderAmountFacts.has(fact.key) ? stripAmountPadding(fact.value)
+        : amountFacts.has(fact.key) ? stripAmountPadding(fact.value)
           : fact.key === 'counterTotal' ? fact.value.replace(/^\d+\.\d+(?= × )/, stripAmountPadding) : fact.value;
     return (
       <View key={fact.key} style={styles.reviewRow}>
@@ -519,8 +519,7 @@ export function MarketsScreen({
       }
     }
   }
-  const shownAmount = (text: string) => (formatNumber ? formatNumber(text, 7) : text);
-  const shownOrderAmount = (text: string) => formatNumber ? formatNumber(text, 7) : formatDisplayAmount(text);
+  const shownAmount = (text: string) => (formatNumber ? formatNumber(text, 7) : formatDisplayAmount(text));
   const poolDetails = flow.kind === 'pool' ? flow.position : undefined;
   const offerDetails = flow.kind === 'offer' ? flow.offer : undefined;
   const sameOfferCode = offerDetails !== undefined &&
@@ -735,7 +734,7 @@ export function MarketsScreen({
         const buying = iconAsset(offer.buying);
         const title = `${selling.code} → ${buying.code}`;
         const price = priceText(offer);
-        const quantity = shownOrderAmount(offer.amount);
+        const quantity = shownAmount(offer.amount);
         const identities = (['selling', 'buying'] as const).flatMap(leg => {
           const asset = offer[leg];
           if (!orderIdentities.ambiguous(asset)) return [];
@@ -946,7 +945,7 @@ export function MarketsScreen({
                       {value(
                         'shareOfPool',
                         (poolDetails.ownership.belowPrecision ? '<' : '') +
-                          shownAmount(poolDetails.ownership.percent) + '%',
+                          (formatNumber ? formatNumber(poolDetails.ownership.percent, 7) : poolDetails.ownership.percent) + '%',
                       )}
                       {value('ownedUnderlyingA', shownAmount(poolDetails.underlyingA) + ' ' + assetCode(poolDetails.pool.assetA))}
                       {value('ownedUnderlyingB', shownAmount(poolDetails.underlyingB) + ' ' + assetCode(poolDetails.pool.assetB))}
@@ -982,7 +981,7 @@ export function MarketsScreen({
                                   onPress={() => {
                                     if (!shares) return;
                                     setAll(percent === 100);
-                                    setQuantity(percent === 100 ? '' : shares);
+                                    setQuantity(percent === 100 ? '' : stripAmountPadding(shares));
                                     if (percent !== 100) setClose(false);
                                   }}
                                 />
@@ -1063,7 +1062,7 @@ export function MarketsScreen({
                       ) : null}
                       <ReviewDetails label={t(canSign ? 'market.amendmentEstimate' : 'market.orderEstimate')} appearance="card">
                         {value('estimatedCounterTotal', counterEstimate === undefined
-                          ? '—' : shownOrderAmount(counterEstimate) + ' ' + assetCode(offerDetails.buying))}
+                          ? '—' : shownAmount(counterEstimate) + ' ' + assetCode(offerDetails.buying))}
                         <Text style={styles.label}>{t('market.limitFillNote')}</Text>
                       </ReviewDetails>
                       <ReviewDetails label={t('market.orderInformation')} appearance="card">
@@ -1141,7 +1140,7 @@ export function MarketsScreen({
                       {flow.review.facts.filter(fact => fact.key === 'amount' || fact.key === 'shares').map(fact => (
                         <View key={fact.key}>
                           <Text style={styles.label}>{t('market.' + fact.key)}</Text>
-                          <Text selectable style={styles.heading}>{fact.value}</Text>
+                          <Text selectable style={styles.heading}>{stripAmountPadding(fact.value)}</Text>
                         </View>
                       ))}
                       {flow.review.facts.filter(fact => ['selling', 'buying', 'assetA', 'assetB'].includes(fact.key)).map(reviewFact)}

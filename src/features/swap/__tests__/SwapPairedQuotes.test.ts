@@ -1,3 +1,4 @@
+import { createLocalization } from '../../../locale/localization';
 import { ActivityRow } from '../../activity/ActivityScreen';
 import { OperationDetailsScreen } from '../../activity/OperationDetailsScreen';
 import type { ActivityLocalSwap } from '../../activity/activityLocalSwap';
@@ -28,6 +29,7 @@ import {
 } from '../swapPreviewProductFlow';
 
 const mockT = (key: string) => key;
+let mockFormatNumber = createLocalization('en').formatNumber;
 type Slot = { value?: unknown; deps?: readonly unknown[]; cleanup?: () => void };
 let mockSlots: Slot[] = [];
 let mockCursor = 0;
@@ -68,7 +70,7 @@ jest.mock('react', () => ({
   },
 }));
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null }));
-jest.mock('../../../locale', () => ({ useLocalization: () => ({ t: mockT }) }));
+jest.mock('../../../locale', () => ({ useLocalization: () => ({ t: mockT, formatNumber: mockFormatNumber }) }));
 jest.mock('../../../ui/theme', () => {
   const actual = jest.requireActual('../../../ui/theme');
   return { ...actual, useThemedStyles: (factory: (theme: unknown) => unknown) => factory(actual.defaultTheme) };
@@ -255,6 +257,7 @@ function setup(
   };
 }
 beforeEach(() => {
+  mockFormatNumber = createLocalization('en').formatNumber;
   jest.useFakeTimers();
   mockSlots = [];
   mockCursor = 0;
@@ -820,6 +823,36 @@ it('projects an alternate route and prepares that exact selected quote', async (
   expect(input(root, 'receive').props.value).toBe('4');
   button(root, 'swap.preview.review').props.onPress?.();
   expect(prepare.mock.calls[0][2]).toBe(alternate);
+});
+
+it.each([
+  ['en', '1,200 → 0.0000001'],
+  ['de', '1.200 → 0,0000001'],
+])('presents and announces identical route amounts in the device number locale (%s)', async (numberLocale, amounts) => {
+  mockFormatNumber = createLocalization('en', numberLocale).formatNumber;
+  const route = quote('1200.0000000', '0.0000001');
+  request.mockResolvedValueOnce({ quotes: [route], best: route });
+  spendable.mockResolvedValue('2000');
+  prepare.mockReturnValueOnce(new Promise(() => undefined));
+  const h = setup();
+  let root = await h.mount();
+  input(root, 'pay').props.onChangeAmount?.('1200');
+  h.draw();
+  jest.advanceTimersByTime(500);
+  await settle();
+  root = h.draw();
+  button(root, 'swap.settings.open').props.onPress?.();
+  root = h.draw();
+  const row = find(root, node => node.type === Pressable && node.key === '0');
+  const visible = find(row, node => node.type === Text && React.Children.toArray(node.props.children).join('') === amounts);
+  expect(visible).toBeDefined();
+  expect(row?.props.accessibilityLabel).toBe(amounts + '. swap.preview.path: XLM → usd · GISSUER');
+  row?.props.onPress?.();
+  root = h.draw();
+  button(root, 'swap.preview.review').props.onPress?.();
+  expect(prepare.mock.calls[0][2]).toBe(route);
+  expect(route.sourceAmount).toBe('1200.0000000');
+  expect(route.destinationAmount).toBe('0.0000001');
 });
 
 it('distinguishes equal-value route options before selection, including abbreviated issuer collisions', async () => {

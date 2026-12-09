@@ -276,7 +276,7 @@ export function AssetPicker({
         onPress={() => setOpen(true)}
         style={[styles.row, compactTrigger ? styles.compactRow : undefined]}
       >
-        {selectedAsset ? content(selectedAsset, selected?.balance ?? '—', selected, compactTrigger) : <Text style={styles.code}>{label}</Text>}
+        {selectedAsset ? content(selectedAsset, selected ? stripAmountPadding(selected.balance) : '—', selected, compactTrigger) : <Text style={styles.code}>{label}</Text>}
         {hasChoices ? <Text style={styles.indicator}>⌄</Text> : null}
       </Pressable>
       <BottomSheet visible={open && canOpen} onClose={close} closeLabel={t('common.cancel')}>

@@ -2127,7 +2127,7 @@ describe('Classic dApp transaction review', () => {
     expect(
       find(
         complete,
-        node => Array.isArray(node.props.children) && node.props.children.includes(': 6.0000000 USD · FULL-ISSUER'),
+        node => Array.isArray(node.props.children) && node.props.children.includes(': 6 USD · FULL-ISSUER'),
       ),
     ).toBeDefined();
     expect(find(complete, node => node.props.children === 'dapps.sign.poolDepositWarning')).toBeDefined();
@@ -2230,7 +2230,7 @@ describe('Classic dApp transaction review', () => {
     expect(find(reviewed, node => Array.isArray(node.props.children) &&
       node.props.children[0] === '100' && node.props.children[1] === ' stroops')).toBeDefined();
     expect(row('dapps.sign.amount', ': 0.0000001 XLM')).toBeDefined();
-    expect(row('dapps.sign.claimableReserve', ': 5.0000000 XLM')).toBeDefined();
+    expect(row('dapps.sign.claimableReserve', ': 5 XLM')).toBeDefined();
     expect(row('dapps.sign.claimableReserveRelease', null)).toBeDefined();
     for (const claimant of op.claimants) expect(row('dapps.sign.claimant', `: ${claimant}`)).toBeDefined();
     expect(find(reviewed, node => node.type === PassphrasePrompt)).toBeUndefined();
@@ -2274,7 +2274,7 @@ describe('Classic dApp transaction review', () => {
       ['claimCutoffUtc', cutoffUtc],
       ['claimBeforeCutoff', 'GDEST'],
       ['reclaimFromCutoff', 'GSOURCE'],
-      ['claimableReserve', '1.0000000 XLM'],
+      ['claimableReserve', '1 XLM'],
     ]) {
       expect(
         find(
@@ -2438,8 +2438,8 @@ describe('Classic dApp transaction review', () => {
     }
     const hasAmount = (amount: string) =>
       find(tree, node => React.Children.toArray(node.props.children).join('') === amount);
-    expect(hasAmount('5.0000200 XLM')).toBeDefined();
-    expect(hasAmount('0.5000000 XLM')).toBeDefined();
+    expect(hasAmount('5.00002 XLM')).toBeDefined();
+    expect(hasAmount('0.5 XLM')).toBeDefined();
     for (const address of [issuer, otherIssuer]) {
       expect(find(tree, node => {
         if (node.type !== ReviewPublicValue) return false;
@@ -2757,8 +2757,8 @@ describe('Classic dApp transaction review', () => {
         return parts.every(part => value.includes(part));
       });
     expect(displayed(['dapps.sign.destination', 'G' + 'D'.repeat(55)])).toBeDefined();
-    expect(displayed(['dapps.sign.' + sendLabel, '3.0000000 XLM'])).toBeDefined();
-    expect(displayed(['dapps.sign.' + receiveLabel, '2.0000000 USD · G' + 'E'.repeat(55)])).toBeDefined();
+    expect(displayed(['dapps.sign.' + sendLabel, '3 XLM'])).toBeDefined();
+    expect(displayed(['dapps.sign.' + receiveLabel, '2 USD · G' + 'E'.repeat(55)])).toBeDefined();
     expect(displayed(['dapps.sign.intermediateAssets', 'USD · G' + 'F'.repeat(55) + ' → EUR · G' + 'H'.repeat(55)])).toBeDefined();
   });
 

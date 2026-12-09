@@ -1366,33 +1366,34 @@ export function SwapPreviewScreen({
                   <Text style={styles.secondary}>{t('swap.settings.slippageBpsHint')}</Text>
                   {view.kind === 'quotes' ? <Text style={styles.label}>{t('swap.preview.routes')}</Text> : null}
                   {view.kind === 'quotes'
-                    ? view.quotes.map((quote, index) => (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityState={{ selected: view.selected === quote }}
-                          accessibilityLabel={`${quote.sourceAmount} → ${quote.destinationAmount}. ${t('swap.preview.path')}: ${fullPath([
-                            quote.request.sourceAsset, ...quote.path, quote.request.destinationAsset,
-                          ])}`}
-                          disabled={busy || maxLoading}
-                          key={String(index)}
-                          onPress={() => {
-                            if (locked.current || renderedDraftRevision !== draftRevision.current) return;
-                            draftRevision.current += 1;
-                            attempt.current += 1;
-                            setError(undefined);
-                            setView({ ...view, selected: quote });
-                          }}
-                          style={[styles.route, view.selected === quote ? styles.routeSelected : undefined]}
-                        >
-                          <Text style={styles.choiceText}>
-                            {quote.sourceAmount} → {quote.destinationAmount}
-                          </Text>
-                          <Text style={styles.secondary}>
-                            {t('swap.preview.path')}:{' '}
-                            {routeLabels[index]}
-                          </Text>
-                        </Pressable>
-                      ))
+                    ? view.quotes.map((quote, index) => {
+                        const amounts = `${formatNumber(quote.sourceAmount, 7)} → ${formatNumber(quote.destinationAmount, 7)}`;
+                        return (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: view.selected === quote }}
+                            accessibilityLabel={`${amounts}. ${t('swap.preview.path')}: ${fullPath([
+                              quote.request.sourceAsset, ...quote.path, quote.request.destinationAsset,
+                            ])}`}
+                            disabled={busy || maxLoading}
+                            key={String(index)}
+                            onPress={() => {
+                              if (locked.current || renderedDraftRevision !== draftRevision.current) return;
+                              draftRevision.current += 1;
+                              attempt.current += 1;
+                              setError(undefined);
+                              setView({ ...view, selected: quote });
+                            }}
+                            style={[styles.route, view.selected === quote ? styles.routeSelected : undefined]}
+                          >
+                            <Text style={styles.choiceText}>{amounts}</Text>
+                            <Text style={styles.secondary}>
+                              {t('swap.preview.path')}:{' '}
+                              {routeLabels[index]}
+                            </Text>
+                          </Pressable>
+                        );
+                      })
                     : null}
                 </ScrollView>
               </BottomSheet>

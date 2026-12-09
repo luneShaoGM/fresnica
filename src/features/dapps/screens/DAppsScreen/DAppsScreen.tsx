@@ -855,7 +855,7 @@ export function DAppsScreen({
                     dismissRecentClear();
                     clearRequest.history.clear();
                   }}
-                  variant="primary"
+                  variant="danger"
                 />
               </ScrollView>
             </BottomSheet>
