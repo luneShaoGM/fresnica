@@ -120,7 +120,7 @@ function renderContent(
         <View style={styles.ready}>
           <View style={styles.hero}>
             <View style={styles.assetIcon}>
-              <TokenAssetIcon asset={asset} active={active} />
+              <TokenAssetIcon asset={asset} active={active} size={64} />
             </View>
             <Text style={styles.assetCode}>{asset.code}</Text>
             <Text selectable style={styles.balance}>

@@ -67,6 +67,21 @@ describe('shared asset icon presentation', () => {
     }
   });
 
+  it.each([36, 64])('keeps a single outlined frame at the custom %s px diameter', size => {
+    mockTheme = createAppearanceTheme(false);
+    mockIcon = undefined;
+    for (const asset of [xlm, credit]) {
+      const view = artwork(TokenAssetIcon({ asset, size }));
+      expect(StyleSheet.flatten(view.props.style)).toMatchObject({
+        width: size, height: size, borderRadius: size / 2,
+      });
+      const [, outline] = React.Children.toArray(view.props.children);
+      expect(React.isValidElement<ViewProps>(outline) && StyleSheet.flatten(outline.props.style)).toMatchObject({
+        borderWidth: 1, borderRadius: size / 2, borderColor: mockTheme.colors.border,
+      });
+    }
+  });
+
   it('retains per-surface size and image fit without shrinking the artwork', () => {
     mockTheme = defaultTheme;
     const small = artwork(TokenAssetIcon({ asset: xlm, small: true, size: 12 }));

@@ -442,9 +442,7 @@ function AssetRow({
       onPress={onPress}
       style={[styles.row, selected ? styles.rowSelected : undefined, asset.added ? styles.rowAdded : undefined]}
     >
-      <View style={styles.avatar}>
-        <TokenAssetIcon asset={{ kind: 'credit', code: asset.code, issuer: asset.issuer }} small />
-      </View>
+      <TokenAssetIcon asset={{ kind: 'credit', code: asset.code, issuer: asset.issuer }} size={36} />
       <View style={styles.meta}>
         <Text numberOfLines={1} style={[styles.code, selected ? styles.codeSelected : undefined]}>
           {asset.code}
