@@ -26,7 +26,7 @@ import { NativeButton } from '@ui/components/NativeButton';
 import { NativeField } from '@ui/components/NativeField';
 import { NativeStateView } from '@ui/components/NativeStateView';
 import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
-import { RefreshAction } from '@ui/components/RefreshAction';
+import { HeaderActionButton, headerRefreshAction } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { useThemedStyles } from '@ui/theme';
 
 import { useLocalization } from '../../../../locale';
@@ -521,12 +521,12 @@ export function DAppsScreen({
             <Text style={styles.title}>{t('nav.dapps')}</Text>
             <View style={styles.headerActions}>
               {canRefreshCatalog ? (
-                <RefreshAction
-                  label={t('dapps.catalog.refresh')}
-                  onPress={refreshCatalog}
-                  busy={refreshingCatalog}
-                  disabled={state.kind === 'loading'}
-                />
+                <HeaderActionButton action={headerRefreshAction({
+                  label: t('dapps.catalog.refresh'),
+                  onPress: refreshCatalog,
+                  busy: refreshingCatalog,
+                  disabled: state.kind === 'loading',
+                })} />
               ) : null}
               <Pressable
                 accessibilityLabel={t('dapps.website.customTitle')}

@@ -1,6 +1,8 @@
 import React from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Image, StyleSheet, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
+import { AppIcon } from '@ui/components/AppIcon';
+import { HeaderActionButton } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { SelectableChip } from '@ui/components/SelectableChip';
 import { defaultTheme } from '@ui/theme';
@@ -401,6 +403,8 @@ describe('dApp catalog pull to refresh', () => {
     const selectAction = (tree: React.ReactNode) =>
       elements(tree).find(node => node.props.accessibilityLabel === 'dapps.catalog.refresh');
     expect(first?.props.refreshing).toBe(false);
+    expect(elements(initial).some(node => node.type === HeaderActionButton)).toBe(true);
+    expect(selectAction(initial)?.props.children).toMatchObject({ type: AppIcon, props: { name: 'refresh', size: 20 } });
     expect(selectAction(initial)?.props).toMatchObject({
       accessibilityRole: 'button',
       focusable: true,
@@ -410,7 +414,9 @@ describe('dApp catalog pull to refresh', () => {
     selectAction(initial)?.props.onPress?.();
     const waiting = await renderCatalog(catalog);
     expect(selectRefresh(waiting)?.props.refreshing).toBe(true);
-    expect(selectAction(waiting)?.props).toMatchObject({ disabled: true, accessibilityState: { disabled: true } });
+    expect(selectAction(waiting)?.props).toMatchObject({
+      disabled: true, accessibilityState: { disabled: true, busy: true }, children: { type: ActivityIndicator },
+    });
     expect(
       elements(waiting).some(node => node.props.accessibilityLabel === 'dapps.website.openInApp: Demo Exchange'),
     ).toBe(true);
