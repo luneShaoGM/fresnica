@@ -26,6 +26,7 @@ import { AccountSummary } from '../components/AccountSummary';
 import { AccountPickerSheet } from '@features/accounts/AccountPickerSheet';
 import { RefreshAction } from '@ui/components/RefreshAction';
 import { AppIcon } from '@ui/components/AppIcon';
+import { TokenAssetIcon } from '../../assets/TokenAssetIcon';
 let mockFontScale = 1;
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
   __esModule: true,
@@ -406,7 +407,9 @@ describe('Home native balance-state presentation', () => {
     expect(styles.action).toMatchObject({ minHeight: 64, borderRadius: 16, paddingHorizontal: 6 });
     expect(styles.actionText.fontSize).toBe(13);
     expect(styles.assetRow).toMatchObject({ minHeight: 64, gap: 12 });
-    expect(styles.assetBadge).toMatchObject({ width: 40, height: 40, borderRadius: 12 });
+    expect(styles.assetBadge).toMatchObject({ width: 40, height: 40 });
+    expect(styles.assetBadge).not.toHaveProperty('borderRadius');
+    expect(styles.assetBadge).not.toHaveProperty('overflow');
   });
 
   it('uses the same bold label weight and applies theme green only to the enabled Send and Receive tiles', () => {
@@ -661,6 +664,8 @@ describe('Home native balance-state presentation', () => {
       expect(assets[0].props).toMatchObject({ showRefreshStatus: false, state: { stale: true, refreshFailed: true } });
       const native = assets[1] as React.ReactElement<React.ComponentProps<typeof PinnedNativeAssetRow>>;
       expect(native.props.line).toBe(snapshot.balances[0]);
+      const xlmIcon = findElement(PinnedNativeAssetRow(native.props), element => element.type === TokenAssetIcon);
+      expect(xlmIcon?.props).toMatchObject({ asset: snapshot.balances[0].asset, size: 40 });
       expect(native.props.onOpenAsset).toBe(onOpenAsset);
       native.props.onOpenAsset(native.props.line.asset);
       expect(onOpenAsset).toHaveBeenCalledWith(snapshot.balances[0].asset);

@@ -1,9 +1,9 @@
 import React from 'react';
-import { Image, View, type ImageProps } from 'react-native';
+import { Image, type ImageProps } from 'react-native';
 
-import { useThemedStyles } from '@ui/theme';
-
-import { createStyles, tokenAvatarFrame } from './styles';
+import { WalletAvatarFrame } from '../WalletAvatarFrame';
+import { fullAvatarImage } from '../WalletAvatarFrame/styles';
+import { tokenAvatarSize } from './styles';
 
 type Props = Pick<ImageProps, 'source' | 'onError' | 'resizeMode'> & Readonly<{
   small?: boolean;
@@ -11,17 +11,9 @@ type Props = Pick<ImageProps, 'source' | 'onError' | 'resizeMode'> & Readonly<{
 }>;
 
 export function TokenArtwork({ source, onError, resizeMode = 'contain', small = false, size }: Props) {
-  const styles = useThemedStyles(createStyles);
-  const frame = tokenAvatarFrame(small, size);
   return (
-    <View
-      accessible={false}
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={[styles.frame, frame]}
-    >
-      <Image source={source} resizeMode={resizeMode} onError={onError} style={styles.image} />
-      <View pointerEvents="none" style={[styles.outline, small && styles.smallOutline, { borderRadius: frame.borderRadius }]} />
-    </View>
+    <WalletAvatarFrame size={tokenAvatarSize(small, size)}>
+      <Image source={source} resizeMode={resizeMode} onError={onError} style={fullAvatarImage} />
+    </WalletAvatarFrame>
   );
 }

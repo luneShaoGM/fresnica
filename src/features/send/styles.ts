@@ -1,6 +1,7 @@
 import { StyleSheet } from 'react-native';
 
-import { tokenAvatarFrame } from '@ui/components/TokenFallbackAvatar/styles';
+import { tokenAvatarSize } from '@ui/components/TokenFallbackAvatar/styles';
+import { walletAvatarGeometry } from '@ui/components/WalletAvatarFrame/styles';
 import type { AppTheme } from '@ui/theme';
 
 export function createSendFormStyles(theme: AppTheme) {
@@ -205,7 +206,7 @@ export function createSendStatusStyles(theme: AppTheme) {
 export function createSendSkeletonStyles(theme: AppTheme) {
   return StyleSheet.create({
     wallet: { width: theme.spacing.lg, aspectRatio: 1 },
-    tokenIcon: { ...tokenAvatarFrame(false) },
+    tokenIcon: walletAvatarGeometry(tokenAvatarSize(false), theme.radii.lg),
     accountName: { width: '32%', height: theme.typography.label.fontSize },
     detailLine: { width: '45%', height: theme.typography.caption.fontSize },
     amountRow: { minHeight: 48, justifyContent: 'space-between' },

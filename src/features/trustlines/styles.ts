@@ -67,10 +67,8 @@ export function createManageAssetsStyles(theme: AppTheme) {
     assetIcon: {
       width: 40,
       height: 40,
-      borderRadius: 20,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: theme.colors.surfaceStrong,
     },
     assetIconText: { fontSize: 16, color: theme.colors.onSurfaceStrong, fontWeight: '800' },
     assetIdentity: { flex: 1, minWidth: 0, gap: 2 },
@@ -154,10 +152,8 @@ export function createManageAssetsStyles(theme: AppTheme) {
     assetHeroIcon: {
       width: 60,
       height: 60,
-      borderRadius: 30,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: theme.colors.surfaceStrong,
       marginBottom: 5,
     },
     assetHeroGlyph: { fontSize: 25, color: theme.colors.onSurfaceStrong, fontWeight: '800' },

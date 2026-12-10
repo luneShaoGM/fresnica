@@ -171,7 +171,7 @@ export function PinnedNativeAssetRow({
           style={styles.nativeIdentityButton}
         >
           <View style={styles.assetBadge}>
-            <TokenAssetIcon asset={line.asset} size={28} resizeMode="cover" />
+            <TokenAssetIcon asset={line.asset} size={40} resizeMode="cover" />
           </View>
           <View style={styles.assetIdentity}>
             <Text numberOfLines={1} style={styles.nativeAssetCode}>

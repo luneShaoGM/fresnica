@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Text, FlatList, StyleSheet, type ViewStyle } from 'react-native';
 import { AccountIdentityCard, Screen } from '@ui/components';
+import { WalletAvatarFrame } from '@ui/components/WalletAvatarFrame';
+import { ActivitySymbol } from '../ActivityAvatar';
 import { ActivityFiltersSheet, type ActivityDisplayFilters } from '../ActivityFiltersSheet';
 import { TokenAssetIcon } from '../../assets/TokenAssetIcon';
 import { TokenAssetPair } from '../../assets/TokenAssetPair';
@@ -494,6 +496,32 @@ it('renders account subject, operation with local seconds, and separate amount/a
   root.props.onPress?.();
   expect(props.onOpen).toHaveBeenCalledTimes(1);
 });
+it('uses the token and account avatar frame for contract and fallback rows', () => {
+  const props = rowProps();
+  const contract: HistoryEntry = {
+    ...unsupported('contract'),
+    kind: 'contract',
+    operationType: 'invoke_host_function',
+    successful: true,
+    hostFunction: 'invoke',
+    contractId: 'C' + 'A'.repeat(55),
+  };
+  const contractRow = ActivityRow({ ...props, entry: contract });
+  const symbol = findElement(contractRow, element => element.type === ActivitySymbol);
+  expect(symbol?.props).toMatchObject({ document: true });
+  const document = ActivitySymbol({ document: true });
+  expect(document.type).toBe(WalletAvatarFrame);
+  expect(document.props.size).toBe(40);
+  const fallback = ActivityRow({ ...props, entry: unsupported('future') });
+  const fallbackFrame = findElement(fallback, element => element.type === WalletAvatarFrame);
+  expect(fallbackFrame?.props.size).toBe(40);
+  expect(textValues(fallbackFrame)).toContain('•');
+  expect(StyleSheet.flatten(WalletAvatarFrame(document.props).props.style)).toMatchObject({
+    height: 40, width: 40, borderRadius: 10,
+  });
+  expect(StyleSheet.flatten(WalletAvatarFrame(document.props).props.style).borderWidth).toBeUndefined();
+});
+
 it('shows trustline asset and removal text without a monetary column, and leaves unsupported rows navigable', () => {
   const props = rowProps();
   const trust = trustline('trust');
@@ -501,7 +529,7 @@ it('shows trustline asset and removal text without a monetary column, and leaves
   const root = ActivityRow({ ...props, entry: removed });
   expect(textValues(root)).toEqual(['USD', expect.stringContaining('Trustline removed · ')]);
   const frame = findElement(root, element => element.props.style === props.styles.assetFrame);
-  expect(frame?.props.style).toMatchObject({ width: 40, height: 40, borderRadius: 20, overflow: 'hidden' });
+  expect(frame?.props.style).toEqual({ width: 40, height: 40, flexShrink: 0 });
   expect(findElement(root, element => element.type === TokenAssetIcon)?.props.resizeMode).toBe('cover');
   expect(findElement(root, element => element.type === AccountIdentityCard)).toBeUndefined();
   const unknown = ActivityRow({ ...props, entry: unsupported('unknown') });

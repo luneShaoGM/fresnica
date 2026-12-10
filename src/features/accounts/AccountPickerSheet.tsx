@@ -112,7 +112,7 @@ export function AccountPickerSheet({
                     {index < accounts.length - 1 ? (
                       <View accessible={false} pointerEvents="none" style={styles.divider} />
                     ) : null}
-                    <AccountAvatar address={account.address} active={active && visible} size={ACCOUNT_PICKER_AVATAR_SIZE} shape="circle" />
+                    <AccountAvatar address={account.address} active={active && visible} size={ACCOUNT_PICKER_AVATAR_SIZE} />
                     <View style={styles.identity}>
                       <View style={styles.nameRow}>
                         <Text numberOfLines={2} style={styles.label}>{label}</Text>

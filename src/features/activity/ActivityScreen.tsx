@@ -11,6 +11,7 @@ import { ActivityIndicator, Pressable, RefreshControl, FlatList, Text, View } fr
 
 import { AccountIdentityCard, Screen } from '@ui/components';
 import { AppIcon } from '@ui/components/AppIcon';
+import { WalletAvatarFrame } from '@ui/components/WalletAvatarFrame';
 import { formatPublicAddress } from '@ui/formatPublicAddress';
 import { ActivityFiltersSheet } from './ActivityFiltersSheet';
 import { matchesActivityQuantity, type ActivityQuantityFilter } from './activityQuantityFilter';
@@ -974,7 +975,7 @@ export function ActivityRow({
       {presentation.subject.kind === 'account' ? (
         <AccountIdentityCard
           address={presentation.subject.address}
-          avatar={<ActivityAccountAvatar address={presentation.subject.address} active={avatarActive} size={activityAvatarSize} shape="circle" />}
+          avatar={<ActivityAccountAvatar address={presentation.subject.address} active={avatarActive} size={activityAvatarSize} />}
           name={presentation.title}
           label={presentation.operation}
           presentation="compact"
@@ -997,16 +998,11 @@ export function ActivityRow({
               <TokenAssetIcon asset={presentation.subject.asset} active={avatarActive} size={activityAvatarSize} resizeMode="cover" />
             </View>
           ) : (
-            <View
-              accessible={false}
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
-              style={styles.operationIcon}
-            >
+            <WalletAvatarFrame size={activityAvatarSize}>
               {localSwap ? (
                 <AppIcon name="arrowRightLeft" size={17} color={styles.operationGlyph.color} />
               ) : <Text style={styles.operationGlyph}>•</Text>}
-            </View>
+            </WalletAvatarFrame>
           )}
           {renderActivityIdentity(presentation.title, secondary, styles)}
         </View>
