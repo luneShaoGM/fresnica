@@ -143,6 +143,9 @@ type Props = {
   canSign?: boolean;
   asset?: { code: string; issuer: string };
   state?: BalanceDisplayState;
+  avoidAndroidKeyboard?: boolean;
+  keyboardShouldPersistTaps?: 'always' | 'never' | 'handled';
+  stickyHeaderIndices?: readonly number[];
   ListHeaderComponent?: React.ReactNode;
   ListFooterComponent?: React.ReactNode;
   ListEmptyComponent?: React.ReactNode;
@@ -283,7 +286,7 @@ describe('asset sheet current balance integration', () => {
     expect(loadSource).toHaveBeenCalledTimes(reads);
   });
 
-  it('pins the catalog filters and search above scrolling results but leaves manual fields scrollable', () => {
+  it('scrolls catalog search, sources and results in one keyboard-friendly list', () => {
     const props = {
       account: { ...account, networkId: 'stellar-mainnet' },
       balanceDependencies: { ...dependencies, networkId: 'stellar-mainnet' },
@@ -301,12 +304,13 @@ describe('asset sheet current balance integration', () => {
     const search = (node: React.ReactElement<Props>) => node.type === TextInput && node.props.placeholder === 'trustlines.add.search';
     const source = (node: React.ReactElement<Props>) => node.props.accessibilityRole === 'checkbox';
     expect(hasText(root, 'trustlines.add.listDescription')).toBe(true);
-    const controls = find(root, node => node.type === ListQueryHeader);
+    const controls = find(list?.props.ListHeaderComponent, node => node.type === ListQueryHeader);
     const [searchRow, sourceRow] = React.Children.toArray(controls?.props.children);
     expect(find(searchRow, search)).toBeDefined();
     expect(find(sourceRow, source)).toBeDefined();
-    expect(find(list, search)).toBeUndefined();
-    expect(find(list, source)).toBeUndefined();
+    expect(root.props.avoidAndroidKeyboard).toBe(true);
+    expect(list?.props.keyboardShouldPersistTaps).toBe('handled');
+    expect(list?.props.stickyHeaderIndices).toBeUndefined();
     expect(find(root, node => node.type === ScrollView)).toBeUndefined();
     expect(hasText(list, 'trustlines.add.addAndSign')).toBe(false);
     expect(button(root, 'trustlines.add.addAndSign')).toBeDefined();
@@ -325,6 +329,46 @@ describe('asset sheet current balance integration', () => {
     expect(find(root, node => node.type === ScrollView)).toBeUndefined();
     expect(hasText(list, 'trustlines.add.addAndSign')).toBe(false);
     expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(true);
+  });
+
+  it('can type in the list header and tap the exact filtered asset before submitting', async () => {
+    const mainnet = { ...account, networkId: 'stellar-mainnet' };
+    const selected = { code: 'ZED', issuer };
+    const loadSource = jest.fn(async (_networkId: string, id: string) => ({
+      assets: id === 'lobstr' ? [{ code: 'AAA', issuer }, selected] : [],
+      fromCache: false, stale: false, refreshFailed: false,
+    }));
+    const onAddAndSign = jest.fn();
+    const props = {
+      account: mainnet,
+      balanceDependencies: { ...dependencies, networkId: mainnet.networkId },
+      catalog: { read: jest.fn(), loadSource },
+      active: true,
+      visible: true,
+      invalidationRevision: 0,
+      onClose: jest.fn(),
+      onAddAndSign,
+    };
+    const show = () => render(() => AddAssetSheet(props));
+    const list = (root: React.ReactNode) => find(root, node => node.type === FlatList)!;
+    const row = (root: React.ReactNode) => find(root, node => node.props.asset?.code === 'ZED')!;
+    show(); effects(); await settle();
+    let root = show();
+    expect(list(root).props.data?.map(item => item.code)).toEqual(['AAA', 'ZED']);
+    const search = find(list(root).props.ListHeaderComponent, node => node.type === TextInput
+      && node.props.accessibilityLabel === 'trustlines.add.search')!;
+    search.props.onChangeText?.('zed');
+    root = show();
+    expect(list(root).props.data?.map(item => item.code)).toEqual(['ZED']);
+    expect(list(root).props.keyboardShouldPersistTaps).toBe('handled');
+    expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(true);
+
+    row(list(root)).props.onPress?.();
+    root = show();
+    expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(false);
+    expect(onAddAndSign).not.toHaveBeenCalled();
+    button(root, 'trustlines.add.addAndSign').props.onPress?.();
+    expect(onAddAndSign).toHaveBeenCalledWith(selected);
   });
 
   it('lets Testnet open the unconfigured list without reading Mainnet sources, then return to Manual', () => {

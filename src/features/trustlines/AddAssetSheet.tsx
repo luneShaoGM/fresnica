@@ -196,27 +196,6 @@ export function AddAssetSheet({
             <NativeButton label={t('trustlines.add.cancel')} onPress={onClose} size="sm" variant="secondary" />
           </View>
         </View>
-        {!manual && networkSources.length > 0 ? (
-          <ListQueryHeader>
-            <ListSearchField label={t('trustlines.add.search')} value={query} onChangeText={setQuery} />
-            <View style={styles.filters}>
-              {networkSources.map(source => (
-                <SelectableChip
-                  key={source.id}
-                  appearance="filter"
-                  accessibilityRole="checkbox"
-                  label={source.shortName}
-                  selected={sources.includes(source.id)}
-                  onPress={() => setSources(current =>
-                    current.includes(source.id)
-                      ? current.filter(id => id !== source.id)
-                      : [...current, source.id],
-                  )}
-                />
-              ))}
-            </View>
-          </ListQueryHeader>
-        ) : null}
         <FlatList
           key={manual ? 'manual' : 'catalog'}
           contentContainerStyle={styles.listContent}
@@ -225,6 +204,27 @@ export function AddAssetSheet({
           keyExtractor={assetKey}
           ListHeaderComponent={
             <View style={styles.listHeader}>
+              {!manual && networkSources.length > 0 ? (
+                <ListQueryHeader>
+                  <ListSearchField label={t('trustlines.add.search')} value={query} onChangeText={setQuery} />
+                  <View style={styles.filters}>
+                    {networkSources.map(source => (
+                      <SelectableChip
+                        key={source.id}
+                        appearance="filter"
+                        accessibilityRole="checkbox"
+                        label={source.shortName}
+                        selected={sources.includes(source.id)}
+                        onPress={() => setSources(current =>
+                          current.includes(source.id)
+                            ? current.filter(id => id !== source.id)
+                            : [...current, source.id],
+                        )}
+                      />
+                    ))}
+                  </View>
+                </ListQueryHeader>
+              ) : null}
               <Text style={styles.description}>
                 {manual ? t('trustlines.add.manualDescription') : t('trustlines.add.listDescription')}
               </Text>
