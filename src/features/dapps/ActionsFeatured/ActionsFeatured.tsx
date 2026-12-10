@@ -7,7 +7,7 @@ import {
   type DappCatalogPort,
 } from '@capabilities/dapp-catalog/catalog';
 import { normalizeUntrustedDappUrl } from '@capabilities/dapp-interaction/externalDappUrl';
-import { NativeButton } from '@ui/components/NativeButton';
+import { RefreshAction } from '@ui/components/RefreshAction';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../../locale';
 import { DappCatalogIcon, useDappIconState } from '../DappCatalogIcon';
@@ -17,6 +17,22 @@ type Result = DappCatalogLoadResult | Readonly<{ kind: 'loading' }>;
 const EMPTY: readonly DappCatalogEntry[] = [];
 const LOADING = { kind: 'loading' } as const;
 const ICON_VIEWABILITY = { itemVisiblePercentThreshold: 1 };
+const MAX_FALLBACK_SUGGESTIONS = 4;
+
+function suggestions(result: Result): readonly DappCatalogEntry[] {
+  if (result.kind !== 'ready') return EMPTY;
+  if (result.featured?.length) return listedFeaturedEntries(result.entries, result.featured);
+
+  // Entries are already validated and normalized by the current network's dApps catalog.
+  // This fallback changes display only; opening still uses the same live launch check.
+  const visible: DappCatalogEntry[] = [];
+  for (const entry of result.entries) {
+    if (visible.some(other => other.id === entry.id || other.websiteUrl === entry.websiteUrl)) continue;
+    visible.push(entry);
+    if (visible.length === MAX_FALLBACK_SUGGESTIONS) break;
+  }
+  return visible;
+}
 function cached(catalog: DappCatalogPort): DappCatalogLoadResult | undefined {
   try {
     const value = catalog.readCached?.();
@@ -46,16 +62,21 @@ export function ActionsFeatured({
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   const initial = useMemo(() => cached(catalog), [catalog]);
-  const [state, setState] = useState<{ owner: DappCatalogPort; value: Result; refreshFailed?: boolean; fromLoad?: true }>({
+  const [state, setState] = useState<{
+    owner: DappCatalogPort;
+    value: Result;
+    refresh?: 'failed' | 'retrying';
+    fromLoad?: true;
+  }>({
     owner: catalog,
     value: initial ?? LOADING,
   });
   const [retry, setRetry] = useState(0);
+  const retryRequest = useRef<{ owner: DappCatalogPort } | undefined>(undefined);
+  const [listWidth, setListWidth] = useState(0);
+  const tileWidth = listWidth > 0 ? Math.max(44, (listWidth - 24) / 4) : 72;
   const shown = state.owner === catalog ? state.value : (initial ?? LOADING);
-  const entries = useMemo(
-    () => (shown.kind === 'ready' ? listedFeaturedEntries(shown.entries, shown.featured) : EMPTY),
-    [shown],
-  );
+  const entries = useMemo(() => suggestions(shown), [shown]);
   const itemKeys = JSON.stringify(entries.map(entry => entry.id));
   const listSession = useRef({ owner: catalog, itemKeys, key: 0 });
   if (listSession.current.owner !== catalog || listSession.current.itemKeys !== itemKeys) {
@@ -70,10 +91,25 @@ export function ActionsFeatured({
     () => ({ horizontal: visibility, vertical: inVerticalViewport }),
     [visibility, inVerticalViewport],
   );
-  const live = useRef<{ owner: DappCatalogPort; active: boolean; fresh: boolean; entries: readonly DappCatalogEntry[] } | undefined>(
-    undefined,
-  );
-  live.current = { owner: catalog, active, entries, fresh: online && state.owner === catalog && !!state.fromLoad && shown.kind === 'ready' && !shown.stale };
+  const refresh = state.owner === catalog ? state.refresh : undefined;
+  const retrying = active && online && refresh === 'retrying';
+  const failed = refresh === 'failed';
+  const showRefresh = failed || retrying || (!online && (shown.kind !== 'ready' || entries.length > 0));
+  const canRetry = active && online && failed;
+  const live = useRef<{
+    owner: DappCatalogPort;
+    active: boolean;
+    canRetry: boolean;
+    fresh: boolean;
+    entries: readonly DappCatalogEntry[];
+  } | undefined>(undefined);
+  live.current = {
+    owner: catalog,
+    active,
+    canRetry,
+    entries,
+    fresh: online && state.owner === catalog && !!state.fromLoad && shown.kind === 'ready' && !shown.stale,
+  };
   useEffect(
     () => () => {
       live.current = undefined;
@@ -82,58 +118,93 @@ export function ActionsFeatured({
   );
   useEffect(() => {
     let current = true;
+    const manual = retryRequest.current?.owner === catalog ? retryRequest.current : undefined;
+    const release = () => {
+      if (manual && retryRequest.current === manual) retryRequest.current = undefined;
+    };
     const stored = cached(catalog);
     setState(previous => ({
       owner: catalog,
       value:
-        stored ??
-        (previous.owner === catalog && previous.value.kind === 'ready'
+        previous.owner === catalog && previous.value.kind === 'ready'
           ? { ...previous.value, stale: true }
-          : LOADING),
+          : (stored ?? (manual ? { kind: 'unavailable' } : LOADING)),
+      ...(manual && active && online ? { refresh: 'retrying' as const } : {}),
     }));
-    if (!active || !online) return;
-    const failed = () => {
+    if (!active || !online) {
+      release();
+      return;
+    }
+    const fail = (fallback?: Extract<DappCatalogLoadResult, { kind: 'ready' }>) => {
       if (!current) return;
       setState(previous => ({
         owner: catalog,
-        refreshFailed: true,
+        refresh: 'failed',
         value:
-          previous.owner === catalog && previous.value.kind === 'ready'
+          previous.owner === catalog && previous.value.kind === 'ready' && suggestions(previous.value).length
             ? { ...previous.value, stale: true }
-            : { kind: 'unavailable' },
+            : (fallback ?? { kind: 'unavailable' }),
       }));
     };
     Promise.resolve()
       .then(() => (current ? catalog.load() : undefined))
       .then(value => {
         if (!current || !value) return;
-        if (value.kind === 'unavailable') failed();
-        else setState({ owner: catalog, value, refreshFailed: value.stale === true, fromLoad: true });
+        if (value.kind === 'unavailable') fail();
+        else if (value.stale) fail(value);
+        else setState({ owner: catalog, value, fromLoad: true });
       })
-      .catch(failed);
+      .catch(() => fail())
+      .finally(release);
     return () => {
       current = false;
+      release();
     };
   }, [catalog, active, online, retry]);
 
-  const hideEmpty = shown.kind === 'ready' && entries.length === 0 && !shown.stale;
   const open = (entry: DappCatalogEntry) => {
     if (!live.current?.active || live.current.owner !== catalog || !live.current.entries.includes(entry)) return;
     if (onOpen(entry, live.current.fresh)) live.current = undefined;
   };
-  if (hideEmpty) return null;
+  const retryRefresh = () => {
+    if (live.current?.owner !== catalog || !live.current.canRetry || retryRequest.current) return;
+    retryRequest.current = { owner: catalog };
+    setState(previous => ({ ...previous, refresh: 'retrying' }));
+    setRetry(value => value + 1);
+  };
+  if (entries.length === 0 && !showRefresh) return null;
   return (
     <View style={styles.section} onLayout={onLayout}>
-      <Text accessibilityRole="header" style={styles.heading}>
-        {t('actions.suggestions')}
-      </Text>
+      <View style={styles.header}>
+        <Text accessibilityRole="header" style={styles.heading}>
+          {t('actions.suggestions')}
+        </Text>
+        {showRefresh ? (
+          <RefreshAction
+            label={
+              !online ? t('dapps.catalog.offline')
+                : retrying ? t('dapps.catalog.loading')
+                  : canRetry ? `${t('dapps.catalog.retry')}: ${t('dapps.catalog.error')}`
+                    : t('dapps.catalog.error')
+            }
+            disabled={!canRetry}
+            busy={retrying}
+            subtle
+            onPress={retryRefresh}
+          />
+        ) : null}
+      </View>
       {entries.length > 0 ? (
         <FlatList
           horizontal
           key={session.key}
           data={entries}
           extraData={iconVisibility}
-          onLayout={onCardsLayout}
+          showsHorizontalScrollIndicator={false}
+          onLayout={event => {
+            setListWidth(event.nativeEvent.layout.width);
+            onCardsLayout?.(event);
+          }}
           viewabilityConfig={ICON_VIEWABILITY}
           onViewableItemsChanged={({ viewableItems }) => {
             if (!live.current?.active || listSession.current !== session) return;
@@ -149,6 +220,7 @@ export function ActionsFeatured({
           renderItem={({ item }) => (
             <FeaturedApp
               entry={item}
+              width={tileWidth}
               catalog={catalog}
               active={active}
               online={online}
@@ -157,31 +229,6 @@ export function ActionsFeatured({
             />
           )}
         />
-      ) : (
-        <Text style={styles.notice}>
-          {t(
-            !online
-              ? 'dapps.catalog.offline'
-              : shown.kind === 'loading'
-                ? 'dapps.catalog.loading'
-                : shown.kind === 'ready'
-                  ? 'actions.suggestionsEmpty'
-                  : 'dapps.catalog.error',
-          )}
-        </Text>
-      )}
-      {shown.kind === 'ready' && shown.stale ? (
-        <Text accessibilityLiveRegion="polite" style={styles.notice}>
-          {t(state.owner === catalog && state.refreshFailed ? 'dapps.catalog.stale' : 'dapps.catalog.cached')}
-        </Text>
-      ) : null}
-      {shown.kind === 'unavailable' || (shown.kind === 'ready' && shown.stale) ? (
-        <NativeButton
-          label={t('dapps.catalog.retry')}
-          disabled={!active || !online}
-          onPress={() => setRetry(value => value + 1)}
-          variant="secondary"
-        />
       ) : null}
     </View>
   );
@@ -189,6 +236,7 @@ export function ActionsFeatured({
 
 function FeaturedApp({
   entry,
+  width,
   catalog,
   active,
   online,
@@ -196,6 +244,7 @@ function FeaturedApp({
   onPress,
 }: Readonly<{
   entry: DappCatalogEntry;
+  width: number;
   catalog: DappCatalogPort;
   active: boolean;
   online: boolean;
@@ -218,11 +267,10 @@ function FeaturedApp({
       accessibilityLabel={entry.title + ': ' + target.origin}
       disabled={!active}
       onPress={onPress}
-      style={styles.item}
+      style={({ pressed }) => [styles.item, { width }, pressed && styles.pressed]}
     >
       <DappCatalogIcon entry={entry} media={media} styles={styles} />
-      <Text style={styles.title}>{entry.title}</Text>
-      <Text style={styles.notice}>{target.hostname}</Text>
+      <Text numberOfLines={1} style={styles.title}>{entry.title}</Text>
     </Pressable>
   );
 }

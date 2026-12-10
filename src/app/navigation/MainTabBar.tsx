@@ -1,8 +1,6 @@
-import { uniqueCatalogTitlesByOrigin, type DappCatalogPort, type DappCatalogEntry } from '@capabilities/dapp-catalog/catalog';
+import type { DappCatalogPort, DappCatalogEntry } from '@capabilities/dapp-catalog/catalog';
 import { prefersActivityFexShortcut } from '@capabilities/preferences/generalPreferences';
 import { ActionsFeatured } from '@features/dapps/ActionsFeatured/ActionsFeatured';
-import type { DappRecentHistory } from '@capabilities/dapp-interaction/dappRecentHistory';
-import { useDappRecent } from '@features/dapps/useDappRecent';
 import type { NodeReadFailure } from '@capabilities/network/NodeReadError';
 import { AppBrandMark } from '@ui/components/AppBrandMark';
 import { NativeButton } from '@ui/components/NativeButton';
@@ -40,7 +38,6 @@ const ACTIONS_OVERLAY_ID = 'actions';
 export type MainTabBarProps = BottomTabBarProps &
   Readonly<{
     selectedAccountId?: string;
-    recentHistory?: DappRecentHistory;
     catalog?: DappCatalogPort;
     prepareFeaturedLaunch?: (entry: DappCatalogEntry, fresh: boolean) => boolean;
     foreground?: boolean;
@@ -58,7 +55,6 @@ export function MainTabBar({
   descriptors,
   navigation,
   selectedAccountId,
-  recentHistory,
   catalog,
   prepareFeaturedLaunch,
   foreground = true,
@@ -71,10 +67,8 @@ export function MainTabBar({
 }: MainTabBarProps) {
   const { t, locale, displayPreferences } = useLocalization();
   const showFex = !!selectedAccountId && prefersActivityFexShortcut(locale, displayPreferences?.activityFexShortcut);
-  const recent = useDappRecent(recentHistory);
-  const recentSession = useRef<
+  const actionsSession = useRef<
     | {
-        history?: DappRecentHistory;
         accountId?: string;
         catalog?: DappCatalogPort;
         swapAvailable: boolean;
@@ -88,14 +82,13 @@ export function MainTabBar({
 
   useEffect(
     () => () => {
-      recentSession.current = undefined;
+      actionsSession.current = undefined;
     },
     [],
   );
   const styles = useThemedStyles(createStyles);
   const { activeOverlayId, present, dismiss } = useOverlay();
-  recentSession.current = {
-    history: recentHistory,
+  actionsSession.current = {
     accountId: selectedAccountId,
     catalog,
     swapAvailable: actionAvailability.swap,
@@ -122,7 +115,7 @@ export function MainTabBar({
           accessibilityRole="button"
           key="fex-shortcut"
           onPress={() => {
-            const current = recentSession.current;
+            const current = actionsSession.current;
             if (
               !current?.showFex ||
               !current.foreground ||
@@ -142,7 +135,7 @@ export function MainTabBar({
     }
 
     const onPress = () => {
-      if (tab === 'activity' && recentSession.current?.showFex) return;
+      if (tab === 'activity' && actionsSession.current?.showFex) return;
       const event = navigation.emit({
         type: 'tabPress',
         target: route.key,
@@ -179,17 +172,8 @@ export function MainTabBar({
       return;
     }
     let currentPresentation = true;
-    let recentTitles: ReadonlyMap<string, string> | undefined;
-    if (recent.origins.length) {
-      try {
-        const stored = catalog?.readCached?.();
-        if (stored?.kind === 'ready') recentTitles = uniqueCatalogTitlesByOrigin(stored.entries);
-      } catch {
-        // The label is optional; keep the actual public origin on cache failure.
-      }
-    }
     const selectSwap = () => {
-      const current = recentSession.current;
+      const current = actionsSession.current;
       if (
         !currentPresentation ||
         !selectedAccountId ||
@@ -201,76 +185,31 @@ export function MainTabBar({
         !current.actionsOpen
       )
         return;
-      recentSession.current = { ...current, actionsOpen: false };
+      actionsSession.current = { ...current, actionsOpen: false };
       dismiss();
       navigation.navigate('home', { screen: 'swap', params: { accountId: selectedAccountId, selectSource: true } });
     };
-    const openIngress = (mode: 'scan' | 'paste') => {
-      const current = recentSession.current;
+    const openScanner = () => {
+      const current = actionsSession.current;
       if (
         !currentPresentation || !selectedAccountId ||
         current?.accountId !== selectedAccountId || !current.foreground ||
         !current.actionsOpen || current.routeKey !== activeRoute.key
       ) return;
-      recentSession.current = { ...current, actionsOpen: false };
+      actionsSession.current = { ...current, actionsOpen: false };
       dismiss();
       navigation.navigate('home', {
         screen: 'request',
-        params: { accountId: selectedAccountId, ...(mode === 'scan' ? { initialScan: true } : { initialPaste: true }) },
+        params: { accountId: selectedAccountId, initialScan: true },
       });
     };
     present(
       ACTIONS_OVERLAY_ID,
-      <ActionsScrollView bounces={false} style={styles.actionsScroll} contentContainerStyle={styles.actionsContent}>
-        {recent.origins.length > 0 || recent.unavailable ? (
-          <View style={styles.recentSection}>
-            <Text accessibilityRole="header" style={styles.sectionTitle}>
-              {t('dapps.catalog.recent')}
-            </Text>
-            {recent.unavailable ? (
-              <>
-                <Text accessibilityLiveRegion="polite" style={styles.actionStatus}>
-                  {t('dapps.website.recentUnavailable')}
-                </Text>
-                <NativeButton label={t('dapps.catalog.retry')} onPress={recentHistory?.retry} variant="secondary" />
-              </>
-            ) : null}
-            {recent.origins.slice(0, 4).map(origin => {
-              const hostname = new URL(origin).hostname;
-              const title = recentTitles?.get(origin);
-              return (
-                <Pressable
-                  key={origin}
-                  accessibilityRole="button"
-                  accessibilityLabel={title ? `${title} · ${origin}` : origin}
-                  onPress={() => {
-                    if (
-                      !selectedAccountId ||
-                      recentSession.current?.history !== recentHistory ||
-                      recentSession.current?.accountId !== selectedAccountId
-                    )
-                      return;
-                    dismiss();
-                    navigation.navigate('dapps', { screen: 'dapps', params: { scannedUrl: origin } });
-                  }}
-                  style={({ pressed }) => [styles.recentItem, pressed ? styles.pressed : undefined]}
-                >
-                  <View
-                    accessibilityElementsHidden
-                    importantForAccessibility="no-hide-descendants"
-                    style={styles.recentIcon}
-                  >
-                    <Text style={styles.actionLabel}>{hostname.slice(0, 2).toUpperCase()}</Text>
-                  </View>
-                  <View style={styles.recentIdentity}>
-                    <Text numberOfLines={1} style={styles.recentName}>{title ?? hostname}</Text>
-                    <Text style={styles.actionStatus}>{origin}</Text>
-                  </View>
-                </Pressable>
-              );
-            })}
-          </View>
-        ) : null}
+      <ActionsScrollView
+        bounces={false}
+        style={[styles.actionsScroll, catalog && styles.actionsCatalogScroll]}
+        contentContainerStyle={styles.actionsContent}
+      >
         {catalog ? (
           <ActionsFeaturedOverlay
             catalog={catalog}
@@ -279,11 +218,11 @@ export function MainTabBar({
             onOpen={(entry, fresh) => {
               if (
                 !currentPresentation ||
-                !recentSession.current?.foreground ||
-                recentSession.current.routeKey !== activeRoute.key ||
+                !actionsSession.current?.foreground ||
+                actionsSession.current.routeKey !== activeRoute.key ||
                 !selectedAccountId ||
-                recentSession.current?.accountId !== selectedAccountId ||
-                recentSession.current?.catalog !== catalog
+                actionsSession.current?.accountId !== selectedAccountId ||
+                actionsSession.current?.catalog !== catalog
               )
                 return false;
               dismiss();
@@ -336,7 +275,7 @@ export function MainTabBar({
               accessibilityLabel={t('nav.activity')}
               accessibilityRole="button"
               onPress={() => {
-                const current = recentSession.current;
+                const current = actionsSession.current;
                 if (
                   !currentPresentation ||
                   !current?.showFex ||
@@ -346,7 +285,7 @@ export function MainTabBar({
                   current.catalog !== catalog
                 )
                   return;
-                recentSession.current = { ...current, actionsOpen: false };
+                actionsSession.current = { ...current, actionsOpen: false };
                 dismiss();
                 navigation.navigate('activity', { screen: 'activity' });
               }}
@@ -358,20 +297,12 @@ export function MainTabBar({
           <Pressable
             accessibilityLabel={t('actions.scan')}
             accessibilityRole="button"
-            onPress={() => openIngress('scan')}
+            onPress={openScanner}
             style={({ pressed }) => [styles.scanAction, pressed ? styles.pressed : undefined]}
           >
             <Text style={styles.actionLabel}>{t('actions.scan')}</Text>
           </Pressable>
         </View>
-        <Pressable
-          accessibilityLabel={t('request.ingress.paste')}
-          accessibilityRole="button"
-          onPress={() => openIngress('paste')}
-          style={({ pressed }) => [styles.actionItem, { flex: 0 }, pressed ? styles.pressed : undefined]}
-        >
-          <Text style={styles.actionLabel}>{t('request.ingress.paste')}</Text>
-        </Pressable>
       </ActionsScrollView>,
       {
         statusBarContent: 'light',
@@ -393,9 +324,7 @@ export function MainTabBar({
     selectedAccountId,
     styles,
     t,
-    recent,
-    recentHistory,
-    catalog,
+      catalog,
     prepareFeaturedLaunch,
     foreground,
     online,

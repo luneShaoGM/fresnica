@@ -2,28 +2,24 @@ import { StyleSheet } from 'react-native';
 import type { AppTheme } from '@ui/theme';
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
-    section: { gap: theme.spacing.sm },
-    heading: { ...theme.typography.label, color: theme.colors.textSecondary },
-    list: { gap: theme.spacing.sm },
-    item: {
-      width: 140,
-      minHeight: 100,
-      alignItems: 'center',
-      gap: theme.spacing.xs,
-      padding: theme.spacing.sm,
-      borderRadius: theme.radii.md,
-      backgroundColor: theme.colors.surfaceMuted,
+    section: { gap: 6 },
+    header: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+    heading: { flexShrink: 1, fontSize: 13, lineHeight: 18, fontWeight: '600', color: theme.colors.textSecondary },
+    list: { gap: 8 },
+    item: { minWidth: 0, minHeight: 56, alignItems: 'center', gap: 8, paddingVertical: 4 },
+    pressed: { opacity: 0.68 },
+    title: {
+      width: '100%', textAlign: 'center', fontSize: 11, lineHeight: 15, fontWeight: '500', color: theme.colors.textPrimary,
     },
-    title: { ...theme.typography.label, color: theme.colors.textPrimary, textAlign: 'center' },
-    notice: { ...theme.typography.caption, color: theme.colors.textSecondary },
     appIcon: {
-      width: 44,
-      height: 44,
-      borderRadius: theme.radii.md,
+      width: 40,
+      height: 40,
+      borderRadius: 12,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: theme.colors.surface,
+      backgroundColor: theme.colors.actionPrimarySubtle,
     },
-    appInitials: { ...theme.typography.label, color: theme.colors.textPrimary },
+    appArtwork: { width: 40, height: 40, borderRadius: 12, overflow: 'hidden' },
+    appInitials: { fontSize: 18, lineHeight: 22, fontWeight: '600', color: theme.colors.onActionPrimarySubtle },
   });
 }
