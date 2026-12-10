@@ -72,7 +72,7 @@ export function createStyles(theme: AppTheme) {
       color: theme.colors.actionPrimaryPressed,
       fontWeight: '700',
     },
-    actionsScroll: { flexShrink: 1 },
+    actionsScroll: { flexGrow: 0, flexShrink: 1 },
     actionsContent: {
       paddingHorizontal: theme.spacing.lg,
       paddingTop: theme.spacing.xs,
@@ -125,18 +125,6 @@ export function createStyles(theme: AppTheme) {
       paddingHorizontal: theme.spacing.sm,
       paddingVertical: theme.spacing.sm,
     },
-    recentSection: { gap: theme.spacing.sm },
-    recentItem: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm, minHeight: 56 },
-    recentIcon: {
-      width: 44,
-      height: 44,
-      borderRadius: theme.radii.md,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    recentIdentity: { flex: 1, minWidth: 0, alignItems: 'flex-start' },
-    recentName: { ...theme.typography.label, color: theme.colors.textPrimary },
     sectionTitle: { ...theme.typography.label, color: theme.colors.textSecondary },
   });
 }
