@@ -25,6 +25,23 @@ it('searches by pair, issuer, code or ID and intersects with either side of an e
   expect(filterOpenOrders(orders, { text: ' ' })).toBe(orders);
 });
 
+it('matches each pair term on a separate leg, respecting arrow direction but not slash order', () => {
+  const combined = { kind: 'credit', code: 'USDCXLM', issuer: 'GCOMBINED' } as const;
+  const eur = { kind: 'credit', code: 'EUR', issuer: 'GEURO' } as const;
+  const candidates = [...orders, order('900', combined, eur)];
+  const ids = (text: string) => filterOpenOrders(candidates, { text }).map(item => item.id);
+
+  expect(ids('XLM → USDC')).toEqual(['123']);
+  expect(ids('XLM -> USDC:GONE')).toEqual(['123']);
+  expect(ids('USDC → XLM')).toEqual(['456', '789']);
+  expect(ids('XLM / USDC')).toEqual(['123', '456', '789']);
+  expect(ids('EUR / USDCXLM')).toEqual(['900']);
+  expect(ids('GONE → 123')).toEqual([]);
+  expect(ids('USDCXLM')).toEqual(['900']);
+  expect(ids('GCOMBINED')).toEqual(['900']);
+  expect(ids('900')).toEqual(['900']);
+});
+
 it('deduplicates by full identity without conflating issued XLM and remembers a selected asset after refresh', () => {
   expect(openOrderAssets(orders).map(assetKey)).toEqual(['XLM', 'USDC:GONE', 'USDC:GTWO', 'XLM:GTWO']);
   expect(openOrderAssets([orders[0]], usdB).map(assetKey)).toEqual(['XLM', 'USDC:GONE', 'USDC:GTWO']);

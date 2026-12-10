@@ -9,13 +9,25 @@ export const orderAssetCode = (asset: Asset) => asset.kind === 'native' ? 'XLM' 
 export function filterOpenOrders(offers: readonly Offer[], { text, asset }: OrderListQuery): readonly Offer[] {
   const normalized = text.trim().toLowerCase();
   if (!asset && !normalized) return offers;
-  const tokens = normalized.split(/(?:\s+|\/|→|->)+/u).filter(Boolean);
+  const [left, separator, right, extra] = normalized.split(/(\/|→|->)/u);
+  if (extra || (separator && !left.trim() && !right.trim())) return [];
+  const tokens = left.split(/\s+/u).filter(Boolean);
+  const rightTokens = right?.split(/\s+/u).filter(Boolean);
+  const matchesLeg = (terms: readonly string[], field: string) =>
+    terms.every(term => field.includes(term));
   const key = asset && assetKey(asset);
   return offers.filter(offer => {
     const selling = assetKey(offer.selling);
     const buying = assetKey(offer.buying);
     if (key && selling !== key && buying !== key) return false;
-    const fields = [offer.id, selling.toLowerCase(), buying.toLowerCase()];
+    const sellField = selling.toLowerCase();
+    const buyField = buying.toLowerCase();
+    if (rightTokens) {
+      // Arrows follow the displayed sell → buy direction; a slash names an unordered pair.
+      return (matchesLeg(tokens, sellField) && matchesLeg(rightTokens, buyField)) ||
+        (separator === '/' && matchesLeg(tokens, buyField) && matchesLeg(rightTokens, sellField));
+    }
+    const fields = [offer.id, sellField, buyField];
     return !normalized || (tokens.length > 0 && tokens.every(term => fields.some(field => field.includes(term))));
   });
 }

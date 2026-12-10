@@ -44,5 +44,7 @@ SDEX Orders shows current open offers, not a history of fills or cancellations.
 Remove the repeated account card above the list; reads and edit/review actions
 still use the current account and network. Filter either leg by its exact asset
 identity and search asset codes, issuer addresses, trading pairs or offer IDs
-within the displayed snapshot. Search and asset filtering intersect. Refresh
-and returning from the order editor preserve the same-scope selection.
+within the displayed snapshot. An arrow (→ or ->) matches selling then buying,
+while a slash matches either order. Pair terms must match separate legs, not an
+offer ID. Search and asset filtering intersect. Refresh and returning from the
+order editor preserve the same-scope selection.
