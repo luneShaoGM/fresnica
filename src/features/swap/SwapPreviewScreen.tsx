@@ -1033,7 +1033,9 @@ export function SwapPreviewScreen({
             <ListQueryHeader style={activityStyles.controls}>
               <ListSearchField
                 label={t('swap.history.search')}
-                placeholder={t('swap.history.searchPlaceholder')}
+                placeholder={t(historyQuery.status === 'failed' || historyQuery.status === 'pending'
+                  ? 'swap.history.hash'
+                  : 'swap.history.searchPlaceholder')}
                 value={historyQuery.search}
                 onChangeText={search => changeHistoryQuery({ search })}
               />

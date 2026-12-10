@@ -1868,9 +1868,14 @@ it('retains scoped history controls through refresh and detail-back without hidi
     if (!option) throw Error('missing history status: ' + label);
     return option.props;
   };
+  expect(search().placeholder).toBe('swap.history.searchPlaceholder');
+  chip('swap.history.filter.pending').onPress?.();
+  tree = h.draw();
+  expect(search().placeholder).toBe('swap.history.hash');
   search().onChangeText('FAILED-hash');
   chip('activity.detail.status.failed').onPress?.();
   tree = h.draw();
+  expect(search().placeholder).toBe('swap.history.hash');
   const row = () => find(tree, node => node.type === ActivityRow && node.props.localSwap?.state === 'rejected');
   expect(row()).toBeDefined();
   expect(find(tree, node => node.type === ActivityRow && node.props.localSwap?.state === 'uncertain')).toBeUndefined();
