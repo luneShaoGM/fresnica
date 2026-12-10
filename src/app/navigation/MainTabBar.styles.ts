@@ -72,9 +72,7 @@ export function createStyles(theme: AppTheme) {
       color: theme.colors.actionPrimaryPressed,
       fontWeight: '700',
     },
-    actionsScroll: { flexShrink: 1 },
-    // Retain a scrollable viewport when the catalog changes from hidden to loaded.
-    actionsCatalogScroll: { height: 304 },
+    actionsScroll: { flexGrow: 0, flexShrink: 1 },
     actionsContent: {
       paddingHorizontal: theme.spacing.lg,
       paddingTop: theme.spacing.xs,

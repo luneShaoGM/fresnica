@@ -208,7 +208,9 @@ describe('Swap action uses the current account route', () => {
     if (!React.isValidElement<React.ComponentProps<typeof ActionsScrollView>>(overlay)) {
       throw new Error('Actions sheet missing');
     }
-    expect(StyleSheet.flatten(overlay.props.style)).toMatchObject({ height: 304, flexShrink: 1 });
+    const scrollStyle = StyleSheet.flatten(overlay.props.style);
+    expect(scrollStyle).toMatchObject({ flexGrow: 0, flexShrink: 1 });
+    expect(scrollStyle?.height).toBeUndefined();
     const [recommendations, quickTitle] = React.Children.toArray(overlay.props.children);
     expect(React.isValidElement<{ catalog: DappCatalogPort }>(recommendations) && recommendations.props.catalog).toBe(catalog);
     expect(textValues(quickTitle)).toContain('nav.quickActions');

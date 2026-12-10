@@ -104,10 +104,10 @@ function setup(catalog: DappCatalogPort) {
 function items(tree: React.ReactNode): readonly DappCatalogEntry[] {
   return (find(tree, node => node.type === FlatList)?.props.data ?? []) as readonly DappCatalogEntry[];
 }
-function rowElement(tree: React.ReactNode) {
+function rowElement(tree: React.ReactNode, index = 0) {
   const list = find(tree, node => node.type === FlatList)!;
   return (list.props.renderItem as (input: { item: DappCatalogEntry }) => React.ReactElement<Record<string, unknown>>)({
-    item: items(tree)[0],
+    item: items(tree)[index],
   });
 }
 function reportVisible(tree: React.ReactNode, indices: readonly number[]) {
@@ -199,6 +199,25 @@ describe('Actions featured lifecycle', () => {
     expect(items(measured)).toHaveLength(5);
     expect(rowElement(measured).props.width).toBe((358 - 24) / 4);
     expect(find(measured, node => node.type === FlatList)?.props.showsHorizontalScrollIndicator).toBe(false);
+  });
+
+  it('shows each canonical website before launch, including a nondefault port, without exposing paths or queries', () => {
+    const first = { ...entry, websiteUrl: 'https://a.very-long-public-website.example.org/app?mode=preview' };
+    const second = { ...entry, id: 'second', websiteUrl: 'https://b.very-long-public-website.example.org:8443/path' };
+    const { render, onOpen } = setup({ readCached: () => ready([first, second]), load: jest.fn() });
+    const tree = render();
+    [first, second].forEach((app, index) => {
+      const row = rowElement(tree, index);
+      const renderTile = row.type as (props: Record<string, unknown>) => React.ReactElement<Record<string, unknown>>;
+      const button = renderWith(`origin-row-${index}`, () => renderTile(row.props));
+      const site = new URL(app.websiteUrl);
+      expect(button.props.accessibilityLabel).toBe(`${entry.title}: ${site.origin}`);
+      const origin = find(button, node => node.props.children === site.host);
+      expect(origin).toBeDefined();
+      expect(origin?.props.numberOfLines).toBeUndefined();
+      expect(find(button, node => node.props.children === app.websiteUrl)).toBeUndefined();
+    });
+    expect(onOpen).not.toHaveBeenCalled();
   });
 
   it('does not mark a cached recommendation fresh, even when the cache omits its stale flag', () => {

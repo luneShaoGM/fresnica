@@ -6,10 +6,13 @@ export function createStyles(theme: AppTheme) {
     header: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
     heading: { flexShrink: 1, fontSize: 13, lineHeight: 18, fontWeight: '600', color: theme.colors.textSecondary },
     list: { gap: 8 },
-    item: { minWidth: 0, minHeight: 56, alignItems: 'center', gap: 8, paddingVertical: 4 },
+    item: { minWidth: 0, minHeight: 56, alignItems: 'center', gap: 4, paddingVertical: 4 },
     pressed: { opacity: 0.68 },
     title: {
       width: '100%', textAlign: 'center', fontSize: 11, lineHeight: 15, fontWeight: '500', color: theme.colors.textPrimary,
+    },
+    origin: {
+      width: '100%', textAlign: 'center', fontSize: 11, lineHeight: 15, color: theme.colors.textSecondary,
     },
     appIcon: {
       width: 40,

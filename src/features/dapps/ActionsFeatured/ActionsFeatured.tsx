@@ -271,6 +271,9 @@ function FeaturedApp({
     >
       <DappCatalogIcon entry={entry} media={media} styles={styles} />
       <Text numberOfLines={1} style={styles.title}>{entry.title}</Text>
+      <Text textBreakStrategy="simple" style={styles.origin}>
+        {target.origin.slice('https://'.length)}
+      </Text>
     </Pressable>
   );
 }

@@ -207,7 +207,7 @@ export function MainTabBar({
       ACTIONS_OVERLAY_ID,
       <ActionsScrollView
         bounces={false}
-        style={[styles.actionsScroll, catalog && styles.actionsCatalogScroll]}
+        style={styles.actionsScroll}
         contentContainerStyle={styles.actionsContent}
       >
         {catalog ? (
