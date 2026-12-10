@@ -79,9 +79,9 @@ const otherUri = 'data:image/png;base64,BBBB';
 const flush = async () => {
   for (let i = 0; i < 12; i++) await Promise.resolve();
 };
-function render(value = address, active = true, shape?: 'circle') {
+function render(value = address, active = true) {
   mockRuntime.resetRender();
-  const element = ActivityAccountAvatar({ address: value, active, shape });
+  const element = ActivityAccountAvatar({ address: value, active });
   mockRuntime.runEffects();
   return element;
 }
@@ -304,6 +304,8 @@ it('aborts an in-flight avatar on blur and retries on refocus without accepting 
   expect(loadImage).toHaveBeenCalledTimes(2);
 });
 
-it('passes the round Activity shape through the same local and remote avatar pipeline', () => {
-  expect(render(address, true, 'circle').props).toMatchObject({ shape: 'circle', seed: address });
+it('uses the shared account artwork for Activity without overriding its frame', () => {
+  const avatar = render(address);
+  expect(avatar.type).toBe(AccountAvatarImage);
+  expect(avatar.props).toMatchObject({ size: 40, seed: address });
 });

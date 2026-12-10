@@ -68,3 +68,14 @@ It is independently resized/re-encoded with macOS sips to 12/24/36 px at
 for the Home amount and reserve prefixes; the left avatar keeps xlmSquare.
 No donor component, font or other artwork is reused. Native theme/scale QA
 remains unexecuted by the resource and repository checks.
+
+## 2026-12-10 Native XLM wallet avatar
+
+The wallet avatar uses the same already approved monochrome master identified
+above, verified at its recorded SHA-256 (192×192 RGBA). Its transparent
+`src/ui/assets/token/xlmAvatarMark{,@2x,@3x}.png` versions are independently
+downsampled directly from that master to 48/96/144 px with macOS
+`sips -z <height> <width>`, not enlarged from the 12px monetary symbol. This
+covers the 45dp mark in the 64dp detail frame at 1x–3x. The Home monetary
+prefix assets are unchanged. The frame supplies the background and the mark
+uses the theme foreground. No new SVG or UI prototype artwork is used.

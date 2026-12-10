@@ -1,6 +1,7 @@
 import type { ActivityLocalSwap } from './activityLocalSwap';
 import { claimPredicateSummary } from './claimPredicateSummary';
 import { AppIcon } from '@ui/components/AppIcon';
+import { WalletAvatarFrame } from '@ui/components/WalletAvatarFrame';
 import { TransactionDetailAction, TransactionDetailField, TransactionDetailsSection } from '@ui/components/TransactionResult/TransactionDetailsSection';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Pressable, ScrollView, Text, View } from 'react-native';
@@ -454,14 +455,16 @@ function renderEntry(
           </View>
         ) : (
           <View style={styles.heroIcon}>
-            <AppIcon
-              name={local ? 'arrowRightLeft' : entry.kind === 'create-account' ? 'plus' : transfer
-                ? (entry.direction === 'incoming' ? 'arrowDownLeft'
-                  : entry.direction === 'outgoing' ? 'arrowUpRight' : 'arrowRightLeft')
-                : 'fileText'}
-              color={styles.heroGlyph.color}
-              size={25}
-            />
+            <WalletAvatarFrame size={46}>
+              <AppIcon
+                name={local ? 'arrowRightLeft' : entry.kind === 'create-account' ? 'plus' : transfer
+                  ? (entry.direction === 'incoming' ? 'arrowDownLeft'
+                    : entry.direction === 'outgoing' ? 'arrowUpRight' : 'arrowRightLeft')
+                  : 'fileText'}
+                color={styles.heroGlyph.color}
+                size={25}
+              />
+            </WalletAvatarFrame>
           </View>
         )}
         {entry.kind === 'payment' ? (

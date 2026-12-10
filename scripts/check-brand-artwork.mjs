@@ -24,12 +24,14 @@ const artwork = [
   ['src/ui/components/TokenFallbackAvatar/assets/unknownTokenLight', 40],
   ['src/ui/assets/token/xlmSquare', 40],
   ['src/ui/assets/token/xlmSymbol', 12],
+  ['src/ui/assets/token/xlmAvatarMark', 48],
   ['src/ui/assets/brand/fresnicaMark', 36],
   ['src/ui/assets/brand/fresnicaActionsMark', 32],
 ];
 for (const [base, points] of artwork) {
   for (const scale of [1, 2, 3]) {
-    assertSize(base + (scale === 1 ? '' : '@' + scale + 'x') + '.png', points * scale);
+    const png = assertSize(base + (scale === 1 ? '' : '@' + scale + 'x') + '.png', points * scale);
+    if (base.endsWith('/xlmAvatarMark')) assert.equal(png.colorType, 6, 'XLM avatar mark must be RGBA');
   }
 }
 

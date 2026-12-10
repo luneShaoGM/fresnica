@@ -1,18 +1,22 @@
 import { createAvatar } from '@dicebear/core';
 import * as identicon from '@dicebear/identicon';
 
-// Fixed style and package versions keep the full public-address seed stable across themes.
+import { accountIdenticonPalette } from '@ui/theme/accountIdenticonPalette';
+
+// Appearance is part of the cache key, never part of the public-address seed.
 const cache = new Map<string, string>();
-export function accountIdenticon(seed: string, circle = false): string | undefined {
+export function accountIdenticon(seed: string, background: string): string | undefined {
   if (!/^(?:G[A-Z2-7]{55}|M[A-Z2-7]{68})$/.test(seed)) return undefined;
-  const key = circle ? `circle:${seed}` : seed;
+  const key = background + ':' + seed;
   const cached = cache.get(key);
   if (cached) return cached;
   const xml = createAvatar(identicon, {
     seed,
-    backgroundColor: ['f1f5f9'],
-    clip: circle,
-    ...(circle ? { radius: 50 } : {}),
+    rowColor: accountIdenticonPalette(background),
+    backgroundColor: ['transparent'],
+    clip: true,
+    // The shared native frame supplies the theme background and final silhouette.
+    radius: 0,
   })
     .toString()
     .replace(/<metadata\b[^>]*>[\s\S]*?<\/metadata>/g, '')

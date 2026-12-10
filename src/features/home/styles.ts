@@ -337,8 +337,6 @@ export function createStyles(theme: AppTheme) {
     assetBadge: {
       width: 40,
       height: 40,
-      borderRadius: 12,
-      overflow: 'hidden',
       alignItems: 'center',
       justifyContent: 'center',
     },

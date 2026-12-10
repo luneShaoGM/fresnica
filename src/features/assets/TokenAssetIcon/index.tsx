@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 
 import type { TokenAssetIdentity } from '../../../capabilities/assets/TokenMetadataCache';
-import { TokenArtwork, TokenFallbackAvatar } from '../../../ui/components/TokenFallbackAvatar';
+import { StellarTokenArtwork, TokenArtwork, TokenFallbackAvatar } from '../../../ui/components/TokenFallbackAvatar';
 import { useTokenIconContext } from '../tokenIconContext';
 
 export function TokenAssetIcon({
@@ -35,14 +35,7 @@ export function TokenAssetIcon({
   }, [active, code, credit, issuer, service, snapshot.enabled, snapshot.retryRevision, retryRevision]);
 
   if (!credit) {
-    return (
-      <TokenArtwork
-        source={require('../../../ui/assets/token/xlmSquare.png')}
-        resizeMode={resizeMode}
-        size={size}
-        small={small}
-      />
-    );
+    return <StellarTokenArtwork size={size} small={small} />;
   }
   if (!active || !snapshot.enabled || !uri) return <TokenFallbackAvatar small={small} size={size} />;
   return (
