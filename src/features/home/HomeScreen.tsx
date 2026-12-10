@@ -34,7 +34,7 @@ import { useLocalization } from '../../locale';
 import { AccountPickerSheet } from '@features/accounts/AccountPickerSheet';
 import { discreetAccountLabel } from '@features/accounts/discreetAccountLabel';
 import { AccountSummary } from './components/AccountSummary';
-import { AssetList, PinnedNativeAssetRow } from './components/AssetList';
+import { AssetList, NativeAssetRow } from './components/AssetList';
 import { HomeAssetFiltersSheet } from './components/HomeAssetFiltersSheet';
 import { defaultHomeAssetFilters, filterHomeAssetBalances, type HomeAssetFilters } from './homeAssetFilters';
 import { matchingNativeBalance, useNativeBalanceBreakdown } from './useNativeBalanceBreakdown';
@@ -278,7 +278,7 @@ export function HomeScreen({
     : undefined;
   const nativeRow =
     tokenSection && nativeLine ? (
-      <PinnedNativeAssetRow
+      <NativeAssetRow
         discreet={discreet}
         showReserve={displayPreferences?.reserveDisplay}
         formatAmount={formatNumber ? value => formatNumber(value, 7) : undefined}
@@ -371,6 +371,23 @@ export function HomeScreen({
             </View>
             {tokenSection || canRefreshCategory ? (
               <View style={styles.sectionActions}>
+                {canAddAsset ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('trustlines.add.title')}
+                    onPress={() => {
+                      if (!assetFiltersVisible) onManageAssets();
+                    }}
+                    style={({ pressed }) => [
+                      styles.assetHeaderIcon,
+                      styles.assetHeaderTextAction,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <AppIcon name="plus" size={18} color={theme.colors.actionPrimary} />
+                    <Text style={styles.assetHeaderActionLabel}>{t('home.assets.add')}</Text>
+                  </Pressable>
+                ) : null}
                 {tokenSection ? (
                   <Pressable
                     accessibilityRole="button"
@@ -406,7 +423,6 @@ export function HomeScreen({
             ) : null}
           </View>
         </ScrollView>
-        {!largeText && nativeRow ? <View style={styles.nativeFixedWrap}>{nativeRow}</View> : null}
         <ScrollView
           style={styles.tokenScroll}
           contentContainerStyle={styles.tokenContent}
@@ -420,7 +436,6 @@ export function HomeScreen({
           showsVerticalScrollIndicator={false}
         >
           {largeText ? freshnessNotice : null}
-          {largeText ? nativeRow : null}
           {assetCategory === 'pools'
             ? poolsContent
             : assetCategory === 'claimable'
@@ -438,6 +453,7 @@ export function HomeScreen({
                   () => manualRefresh('button'),
                   onOpenAsset,
                   visibleBalances,
+                  nativeRow,
                   filtersApplied ? () => setAssetFilters(defaultHomeAssetFilters) : undefined,
                   formatNumber ? value => formatNumber(value, 7) : undefined,
                   discreet,
@@ -520,6 +536,7 @@ function renderPortfolio(
   onRefresh: () => void,
   onOpenAsset: (asset: BalanceAsset) => void,
   visibleBalances: readonly BalanceLine[],
+  nativeRow: React.ReactNode,
   onClearFilters?: () => void,
   formatAmount?: (value: string) => string,
   discreet?: boolean,
@@ -563,22 +580,21 @@ function renderPortfolio(
     );
   }
 
-  if (onClearFilters && !visibleBalances.some(line => line.asset.kind === 'credit')) {
-    return (
-      <NativeStateView
-        title={t('home.assetFilters.noMatches')}
-        action={<NativeButton label={t('home.assetFilters.clear')} variant="secondary" onPress={onClearFilters} />}
-      />
-    );
-  }
-
   return (
     <AssetList
       discreet={discreet}
       formatAmount={formatAmount}
       balances={visibleBalances}
+      emptyState={onClearFilters ? (
+        <NativeStateView
+          title={t('home.assetFilters.noMatches')}
+          action={<NativeButton label={t('home.assetFilters.clear')} variant="secondary" onPress={onClearFilters} />}
+        />
+      ) : undefined}
       hiddenLiquidityPoolShareCount={state.snapshot.hiddenLiquidityPoolShareCount}
       onOpenAsset={onOpenAsset}
-    />
+    >
+      {nativeRow}
+    </AssetList>
   );
 }

@@ -1747,6 +1747,7 @@
   "onboarding.confirmationMatches": "Confirmation matches",
   "onboarding.backupStoreOffline": "Write these words down in order and store them safely offline.",
   "onboarding.resumeBackup": "Enter your App Passphrase to reveal your recovery phrase and finish the backup.",
+  "home.assets.add": "Add",
   "home.assets.emptyIssued": "No other assets.",
   "home.assets.poolPositionsNotListed": "Liquidity-pool positions not shown in this list: {{count}}.",
   "activity.filters.allAssets": "All assets",

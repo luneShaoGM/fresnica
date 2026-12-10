@@ -13,7 +13,7 @@ import { loadBalanceSnapshot } from '../../../capabilities/balance/loadBalanceSn
 import type { BalanceProductDependencies } from '../../../capabilities/balance/BalanceCacheHydration';
 import type { FriendbotDependencies } from '../../../capabilities/network/fundTestnetAccountWithFriendbot';
 import { HomeScreen } from '../HomeScreen';
-import { AssetList, PinnedNativeAssetRow } from '../components/AssetList';
+import { AssetList, NativeAssetRow } from '../components/AssetList';
 import { BalanceFreshnessNotice } from '../components/BalanceFreshnessNotice';
 import { HomeAssetFiltersSheet } from '../components/HomeAssetFiltersSheet';
 import { defaultHomeAssetFilters, type HomeAssetFilters } from '../homeAssetFilters';
@@ -247,7 +247,7 @@ describe('Home asset filters', () => {
     React.ComponentProps<typeof AssetList> | undefined;
   it('filters issued assets through the single menu and never hides XLM', () => {
     const h = fixture(['USD:GUSD']);
-    expect(findElement(h.draw(), n => n.type === PinnedNativeAssetRow)).toBeDefined();
+    expect(findElement(h.draw(), n => n.type === NativeAssetRow)).toBeDefined();
     expect(findElement(h.draw(), n => n.props.accessibilityLabel === 'home.assetFilters.starredOnly')).toBeUndefined();
     h.open();
     expect(h.sheet().visible).toBe(true);
@@ -260,7 +260,7 @@ describe('Home asset filters', () => {
     expect(h.sheet().visible).toBe(false);
     expect(h.filterState.filters).toEqual({ starredOnly: true, hideZero: true });
     expect(assetList(h.draw())?.balances).toEqual([native, usd]);
-    expect(findElement(h.draw(), n => n.type === PinnedNativeAssetRow)).toBeDefined();
+    expect(findElement(h.draw(), n => n.type === NativeAssetRow)).toBeDefined();
     h.open();
     h.toggle('starredOnly').onPress?.({} as never);
     expect(assetList(h.draw())?.balances).toEqual([native, usd]);
@@ -270,9 +270,11 @@ describe('Home asset filters', () => {
     h.open();
     h.toggle('starredOnly').onPress?.({} as never);
     h.sheet().onClose();
-    const empty = findElement(h.draw(), n => n.props.title === 'home.assetFilters.noMatches');
+    const group = findElement(h.draw(), n => n.type === AssetList) as
+      React.ReactElement<React.ComponentProps<typeof AssetList>> | undefined;
+    const empty = group?.props.emptyState as React.ReactElement<React.ComponentProps<typeof NativeStateView>> | undefined;
     expect(empty?.type).toBe(NativeStateView);
-    expect(findElement(h.draw(), n => n.type === PinnedNativeAssetRow)).toBeDefined();
+    expect(findElement(h.draw(), n => n.type === NativeAssetRow)).toBeDefined();
     const clear = empty?.props.action as React.ReactElement<{ onPress: () => void }>;
     clear.props.onPress();
     expect(assetList(h.draw())?.balances).toEqual([native, zero, usd]);
@@ -301,11 +303,43 @@ describe('Home asset filters', () => {
     expect(background(h.toggle('hideZero'))).toMatchObject({ minHeight: 52, backgroundColor: defaultTheme.colors.actionPrimarySubtle });
     expect(background(h.add())).toMatchObject({ minHeight: 52, backgroundColor: defaultTheme.colors.actionPrimary });
   });
+  it('opens the same Add Asset flow from the labeled plus left of the asset options', () => {
+    const h = fixture([]);
+    const root = h.draw();
+    const row = findElement(root, node =>
+      React.Children.toArray(node.props.children).some(child =>
+        React.isValidElement<NodeProps>(child) && child.props.accessibilityLabel === 'trustlines.add.title',
+      ),
+    );
+    const controls = React.Children.toArray(row?.props.children).filter(React.isValidElement<NodeProps>);
+    expect(controls.slice(0, 2).map(control => control.props.accessibilityLabel)).toEqual([
+      'trustlines.add.title', 'home.assetOptions.title',
+    ]);
+    expect(findElement(controls[0], node => node.type === AppIcon)?.props)
+      .toMatchObject({ name: 'plus', size: 18 });
+    expect(findElement(controls[0], node => node.type === Text && node.props.children === 'home.assets.add'))
+      .toBeDefined();
+    const add = controls[0] as React.ReactElement<React.ComponentProps<typeof Pressable>>;
+    const style = typeof add.props.style === 'function' ? add.props.style({ pressed: false }) : add.props.style;
+    expect(StyleSheet.flatten(style)).toMatchObject({ minWidth: 44, minHeight: 44, flexDirection: 'row' });
+    controls[0]!.props.onPress?.();
+    expect(h.onManageAssets).toHaveBeenCalledTimes(1);
+    expect(h.sheet().visible).toBe(false);
+  });
+
+  it('does not offer the shortcut for stale balances or outside the Tokens section', () => {
+    const pools = fixture([], false, 'pools');
+    const stale = renderHome({ ...state, stale: true }, account).root;
+    for (const root of [pools.draw(), stale]) {
+      expect(findElement(root, n => n.props.accessibilityLabel === 'trustlines.add.title')).toBeUndefined();
+    }
+  });
+
   it.each(['android', 'ios'] as const)('opens Add Asset once from the shared menu (%s)', platform => {
     const restore = jest.replaceProperty(Platform, 'OS', platform);
     try {
       const h = fixture([]);
-      expect(findElement(h.draw(), n => n.props.accessibilityLabel === 'trustlines.add.title')).toBeUndefined();
+      expect(findElement(h.draw(), n => n.props.accessibilityLabel === 'trustlines.add.title')).toBeDefined();
       h.open();
       const add = h.add();
       expect(add.disabled).toBe(false);
@@ -326,6 +360,7 @@ describe('Home asset filters', () => {
   });
   it('keeps read-only account filters working without allowing Add Asset', () => {
     const h = fixture(['USD:GUSD'], false, 'tokens', false);
+    expect(findElement(h.draw(), n => n.props.accessibilityLabel === 'trustlines.add.title')).toBeUndefined();
     h.open();
     expect(h.sheet().visible).toBe(true);
     expect(h.add().disabled).toBe(true);
@@ -404,7 +439,7 @@ describe('Home native balance-state presentation', () => {
     expect(root.props.safeAreaTone).toBe('surface');
     const summary = findElement(root, node => node.type === AccountSummary);
     expect(summary?.props).toMatchObject({ isReadOnly: true });
-    expect(findElement(root, node => node.type === PinnedNativeAssetRow)).toBeUndefined();
+    expect(findElement(root, node => node.type === NativeAssetRow)).toBeUndefined();
   });
 
   it('uses the measured Home brand, action tiles, and asset row sizes', () => {
@@ -613,7 +648,7 @@ describe('Home native balance-state presentation', () => {
     expect(panel?.props).toMatchObject({ stale, address: account.address });
   });
 
-  it.each([1, 1.5])('keeps native XLM pinned outside both scrollers at font scale %s', fontScale => {
+  it.each([1, 1.5])('keeps native XLM first inside the finance list at font scale %s', fontScale => {
     mockFontScale = fontScale;
     const { root } = renderHome({
       kind: 'ready',
@@ -634,16 +669,16 @@ describe('Home native balance-state presentation', () => {
     const layout = screenChildren[0];
     expect(layout.type).toBe(View);
     const regions = React.Children.toArray(layout.props.children) as React.ReactElement<NodeProps>[];
-    expect(regions.map(region => region.type)).toEqual([ScrollView, View, ScrollView]);
-    for (const region of regions.slice(0, 3)) {
+    expect(regions.map(region => region.type)).toEqual([ScrollView, ScrollView]);
+    for (const region of regions) {
       expect(findElement(region, element => element.type === BalanceFreshnessNotice)).toBeUndefined();
     }
-    expect(findElement(regions[0], element => element.type === PinnedNativeAssetRow)).toBeUndefined();
-    expect(findElement(regions[1], element => element.type === PinnedNativeAssetRow)?.props.line).toMatchObject({
+    expect(findElement(regions[0], element => element.type === NativeAssetRow)).toBeUndefined();
+    const assetGroup = findElement(regions[1], element => element.type === AssetList);
+    expect(findElement(assetGroup, element => element.type === NativeAssetRow)?.props.line).toMatchObject({
       asset: { kind: 'native', code: 'XLM' },
     });
-    expect(findElement(regions[2], element => element.type === AssetList)).toBeDefined();
-    expect(findElement(regions[2], element => element.type === PinnedNativeAssetRow)).toBeUndefined();
+    expect(regions[1].props.stickyHeaderIndices).toBeUndefined();
   });
 
   it.each([1.6, 2])(
@@ -670,17 +705,17 @@ describe('Home native balance-state presentation', () => {
       const layout = React.Children.toArray(root.props.children)[0] as React.ReactElement<NodeProps>;
       const regions = React.Children.toArray(layout.props.children) as React.ReactElement<NodeProps>[];
       expect(regions.map(region => region.type)).toEqual([ScrollView, ScrollView]);
-      expect(findElement(regions[0], element => element.type === PinnedNativeAssetRow)).toBeUndefined();
+      expect(findElement(regions[0], element => element.type === NativeAssetRow)).toBeUndefined();
       const assets = React.Children.toArray(regions[1].props.children) as React.ReactElement<NodeProps>[];
-      expect(assets.map(element => element.type)).toEqual([PinnedNativeAssetRow, AssetList]);
-      const native = assets[0] as React.ReactElement<React.ComponentProps<typeof PinnedNativeAssetRow>>;
+      expect(assets.map(element => element.type)).toEqual([AssetList]);
+      const native = findElement(assets[0], node => node.type === NativeAssetRow) as React.ReactElement<React.ComponentProps<typeof NativeAssetRow>>;
       expect(native.props.balanceStatus).toBe('failed');
       expect(findElement(root, element => element.type === RefreshAction)?.props.label).toBe('balance.cache.retry');
-      const status = findElement(PinnedNativeAssetRow(native.props), element =>
+      const status = findElement(NativeAssetRow(native.props), element =>
         element.props.children === 'balance.cache.staleLabelFailed');
       expect(status?.props).toMatchObject({ accessibilityLabel: 'balance.cache.failed', accessibilityLiveRegion: 'polite' });
       expect(native.props.line).toBe(snapshot.balances[0]);
-      const xlmIcon = findElement(PinnedNativeAssetRow(native.props), element => element.type === TokenAssetIcon);
+      const xlmIcon = findElement(NativeAssetRow(native.props), element => element.type === TokenAssetIcon);
       expect(xlmIcon?.props).toMatchObject({ asset: snapshot.balances[0].asset, size: 40 });
       expect(native.props.onOpenAsset).toBe(onOpenAsset);
       native.props.onOpenAsset(native.props.line.asset);
@@ -700,7 +735,7 @@ describe('Home native balance-state presentation', () => {
     },
   );
 
-  it('embeds the mainnet XLM quote in the pinned reserve row instead of a separate fixed row', () => {
+  it('embeds the mainnet XLM quote in the first asset row instead of a separate fixed row', () => {
     const mainnetAccount = { ...account, networkId: 'stellar-mainnet' };
     mockHomeQuote = { currency: 'USD', rate: '0.50000000', updatedAt: Date.now(), source: 'CoinGecko' };
     const { root } = renderHome(
@@ -718,12 +753,12 @@ describe('Home native balance-state presentation', () => {
       },
       mainnetAccount,
     );
-    const pinned = findElement(root, node => node.type === PinnedNativeAssetRow);
+    const pinned = findElement(root, node => node.type === NativeAssetRow);
     expect(pinned?.props).toMatchObject({ currency: 'USD', availableFiat: '5.00' });
     expect(pinned?.props.reserveFiat).toBeUndefined();
   });
 
-  it('combines pinned XLM, the brand header and in-place Claimable without swapping the scroll regions', () => {
+  it('combines first-row XLM, the brand header and in-place Claimable without swapping the scroll regions', () => {
     const state: HomeBalanceState = {
       kind: 'ready',
       stale: false,
@@ -746,15 +781,15 @@ describe('Home native balance-state presentation', () => {
     }).root;
     const tokenLayout = React.Children.toArray(tokens.props.children)[0] as React.ReactElement<NodeProps>;
     const tokenRegions = React.Children.toArray(tokenLayout.props.children) as React.ReactElement<NodeProps>[];
-    expect(tokenRegions.map(region => region.type)).toEqual([ScrollView, View, ScrollView]);
-    for (const region of tokenRegions.slice(0, 3)) {
+    expect(tokenRegions.map(region => region.type)).toEqual([ScrollView, ScrollView]);
+    for (const region of tokenRegions) {
       expect(findElement(region, node => node.type === BalanceFreshnessNotice)).toBeUndefined();
     }
     const primaryHeader = findElement(tokenRegions[0], node => node.type === PrimaryTabHeader);
     expect(findElement(primaryHeader?.props.mark, node => node.type === AppBrandMark)).toBeDefined();
     expect(findElement(tokens, node => node.type === ListLoadingPlaceholder)).toBeUndefined();
-    expect(findElement(tokenRegions[1], node => node.type === PinnedNativeAssetRow)).toBeDefined();
-    expect(findElement(tokenRegions[2], node => node.type === AssetList)?.props.hiddenLiquidityPoolShareCount).toBe(2);
+    expect(findElement(tokenRegions[1], node => node.type === NativeAssetRow)).toBeDefined();
+    expect(findElement(tokenRegions[1], node => node.type === AssetList)?.props.hiddenLiquidityPoolShareCount).toBe(2);
     findElement(
       tokenRegions[0],
       node => node.type === Pressable && node.props.accessibilityLabel === 'claimable.category.choose',
@@ -776,7 +811,7 @@ describe('Home native balance-state presentation', () => {
     expect(findElement(claimableLayout, node => node.type === BalanceFreshnessNotice)).toBeUndefined();
     expect(findElement(claimableRegions[0], node => node.type === AppBrandMark)).toBeDefined();
     expect(findElement(claimableRegions[1], node => node.type === AssetList)).toBeUndefined();
-    expect(findElement(claimableRegions[1], node => node.type === PinnedNativeAssetRow)).toBeUndefined();
+    expect(findElement(claimableRegions[1], node => node.type === NativeAssetRow)).toBeUndefined();
     expect(findElement(claimableRegions[1], node => node === content)).toBe(content);
     const refresh = claimableRegions[1].props.refreshControl as React.ReactElement<{ onRefresh: () => void }>;
     refresh.props.onRefresh();

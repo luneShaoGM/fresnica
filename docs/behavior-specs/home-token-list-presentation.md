@@ -170,3 +170,7 @@ presentation only.
   flows; no new polling or artificial delay.
 - Native narrow layout, dynamic text, theme contrast and TalkBack/VoiceOver
   announcements are separate acceptance evidence.
+
+## Direct Add Asset entry beside asset options
+
+Home Tokens shows a plus with the localized Add label immediately before Asset Options. Both controls keep at least a 44 dp touch target. The shortcut opens the existing Add Asset sheet with the same active account, fresh balance and signing-eligibility checks as the entry in Asset Options. The existing refresh controls and native modal handoff are unchanged.

@@ -16,6 +16,8 @@ const xlmSymbol = require('../../../ui/assets/token/xlmSymbol.png');
 
 type Props = Readonly<{
   balances: readonly BalanceLine[];
+  children?: React.ReactNode;
+  emptyState?: React.ReactNode;
   discreet?: boolean;
   formatAmount?: (value: string) => string;
   hiddenLiquidityPoolShareCount: number;
@@ -24,6 +26,8 @@ type Props = Readonly<{
 
 export function AssetList({
   balances,
+  children,
+  emptyState,
   discreet = false,
   hiddenLiquidityPoolShareCount,
   onOpenAsset,
@@ -41,18 +45,10 @@ export function AssetList({
       </Text>
     ) : null;
 
-  if (issued.length === 0) {
-    return (
-      <View style={styles.stateBox}>
-        <Text style={styles.stateText}>{t('home.assets.emptyIssued')}</Text>
-        {hiddenPoolNotice}
-      </View>
-    );
-  }
-
   return (
     <View>
-      <View style={styles.issuedAssetGroup}>
+      <View style={styles.assetGroup}>
+        {children}
         {issued.map((line, index) => {
           const assetKey = line.asset.kind === 'native' ? 'XLM' : `${line.asset.code}:${line.asset.issuer}`;
 
@@ -69,7 +65,7 @@ export function AssetList({
               style={({ pressed }) => [
                 styles.assetRow,
                 styles.issuedAssetRow,
-                index < issued.length - 1 ? styles.issuedAssetDivider : undefined,
+                children || index > 0 ? styles.assetDivider : undefined,
                 largeText ? styles.assetRowLargeText : undefined,
                 pressed ? styles.pressed : undefined,
               ]}
@@ -112,14 +108,18 @@ export function AssetList({
         })}
       </View>
 
-      {hiddenPoolNotice}
+      {issued.length === 0 ? (emptyState ?? (
+        <View style={styles.stateBox}>
+          <Text style={styles.stateText}>{t('home.assets.emptyIssued')}</Text>
+        </View>
+      )) : null}
+      {!emptyState || issued.length > 0 ? hiddenPoolNotice : null}
     </View>
   );
 }
 
-// Separate from the independently scrolling issued-asset list. Native XLM is
-// kept in the pinned position even when the issued list is filtered and can show trustworthy reserve metadata.
-export function PinnedNativeAssetRow({
+// The first row of the shared asset group has additional verified reserve metadata.
+export function NativeAssetRow({
   line,
   discreet = false,
   breakdown,
@@ -164,7 +164,7 @@ export function PinnedNativeAssetRow({
   };
   if (line.asset.kind !== 'native') return null;
   return (
-    <View testID="home-xlm-fixed" style={styles.pinnedNative}>
+    <View style={styles.nativeAssetContent}>
       <View style={[styles.assetRow, styles.nativeAssetRow, largeText ? styles.assetRowLargeText : undefined]}>
         <Pressable
           accessibilityRole="button"

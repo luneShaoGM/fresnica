@@ -1747,6 +1747,7 @@
   "onboarding.confirmationMatches": "兩次輸入一致",
   "onboarding.backupStoreOffline": "依序抄寫這些單詞，並安全地離線保存。",
   "onboarding.resumeBackup": "輸入 App 口令以查看恢復短語並完成備份。",
+  "home.assets.add": "新增",
   "home.assets.emptyIssued": "沒有其他資產。",
   "home.assets.poolPositionsNotListed": "此資產清單不顯示 {{count}} 個流動性池部位。",
   "activity.filters.allAssets": "全部資產",

@@ -1,9 +1,9 @@
-# S05 Home: fixed native XLM, verified available/reserved balance and details
+# S05 Home: first-row native XLM, verified available/reserved balance and details
 
 2026-11-06, follow-up on PR #177 (base after S06 #174).
 
 ## Display behavior
-- The XLM row is always separate and above issued Tokens for an active Classic account. It is not inside issued-asset search, reorder, hide or scroll. Header/account controls can scroll in their own bounded region on short screens; issued Tokens scroll in their own region below the pinned XLM row.
+- The native XLM row is first inside the same asset group as issued tokens. It scrolls away with them, at every font size, without a separate card, gap or sticky region. Filtering starred or nonzero issued assets never removes XLM. Header/account controls retain their independent bounded scroll region on short screens, and both the accessible refresh button and the asset list pull-to-refresh remain available.
 - Inactive/unsupported accounts must not fabricate a native balance or a reserve. Mainnet/Testnet use the same presentation but distinct account/network authority.
 - The native row shows the raw account balance and only verified available and reserved values. While unknown, stale, refreshing, invalid or mismatched, show a placeholder, never an assumed available figure.
 - Tapping native XLM or an issued asset opens the Home native-stack `formSheet` at a single 88% detent. Native drag, nested-scroll handoff, short-pull rebound and dismissal follow the current [S06 native asset-details contract](s06-asset-sheets.md#native-asset-details-sheet-2026-11-18), which supersedes the former asset-only AppModal/Pan/Native gesture contract. Android Back, backdrop, Close and freshness/retry remain available. Issued assets retain exact-asset Send/Remove and watch-only/stale gates. Other AppModal consumers are unchanged.
@@ -19,7 +19,7 @@
 - No derived reserve data is persisted to Realm or granted financial authority. Native device interaction/visual acceptance remains deferred with Stage 9 iOS System Auth retry/cancel.
 
 ## Acceptance
-- XLM remains visible while the issued Token list scrolls, including reorder and zero/filtered credit assets; short-screen headers remain scrollable independently.
+- The refreshable asset list scrolls native and issued rows together. With either filter, both filters or no matching issued rows, XLM stays first and opens the same native asset details.
 - Native row and detail are consistent with verified raw chain state. A changing total must hide old available until a matching ledger read arrives.
 - Sponsorship, subentry counts, sell liabilities, valid zero available, decimal precision, negative/invalid ledger values, inactive account and cross-network mismatches are covered by automated tests.
 - Image fallback on #177 uses only the separately user-authorized Token image family recorded in the provenance approval. No other images are included.

@@ -16,21 +16,14 @@ export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
     homeLayout: { flex: 1 },
     headerScroll: { maxHeight: '55%', flexGrow: 0, flexShrink: 1 },
-    nativeFixedWrap: { paddingHorizontal: 16 },
     tokenScroll: { flex: 1 },
     tokenContent: { paddingHorizontal: 16, paddingBottom: theme.spacing.sm },
-    pinnedNative: {
-      marginBottom: theme.spacing.xs,
-      paddingHorizontal: theme.spacing.md,
-      paddingBottom: theme.spacing.sm,
-      borderRadius: 16,
-      backgroundColor: theme.colors.surface,
-    },
-    issuedAssetGroup: { borderRadius: 16, backgroundColor: theme.colors.surface },
+    nativeAssetContent: { paddingHorizontal: 12, paddingBottom: theme.spacing.sm },
+    assetGroup: { borderRadius: 16, backgroundColor: theme.colors.surface },
     issuedAssetRow: { paddingHorizontal: 12 },
-    issuedAssetDivider: {
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: theme.colors.separatorSubtle,
+    assetDivider: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: theme.colors.separatorSubtle,
     },
     nativeBreakdownRow: {
       flexDirection: 'row',
@@ -244,11 +237,22 @@ export function createStyles(theme: AppTheme) {
 
     assetSectionSpacing: { marginBottom: theme.spacing.md },
     assetHeaderIcon: {
-      width: 44,
-      height: 44,
+      minWidth: 44,
+      minHeight: 44,
       borderRadius: theme.radii.md,
       alignItems: 'center',
       justifyContent: 'center',
+    },
+    assetHeaderTextAction: {
+      flexDirection: 'row',
+      gap: theme.spacing.xs,
+      paddingHorizontal: theme.spacing.sm,
+      paddingVertical: theme.spacing.xs,
+    },
+    assetHeaderActionLabel: {
+      ...theme.typography.label,
+      color: theme.colors.actionPrimary,
+      fontWeight: '700',
     },
     assetHeaderIconActive: { backgroundColor: theme.colors.actionPrimarySubtle },
     assetFilterContent: { padding: theme.spacing.md, gap: theme.spacing.sm },
