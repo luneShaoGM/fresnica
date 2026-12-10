@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, TextInput } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text } from 'react-native';
 import { AppIcon } from '@ui/components/AppIcon';
+import { ListSearchField } from '@ui/components/ListQueryHeader';
 import { BottomSheet } from '../../../ui/components';
 import { AssetPicker } from '../AssetPicker';
 import { TokenAssetIcon } from '../TokenAssetIcon';
@@ -113,7 +114,7 @@ it('opens, searches issuer, selects the exact row and closes with cleared search
   find<React.ComponentProps<typeof Pressable>>(root, Pressable).props.onPress?.({} as never);
   root = h.draw();
   expect(find<React.ComponentProps<typeof BottomSheet>>(root, BottomSheet).props.visible).toBe(true);
-  find<React.ComponentProps<typeof TextInput>>(root, TextInput).props.onChangeText?.('gissuer');
+  find<React.ComponentProps<typeof ListSearchField>>(root, ListSearchField).props.onChangeText?.('gissuer');
   root = h.draw();
   const list = find<React.ComponentProps<typeof FlatList<BalanceLine>>>(root, FlatList).props;
   expect(list.data).toEqual([balances[1]]);
@@ -125,7 +126,7 @@ it('opens, searches issuer, selects the exact row and closes with cleared search
   expect(h.onSelect).toHaveBeenCalledWith(usd);
   root = h.draw();
   expect(find<React.ComponentProps<typeof BottomSheet>>(root, BottomSheet).props.visible).toBe(false);
-  expect(find<React.ComponentProps<typeof TextInput>>(root, TextInput).props.value).toBe('');
+  expect(find<React.ComponentProps<typeof ListSearchField>>(root, ListSearchField).props.value).toBe('');
 });
 
 it.each([
@@ -237,7 +238,7 @@ it('renders the Interface Flow picker using spendable balances, exact issuers an
   expect(() => find(creditRow, AppIcon)).toThrow('missing component');
   expect(render(other, 2).props.accessibilityLabel).toContain('assets.availability.unknown');
   expect(render(other, 2).props.disabled).toBe(true);
-  find<React.ComponentProps<typeof TextInput>>(root, TextInput).props.onChangeText?.(
+  find<React.ComponentProps<typeof ListSearchField>>(root, ListSearchField).props.onChangeText?.(
     credit.asset.kind === 'credit' ? credit.asset.issuer : '',
   );
   root = h.draw();
@@ -304,7 +305,7 @@ it('keeps privacy-disabled domains out of Swap display and search', () => {
   )[0] as React.ReactElement<React.ComponentProps<typeof Pressable>>;
   expect(JSON.stringify(trigger.props.children)).not.toContain('issuer.example');
   expect(mockDomains.lookup).not.toHaveBeenCalled();
-  find<React.ComponentProps<typeof TextInput>>(root, TextInput).props.onChangeText?.('issuer.example');
+  find<React.ComponentProps<typeof ListSearchField>>(root, ListSearchField).props.onChangeText?.('issuer.example');
   expect(find<React.ComponentProps<typeof FlatList<BalanceLine>>>(h.draw(), FlatList).props.data).toEqual([]);
 });
 

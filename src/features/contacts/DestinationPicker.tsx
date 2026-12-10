@@ -3,7 +3,8 @@ import React, { useState } from 'react';
 import { ScrollView, Text } from 'react-native';
 import type { AccountRecord } from '@capabilities/account/types';
 import { searchContacts } from '@capabilities/contacts/contacts';
-import { AccountIdentityCard, BottomSheet, Field } from '@ui/components';
+import { AccountIdentityCard, BottomSheet } from '@ui/components';
+import { ListSearchField } from '@ui/components/ListQueryHeader';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
 import { contactError, contactRecipient, destinationAccounts, type ContactBook, type Recipient } from './contactBook';
@@ -35,12 +36,10 @@ export function DestinationPicker({
     <BottomSheet visible onClose={onClose} closeLabel={t('common.close')} variant="picker" avoidAndroidKeyboard
       pickerChrome={{ title: t('contacts.choose'), cancelLabel: t('common.cancel') }}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Field
+        <ListSearchField
           label={t('contacts.search')}
-          accessibilityLabel={t('contacts.search')}
           value={query}
           onChangeText={setQuery}
-          autoCorrect={false}
         />
         {failed || error ? (
           <Text accessibilityRole="alert" style={styles.error}>

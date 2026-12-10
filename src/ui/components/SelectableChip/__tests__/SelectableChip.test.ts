@@ -80,6 +80,26 @@ describe('SelectableChip', () => {
     });
   });
 
+  it.each([false, true])('keeps checkbox state and renders only a label (%s)', checked => {
+    const chip = SelectableChip({ label: 'Curated', selected: checked, appearance: 'filter',
+      accessibilityRole: 'checkbox', onPress: jest.fn() });
+    expect(chip.props.accessibilityRole).toBe('checkbox');
+    expect(chip.props.accessibilityState).toEqual({ checked, disabled: false });
+    expect(StyleSheet.flatten(chip.props.style({ pressed: false }))).toMatchObject({
+      minHeight: 44, borderRadius: 12,
+      borderColor: checked ? defaultTheme.colors.actionPrimary : defaultTheme.colors.border,
+    });
+    const label = React.Children.only(chip.props.children) as React.ReactElement<{
+      children: string;
+      style: StyleProp<TextStyle>;
+    }>;
+    expect(label.type).toBe(Text);
+    expect(label.props.children).toBe('Curated');
+    expect(StyleSheet.flatten(label.props.style)?.color).toBe(
+      checked ? defaultTheme.colors.actionPrimary : defaultTheme.colors.textSecondary,
+    );
+  });
+
   it('uses the compact size and disables interaction when requested', () => {
     const onPress = jest.fn();
     const chip = SelectableChip({ label: 'Exchange', selected: false, size: 'compact', disabled: true, onPress });

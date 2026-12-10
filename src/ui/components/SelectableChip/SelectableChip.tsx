@@ -11,7 +11,8 @@ export type SelectableChipProps = Readonly<{
   onPress: () => void;
   size?: 'compact' | 'regular';
   appearance?: 'filter';
-  accessibilityRole?: 'button' | 'radio';
+  accessibilityRole?: 'button' | 'radio' | 'checkbox';
+  accessibilityLabel?: string;
   disabled?: boolean;
 }>;
 
@@ -22,15 +23,18 @@ export function SelectableChip({
   size = 'regular',
   appearance,
   accessibilityRole = 'button',
+  accessibilityLabel,
   disabled = false,
 }: SelectableChipProps) {
   const styles = useThemedStyles(createStyles);
   const filter = appearance === 'filter';
+  const checkbox = accessibilityRole === 'checkbox';
 
   return (
     <Pressable
       accessibilityRole={accessibilityRole}
-      accessibilityState={{ selected, disabled }}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={checkbox ? { checked: selected, disabled } : { selected, disabled }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [

@@ -12,7 +12,6 @@ import { ActivityIndicator, Pressable, RefreshControl, FlatList, Text, View } fr
 import { AccountIdentityCard, Screen } from '@ui/components';
 import { AppIcon } from '@ui/components/AppIcon';
 import { WalletAvatarFrame } from '@ui/components/WalletAvatarFrame';
-import { formatPublicAddress } from '@ui/formatPublicAddress';
 import { ActivityFiltersSheet } from './ActivityFiltersSheet';
 import { matchesActivityQuantity, type ActivityQuantityFilter } from './activityQuantityFilter';
 import { activityDateLabel, localActivityDay } from './activityDate';
@@ -22,7 +21,8 @@ import { ActivityAccountAvatar, ActivitySymbol } from './ActivityAvatar';
 import { TokenAssetIcon } from '../assets/TokenAssetIcon';
 import { TokenAssetPair } from '../assets/TokenAssetPair';
 import { NativeButton } from '@ui/components/NativeButton';
-import { NativeField } from '@ui/components/NativeField';
+import { ListQueryHeader, ListSearchField } from '@ui/components/ListQueryHeader';
+import { SelectableChip } from '@ui/components/SelectableChip';
 import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { HeaderActionButton, headerRefreshAction } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 
@@ -516,9 +516,6 @@ export function ActivityScreen({
           </Pressable>
         </View>
       </View>
-      <Text style={styles.viewingAccount} numberOfLines={1}>
-        {t('activity.viewingAccount', { account: account.label?.trim() || formatPublicAddress(account.address) })}
-      </Text>
 
       {renderActivityEntries({
         now: calendarNow, locale, dateFormatter, timeFormatter, identityNames, avatarActive: active,
@@ -537,25 +534,12 @@ export function ActivityScreen({
           }
         },
         ListHeaderComponent: <>
-            <View style={styles.controls}>
-              <NativeField
+            <ListQueryHeader style={styles.controls}>
+              <ListSearchField
                 accessibilityHint={t('activity.searchHint')}
-                accessibilityLabel={t('activity.searchLabel')}
-                autoCapitalize="none"
-                autoCorrect={false}
                 label={t('activity.searchLabel')}
-                onChangeText={value => {
-                  setSearchText(value);
-                  if (value) {
-                    setFilter('all');
-                    setQuantityFilter({});
-                    setHiddenAssets(new Set());
-                    setShowHidden(false);
-                    setShowFailed(false);
-                  }
-                }}
+                onChangeText={setSearchText}
                 placeholder={t('activity.searchPlaceholder')}
-                returnKeyType="search"
                 value={searchText}
               />
               {hideDust ||
@@ -566,44 +550,40 @@ export function ActivityScreen({
               Object.values(quantityFilter).some(Boolean) ? (
                 <View style={styles.activeFilters}>
                   {hideDust ? (
-                    <Pressable
-                      accessibilityRole="button"
+                    <SelectableChip
                       accessibilityLabel={t('activity.filters.revealDust')}
+                      appearance="filter"
+                      label={t('activity.filters.dustActive') + ' ×'}
                       onPress={() => setHideDust(false)}
-                      style={styles.filterChip}
-                    >
-                      <Text style={styles.filterText}>{t('activity.filters.dustActive')} ×</Text>
-                    </Pressable>
+                      selected
+                    />
                   ) : null}
                   {filter !== 'all' ? (
-                    <Pressable
-                      accessibilityRole="button"
+                    <SelectableChip
                       accessibilityLabel={t('activity.filters.clearType')}
+                      appearance="filter"
+                      label={t(`activity.filter.${filter}`) + ' ×'}
                       onPress={() => setFilter('all')}
-                      style={styles.filterChip}
-                    >
-                      <Text style={styles.filterText}>{t(`activity.filter.${filter}`)} ×</Text>
-                    </Pressable>
+                      selected
+                    />
                   ) : null}
                   {showHidden ? (
-                    <Pressable
-                      accessibilityRole="button"
+                    <SelectableChip
                       accessibilityLabel={t('activity.filters.clearHidden')}
+                      appearance="filter"
+                      label={t('activity.visibility.showMarked') + ' ×'}
                       onPress={() => setShowHidden(false)}
-                      style={styles.filterChip}
-                    >
-                      <Text style={styles.filterText}>{t('activity.visibility.showMarked')} ×</Text>
-                    </Pressable>
+                      selected
+                    />
                   ) : null}
                   {showFailed ? (
-                    <Pressable
-                      accessibilityRole="button"
+                    <SelectableChip
                       accessibilityLabel={t('activity.filters.clearFailed')}
+                      appearance="filter"
+                      label={t('activity.filters.showFailed') + ' ×'}
                       onPress={() => setShowFailed(false)}
-                      style={styles.filterChip}
-                    >
-                      <Text style={styles.filterText}>{t('activity.filters.showFailed')} ×</Text>
-                    </Pressable>
+                      selected
+                    />
                   ) : null}
                   {(['direction', 'asset', 'comparison', 'amount'] as const).map(key => {
                     const value = quantityFilter[key];
@@ -617,32 +597,28 @@ export function ActivityScreen({
                           ? value
                           : t(`activity.filters.${value}`);
                     return (
-                      <Pressable
+                      <SelectableChip
                         key={key}
-                        accessibilityRole="button"
                         accessibilityLabel={t('activity.filters.remove', { filter: label })}
+                        appearance="filter"
+                        label={label + ' ×'}
                         onPress={() => setQuantityFilter(current => ({ ...current, [key]: undefined }))}
-                        style={styles.filterChip}
-                      >
-                        <Text style={styles.filterText}>{label} ×</Text>
-                      </Pressable>
+                        selected
+                      />
                     );
                   })}
                   {hiddenAssets.size > 0 ? (
-                    <Pressable
-                      accessibilityRole="button"
+                    <SelectableChip
                       accessibilityLabel={t('activity.filters.editHidden')}
+                      appearance="filter"
+                      label={t('activity.filters.hiddenCount', { count: hiddenAssets.size })}
                       onPress={() => setFiltersOpen(true)}
-                      style={styles.filterChip}
-                    >
-                      <Text style={styles.filterText}>
-                        {t('activity.filters.hiddenCount', { count: hiddenAssets.size })}
-                      </Text>
-                    </Pressable>
+                      selected
+                    />
                   ) : null}
                 </View>
               ) : null}
-            </View>
+            </ListQueryHeader>
             <ActivityContent {...contentProps} listChrome="header" />
           </>,
         ListFooterComponent: <ActivityContent {...contentProps} listChrome="footer" />,
@@ -653,7 +629,6 @@ export function ActivityScreen({
           assets={selectableAssets}
           onClose={() => setFiltersOpen(false)}
           onApply={value => {
-            setSearchText('');
             setFilter(value.type);
             setShowHidden(value.showHidden);
             setHideDust(value.hideDust);

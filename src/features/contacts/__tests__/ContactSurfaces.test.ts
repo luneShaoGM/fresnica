@@ -1,8 +1,9 @@
 import { AccountAvatar } from '../AccountAvatar';
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, Text } from 'react-native';
-import { AccountIdentityCard, BottomSheet, Field, SectionedList } from '@ui/components';
+import { AccountIdentityCard, BottomSheet, SectionedList } from '@ui/components';
 import { NativeButton } from '@ui/components/NativeButton';
+import { ListSearchField } from '@ui/components/ListQueryHeader';
 import { SelectField } from '@ui/components/SelectField';
 import type { Contact } from '@capabilities/contacts/contacts';
 import { ContactEditor } from '../ContactEditor';
@@ -413,15 +414,15 @@ it('shows sorted/searchable global contacts and wires list-to-editor without sav
   const card = sections.renderItem!(row);
   expect(card.type).toBe(AccountIdentityCard);
   expect(card.props.presentation).toBe('selectable');
-  nodes(root, Field)[0].props.onChangeText!('zo');
+  nodes(root, ListSearchField)[0].props.onChangeText!('zo');
   root = draw();
   const filtered = nodes(root, SectionedList)[0].props;
   expect(filtered.sections?.map(section => section.title)).toEqual(['Z']);
   expect(filtered.sections?.[0].data).toHaveLength(1);
-  nodes(root, Field)[0].props.onChangeText!('no match');
+  nodes(root, ListSearchField)[0].props.onChangeText!('no match');
   root = draw();
   expect(nodes(root, SectionedList)[0].props.sections).toEqual([]);
-  nodes(root, Field)[0].props.onChangeText!('zo');
+  nodes(root, ListSearchField)[0].props.onChangeText!('zo');
   root = draw();
   const matching = nodes(root, SectionedList)[0].props;
   matching.renderItem!(matching.sections![0].data[0]).props.onPress!();
@@ -975,7 +976,7 @@ it('Send picker uses shared identity rows, keeps contacts global and own wallets
   } as AccountRecord;
   const foreign = { ...own, id: 'foreign', networkId: 'main', label: 'Wrong network' };
   const onSelect = jest.fn();
-  const root = render(() =>
+  const draw = () => render(() =>
     DestinationPicker({
       book,
       accounts: [foreign, own],
@@ -983,6 +984,7 @@ it('Send picker uses shared identity rows, keeps contacts global and own wallets
       onClose: jest.fn(),
     }),
   );
+  const root = draw();
   const cards = nodes(root, AccountIdentityCard);
   expect(cards.map(card => card.props.name)).toEqual(['Alice', 'Second', 'Wallet']);
   expect(cards.map(card => card.props.secondary)).toEqual([
@@ -998,6 +1000,10 @@ it('Send picker uses shared identity rows, keeps contacts global and own wallets
   });
   cards[2].props.onPress!();
   expect(onSelect).toHaveBeenLastCalledWith({ address: own.address });
+  nodes(root, ListSearchField)[0].props.onChangeText!('Wallet');
+  expect(nodes(draw(), AccountIdentityCard).map(card => card.props.name)).toEqual(['Wallet']);
+  nodes(draw(), ListSearchField)[0].props.onChangeText!('');
+  expect(nodes(draw(), AccountIdentityCard).map(card => card.props.name)).toEqual(['Alice', 'Second', 'Wallet']);
 });
 it('keeps another same-network wallet name from recipient selection through Send review and submitted result', () => {
   rows = [];

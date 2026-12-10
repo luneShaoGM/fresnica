@@ -9,7 +9,8 @@ import { TokenAssetPair } from '../../assets/TokenAssetPair';
 
 import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { NativeButton } from '@ui/components/NativeButton';
-import { NativeField } from '@ui/components/NativeField';
+import { ListSearchField } from '@ui/components/ListQueryHeader';
+import { SelectableChip } from '@ui/components/SelectableChip';
 
 import type { AccountRecord } from '../../../capabilities/account/types';
 import type { HistoryProductDependencies } from '../../../capabilities/history/HistoryCacheHydration';
@@ -241,10 +242,10 @@ describe('ActivityScreen filter/search closure', () => {
       backgroundColor: 'transparent', borderRadius: defaultTheme.radii.md, minWidth: 44, minHeight: 44,
     });
     expect(StyleSheet.flatten(style({ pressed: true }))?.backgroundColor).toBe(defaultTheme.colors.actionPrimarySubtle);
-    expect(createStyles(defaultTheme).filterChip.borderRadius).toBe(defaultTheme.radii.md);
+    expect(findElement(root, element => element.type === SelectableChip)?.props).toMatchObject({ appearance: 'filter' });
   });
 
-  it('keeps the selected account identifiable with no matching activity', () => {
+  it('omits the account name and address above the activity list, even with no matching rows', () => {
     const address = 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN';
     const draw = (label: string) =>
       renderScreen([], 'payments', 'nothing-matches', undefined, false, new Set(), false, false, {
@@ -252,14 +253,15 @@ describe('ActivityScreen filter/search closure', () => {
       }).root;
     const visible = (label: string, expected: string) =>
       findElement(draw(label), node => node.type === Text && node.props.children === expected);
-    expect(visible('Savings', 'Account: Savings')).toBeDefined();
-    expect(visible(' ', 'Account: GA5Z...KZVN')).toBeDefined();
+    expect(visible('Savings', 'Account: Savings')).toBeUndefined();
+    expect(visible(' ', 'Account: GA5Z...KZVN')).toBeUndefined();
+    expect(visible('Savings', 'Savings')).toBeUndefined();
   });
 
   it('opens a compact filter sheet while keeping search and the default list uncluttered', () => {
     const { root, setters } = renderScreen([trustline('trustline-1'), unsupported('other-1')]);
     const list = findElement(root, element => element.type === FlatList);
-    const search = findElement(list?.props.ListHeaderComponent, element => element.type === NativeField);
+    const search = findElement(list?.props.ListHeaderComponent, element => element.type === ListSearchField);
     expect(
       findElement(
         list?.props.ListHeaderComponent,
@@ -267,10 +269,9 @@ describe('ActivityScreen filter/search closure', () => {
       ),
     ).toBeDefined();
     expect(search?.props).toMatchObject({
-      accessibilityLabel: 'Search activity',
+      label: 'Search activity',
+      placeholder: 'Search activity',
       accessibilityHint: 'Search only the activity currently loaded on this device.',
-      autoCapitalize: 'none',
-      autoCorrect: false,
     });
     search?.props.onChangeText?.('GISSUER');
     expect(setters[2]).toHaveBeenCalledWith('GISSUER');
@@ -304,6 +305,39 @@ describe('ActivityScreen filter/search closure', () => {
     const content = findElement(root, element => element.type === ActivityContent);
 
     expect(content?.props.entries?.map(entry => entry.id)).toEqual(['trustline-1']);
+  });
+
+  it.each(['search-first', 'filter-first'])('combines the live search and filter controls: %s', order => {
+    const entries = [trustline('target', 'USD'), trustline('other-asset', 'EUR'), unsupported('usd-other-type')];
+    let filter = 'all';
+    let query = '';
+    const search = () => {
+      const { root, setters } = renderScreen(entries, filter, query, undefined, true);
+      findElement(root, element => element.type === ListSearchField)?.props.onChangeText?.('usd');
+      expect(setters[2]).toHaveBeenCalledWith('usd');
+      for (const index of [1, 4, 5, 6, 8, 10]) expect(setters[index]).not.toHaveBeenCalled();
+      query = setters[2].mock.lastCall[0];
+    };
+    const apply = () => {
+      const { root, setters } = renderScreen(entries, filter, query, undefined, true, new Set(), false, true);
+      findElement(root, element => element.type === ActivityFiltersSheet)?.props.onApply?.({
+        type: 'trustlines', showHidden: true, showFailed: false, hideDust: true, hiddenAssets: new Set(), quantity: {},
+      });
+      expect(setters[1]).toHaveBeenCalledWith('trustlines');
+      expect(setters[2]).not.toHaveBeenCalled();
+      filter = setters[1].mock.lastCall[0];
+    };
+    if (order === 'search-first') {
+      search();
+      apply();
+    } else {
+      apply();
+      search();
+    }
+    const { root } = renderScreen(entries, filter, query, undefined, true);
+    expect(findElement(root, element => element.type === ActivityContent)?.props.entries?.map(x => x.id))
+      .toEqual(['target']);
+    expect(mockedLoadHistoryPage).not.toHaveBeenCalled();
   });
 
   it('resets query state only for account/network partition changes', () => {

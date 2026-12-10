@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, Text, TextInput, View } from 'react-native';
 
 import { BottomSheet } from '@ui/components';
+import { ListQueryHeader, ListSearchField } from '@ui/components/ListQueryHeader';
+import { SelectableChip } from '@ui/components/SelectableChip';
 import { RefreshAction } from '@ui/components/RefreshAction';
 import { NativeButton } from '@ui/components/NativeButton';
 import { TokenAssetIcon } from '../assets/TokenAssetIcon';
@@ -177,6 +179,23 @@ export function AddAssetSheet({
   return (
     <BottomSheet avoidAndroidKeyboard closeLabel={t('trustlines.add.cancel')} onClose={onClose} visible={visible}>
       <View style={styles.sheet}>
+        <View style={styles.header}>
+          <Text style={styles.title}>{t('trustlines.add.title')}</Text>
+          <View style={styles.headerActions}>
+            {!manual && networkSources.length > 0 ? (
+              <RefreshAction
+                label={t('preferences.refresh')}
+                onPress={() => setReloadKey(current => current + 1)}
+                busy={loading}
+                disabled={!visible || !active || sources.length === 0}
+              />
+            ) : null}
+            <Pressable accessibilityRole="button" onPress={() => setManual(current => !current)} style={styles.chip}>
+              <Text style={styles.chipText}>{manual ? t('trustlines.add.list') : t('trustlines.add.manual')}</Text>
+            </Pressable>
+            <NativeButton label={t('trustlines.add.cancel')} onPress={onClose} size="sm" variant="secondary" />
+          </View>
+        </View>
         <FlatList
           key={manual ? 'manual' : 'catalog'}
           contentContainerStyle={styles.listContent}
@@ -185,23 +204,27 @@ export function AddAssetSheet({
           keyExtractor={assetKey}
           ListHeaderComponent={
             <View style={styles.listHeader}>
-              <View style={styles.header}>
-                <Text style={styles.title}>{t('trustlines.add.title')}</Text>
-                <View style={styles.headerActions}>
-                  {!manual && networkSources.length > 0 ? (
-                    <RefreshAction
-                      label={t('preferences.refresh')}
-                      onPress={() => setReloadKey(current => current + 1)}
-                      busy={loading}
-                      disabled={!visible || !active || sources.length === 0}
-                    />
-                  ) : null}
-                  <Pressable accessibilityRole="button" onPress={() => setManual(current => !current)} style={styles.chip}>
-                    <Text style={styles.chipText}>{manual ? t('trustlines.add.list') : t('trustlines.add.manual')}</Text>
-                  </Pressable>
-                  <NativeButton label={t('trustlines.add.cancel')} onPress={onClose} size="sm" variant="secondary" />
-                </View>
-              </View>
+              {!manual && networkSources.length > 0 ? (
+                <ListQueryHeader>
+                  <ListSearchField label={t('trustlines.add.search')} value={query} onChangeText={setQuery} />
+                  <View style={styles.filters}>
+                    {networkSources.map(source => (
+                      <SelectableChip
+                        key={source.id}
+                        appearance="filter"
+                        accessibilityRole="checkbox"
+                        label={source.shortName}
+                        selected={sources.includes(source.id)}
+                        onPress={() => setSources(current =>
+                          current.includes(source.id)
+                            ? current.filter(id => id !== source.id)
+                            : [...current, source.id],
+                        )}
+                      />
+                    ))}
+                  </View>
+                </ListQueryHeader>
+              ) : null}
               <Text style={styles.description}>
                 {manual ? t('trustlines.add.manualDescription') : t('trustlines.add.listDescription')}
               </Text>
@@ -271,45 +294,6 @@ export function AddAssetSheet({
                 </>
               ) : (
                 <>
-                  {networkSources.length > 0 ? (
-                    <View style={styles.filters}>
-                      {networkSources.map(source => {
-                        const selectedSource = sources.includes(source.id);
-                        return (
-                          <Pressable
-                            accessibilityRole="checkbox"
-                            accessibilityState={{ checked: selectedSource }}
-                            key={source.id}
-                            onPress={() =>
-                              setSources(current =>
-                                current.includes(source.id)
-                                  ? current.filter(id => id !== source.id)
-                                  : [...current, source.id],
-                              )
-                            }
-                            style={[styles.filter, selectedSource ? styles.filterSelected : undefined]}
-                          >
-                            <Text style={[styles.filterText, selectedSource ? styles.filterTextSelected : undefined]}>
-                              {selectedSource ? '✓ ' : ''}
-                              {source.shortName}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                    </View>
-                  ) : null}
-                  {networkSources.length > 0 ? (
-                    <TextInput
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      onChangeText={setQuery}
-                      accessibilityLabel={t('trustlines.add.search')}
-                      placeholder={t('trustlines.add.search')}
-                      placeholderTextColor={theme.colors.textTertiary}
-                      style={styles.search}
-                      value={query}
-                    />
-                  ) : null}
                   {refreshFailed && assets.length > 0 ? (
                     <View style={styles.inlineStatus}>
                       <Text style={styles.statusText}>{t('trustlines.add.refreshFailedNotice')}</Text>

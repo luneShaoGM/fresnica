@@ -22,6 +22,7 @@ import {
 import { normalizeUntrustedDappUrl, type UntrustedDappUrl } from '@capabilities/dapp-interaction/externalDappUrl';
 import { BottomSheet, Screen } from '@ui/components';
 import { SelectableChip } from '@ui/components/SelectableChip';
+import { ListQueryHeader, ListSearchField } from '@ui/components/ListQueryHeader';
 import { NativeButton } from '@ui/components/NativeButton';
 import { NativeField } from '@ui/components/NativeField';
 import { NativeStateView } from '@ui/components/NativeStateView';
@@ -634,34 +635,16 @@ export function DAppsScreen({
             <>
               {state.kind === 'ready' ? (
                 <>
-                  <NativeField
-                    accessibilityLabel={t('dapps.catalog.search')}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    label={t('dapps.catalog.search')}
-                    onChangeText={setSearchText}
-                    placeholder={t('dapps.catalog.search')}
-                    returnKeyType="search"
-                    value={searchText}
+                  <CatalogQueryControls
+                    searchLabel={t('dapps.catalog.search')}
+                    allLabel={t('dapps.catalog.all')}
+                    query={searchText}
+                    onQuery={setSearchText}
+                    categories={categories}
+                    selectedCategory={selectedCategory}
+                    onCategory={setCategory}
+                    styles={styles}
                   />
-                  {categories.length > 0 ? (
-                    <ScrollView
-                      style={styles.categoryRow}
-                      contentContainerStyle={styles.categories}
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                    >
-                      {[undefined, ...categories].map(item => (
-                        <SelectableChip
-                          key={item ?? 'all'}
-                          label={item ?? t('dapps.catalog.all')}
-                          selected={selectedCategory === item}
-                          appearance="filter"
-                          onPress={() => setCategory(item)}
-                        />
-                      ))}
-                    </ScrollView>
-                  ) : null}
                   {featuredEntries.length > 0 ? (
                     <>
                       <Text accessibilityRole="header" style={styles.appTitle}>
@@ -931,6 +914,43 @@ function AppRow({
   );
 }
 
+function CatalogQueryControls({
+  searchLabel, allLabel, query, onQuery, categories, selectedCategory, onCategory, styles,
+}: Readonly<{
+  searchLabel: string;
+  allLabel: string;
+  query: string;
+  onQuery: (value: string) => void;
+  categories: readonly string[];
+  selectedCategory: string | undefined;
+  onCategory: (value: string | undefined) => void;
+  styles: Styles;
+}>) {
+  return (
+    <ListQueryHeader>
+      <ListSearchField label={searchLabel} value={query} onChangeText={onQuery} />
+      {categories.length > 0 ? (
+        <ScrollView
+          contentContainerStyle={styles.categories}
+          horizontal
+          keyboardShouldPersistTaps="handled"
+          showsHorizontalScrollIndicator={false}
+        >
+          {[undefined, ...categories].map(item => (
+            <SelectableChip
+              key={item === undefined ? 'all' : `category:${item}`}
+              label={item ?? allLabel}
+              selected={selectedCategory === item}
+              appearance="filter"
+              onPress={() => onCategory(item)}
+            />
+          ))}
+        </ScrollView>
+      ) : null}
+    </ListQueryHeader>
+  );
+}
+
 function EmptyCatalog({ message, styles }: Readonly<{ message: string; styles: Styles }>) {
   return (
     <View style={styles.emptyCatalog}>
@@ -965,32 +985,16 @@ function InterfaceSample({
   return (
     <>
       <Text style={styles.previewNotice}>{t('dapps.catalog.previewNotice')}</Text>
-      <NativeField
-        accessibilityLabel={t('dapps.catalog.search')}
-        autoCapitalize="none"
-        autoCorrect={false}
-        label={t('dapps.catalog.search')}
-        onChangeText={onQuery}
-        placeholder={t('dapps.catalog.search')}
-        returnKeyType="search"
-        value={query}
+      <CatalogQueryControls
+        searchLabel={t('dapps.catalog.search')}
+        allLabel={t('dapps.catalog.all')}
+        query={query}
+        onQuery={onQuery}
+        categories={categories}
+        selectedCategory={selectedCategory}
+        onCategory={onCategory}
+        styles={styles}
       />
-      <ScrollView
-        style={styles.categoryRow}
-        contentContainerStyle={styles.categories}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-      >
-        {[undefined, ...categories].map(item => (
-          <SelectableChip
-            key={item ?? 'all'}
-            label={item ?? t('dapps.catalog.all')}
-            selected={selectedCategory === item}
-            appearance="filter"
-            onPress={() => onCategory(item)}
-          />
-        ))}
-      </ScrollView>
       {visibleEntries.length > 0 ? (
         visibleEntries.map(entry => <AppRow key={entry.id} entry={entry} styles={styles} />)
       ) : (

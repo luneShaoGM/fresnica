@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, Image, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Image, StyleSheet, TextInput, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { AppIcon } from '@ui/components/AppIcon';
 import { HeaderActionButton } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
@@ -112,6 +112,7 @@ jest
   .mockImplementation(((_subscribe: unknown, getSnapshot: () => unknown) =>
     getSnapshot()) as typeof react.useSyncExternalStore);
 
+const { ListQueryHeader, ListSearchField } = require('@ui/components/ListQueryHeader') as typeof import('@ui/components/ListQueryHeader');
 const { DappCatalogIcon } = require('../../../DappCatalogIcon') as typeof import('../../../DappCatalogIcon');
 const { DAppsScreen: ScreenImplementation } = require('../DAppsScreen') as typeof import('../DAppsScreen');
 const historyRepository = { read: jest.fn(() => [] as readonly string[]), replace: jest.fn() };
@@ -270,7 +271,7 @@ describe('catalog presentation parity', () => {
       load: jest.fn(async () => ({ kind: 'ready' as const, entries: [listing, another] })),
     };
     const initial = elements(await renderCatalog(catalog));
-    const field = initial.find(node => node.type === 'Field' && node.props.accessibilityLabel === 'dapps.catalog.search');
+    const field = initial.find(node => node.type === TextInput && node.props.accessibilityLabel === 'dapps.catalog.search');
     field?.props.onChangeText?.('PORTAL  asset-lune');
     const searched = elements(await renderCatalog(catalog));
     expect(searched.some(node => node.props.accessibilityLabel === 'dapps.website.openInApp: ' + listing.title)).toBe(true);
@@ -625,7 +626,7 @@ describe('DAppsScreen native field and catalog states', () => {
     const nodes = elements(tree);
 
     expect(nodes.some(node => node.props.title === 'dapps.catalog.unavailable')).toBe(true);
-    expect(nodes.some(node => node.type === 'Field' && node.props.accessibilityLabel === 'dapps.catalog.search')).toBe(
+    expect(nodes.some(node => node.type === TextInput && node.props.accessibilityLabel === 'dapps.catalog.search')).toBe(
       false,
     );
     expect(nodes.some(node => node.props.label === 'dapps.website.preview')).toBe(true);
@@ -635,7 +636,7 @@ describe('DAppsScreen native field and catalog states', () => {
     const catalog: DappCatalogPort = { load: jest.fn().mockResolvedValue({ kind: 'unavailable' }) };
     const tree = await renderCatalog(catalog, true);
     const nodes = elements(tree);
-    const field = nodes.find(node => node.type === 'Field' && node.props.accessibilityLabel === 'dapps.catalog.search');
+    const field = nodes.find(node => node.type === TextInput && node.props.accessibilityLabel === 'dapps.catalog.search');
     const button = nodes.find(node => node.props.label === 'dapps.catalog.previewClear');
 
     expect(nodes.some(node => node.props.title === 'dapps.catalog.unavailable')).toBe(true);
@@ -655,7 +656,7 @@ describe('DAppsScreen native field and catalog states', () => {
     beginRender();
     const cleared = elements(DAppsScreen({ catalog, showInterfaceSample: true, openExternalUrl }));
     expect(
-      cleared.find(node => node.type === 'Field' && node.props.accessibilityLabel === 'dapps.catalog.search')?.props
+      cleared.find(node => node.type === TextInput && node.props.accessibilityLabel === 'dapps.catalog.search')?.props
         .value,
     ).toBe('');
     expect(cleared.some(node => node.props.children === 'dapps.catalog.sample.tools.title')).toBe(true);
@@ -686,11 +687,43 @@ describe('DAppsScreen native field and catalog states', () => {
     );
   });
 
+  it('places directory search after the page switch and before categories; clearing it preserves the category', async () => {
+    const utility = { ...entry, id: 'utility', title: 'Only Utility', category: 'Utility' };
+    const catalog: DappCatalogPort = {
+      load: jest.fn().mockResolvedValue({ kind: 'ready', entries: [entry, utility] }),
+    };
+    const initial = elements(await renderCatalog(catalog));
+    const recentIndex = initial.findIndex(node => node.props.label === 'dapps.catalog.recent');
+    const controlsIndex = initial.findIndex(node => node.type === ListQueryHeader);
+    const searchIndex = initial.findIndex(node => node.type === ListSearchField);
+    const exchangeIndex = initial.findIndex(node => node.type === SelectableChip && node.props.label === 'Exchange');
+    expect(recentIndex).toBeGreaterThanOrEqual(0);
+    expect(controlsIndex).toBeGreaterThan(recentIndex);
+    expect(searchIndex).toBeGreaterThan(controlsIndex);
+    expect(exchangeIndex).toBeGreaterThan(searchIndex);
+
+    initial[exchangeIndex].props.onPress?.();
+    initial[searchIndex].props.onChangeText?.('Only Utility');
+    beginRender();
+    const empty = elements(DAppsScreen({ catalog, openExternalUrl }));
+    expect(empty.some(node => node.props.title === 'dapps.catalog.noMatch')).toBe(true);
+    const clear = empty.find(node => node.props.accessibilityLabel === 'common.clearSearch');
+    expect(clear).toBeDefined();
+    clear!.props.onPress!();
+
+    beginRender();
+    const restored = elements(DAppsScreen({ catalog, openExternalUrl }));
+    expect(restored.find(node => node.type === SelectableChip && node.props.label === 'Exchange')?.props.selected).toBe(true);
+    expect(restored.some(node => node.props.accessibilityLabel === 'dapps.website.openInApp: Demo Exchange')).toBe(true);
+    expect(restored.some(node => node.props.accessibilityLabel === 'dapps.website.openInApp: Only Utility')).toBe(false);
+    expect(catalog.load).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps search as a public text field and reports no match', async () => {
     const catalog: DappCatalogPort = { load: jest.fn().mockResolvedValue({ kind: 'ready', entries: [entry] }) };
     const tree = await renderCatalog(catalog);
     const field = elements(tree).find(
-      node => node.type === 'Field' && node.props.accessibilityLabel === 'dapps.catalog.search',
+      node => node.type === TextInput && node.props.accessibilityLabel === 'dapps.catalog.search',
     );
 
     expect(field?.props.accessibilityLabel).toBe('dapps.catalog.search');
@@ -703,7 +736,7 @@ describe('DAppsScreen native field and catalog states', () => {
     const searched = DAppsScreen({ catalog, openExternalUrl });
     const searchedNodes = elements(searched);
     const searchedField = searchedNodes.find(
-      node => node.type === 'Field' && node.props.accessibilityLabel === 'dapps.catalog.search',
+      node => node.type === TextInput && node.props.accessibilityLabel === 'dapps.catalog.search',
     );
 
     expect(searchedField?.props.value).toBe('missing-catalog-row');
@@ -847,7 +880,7 @@ describe('DAppsScreen native field and catalog states', () => {
     const nodes = elements(recentTree);
 
     expect(nodes.some(node => node.props.title === 'dapps.website.recentEmpty')).toBe(true);
-    expect(nodes.some(node => node.type === 'Field' && node.props.accessibilityLabel === 'dapps.catalog.search')).toBe(
+    expect(nodes.some(node => node.type === TextInput && node.props.accessibilityLabel === 'dapps.catalog.search')).toBe(
       false,
     );
   });

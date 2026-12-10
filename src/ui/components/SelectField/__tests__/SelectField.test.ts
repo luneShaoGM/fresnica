@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { AppIcon } from '../../AppIcon';
-import { Field } from '../../Field';
+import { ListSearchField } from '../../ListQueryHeader';
 import { SelectField, type SelectFieldProps } from '../SelectField';
 
 jest.mock('react', () => ({
@@ -104,8 +104,8 @@ it('searches full issuer and selects the exact same-code asset once', () => {
   const h = harness();
   buttons(h.draw())[0].props.onPress?.({} as never);
   let root = h.draw();
-  const search = elements(root).find(node => node.type === Field) as React.ReactElement<
-    React.ComponentProps<typeof Field>
+  const search = elements(root).find(node => node.type === ListSearchField) as React.ReactElement<
+    React.ComponentProps<typeof ListSearchField>
   >;
   search.props.onChangeText?.('issuertwo');
   root = h.draw();
@@ -159,8 +159,8 @@ it('offers an empty search result and lets accessibility escape cancel without s
   const h = harness();
   buttons(h.draw())[0].props.onPress?.({} as never);
   let root = h.draw();
-  const search = elements(root).find(node => node.type === Field) as React.ReactElement<
-    React.ComponentProps<typeof Field>
+  const search = elements(root).find(node => node.type === ListSearchField) as React.ReactElement<
+    React.ComponentProps<typeof ListSearchField>
   >;
   search.props.onChangeText?.('missing');
   root = h.draw();

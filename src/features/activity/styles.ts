@@ -28,12 +28,6 @@ export function createStyles(theme: AppTheme) {
       ...theme.typography.title,
       color: theme.colors.textPrimary,
     },
-    viewingAccount: {
-      ...theme.typography.caption,
-      color: theme.colors.textSecondary,
-      paddingHorizontal: theme.spacing.md,
-      paddingBottom: theme.spacing.xs,
-    },
     headerActions: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -75,23 +69,6 @@ export function createStyles(theme: AppTheme) {
     },
     filters: {
       gap: theme.spacing.sm,
-      paddingTop: theme.spacing.sm,
-      paddingRight: theme.spacing.md,
-    },
-    filterChip: {
-      minHeight: 44,
-      maxWidth: '100%',
-      borderRadius: theme.radii.md,
-      paddingHorizontal: theme.spacing.md,
-      paddingVertical: theme.spacing.xs,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    filterText: {
-      ...theme.typography.caption,
-      fontWeight: '700',
-      color: theme.colors.textSecondary,
     },
     listContent: {
       paddingHorizontal: 16,

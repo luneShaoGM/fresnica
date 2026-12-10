@@ -1,3 +1,5 @@
+import { ListQueryHeader, ListSearchField } from '@ui/components/ListQueryHeader';
+import { SelectableChip } from '@ui/components/SelectableChip';
 import React from 'react';
 import { AppState, FlatList, Pressable, ScrollView, TextInput, type AppStateStatus } from 'react-native';
 import type { AccountRecord } from '@capabilities/account/types';
@@ -132,12 +134,18 @@ type Props = {
   placeholder?: string;
   disabled?: boolean;
   canSend?: boolean;
+  accessibilityLabel?: string;
+  accessibilityRole?: string;
+  accessibilityState?: { checked?: boolean };
   canRemove?: boolean;
   spendable?: string;
   value?: string;
   canSign?: boolean;
   asset?: { code: string; issuer: string };
   state?: BalanceDisplayState;
+  avoidAndroidKeyboard?: boolean;
+  keyboardShouldPersistTaps?: 'always' | 'never' | 'handled';
+  stickyHeaderIndices?: readonly number[];
   ListHeaderComponent?: React.ReactNode;
   ListFooterComponent?: React.ReactNode;
   ListEmptyComponent?: React.ReactNode;
@@ -145,6 +153,8 @@ type Props = {
   renderItem?: (info: { item: { code: string; issuer: string }; index: number }) => React.ReactNode;
 };
 function children(root: React.ReactElement<Props>): React.ReactNode[] {
+  if (root.type === SelectableChip) return [SelectableChip(root.props as React.ComponentProps<typeof SelectableChip>)];
+  if (root.type === ListSearchField) return [ListSearchField(root.props as React.ComponentProps<typeof ListSearchField>)];
   if (root.type !== FlatList) return React.Children.toArray(root.props.children);
   const data = root.props.data ?? [];
   return [
@@ -246,7 +256,37 @@ describe('asset sheet current balance integration', () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps add-asset controls in one scroll region while the submit footer stays outside it', () => {
+  it('intersects source selection and keyword, and clears only the keyword without fetching again', async () => {
+    const mainnet = { ...account, networkId: 'stellar-mainnet' };
+    const loadSource = jest.fn(async (_network: string, id: string) => ({
+      assets: [{ code: id === 'lobstr' ? 'LONLY' : 'OTHER', issuer }], fromCache: false,
+      stale: false, refreshFailed: false,
+    }));
+    const props = {
+      account: mainnet, balanceDependencies: { ...dependencies, networkId: mainnet.networkId },
+      catalog: { read: jest.fn(), loadSource }, active: true, visible: true, invalidationRevision: 0,
+      onClose: jest.fn(), onAddAndSign: jest.fn(),
+    };
+    const sheet = () => render(() => AddAssetSheet(props));
+    const source = (root: React.ReactNode) =>
+      find(root, node => node.type === Pressable && node.props.accessibilityRole === 'checkbox' && hasText(node, 'Lobstr'));
+    sheet(); effects(); await settle();
+    const initial = sheet();
+    source(initial)!.props.onPress!();
+    find(initial, node => node.type === ListSearchField)!.props.onChangeText!('LONLY');
+    sheet(); effects(); await settle();
+    const filtered = sheet();
+    expect(hasText(filtered, 'trustlines.add.noMatch')).toBe(true);
+    const reads = loadSource.mock.calls.length;
+    find(filtered, node => node.type === Pressable && node.props.accessibilityLabel === 'common.clearSearch')!.props.onPress!();
+    const restored = sheet();
+    expect(source(restored)!.props.accessibilityState?.checked).toBe(false);
+    expect(find(restored, node => node.type === FlatList)?.props.data?.map(row => row.code)).toEqual(['OTHER']);
+    effects(); await settle();
+    expect(loadSource).toHaveBeenCalledTimes(reads);
+  });
+
+  it('scrolls catalog search, sources and results in one keyboard-friendly list', () => {
     const props = {
       account: { ...account, networkId: 'stellar-mainnet' },
       balanceDependencies: { ...dependencies, networkId: 'stellar-mainnet' },
@@ -260,11 +300,17 @@ describe('asset sheet current balance integration', () => {
     let root = render(() => AddAssetSheet(props));
     let list = find(root, node => node.type === FlatList);
     expect(list).toBeDefined();
-    expect(hasText(list?.props.ListHeaderComponent, 'trustlines.add.title')).toBe(true);
-    expect(hasText(list?.props.ListHeaderComponent, 'trustlines.add.listDescription')).toBe(true);
-    expect(
-      find(list?.props.ListHeaderComponent, node => node.props.placeholder === 'trustlines.add.search'),
-    ).toBeDefined();
+    expect(hasText(root, 'trustlines.add.title')).toBe(true);
+    const search = (node: React.ReactElement<Props>) => node.type === TextInput && node.props.placeholder === 'trustlines.add.search';
+    const source = (node: React.ReactElement<Props>) => node.props.accessibilityRole === 'checkbox';
+    expect(hasText(root, 'trustlines.add.listDescription')).toBe(true);
+    const controls = find(list?.props.ListHeaderComponent, node => node.type === ListQueryHeader);
+    const [searchRow, sourceRow] = React.Children.toArray(controls?.props.children);
+    expect(find(searchRow, search)).toBeDefined();
+    expect(find(sourceRow, source)).toBeDefined();
+    expect(root.props.avoidAndroidKeyboard).toBe(true);
+    expect(list?.props.keyboardShouldPersistTaps).toBe('handled');
+    expect(list?.props.stickyHeaderIndices).toBeUndefined();
     expect(find(root, node => node.type === ScrollView)).toBeUndefined();
     expect(hasText(list, 'trustlines.add.addAndSign')).toBe(false);
     expect(button(root, 'trustlines.add.addAndSign')).toBeDefined();
@@ -283,6 +329,46 @@ describe('asset sheet current balance integration', () => {
     expect(find(root, node => node.type === ScrollView)).toBeUndefined();
     expect(hasText(list, 'trustlines.add.addAndSign')).toBe(false);
     expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(true);
+  });
+
+  it('can type in the list header and tap the exact filtered asset before submitting', async () => {
+    const mainnet = { ...account, networkId: 'stellar-mainnet' };
+    const selected = { code: 'ZED', issuer };
+    const loadSource = jest.fn(async (_networkId: string, id: string) => ({
+      assets: id === 'lobstr' ? [{ code: 'AAA', issuer }, selected] : [],
+      fromCache: false, stale: false, refreshFailed: false,
+    }));
+    const onAddAndSign = jest.fn();
+    const props = {
+      account: mainnet,
+      balanceDependencies: { ...dependencies, networkId: mainnet.networkId },
+      catalog: { read: jest.fn(), loadSource },
+      active: true,
+      visible: true,
+      invalidationRevision: 0,
+      onClose: jest.fn(),
+      onAddAndSign,
+    };
+    const show = () => render(() => AddAssetSheet(props));
+    const list = (root: React.ReactNode) => find(root, node => node.type === FlatList)!;
+    const row = (root: React.ReactNode) => find(root, node => node.props.asset?.code === 'ZED')!;
+    show(); effects(); await settle();
+    let root = show();
+    expect(list(root).props.data?.map(item => item.code)).toEqual(['AAA', 'ZED']);
+    const search = find(list(root).props.ListHeaderComponent, node => node.type === TextInput
+      && node.props.accessibilityLabel === 'trustlines.add.search')!;
+    search.props.onChangeText?.('zed');
+    root = show();
+    expect(list(root).props.data?.map(item => item.code)).toEqual(['ZED']);
+    expect(list(root).props.keyboardShouldPersistTaps).toBe('handled');
+    expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(true);
+
+    row(list(root)).props.onPress?.();
+    root = show();
+    expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(false);
+    expect(onAddAndSign).not.toHaveBeenCalled();
+    button(root, 'trustlines.add.addAndSign').props.onPress?.();
+    expect(onAddAndSign).toHaveBeenCalledWith(selected);
   });
 
   it('lets Testnet open the unconfigured list without reading Mainnet sources, then return to Manual', () => {
