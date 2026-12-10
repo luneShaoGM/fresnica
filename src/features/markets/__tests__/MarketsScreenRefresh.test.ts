@@ -1,9 +1,12 @@
 import React from 'react';
-import { ActivityIndicator, AppState } from 'react-native';
+import { ActivityIndicator, AppState, RefreshControl, ScrollView } from 'react-native';
 import type { Markets } from '@capabilities/markets/createMarkets';
 import { account, native, usd } from '@platform/stellar/__tests__/marketFixtures';
 import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
+import { ListSearchField } from '@ui/components/ListQueryHeader';
+import { NativeButton } from '@ui/components/NativeButton';
+import { OrderAssetFilter } from '../OrderAssetFilter';
 import { MarketsScreen } from '../MarketsScreen';
 
 const mockWrite = jest.fn();
@@ -238,4 +241,106 @@ it('never displays a prior account/network result, even before the replacement e
   await settle();
   expect(hasOrder(render(newScope), 'late')).toBe(false);
   expect(hasOrder(render(newScope), 'stale')).toBe(false);
+});
+
+
+function listSearch(tree: Node[]) {
+  const field = tree.find(node => node.type === ListSearchField);
+  if (!React.isValidElement<React.ComponentProps<typeof ListSearchField>>(field)) throw new Error('Missing order search');
+  return field.props;
+}
+function assetFilter(tree: Node[]) {
+  const field = tree.find(node => node.type === OrderAssetFilter);
+  if (!React.isValidElement<React.ComponentProps<typeof OrderAssetFilter>>(field)) throw new Error('Missing asset filter');
+  return field.props;
+}
+
+it('intersects order search and a full asset identity locally and keeps both through detail/back and refresh', async () => {
+  const other = { ...usd, issuer: account.address };
+  read.mockResolvedValue({ ...initial, offers: [order, { ...order, id: '923', selling: other, buying: native }] });
+  await loaded();
+  expect(render().some(node => node.type === ListSearchField)).toBe(true);
+  expect(render().findIndex(node => node.type === ListSearchField)).toBeLessThan(render().findIndex(node => node.type === OrderAssetFilter));
+  expect(render().findIndex(node => node.type === OrderAssetFilter)).toBeLessThan(render().findIndex(node => node.key === order.id));
+  listSearch(render()).onChangeText('XLM/usd');
+  expect(hasOrder(render(), '923')).toBe(true);
+  assetFilter(render()).onSelect(other);
+  expect(hasOrder(render(), '123')).toBe(false);
+  expect(hasOrder(render(), '923')).toBe(true);
+  listSearch(render()).onChangeText('123');
+  expect(contains(render(), 'market.orders.noMatches')).toBe(true);
+  expect(contains(render(), 'market.orders.empty')).toBe(false);
+  expect(read).toHaveBeenCalledTimes(1);
+  const clear = render().find(node => node.type === NativeButton &&
+    React.isValidElement<{ label: string }>(node) && node.props.label === 'common.clearSearchAndFilters');
+  if (!React.isValidElement<React.ComponentProps<typeof NativeButton>>(clear) || !clear.props.onPress) throw new Error('Missing reset action');
+  clear.props.onPress();
+  expect(hasOrder(render(), '123')).toBe(true);
+  listSearch(render()).onChangeText('923');
+  assetFilter(render()).onSelect(other);
+  const item = render().find(node => node.key === '923');
+  if (!React.isValidElement<{ onPress: () => void }>(item)) throw new Error('Missing the selected order');
+  item.props.onPress();
+  const back = render().find(node => node.type === CenteredPageHeader &&
+    React.isValidElement<{ title: string }>(node) && node.props.title === 'market.orderDetails');
+  if (!React.isValidElement<React.ComponentProps<typeof CenteredPageHeader>>(back)) throw new Error('Missing order detail header');
+  back.props.onBack?.();
+  await settle();
+  expect(listSearch(render()).value).toBe('923');
+  expect(assetFilter(render()).asset).toEqual(other);
+  expect(hasOrder(render(), order.id)).toBe(false);
+  action(render()).onPress();
+  await settle();
+  expect(listSearch(render()).value).toBe('923');
+  expect(assetFilter(render()).asset).toEqual(other);
+});
+
+it('resets query on account/network change and ignores delayed events from the old account', async () => {
+  await loaded();
+  const oldSearch = listSearch(render());
+  const oldFilter = assetFilter(render());
+  oldSearch.onChangeText('123');
+  oldFilter.onSelect(usd);
+  const next = { account: { ...account, id: 'other', networkId: 'other-network' }, selectionRevision: 1 };
+  invalidate(next);
+  await settle();
+  expect(listSearch(render(next)).value).toBe('');
+  expect(assetFilter(render(next)).asset).toBeUndefined();
+  listSearch(render(next)).onChangeText('current');
+  oldSearch.onChangeText('late');
+  oldFilter.onSelect(usd);
+  expect(listSearch(render(next)).value).toBe('current');
+  expect(assetFilter(render(next)).asset).toBeUndefined();
+});
+
+it('distinguishes no open orders from a search miss without changing read-only access', async () => {
+  read.mockResolvedValue({ ...initial, offers: [] });
+  invalidate({ canSign: false });
+  await settle();
+  const tree = render({ canSign: false });
+  expect(contains(tree, 'market.orders.empty')).toBe(true);
+  expect(contains(tree, 'market.orders.noMatches')).toBe(false);
+  expect(contains(tree, 'market.readOnly')).toBe(true);
+});
+
+it('uses the same scoped refresh for a pull and the toolbar and retains filtered rows on failure', async () => {
+  await loaded();
+  listSearch(render()).onChangeText('123');
+  const manual = defer();
+  read.mockReturnValueOnce(manual.pending);
+  const list = render().find(node => node.type === ScrollView);
+  if (!React.isValidElement<React.ComponentProps<typeof ScrollView>>(list) ||
+      !React.isValidElement<React.ComponentProps<typeof RefreshControl>>(list.props.refreshControl)) {
+    throw new Error('Missing Orders pull-to-refresh');
+  }
+  list.props.refreshControl.props.onRefresh?.();
+  action(render()).onPress();
+  await settle();
+  expect(read).toHaveBeenCalledTimes(2);
+  manual.reject(new Error('offline'));
+  await settle();
+  const tree = render();
+  expect(contains(tree, 'market.loadError')).toBe(true);
+  expect(hasOrder(tree, order.id)).toBe(true);
+  expect(listSearch(tree).value).toBe('123');
 });

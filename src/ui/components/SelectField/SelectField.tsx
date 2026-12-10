@@ -4,7 +4,7 @@ import { Pressable, Text, View } from 'react-native';
 import { useThemedStyles } from '@ui/theme';
 
 import { AppIcon, type AppIconName } from '../AppIcon';
-import { Field } from '../Field';
+import { ListSearchField } from '../ListQueryHeader';
 import { createStyles } from './styles';
 
 export type SelectOption<Value extends string> = Readonly<{
@@ -122,14 +122,10 @@ export function SelectField<Value extends string>({
       {visible ? (
         <View style={styles.options}>
           {search ? (
-            <Field
+            <ListSearchField
               label={search.label}
-              accessibilityLabel={search.label}
-              autoCapitalize="none"
-              autoCorrect={false}
               value={query}
               onChangeText={setQuery}
-              returnKeyType="search"
             />
           ) : null}
           {matches.map(option => {

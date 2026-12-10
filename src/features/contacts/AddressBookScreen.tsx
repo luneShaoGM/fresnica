@@ -2,8 +2,9 @@ import { AccountAvatar } from './AccountAvatar';
 import React, { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { searchContacts, type Contact } from '@capabilities/contacts/contacts';
-import { AccountIdentityCard, Field, SectionedList, StateView } from '@ui/components';
+import { AccountIdentityCard, SectionedList, StateView } from '@ui/components';
 import { NativeButton } from '@ui/components/NativeButton';
+import { ListSearchField } from '@ui/components/ListQueryHeader';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
 import { SettingsSubpage } from '../settings/SettingsSubpage';
@@ -88,10 +89,8 @@ export function AddressBookScreen({
           header={
             <View style={styles.actions}>
               <Text style={styles.hint}>{t('contacts.local')}</Text>
-              <Field
+              <ListSearchField
                 label={t('contacts.search')}
-                accessibilityLabel={t('contacts.search')}
-                autoCorrect={false}
                 value={query}
                 onChangeText={setQuery}
               />

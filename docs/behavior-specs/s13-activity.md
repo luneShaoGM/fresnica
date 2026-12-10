@@ -164,6 +164,8 @@ Submitting or reconciling a transaction marks the matching Activity partition st
 
 ## Search and filter boundary
 
+Activity does not repeat the account name or address above the list. It always reads the selected account and network partition, including when no results match. Use the shared search field above the active filters; clearing text does not reset a filter.
+
 Search and filter operate only over the current loaded set. Before successful revalidation, that set may be the matching restored cache snapshot; after successful page-1 revalidation it is the newly accepted Horizon page set plus pages loaded in the current session.
 
 They do **not**:

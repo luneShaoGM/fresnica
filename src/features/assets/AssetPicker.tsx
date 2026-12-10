@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
 import { AppIcon } from '@ui/components/AppIcon';
 import { formatDisplayAmount, stripAmountPadding } from '@ui/formatDisplayAmount';
 import { formatPublicAddress } from '@ui/formatPublicAddress';
 import { BottomSheet } from '../../ui/components';
 import { NativeButton } from '../../ui/components/NativeButton';
-import { useAppTheme, useThemedStyles } from '../../ui/theme';
+import { ListSearchField } from '@ui/components/ListQueryHeader';
+import { useThemedStyles } from '../../ui/theme';
 import { useLocalization } from '../../locale';
 import type { BalanceAsset, BalanceLine } from '../../capabilities/balance/types';
 import { TokenAssetIcon } from './TokenAssetIcon';
@@ -37,7 +38,6 @@ export function AssetPicker({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const styles = useThemedStyles(createAssetPickerStyles);
-  const theme = useAppTheme();
   const { t } = useLocalization();
   const { service: tokenIcons, snapshot: iconSettings } = useTokenIconContext();
   const flow = appearance === 'interface-flow';
@@ -132,15 +132,11 @@ export function AssetPicker({
     return overlappingCode ? (domain ? `${domain} · ${issuer}` : issuer) : assetIssuerSublabel(asset.issuer, domain);
   };
   const pickerSearch = (
-    <TextInput
-      accessibilityLabel={t('assets.picker.search')}
-      placeholder={t('assets.picker.search')}
-      placeholderTextColor={flow ? theme.colors.textSecondary : theme.colors.textTertiary}
-      autoCapitalize="none"
-      autoCorrect={false}
+    <ListSearchField
+      label={t('assets.picker.search')}
       value={query}
       onChangeText={setQuery}
-      style={flow ? styles.flowSearch : styles.search}
+      style={flow ? styles.flowSearchSpacing : undefined}
     />
   );
   const ordered = purpose === 'send' || purpose === 'order'
@@ -196,18 +192,7 @@ export function AssetPicker({
           avoidAndroidKeyboard
           pickerChrome={{ title: label, cancelLabel: t('common.cancel') }}
         >
-          <View style={styles.flowSearchShell}>
-            <AppIcon name="search" size={18} />
-            {pickerSearch}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('assets.picker.clear')}
-              onPress={() => setQuery('')}
-              style={({ pressed }) => [styles.flowIconButton, pressed && styles.flowPressed]}
-            >
-              <AppIcon name="close" size={18} />
-            </Pressable>
-          </View>
+          {pickerSearch}
           <FlatList
             style={styles.flowList}
             data={rows}
@@ -286,9 +271,6 @@ export function AssetPicker({
             <NativeButton label={t('common.cancel')} variant="secondary" size="sm" onPress={close} />
           </View>
           {pickerSearch}
-          {query ? (
-            <NativeButton label={t('assets.picker.clear')} variant="quiet" size="sm" onPress={() => setQuery('')} />
-          ) : null}
           <FlatList
             data={rows}
             keyExtractor={line => assetSelectionKey(line.asset)}

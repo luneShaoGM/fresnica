@@ -6,13 +6,6 @@ export function createAssetPickerStyles(theme: AppTheme) {
     sheet: { flex: 1, paddingHorizontal: theme.spacing.lg, gap: theme.spacing.sm },
     header: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm },
     title: { ...theme.typography.sectionTitle, flex: 1, color: theme.colors.textPrimary },
-    search: {
-      minHeight: 48,
-      borderRadius: theme.radii.md,
-      paddingHorizontal: theme.spacing.md,
-      color: theme.colors.textPrimary,
-      backgroundColor: theme.colors.surfaceMuted,
-    },
     list: { paddingBottom: theme.spacing.lg, gap: theme.spacing.sm },
     row: {
       flexDirection: 'row',
@@ -46,16 +39,10 @@ export function createAssetPickerStyles(theme: AppTheme) {
       backgroundColor: theme.colors.background,
     },
     flowCompactCode: { flexShrink: 1, minWidth: 0, fontWeight: '700' },
-    flowIconButton: {
-      width: 48, height: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center',
-    },
     flowPressed: { backgroundColor: theme.colors.actionPrimarySubtle },
-    flowSearchShell: {
-      flexDirection: 'row', alignItems: 'center', paddingLeft: 12, gap: theme.spacing.sm,
+    flowSearchSpacing: {
       marginHorizontal: theme.spacing.md, marginTop: theme.spacing.md, marginBottom: theme.spacing.sm,
-      minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: theme.colors.border,
     },
-    flowSearch: { ...theme.typography.label, fontWeight: '400', flex: 1, paddingVertical: 8, color: theme.colors.textPrimary },
     flowList: { flex: 1 },
     flowListContent: { paddingHorizontal: theme.spacing.md },
     flowRow: {

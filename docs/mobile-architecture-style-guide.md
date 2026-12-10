@@ -278,6 +278,12 @@ Otherwise keep it under `features/<feature>/components`.
 
 Do not create a global `Modules` bucket that accumulates feature-specific business components.
 
+### List search and filters
+
+Within one list, show the shared `ListSearchField` first, categories or active filters second, then the results. A separate page mode, such as dApps Home / Recent, is not a list filter and stays outside that order. Use the shared rounded filter-chip appearance where applicable, but preserve single-select and multi-select semantics.
+
+A text query and the selected filters narrow the same scoped list. Clearing the search must not change selected filters. Preserve both when refreshing or returning from details in the same account/network; reset on scope change. The shared component renders only the controls; each feature owns searchable fields, empty states, pagination and any transaction-recovery actions.
+
 ### Currency amounts
 
 On read-only wallet surfaces (including accessibility labels), show all significant digits but no fractional padding: `10.0000000 → 10`, `1.0203000 → 1.0203`, `0.0000001 → 0.0000001`. Format the original decimal string with `@ui/formatDisplayAmount` or the existing localized number formatter at the asset’s precision; do not convert wallet amounts to JavaScript numbers. Seed order editors with ungrouped, unpadded decimals; never reformat the user’s text on each keystroke. Formatting is not a source for transaction or signature data, and does not change fiat, percent, memo or identifier conventions.

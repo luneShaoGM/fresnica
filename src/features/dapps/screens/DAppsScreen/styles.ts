@@ -147,9 +147,6 @@ export function createStyles(theme: AppTheme) {
       color: theme.colors.textPrimary,
       fontWeight: '800',
     },
-    categoryRow: {
-      marginTop: 12,
-    },
     categories: {
       gap: 8,
       paddingBottom: 8,

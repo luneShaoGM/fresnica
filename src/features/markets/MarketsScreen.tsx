@@ -8,7 +8,7 @@ import { TokenAssetIcon } from '@features/assets/TokenAssetIcon';
 import { TokenAssetPair } from '@features/assets/TokenAssetPair';
 import { AppIcon } from '@ui/components/AppIcon';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Modal, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, AppState, Keyboard, Modal, Pressable, RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import type { AccountRecord } from '@capabilities/account/types';
 import { poolWithdrawalPresetAmount, poolWithdrawalPresets } from '@capabilities/liquidity-pool/exitPolicy';
@@ -17,7 +17,7 @@ import type { Asset, MarketRequest, MarketReview, Offer, OfferExecution, OfferOp
 import { editPrice, editPriceText, offerLiabilities, offerOperation } from '@capabilities/sdex/offerPolicy';
 import { amount, assetKey, stroops } from '@capabilities/stellar/classicAmounts';
 import { TransactionResult } from '@ui/components/TransactionResult';
-import { AccountIdentityCard, Screen } from '@ui/components';
+import { Screen } from '@ui/components';
 import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { CenteredPageHeader, headerRefreshAction } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { NativeButton } from '@ui/components/NativeButton';
@@ -32,7 +32,9 @@ import { offerDisplayPrice } from './offerDisplayPrice';
 import { cachedAssetSubtitles } from '../assets/cachedAssetSubtitles';
 import { useTokenIconContext } from '../assets/tokenIconContext';
 import { CopyAddressButton } from '../accounts/CopyAddressButton';
-import { AccountAvatar } from '../contacts/AccountAvatar';
+import { ListQueryHeader, ListSearchField } from '@ui/components/ListQueryHeader';
+import { OrderAssetFilter } from './OrderAssetFilter';
+import { emptyOrderQuery, filterOpenOrders, type OrderListQuery } from './orderListQuery';
 import { renderActivityAmount, renderActivityIdentity, renderActivityListItem } from '../activity/activityListItem';
 import { createStyles as createActivityStyles } from '../activity/styles';
 
@@ -726,10 +728,28 @@ export function MarketsScreen({
   const createOfferButton = kind === 'orders' ? (
     <NativeButton appearance="interface-flow" label={t('market.create')} disabled={!active || !canSign || !data} onPress={() => openOffer()} />
   ) : null;
+  const orderScope = JSON.stringify([account.id, account.address, account.networkId]);
+  const [scopedQuery, setScopedQuery] = useState({ scope: orderScope, query: emptyOrderQuery });
+  const orderQuery = scopedQuery.scope === orderScope ? scopedQuery.query : emptyOrderQuery;
+  useEffect(() => {
+    if (scopedQuery.scope !== orderScope) setScopedQuery({ scope: orderScope, query: emptyOrderQuery });
+  }, [orderScope, scopedQuery.scope]);
+  const updateQuery = (changes: Partial<OrderListQuery>) => {
+    if (presentedEpoch !== epoch.current || !activeRef.current || !currentReadScope.current.isCurrentAccount() ||
+        !sameListScope(currentReadScope.current, { key: readScopeKey, product })) return;
+    setScopedQuery(previous => ({
+      scope: orderScope, query: { ...(previous.scope === orderScope ? previous.query : emptyOrderQuery), ...changes },
+    }));
+  };
+  const visibleOffers = kind === 'orders' && data ? filterOpenOrders(data.offers, orderQuery) : [];
+  const refreshOrders = () => {
+    if (!active || coldLoading || manualLoading || presentedEpoch !== epoch.current) return;
+    refresh('manual');
+  };
   const orderIdentities = orderListIdentities(kind === 'orders' ? data?.offers ?? [] : []);
-  const orderRows = kind === 'orders' && data?.offers.length ? (
+  const orderRows = visibleOffers.length ? (
     <View>
-      {data.offers.map((offer, index, offers) => {
+      {visibleOffers.map((offer, index, offers) => {
         const selling = iconAsset(offer.selling);
         const buying = iconAsset(offer.buying);
         const title = `${selling.code} → ${buying.code}`;
@@ -748,7 +768,7 @@ export function MarketsScreen({
           first: index === 0,
           last: index === offers.length - 1,
           disabled: !active,
-          onOpen: () => openOffer(offer),
+          onOpen: () => { Keyboard.dismiss(); openOffer(offer); },
           label: [title, price, `${quantity} ${selling.code}`,
             ...identities.map(({ prefix, exact }) => prefix + ' · ' + exact)].join(', '),
           children: <>
@@ -770,9 +790,14 @@ export function MarketsScreen({
   const content = (
     <>
       {onBack || hideListHeading ? null : <Text style={styles.heading}>{t('market.' + kind)}</Text>}
-      {kind === 'orders' && onBack ? (
-        <AccountIdentityCard address={account.address} name={account.label} label=""
-          presentation="compact-card" avatar={<AccountAvatar address={account.address} active={active} />} />
+      {kind === 'orders' && data && flow.kind === 'list' ? (
+        <ListQueryHeader>
+          <ListSearchField label={t('market.orders.search')} accessibilityHint={t('market.orders.searchHint')}
+            placeholder={t('activity.searchPlaceholder')} value={orderQuery.text}
+            disabled={!active} onChangeText={text => updateQuery({ text })} />
+          {active ? <OrderAssetFilter key={orderScope} asset={orderQuery.asset} offers={data.offers}
+            onSelect={asset => updateQuery({ asset })} /> : null}
+        </ListQueryHeader>
       ) : null}
       {!canSign ? <Text style={styles.label}>{t('market.readOnly')}</Text> : null}
       {coldLoading ? <ListLoadingPlaceholder title={t('common.loading')} /> : null}
@@ -786,8 +811,15 @@ export function MarketsScreen({
           {t(error)}
         </Text>
       ) : null}
-      {data && (kind === 'orders' ? data.offers.length === 0 : data.positions.length === 0) ? (
-        <Text style={[styles.label, styles.notice]}>{t('market.empty')}</Text>
+      {data && (kind === 'orders' ? !scopedList?.failed && data.offers.length === 0 : data.positions.length === 0) ? (
+        <Text style={[styles.label, styles.notice]}>{t(kind === 'orders' ? 'market.orders.empty' : 'market.empty')}</Text>
+      ) : null}
+      {kind === 'orders' && data && !scopedList?.failed && data.offers.length > 0 && visibleOffers.length === 0 ? (
+        <View style={styles.field}>
+          <Text style={[styles.label, styles.notice]}>{t('market.orders.noMatches')}</Text>
+          <NativeButton variant="secondary" label={t('common.clearSearchAndFilters')} disabled={!active}
+            onPress={() => updateQuery({ text: '', asset: undefined })} />
+        </View>
       ) : null}
       {kind === 'orders'
         ? orderRows
@@ -853,12 +885,15 @@ export function MarketsScreen({
             onBack={onBack}
             action={headerRefreshAction({
               label: t('market.refresh'),
-              onPress: () => refresh('manual'),
+              onPress: kind === 'orders' ? refreshOrders : () => refresh('manual'),
               disabled: !active || coldLoading,
               busy: manualLoading && !coldLoading,
             })}
           />
-          <ScrollView style={styles.scroll} contentContainerStyle={styles.pageContent}>
+          <ScrollView style={styles.scroll} contentContainerStyle={styles.pageContent} keyboardShouldPersistTaps="handled"
+            refreshControl={kind === 'orders' && flow.kind === 'list' ? <RefreshControl
+              refreshing={manualLoading && !coldLoading} enabled={active && !coldLoading}
+              onRefresh={refreshOrders} tintColor={theme.colors.actionPrimaryPressed} /> : undefined}>
             <View style={styles.content}>{content}</View>
           </ScrollView>
           {createOfferButton ? <View style={styles.listFooter}>{createOfferButton}</View> : null}

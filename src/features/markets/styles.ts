@@ -42,6 +42,7 @@ export function createStyles(theme: AppTheme) {
     listTitle: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: theme.colors.textPrimary },
     listSubtitle: { fontSize: 12, lineHeight: 18, color: theme.colors.textSecondary },
     poolShares: { fontSize: 16, fontVariant: ['tabular-nums'], textAlign: 'right', maxWidth: '36%' },
+    orderQueryControls: { alignItems: 'flex-start', maxWidth: '100%' },
     orderFact: { flexDirection: 'row', alignItems: 'baseline', gap: theme.spacing.sm },
     orderFooter: {
       flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: theme.spacing.md, paddingVertical: 12,

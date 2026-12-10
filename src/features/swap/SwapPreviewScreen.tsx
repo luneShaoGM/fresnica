@@ -1,7 +1,7 @@
 import type { HistoryProductDependencies } from '@capabilities/history/HistoryCacheHydration';
 import { readHistoryCacheSnapshotBestEffort } from '@capabilities/history/HistoryCacheHydration';
 import type { HistoryEntry } from '@capabilities/history/types';
-import { loadSwapChainHistory, projectSwapHistory, swapActivityEntries } from './swapHistory';
+import { filterSwapHistoryEntries, loadSwapChainHistory, projectSwapHistory, swapActivityEntries, type SwapHistoryStatus } from './swapHistory';
 import { renderActivityEntries } from '../activity/ActivityScreen';
 import { OperationDetailsScreen } from '../activity/OperationDetailsScreen';
 import { transactionExplorerUrl } from '@capabilities/network/transactionExplorer';
@@ -13,10 +13,12 @@ import { PassphrasePrompt } from '../../ui/components/PassphrasePrompt/Passphras
 import { AssetPicker } from '../assets/AssetPicker';
 import { preferredCounterAsset } from '../assets/assetSelection';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Modal, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Modal, Pressable, RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { BottomSheet, Screen } from '@ui/components';
+import { ListQueryHeader, ListSearchField } from '@ui/components/ListQueryHeader';
+import { SelectableChip } from '@ui/components/SelectableChip';
 import { AppIcon } from '@ui/components/AppIcon';
 import { NativeIconButton } from '@ui/components/NativeIconButton';
 import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
@@ -62,6 +64,15 @@ import {
 
 import { isQuotableSwapAmount, SwapAmountInput } from './SwapAmountInput';
 import { SwapResultScreen, type SwapTerminalResult } from './SwapResultScreen';
+const statusLabels = {
+  all: 'activity.filter.all',
+  successful: 'activity.detail.status.successful',
+  failed: 'activity.detail.status.failed',
+  pending: 'swap.history.filter.pending',
+} as const satisfies Record<SwapHistoryStatus, string>;
+
+const emptyHistoryQuery = { search: '', status: 'all' as SwapHistoryStatus };
+
 type ViewState =
   | Readonly<{ kind: 'form' }>
   | Readonly<{ kind: 'quotes'; quotes: readonly PathPaymentQuote[]; selected: PathPaymentQuote }>
@@ -192,6 +203,12 @@ export function SwapPreviewScreen({
   const reconcileAttempt = useRef(0);
   const favoritesReader = useRef(readFavoriteAssetKeys);
   favoritesReader.current = readFavoriteAssetKeys;
+  const queryScope = JSON.stringify([account.id, account.networkId, account.address, selectedAccountId]);
+  const [savedQuery, setSavedQuery] = useState({ scope: queryScope, ...emptyHistoryQuery });
+  const historyQuery = savedQuery.scope === queryScope ? savedQuery : emptyHistoryQuery;
+  useEffect(() => {
+    setSavedQuery(previous => previous.scope === queryScope ? previous : { scope: queryScope, ...emptyHistoryQuery });
+  }, [queryScope]);
   const chainScope = JSON.stringify([account.id, account.networkId, account.address, selectedAccountId, foreground]);
   useEffect(() => {
     historySelectionRef.current = undefined;
@@ -947,6 +964,19 @@ export function SwapPreviewScreen({
     if (selectedHistory) closeHistoryDetail();
     else dismissHistory();
   };
+  function changeHistoryQuery(change: Partial<typeof emptyHistoryQuery>) {
+    if (!active || !foregroundRef.current || !historyVisibleRef.current || historySelectionRef.current !== historySelection || !openHistorySession()) return;
+    setSavedQuery(previous => previous.scope === queryScope ? { ...previous, ...change } : previous);
+  }
+  function refreshHistory() {
+    if (!active || !foregroundRef.current || !historyVisibleRef.current || historySelectionRef.current !== historySelection ||
+        reconciling || scopedChain?.status === 'loading' || !openHistorySession()) return;
+    chainAttempt.current += 1;
+    setChainRevision(previous => previous + 1);
+  }
+  const visibleHistoryEntries = historyVisible && !selectedHistory
+    ? filterSwapHistoryEntries(historyEntries, localSwaps, historyQuery.search, historyQuery.status)
+    : [];
   const historyScreen = historyVisible ? (
     selectedHistory ? (
       <OperationDetailsScreen
@@ -979,18 +1009,13 @@ export function SwapPreviewScreen({
         t(selectedHistory ? 'activity.detail.title' : 'swap.history.title'),
         !selectedHistory && historyReads ? headerRefreshAction({
           label: t('swap.history.refresh'),
-          onPress: () => {
-            if (foregroundRef.current && historyVisibleRef.current && openHistorySession()) {
-              chainAttempt.current += 1;
-              setChainRevision(previous => previous + 1);
-            }
-          },
+          onPress: refreshHistory,
           busy: scopedChain?.status === 'loading',
           disabled: !foreground || reconciling,
         }) : undefined,
       )}
       {renderActivityEntries({
-        entries: historyEntries, localSwaps, now: new Date(), locale, t, formatNumber, styles: activityStyles,
+        entries: visibleHistoryEntries, localSwaps, now: new Date(), locale, t, formatNumber, styles: activityStyles,
         avatarActive: active && foreground,
         onOpenOperation: operationId => {
           if (!active || !foregroundRef.current || !historyVisibleRef.current || !openHistorySession()) return;
@@ -998,8 +1023,32 @@ export function SwapPreviewScreen({
           historySelectionRef.current = selection;
           setHistorySelection(selection);
         },
+        refreshControl: historyReads ? <RefreshControl
+          refreshing={scopedChain?.status === 'loading' && rows.length > 0}
+          onRefresh={refreshHistory}
+          enabled={active && foreground && !reconciling}
+        /> : undefined,
         ListHeaderComponent: (
           <>
+            <ListQueryHeader style={activityStyles.controls}>
+              <ListSearchField
+                label={t('swap.history.search')}
+                placeholder={t('swap.history.searchPlaceholder')}
+                value={historyQuery.search}
+                onChangeText={search => changeHistoryQuery({ search })}
+              />
+              <View style={activityStyles.filterOptions}>
+                {(['all', 'successful', 'failed', 'pending'] as const).map(status => (
+                  <SelectableChip
+                    key={status}
+                    appearance="filter"
+                    label={t(statusLabels[status])}
+                    selected={historyQuery.status === status}
+                    onPress={() => changeHistoryQuery({ status })}
+                  />
+                ))}
+              </View>
+            </ListQueryHeader>
             {scopedChain?.status === 'loading' && rows.length === 0 ? <ListLoadingPlaceholder title={t('swap.preview.loading')} /> : null}
             {scopedChain?.status === 'unavailable' ? (
               <Text accessibilityLiveRegion="polite" style={styles.secondary}>{t('swap.history.chainUnavailable')}</Text>
@@ -1007,6 +1056,9 @@ export function SwapPreviewScreen({
             {error && historyOnly ? <Text accessibilityLiveRegion="assertive" style={styles.error}>{error}</Text> : null}
             {recoveryError}
             {recoveryAction}
+            {rows.length > 0 && visibleHistoryEntries.length === 0 ? (
+              <Text style={styles.secondary}>{t('swap.history.noMatches')}</Text>
+            ) : null}
             {rows.length === 0 && !reconcileError && (scopedChain?.status === 'ready' || !historyReads) ? (
               <Text style={styles.secondary}>{t('swap.history.empty')}</Text>
             ) : null}

@@ -37,3 +37,12 @@ filled, and fully filled. A confirmed transaction with unavailable result
 evidence remains “Order submitted”, not “Fully filled”. Checks are read-only
 and do not sign or resend. Existing edit/cancel, pool and rollout scope is
 unchanged. Native layout and real-chain acceptance remain separate.
+
+## Open orders list search
+
+SDEX Orders shows current open offers, not a history of fills or cancellations.
+Remove the repeated account card above the list; reads and edit/review actions
+still use the current account and network. Filter either leg by its exact asset
+identity and search asset codes, issuer addresses, trading pairs or offer IDs
+within the displayed snapshot. Search and asset filtering intersect. Refresh
+and returning from the order editor preserve the same-scope selection.

@@ -2,7 +2,7 @@ import type { AccountRecord } from '@capabilities/account/types';
 import { loadHistoryPage, type HistoryDependencies } from '@capabilities/history/loadHistoryPage';
 import type { HistoryPathPaymentEntry } from '@capabilities/history/types';
 import type { PendingSubmissionRecord } from '@capabilities/transaction/pendingSubmission';
-import { loadSwapChainHistory, prioritizeLocalSwapRecords, projectSwapHistory } from '../swapHistory';
+import { filterSwapHistoryEntries, loadSwapChainHistory, prioritizeLocalSwapRecords, projectSwapHistory, swapActivityEntries } from '../swapHistory';
 
 jest.mock('@capabilities/history/loadHistoryPage', () => ({ loadHistoryPage: jest.fn() }));
 
@@ -105,4 +105,29 @@ it('drops an obsolete page and never requests the next cursor after scope retire
   });
   await expect(loadSwapChainHistory(dependencies, account, () => active)).resolves.toEqual([]);
   expect(loadHistoryPage).toHaveBeenCalledTimes(1);
+});
+
+it('matches recent operation asset codes/issuers and original hashes without conflating receipt outcomes', () => {
+  const operation = swap('BEEF', 'op-one');
+  const another = {
+    ...swap('BEEF', 'op-two'), sourceAsset: { kind: 'credit', code: 'USD', issuer: 'GOTHER' },
+    destinationAsset: { kind: 'credit', code: 'EUR', issuer: 'GSECOND' },
+  } as const;
+  const projected = projectSwapHistory(account, [
+    local('rejected-hash', 'rejected'), local('unknown-hash', 'uncertain'), local('inflight-hash', 'submitting'),
+    local('confirmed-locally', 'confirmed'),
+  ], [operation, another]);
+  const { entries, localSwaps } = swapActivityEntries(account, projected);
+  const ids = (search: string, status: Parameters<typeof filterSwapHistoryEntries>[3]) =>
+    filterSwapHistoryEntries(entries, localSwaps, search, status).map(entry => entry.id);
+  expect(ids('GiSSuEr', 'successful')).toEqual(['op-one']);
+  expect(ids('gother', 'all')).toEqual(['op-two']);
+  expect(ids(' usd ', 'all')).toEqual(['op-one', 'op-two']);
+  expect(ids('xlm', 'all')).toEqual(['op-one']);
+  expect(ids('bEeF', 'successful')).toEqual(['op-one', 'op-two']);
+  expect(ids('hash', 'pending')).toEqual(['local-swap:unknown-hash', 'local-swap:inflight-hash']);
+  expect(ids('hash', 'failed')).toEqual(['local-swap:rejected-hash']);
+  expect(ids('confirmed-locally', 'successful')).toEqual(['local-swap:confirmed-locally']);
+  expect(ids('USD', 'pending')).toEqual([]); // The local journal does not know either asset.
+  expect(filterSwapHistoryEntries(entries, localSwaps, '   ', 'all')).toBe(entries);
 });

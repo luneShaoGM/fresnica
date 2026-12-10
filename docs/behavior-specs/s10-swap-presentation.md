@@ -54,3 +54,12 @@ Phase 8 remains partial; this change does not promote native readiness.
 - The production SDK/adapter pins and biometric rollout flags are unchanged.
   Automated, exact-HEAD independent review and native device acceptance are
   separate gates.
+
+## Recent Swap History search
+
+Use the Activity list and detail presentations for recent Swap History. Search
+both indexed asset legs, their issuers and the original public hash; filter by
+confirmed, failed or awaiting confirmation. The visible list remains a
+bounded recent window, not a full-ledger search. A filtered-out pending row
+must not hide the independent recovery action. Search, filters and refresh
+do not alter any quote, review or signature.

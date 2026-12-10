@@ -2,7 +2,7 @@ import type { ActivityLocalSwap } from '../activity/activityLocalSwap';
 import type { AccountRecord } from '@capabilities/account/types';
 import { loadHistoryPage, type HistoryDependencies } from '@capabilities/history/loadHistoryPage';
 import { isPathSwap } from '@capabilities/history/pathPaymentHistory';
-import type { HistoryEntry, HistoryPathPaymentEntry } from '@capabilities/history/types';
+import type { HistoryAsset, HistoryEntry, HistoryPathPaymentEntry } from '@capabilities/history/types';
 import { isPendingSubmissionBlocking, type PendingSubmissionRecord } from '@capabilities/transaction/pendingSubmission';
 
 const transactionLimit = 10;
@@ -124,4 +124,27 @@ export function swapActivityEntries(account: AccountRecord, rows: readonly SwapH
     }
   }
   return { entries, localSwaps };
+}
+
+export type SwapHistoryStatus = 'all' | 'successful' | 'failed' | 'pending';
+
+export function filterSwapHistoryEntries(
+  entries: readonly HistoryEntry[],
+  localSwaps: ReadonlyMap<string, ActivityLocalSwap>,
+  search: string,
+  status: SwapHistoryStatus,
+): readonly HistoryEntry[] {
+  const query = search.trim().toLowerCase();
+  if (!query && status === 'all') return entries;
+  const matchesAsset = (asset: HistoryAsset) =>
+    asset.code.toLowerCase().includes(query) || (asset.kind === 'credit' && asset.issuer.toLowerCase().includes(query));
+
+  // Indexed rows are successful operations; the local journal also has failed and unconfirmed receipts.
+  return entries.filter(entry => {
+    const state = localSwaps.get(entry.id)?.state ?? 'confirmed';
+    const group = state === 'confirmed' ? 'successful' : state === 'rejected' ? 'failed' : 'pending';
+    if (status !== 'all' && group !== status) return false;
+    if (!query || entry.transactionHash.toLowerCase().includes(query)) return true;
+    return entry.kind === 'path-payment' && (matchesAsset(entry.sourceAsset) || matchesAsset(entry.destinationAsset));
+  });
 }

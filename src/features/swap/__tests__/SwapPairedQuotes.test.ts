@@ -1,4 +1,6 @@
 import { createLocalization } from '../../../locale/localization';
+import { ListSearchField } from '@ui/components/ListQueryHeader';
+import { SelectableChip } from '@ui/components/SelectableChip';
 import { ActivityRow } from '../../activity/ActivityScreen';
 import { OperationDetailsScreen } from '../../activity/OperationDetailsScreen';
 import type { ActivityLocalSwap } from '../../activity/activityLocalSwap';
@@ -1842,4 +1844,79 @@ it.each([
   expect(request).not.toHaveBeenCalled();
   expect(prepare).not.toHaveBeenCalled();
   expect(submitSwapReview).not.toHaveBeenCalled();
+});
+
+it('retains scoped history controls through refresh and detail-back without hiding pending recovery', async () => {
+  jest.mocked(listSwapHistory).mockReturnValue([
+    pendingSwap, { ...pendingSwap, id: 'failed', transactionHash: 'failed-hash', state: 'rejected' },
+  ]);
+  jest.mocked(loadHistoryPage).mockResolvedValue({ status: 'active', entries: [] });
+  const h = setup(undefined, true);
+  const reads = {
+    networkId: account.networkId, gateway: {} as never,
+    cache: { getSnapshot: jest.fn(), replaceSnapshot: jest.fn(), clearPartition: jest.fn() }, now: () => new Date(),
+  };
+  h.draw({ historyReads: reads });
+  let tree = await h.mount();
+  const search = () => {
+    const field = find(tree, node => node.type === ListSearchField);
+    if (!React.isValidElement<React.ComponentProps<typeof ListSearchField>>(field)) throw Error('missing history search');
+    return field.props;
+  };
+  const chip = (label: string) => {
+    const option = find(tree, node => node.type === SelectableChip && node.props.label === label);
+    if (!option) throw Error('missing history status: ' + label);
+    return option.props;
+  };
+  search().onChangeText('FAILED-hash');
+  chip('activity.detail.status.failed').onPress?.();
+  tree = h.draw();
+  const row = () => find(tree, node => node.type === ActivityRow && node.props.localSwap?.state === 'rejected');
+  expect(row()).toBeDefined();
+  expect(find(tree, node => node.type === ActivityRow && node.props.localSwap?.state === 'uncertain')).toBeUndefined();
+  expect(button(tree, 'swap.history.check')).toBeDefined();
+  expect(loadHistoryPage).toHaveBeenCalledTimes(1);
+  expect(listSwapHistory).toHaveBeenCalledTimes(1);
+
+  const header = find(tree, node => node.type === CenteredPageHeader);
+  if (!React.isValidElement<React.ComponentProps<typeof CenteredPageHeader>>(header)) throw Error('missing header');
+  header.props.action?.onPress();
+  h.draw();
+  await settle();
+  tree = h.draw();
+  expect(loadHistoryPage).toHaveBeenCalledTimes(2);
+  expect(chip('activity.detail.status.failed').selected).toBe(true);
+  expect(search().value).toBe('FAILED-hash');
+  const staleSearch = search().onChangeText;
+  row()?.props.onOpen?.();
+  tree = h.draw();
+  const detail = find(tree, node => node.type === OperationDetailsScreen);
+  if (!React.isValidElement<React.ComponentProps<typeof OperationDetailsScreen>>(detail)) throw Error('missing detail');
+  expect(detail.props.localSwap?.entry.transactionHash).toBe('failed-hash');
+  expect(find(tree, node => node.type === ListSearchField)).toBeUndefined();
+  staleSearch('late input');
+  detail.props.onBack();
+  tree = h.draw();
+  expect(search().value).toBe('FAILED-hash');
+  expect(chip('activity.detail.status.failed').selected).toBe(true);
+  search().onChangeText('missing');
+  tree = h.draw();
+  expect(row()).toBeUndefined();
+  expect(find(tree, node => node.props.children === 'swap.history.noMatches')).toBeDefined();
+  expect(find(tree, node => node.props.children === 'swap.history.empty')).toBeUndefined();
+  button(tree, 'swap.history.check').props.onPress?.();
+  await settle();
+  expect(reconcileSwapPending).toHaveBeenCalledTimes(1);
+  expect(submitSwapReview).not.toHaveBeenCalled();
+
+  h.expire();
+  tree = h.draw({ account: { ...account, id: 'other' }, selectedAccountId: 'other' });
+  expect(search().value).toBe('');
+  expect(chip('activity.filter.all').selected).toBe(true);
+  staleSearch('old-account');
+  tree = h.draw({ account, selectedAccountId: account.id });
+  expect(search().value).toBe('');
+  search().onChangeText('testnet');
+  tree = h.draw({ account: { ...account, networkId: 'stellar-mainnet' } });
+  expect(search().value).toBe('');
 });
