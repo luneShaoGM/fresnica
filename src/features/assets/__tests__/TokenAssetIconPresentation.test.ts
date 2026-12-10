@@ -1,6 +1,5 @@
 import React from 'react';
 import { Image, StyleSheet, type ImageProps } from 'react-native';
-import Svg from 'react-native-svg';
 import { defaultTheme, type AppTheme } from '@ui/theme';
 import { createAppearanceTheme } from '@ui/theme/appearanceTheme';
 import { TokenAssetIcon } from '../TokenAssetIcon';
@@ -65,8 +64,10 @@ describe('shared asset icon presentation', () => {
       const children = React.Children.toArray(view.props.children);
       expect(children).toHaveLength(1);
       if (asset === native) {
-        expect(children[0]).toMatchObject({ type: Svg, props: { width: 28, height: 28 } });
-        expect(view.props.children.props.children.props.fill).toBe(mockTheme.colors.textPrimary);
+        expect(children[0]).toMatchObject({ type: Image, props: {
+          source: require('../../../ui/assets/token/xlmAvatarMark.png'), resizeMode: 'contain', accessible: false,
+          style: { width: 28, height: 28, tintColor: mockTheme.colors.textPrimary },
+        } });
       } else {
         expect(children[0]).toMatchObject({ type: Image });
         expect(React.isValidElement<ImageProps>(children[0]) && StyleSheet.flatten(children[0].props.style))
@@ -92,7 +93,7 @@ describe('shared asset icon presentation', () => {
     const small = artwork(TokenAssetIcon({ asset: xlm, small: true, size: 12 }));
     expect(StyleSheet.flatten(small.props.style)).toMatchObject({ width: 12, height: 12, borderRadius: 3 });
     expect(React.Children.count(small.props.children)).toBe(1);
-    expect(small.props.children).toMatchObject({ type: Svg, props: { width: 12, height: 12 } });
+    expect(small.props.children).toMatchObject({ type: Image, props: { style: { width: 12, height: 12 } } });
     const pairIcon = TokenAssetIcon({ asset: xlm, size: 22 });
     expect(StyleSheet.flatten(artwork(pairIcon).props.style)).toMatchObject({ width: 22, height: 22, borderRadius: 5.5 });
     mockIcon = remote;

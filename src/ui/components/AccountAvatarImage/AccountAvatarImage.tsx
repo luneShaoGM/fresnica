@@ -4,7 +4,7 @@ import Svg, { Circle, Path, SvgXml } from 'react-native-svg';
 
 import { useAppTheme } from '@ui/theme';
 import { WalletAvatarFrame } from '../WalletAvatarFrame';
-import { fullAvatarImage } from '../WalletAvatarFrame/styles';
+import { fullAvatarImage, walletAvatarBackground } from '../WalletAvatarFrame/styles';
 import { accountIdenticon } from './accountIdenticon';
 
 export function AccountAvatarImage({
@@ -14,7 +14,7 @@ export function AccountAvatarImage({
   onError,
 }: Readonly<{ uri?: string; seed?: string; size?: number; onError?: () => void }>) {
   const theme = useAppTheme();
-  const xml = !uri && seed ? accountIdenticon(seed) : undefined;
+  const xml = !uri && seed ? accountIdenticon(seed, walletAvatarBackground(theme)) : undefined;
   return (
     <WalletAvatarFrame size={size}>
       {uri ? (

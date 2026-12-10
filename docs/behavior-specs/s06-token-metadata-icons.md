@@ -419,3 +419,11 @@ privacy OFF/ON and late native completion races; mounted recovery without
 polling or retry storms. JS tests, native cache fixtures, native compile and
 actual native product-flow acceptance must be reported separately. Stage 9
 iOS device System Auth cancellation/retry remains deferred and unrelated.
+
+## 2026-12-10 Shared native XLM avatar
+
+For the native XLM avatar, the shared wallet frame now uses the
+[registered transparent PNG](../provenance/user-owned-app-artwork-approval-2026-11-09.md#2026-11-10-home-xlm-monetary-symbol)
+with the theme foreground instead of the previously described square bitmap.
+The mark remains entirely local; this does not change token identity, consent,
+network lookup or the unknown-token fallback.

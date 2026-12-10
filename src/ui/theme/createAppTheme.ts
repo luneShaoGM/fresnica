@@ -39,7 +39,7 @@ export function resolveStatusBarContent(background: string): ThemeStatusBarConte
   return relativeLuminance(rgb) > 0.179 ? 'dark' : 'light';
 }
 
-function parseHexColor(color: string): readonly [number, number, number] | undefined {
+export function parseHexColor(color: string): readonly [number, number, number] | undefined {
   const normalized = color.trim();
   const shortMatch = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(normalized);
   if (shortMatch) {
@@ -66,7 +66,7 @@ function parseHexColor(color: string): readonly [number, number, number] | undef
   return [Number.parseInt(red, 16), Number.parseInt(green, 16), Number.parseInt(blue, 16)];
 }
 
-function relativeLuminance(rgb: readonly [number, number, number]): number {
+export function relativeLuminance(rgb: readonly [number, number, number]): number {
   const [red, green, blue] = rgb;
   return (
     linearizeSrgbChannel(red) * 0.2126 +
