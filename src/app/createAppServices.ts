@@ -71,6 +71,7 @@ import { createHorizonPublicReadGateway } from '../platform/stellar/HorizonPubli
 import { createHorizonClaimableGateway } from '../platform/stellar/HorizonClaimableGateway';
 import { createClaimableProduct, type ClaimableProduct } from '../capabilities/claimable/createClaimableProduct';
 import type { ClaimableTransactionDependencies } from '../capabilities/claimable/claimableTransaction';
+import { RealmOrderCache } from '../platform/persistence/realm/RealmOrderCache';
 import { RealmClaimableCacheStore } from '../platform/persistence/realm/RealmClaimableCacheStore';
 import { bindNodeAccountEffects } from './readModels/bindNodeAccountEffects';
 import { startPostSubmitReadConvergence } from './readModels/startPostSubmitReadConvergence';
@@ -460,6 +461,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
       () => securitySettings.getSnapshot().biometricUnlock === true);
     const markets = createMarkets({
       walletAuthentication,
+      orderCache: session.bind(new RealmOrderCache(realm)),
       network,
       repository,
       sdk,

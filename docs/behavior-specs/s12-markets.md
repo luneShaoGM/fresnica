@@ -48,3 +48,23 @@ within the displayed snapshot. An arrow (→ or ->) matches selling then buying,
 while a slash matches either order. Pair terms must match separate legs, not an
 offer ID. Search and asset filtering intersect. Refresh and returning from the
 order editor preserve the same-scope selection.
+
+## Open-orders cache
+
+The SDEX Orders list restores a last-verified open-offer snapshot before its
+background live refresh. Cached rows remain searchable and filterable, but are
+labeled as last checked. A cached empty list is not a live no-orders result;
+only a successful full live read (including zero rows) replaces the snapshot.
+Refresh failure preserves the last checked list and exposes Retry. The existing
+in-memory silent-refresh behavior is unchanged after a verified live read.
+
+The v16 wallet Realm caches only the public offer ID, seller, both exact asset
+identities, remaining amount and ledger price ratio, partitioned by network,
+local account ID and verified public address. Snapshots expire after 24 hours,
+are limited to 4,000 rows and 1.6 million JSON characters, and retain at most
+16 partitions. Malformed or out-of-scope snapshots are not rendered. Local
+account deletion clears its partitions atomically with the account record.
+Only a complete current list read can update the cache; retired reads cannot
+write. No balances, pool positions, pending transactions or signing material
+are cached here. Cached rows cannot open the order editor, create, update or
+cancel offers; the existing live preflight and signature checks remain required.

@@ -1491,6 +1491,8 @@
   "market.orders": "SDEX 掛單",
   "market.orders.search": "搜尋掛單",
   "market.orders.searchHint": "依交易對、資產、發行方或掛單 ID 搜尋。",
+  "market.orders.cached": "正在顯示上次查詢的掛單。重新整理後可管理掛單。",
+  "market.orders.cachedEmpty": "上次查詢時沒有未成交掛單。重新整理以確認目前狀態。",
   "market.orders.empty": "暫無掛單。",
   "market.orders.noMatches": "沒有符合目前搜尋與篩選條件的掛單。",
   "market.pools": "流動性池",

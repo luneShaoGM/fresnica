@@ -1,6 +1,6 @@
 import type Realm from 'realm';
 
-export const WALLET_REALM_SCHEMA_VERSION = 15;
+export const WALLET_REALM_SCHEMA_VERSION = 16;
 
 export const CLAIMABLE_CACHE_ENTITY = 'ClaimableCacheEntity';
 export const CLAIMABLE_RISK_OVERRIDE_ENTITY = 'ClaimableRiskOverrideEntity';
@@ -234,7 +234,23 @@ export const CONTRACT_ASSET_SCHEMA = {
   properties: { id: 'string', networkId: 'string', accountAddress: 'string', contractId: 'string', payloadJson: 'string' },
 } satisfies Realm.ObjectSchema;
 
+export const ORDER_CACHE_ENTITY = 'OrderCacheEntity';
+export const ORDER_CACHE_SCHEMA = {
+  name: ORDER_CACHE_ENTITY,
+  primaryKey: 'id',
+  properties: {
+    id: 'string',
+    networkId: 'string',
+    accountId: 'string',
+    accountAddress: 'string',
+    savedAt: 'date',
+    version: 'int',
+    offersJson: 'string',
+  },
+} satisfies Realm.ObjectSchema;
+
 export const WALLET_REALM_SCHEMAS = [
+  ORDER_CACHE_SCHEMA,
   CONTRACT_ASSET_SCHEMA,
   DAPP_RECENT_SCHEMA,
   CLAIMABLE_CACHE_SCHEMA,

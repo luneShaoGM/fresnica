@@ -18,6 +18,7 @@ import {
 import {
   ACCOUNT_ENTITY,
   ACCOUNT_SIGNER_REFERENCE_ENTITY,
+  ORDER_CACHE_ENTITY,
   SIGNER_ENTITY,
 } from './schemas';
 import type {PersistedAccount, PersistedSigner} from './types';
@@ -147,6 +148,7 @@ export class RealmAccountSignerRepository implements AccountSignerRepository {
         this.realm.delete(account);
       }
       this.realm.delete(references);
+      this.realm.delete(this.realm.objects(ORDER_CACHE_ENTITY).filtered('accountId == $0', accountId));
       this.deleteOrphanSigners();
       this.accountIdsByAddress = undefined;
     });

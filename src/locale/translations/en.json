@@ -1491,6 +1491,8 @@
   "market.orders": "SDEX orders",
   "market.orders.search": "Search orders",
   "market.orders.searchHint": "Search by trading pair, asset, issuer or order ID.",
+  "market.orders.cached": "Showing last checked orders. Refresh to manage them.",
+  "market.orders.cachedEmpty": "No open orders at the last check. Refresh to confirm.",
   "market.orders.empty": "No open orders.",
   "market.orders.noMatches": "No open orders match your search and filters.",
   "market.pools": "Liquidity pools",

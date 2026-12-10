@@ -4,6 +4,7 @@ import type { NetworkContext } from '../network/types';
 import type { FresnicaSdkPort } from '../ports/FresnicaSdkPort';
 import type { StellarAccountStateResult, StellarLedgerParameters, StellarPaymentAsset } from '../stellar/types';
 import type { TransactionGatewayPort } from '../transaction/TransactionGateway';
+import type { OrderCache } from './orderCache';
 import type { ReviewedTransaction } from '../transaction/ReviewedTransaction';
 import type { PendingSubmissionDependencies } from '../transaction/pendingSubmission';
 
@@ -80,6 +81,7 @@ export type MarketDependencies = Readonly<{
   repository: AccountSignerRepository;
   sdk: FresnicaSdkPort;
   walletAuthentication?: WalletReviewAuthentication;
+  orderCache?: OrderCache;
   recovery: PendingSubmissionDependencies;
   now: () => number;
   monotonic: () => number;

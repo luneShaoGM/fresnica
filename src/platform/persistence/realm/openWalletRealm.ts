@@ -25,6 +25,7 @@ export function walletRealmConfiguration(options: OpenWalletRealmOptions = {}): 
       // v13 adds strictly public, network/account-scoped S11 claimable snapshots and user display spam overrides.
       // v14 adds network-scoped public Recent origins, separate from permission grants.
       // v15 adds account/network/contract-scoped display-only tracked contract assets.
+      // v16 adds account/network-scoped public SDEX order display snapshots.
     },
   };
 }

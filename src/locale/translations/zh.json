@@ -1491,6 +1491,8 @@
   "market.orders": "SDEX 挂单",
   "market.orders.search": "搜索挂单",
   "market.orders.searchHint": "按交易对、资产、发行方或挂单 ID 搜索。",
+  "market.orders.cached": "正在显示上次查询的挂单。刷新后可管理挂单。",
+  "market.orders.cachedEmpty": "上次查询时没有未成交挂单。刷新以确认当前状态。",
   "market.orders.empty": "暂无挂单。",
   "market.orders.noMatches": "没有符合当前搜索和筛选条件的挂单。",
   "market.pools": "流动性池",
