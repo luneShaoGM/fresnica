@@ -43,15 +43,25 @@ export function OrderAssetFilter({ offers, asset, onSelect }: Readonly<{
       {open ? (
         <BottomSheet variant="picker" visible onClose={close} closeLabel={t('common.close')} avoidAndroidKeyboard
           pickerChrome={{ title: t('activity.filters.asset'), cancelLabel: t('common.cancel') }}>
-          <ListSearchField label={t('assets.picker.search')} value={text} onChangeText={setText} />
-          <FlatList data={choices} keyExtractor={assetKey} keyboardShouldPersistTaps="handled"
-            ListHeaderComponent={!term ? (
-              <Pressable accessibilityRole="radio" accessibilityState={{ selected: !asset }} onPress={() => select()}
-                style={({ pressed }) => [styles.listRow, pressed && styles.pressed]}>
-                <Text style={[styles.listTitle, styles.listCopy]}>{all}</Text>
-                {!asset ? <AppIcon name="check" size={20} /> : null}
-              </Pressable>
-            ) : undefined}
+          <FlatList
+            style={styles.orderAssetFilterList}
+            contentContainerStyle={styles.orderAssetFilterContent}
+            data={choices}
+            keyExtractor={assetKey}
+            keyboardShouldPersistTaps="handled"
+            ListHeaderComponent={
+              <>
+                <ListSearchField label={t('assets.picker.search')} value={text} onChangeText={setText}
+                  style={styles.orderAssetFilterSearch} />
+                {!term ? (
+                  <Pressable accessibilityRole="radio" accessibilityState={{ selected: !asset }} onPress={() => select()}
+                    style={({ pressed }) => [styles.listRow, pressed && styles.pressed]}>
+                    <Text style={[styles.listTitle, styles.listCopy]}>{all}</Text>
+                    {!asset ? <AppIcon name="check" size={20} /> : null}
+                  </Pressable>
+                ) : null}
+              </>
+            }
             ListEmptyComponent={term ? <Text style={styles.label}>{t('assets.picker.empty')}</Text> : undefined}
             renderItem={({ item }) => (
               <Pressable accessibilityRole="radio" accessibilityLabel={assetKey(item)}

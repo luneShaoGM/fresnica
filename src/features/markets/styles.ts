@@ -43,6 +43,9 @@ export function createStyles(theme: AppTheme) {
     listSubtitle: { fontSize: 12, lineHeight: 18, color: theme.colors.textSecondary },
     poolShares: { fontSize: 16, fontVariant: ['tabular-nums'], textAlign: 'right', maxWidth: '36%' },
     orderQueryControls: { alignItems: 'flex-start', maxWidth: '100%' },
+    orderAssetFilterList: { flex: 1, minHeight: 0 },
+    orderAssetFilterContent: { paddingHorizontal: theme.spacing.md, paddingTop: theme.spacing.md },
+    orderAssetFilterSearch: { marginBottom: theme.spacing.sm },
     orderFact: { flexDirection: 'row', alignItems: 'baseline', gap: theme.spacing.sm },
     orderFooter: {
       flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: theme.spacing.md, paddingVertical: 12,
