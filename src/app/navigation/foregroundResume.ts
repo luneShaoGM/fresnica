@@ -5,7 +5,7 @@ import type { FexReturnTab, SettingsStackParamList } from './navigationTypes';
 // Resume ordinary destinations only, not credential prompts, account-scoped
 // routes, navigation params, IDs, drafts, or any authorization state.
 const settingsPages = [
-  'settings-home', 'general-settings', 'language-settings', 'theme-settings',
+  'settings-home', 'general-settings', 'language-settings', 'theme-settings', 'image-theme-settings',
   'advanced-settings', 'network-settings', 'accounts-settings', 'address-book',
   'security-settings', 'privacy-settings', 'connected-dapps', 'terms', 'about',
 ] as const satisfies readonly (keyof SettingsStackParamList)[];
