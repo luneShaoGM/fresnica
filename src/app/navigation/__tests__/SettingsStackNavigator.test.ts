@@ -1,6 +1,10 @@
+import type { WatchOnlyConversion } from '@capabilities/account/watchOnlyConversion';
+import { createWholeTransactionProtectionGate } from '@capabilities/application-security/wholeTransactionProtectionGate';
+import { InMemoryAccountSignerRepository } from '@platform/persistence/memory/InMemoryAccountSignerRepository';
 import React from 'react';
 import { defaultTheme } from '@ui/theme';
 import type { AppServices } from '../../createAppServices';
+import type { AccountRecord } from '@capabilities/account/types';
 import { SettingsStackNavigator } from '../SettingsStackNavigator';
 import { CompleteAccountBackupRoute } from '../CompleteAccountBackupRoute';
 import { PendingMnemonicBackupScreen } from '@features/onboarding/PendingMnemonicBackupScreen';
@@ -262,4 +266,101 @@ it('uses the shared Settings backup route and rejects stale or different-account
   backup.props.onComplete();
   expect(navigation.goBack).toHaveBeenCalledTimes(1);
   expect(onAccountsChanged).toHaveBeenCalledTimes(1);
+});
+
+it('opens the bound upgrade from Account Details and returns without changing default selection', () => {
+  const watch: AccountRecord = {
+    id: 'watch', address: 'G' + 'A'.repeat(55), identityKind: 'classic', networkId: 'stellar-mainnet',
+    label: 'Observed', sortOrder: 0, hidden: false, createdAt: new Date(0), updatedAt: new Date(0),
+  };
+  let readOnly = true;
+  const navigation = { navigate: jest.fn(), goBack: jest.fn() };
+  const onCreatedAccountReady = jest.fn();
+  const onAccountsChanged = jest.fn();
+  const services = {
+    onboarding: { networkId: watch.networkId, repository: { getAccount: () => watch, isWatchOnly: () => readOnly } },
+  } as unknown as AppServices;
+  const root = SettingsStackNavigator({
+    accounts: [watch], services, onAccountsChanged, onCreatedAccountReady,
+  });
+  const target = { id: watch.id, address: watch.address, networkId: watch.networkId };
+  type Routes = {
+    name: string;
+    children: (context: { navigation: typeof navigation; route: { params: object } }) => React.ReactElement<{
+      onUpgradeWatchOnly?: () => void;
+      onCreatedAccountReady?: (id: string) => void;
+      onAccountPersisted?: () => void;
+      watchOnlyUpgradeTarget?: object;
+    }>;
+  };
+  const render = (name: string, params: object) => {
+    const screen = React.Children.toArray(root.props.children).find(
+      node => React.isValidElement<Routes>(node) && node.props.name === name,
+    );
+    if (!React.isValidElement<Routes>(screen)) throw new Error('missing route');
+    return screen.props.children({ navigation, route: { params } });
+  };
+  const details = render('account-details', { accountId: watch.id });
+  expect(details.props.onUpgradeWatchOnly).toBeDefined();
+  details.props.onUpgradeWatchOnly?.();
+  expect(navigation.navigate).toHaveBeenCalledWith('upgrade-watch-only', target);
+  const upgrade = render('upgrade-watch-only', target);
+  expect(upgrade.props.watchOnlyUpgradeTarget).toEqual(target);
+  expect(upgrade.props.onAccountPersisted).toBe(onAccountsChanged);
+  upgrade.props.onCreatedAccountReady?.(watch.id);
+  expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  expect(onCreatedAccountReady).not.toHaveBeenCalled();
+  readOnly = false;
+  expect(render('account-details', { accountId: watch.id }).props.onUpgradeWatchOnly).toBeUndefined();
+});
+
+it('converts through the account-detail action and immediately changes Send to Add signing key', async () => {
+  const target: AccountRecord = {
+    id: 'owned', address: 'G' + 'A'.repeat(55), identityKind: 'classic', networkId: 'stellar-mainnet', label: 'Owned', hidden: false,
+    sortOrder: 3, createdAt: new Date(0), updatedAt: new Date(0),
+  };
+  const repository = new InMemoryAccountSignerRepository();
+  repository.createAccountWithSigner({
+    account: target, attachedAt: target.createdAt, signer: {
+      id: 'key', kind: 'protected-software', publicKey: target.address, envelopeJson: 'opaque',
+      recoveryKind: 'mnemonic', backupState: 'confirmed', createdAt: target.createdAt, updatedAt: target.updatedAt,
+    },
+  });
+  const revokeAccount = jest.fn();
+  const onAccountsChanged = jest.fn();
+  const network = { id: target.networkId };
+  const services = {
+    send: { network }, trustline: { network },
+    onboarding: { networkId: target.networkId, repository },
+    accountManagement: { dappPermissions: { revokeAccount } },
+    recoveryManagement: {
+      repository, assertCurrent: jest.fn(), hasUnresolvedSubmission: () => false,
+      wholeTransactionProtection: createWholeTransactionProtectionGate(),
+      sdk: { hasSystemAuthDomain: async () => false, verifyProtectedSignerPassphrase: async () => true },
+    },
+  } as unknown as AppServices;
+  const root = SettingsStackNavigator({
+    accounts: [target], services, onAccountsChanged, onCreatedAccountReady: jest.fn(), onSend: jest.fn(),
+  });
+  type DetailProps = { prepareWatchOnlyConversion?: () => WatchOnlyConversion; readOnly?: boolean;
+    onConverted?(): void; onSend?(): void; onUpgradeWatchOnly?(): void };
+  type Route = { name: string; children: (context: object) => React.ReactElement<DetailProps> };
+  const route = React.Children.toArray(root.props.children).find((child): child is React.ReactElement<Route> =>
+    React.isValidElement<Route>(child) && child.props.name === 'account-details');
+  if (!route) throw new Error('missing account details');
+  const render = () => route.props.children({ navigation: { goBack: jest.fn() }, route: { params: { accountId: target.id } } });
+  const original = render().props;
+  expect(original.onSend).toBeDefined();
+  const convert = original.prepareWatchOnlyConversion?.();
+  expect(convert).toBeDefined();
+  await convert?.({ passphrase: 'fixture-only', backupAcknowledged: true, signal: new AbortController().signal });
+  original.onConverted?.();
+  expect(revokeAccount).toHaveBeenCalledWith(target.id);
+  expect(onAccountsChanged).toHaveBeenCalledTimes(1);
+  const observed = render().props;
+  expect(observed.prepareWatchOnlyConversion).toBeUndefined();
+  expect(observed.readOnly).toBe(true);
+  expect(observed.onSend).toBeUndefined();
+  expect(observed.onUpgradeWatchOnly).toBeDefined();
+  expect(repository.getAccount(target.id)).toEqual(target);
 });

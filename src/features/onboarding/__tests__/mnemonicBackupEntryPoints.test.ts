@@ -1159,3 +1159,39 @@ it.each(['-1', '2.5', '2147483648', ''])('rejects invalid first-run mnemonic ind
     h.close();
   },
 );
+
+
+it('opens the watch-only upgrade import choices, verifies a matching key, and keeps the existing account', async () => {
+  const f = realCreateFixture('existing-wallet');
+  const observed = { ...account, id: 'watch-only', address: 'G' + 'A'.repeat(55), label: 'Observed' };
+  f.repository.createAccount(observed);
+  const protectSecret = jest.fn(async () => ({ signerPublicKey: observed.address, envelopeJson: '{imported-envelope}' }));
+  f.dependencies.sdk = { ...f.dependencies.sdk, protectSecret };
+  const refreshed = jest.fn();
+  const completed = jest.fn();
+  const h = screenHarness(() => AddAccountScreen({
+    dependencies: f.dependencies, watchOnlyUpgradeTarget: observed, onAccountPersisted: refreshed,
+    onCreatedAccountReady: completed, onWatchOnlyComplete: jest.fn(), onCancel: jest.fn(),
+  }));
+  expect(JSON.stringify(h.root())).not.toContain('Create new wallet');
+  expect(JSON.stringify(h.root())).not.toContain('Watch-only account');
+  expect(JSON.stringify(h.root())).toContain(observed.address);
+  h.press('accounts.add.importSecret.title'); h.render();
+  h.field('accounts.add.import.secret').type(SYNTHETIC_STELLAR_SECRET); h.render();
+  h.press('accounts.upgrade.action');
+  expect(protectSecret).not.toHaveBeenCalled();
+  h.authorize(passphrase);
+  await settle(); h.render();
+  expect(f.verify).toHaveBeenCalledTimes(1);
+  expect(protectSecret).toHaveBeenCalledWith({
+    secret: SYNTHETIC_STELLAR_SECRET, appPassphrase: passphrase, expectedSignerPublicKey: observed.address,
+  });
+  expect(f.repository.getAccount(observed.id)).toEqual(observed);
+  expect(f.repository.listAccounts()).toHaveLength(2);
+  expect(f.repository.isWatchOnly(observed.id)).toBe(false);
+  expect(refreshed).toHaveBeenCalledTimes(1);
+  expect(completed).toHaveBeenCalledWith(observed.id);
+  expect(importExistingWalletAccount).not.toHaveBeenCalled();
+  expect(JSON.stringify(h.h.states)).not.toContain(SYNTHETIC_STELLAR_SECRET);
+  h.close();
+});

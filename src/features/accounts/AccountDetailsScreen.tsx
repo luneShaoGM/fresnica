@@ -1,3 +1,5 @@
+import type { WatchOnlyConversion } from '@capabilities/account/watchOnlyConversion';
+import { WatchOnlyConversionAction } from './WatchOnlyConversionAction';
 import { AccountAvatar } from '../contacts/AccountAvatar';
 import React, {useState} from 'react';
 import {ScrollView, StyleSheet, Text, View} from 'react-native';
@@ -25,6 +27,10 @@ type Props = Readonly<{
   onDelete: () => void | Promise<void>;
   copyPublicText: (text: string) => Promise<void>;
   onOpenRecovery?: () => void;
+  onUpgradeWatchOnly?: () => void;
+  readOnly?: boolean;
+  prepareWatchOnlyConversion?: () => WatchOnlyConversion;
+  onConverted?: () => void;
   onCompleteBackup?: () => void;
   onBack: () => void;
 }>;
@@ -43,6 +49,10 @@ export function AccountDetailsScreen({
   onBack,
   copyPublicText,
   onOpenRecovery,
+  onUpgradeWatchOnly,
+  readOnly,
+  prepareWatchOnlyConversion,
+  onConverted,
   onCompleteBackup,
 }: Props) {
   const {t} = useLocalization();
@@ -132,6 +142,7 @@ export function AccountDetailsScreen({
 
         <View style={styles.section}>
           <DetailRow label={t('accounts.details.identity')} value={t(`accounts.select.kind.${account.identityKind}`)} styles={styles} />
+          {readOnly ? <DetailRow label={t('accounts.convert.access')} value={t('accounts.access.readOnly')} styles={styles} /> : null}
           <DetailRow label={t('accounts.details.network')} value={account.networkId === 'stellar-mainnet' || account.networkId === 'stellar-testnet' ? t(`networkManage.name.${account.networkId}`) : account.networkId} styles={styles} />
           <DetailRow label={t('accounts.details.visibility')} value={t(account.hidden ? 'accounts.hidden' : 'accounts.visible')} styles={styles} />
           <View style={styles.addressRow}>
@@ -153,7 +164,7 @@ export function AccountDetailsScreen({
           </>
         ) : null}
 
-        {onOpenRecovery || onCompleteBackup ? (
+        {onOpenRecovery || onCompleteBackup || onUpgradeWatchOnly || prepareWatchOnlyConversion ? (
           <>
             <Text style={styles.sectionLabel}>{t('settings.security')}</Text>
             <View style={styles.actionRow}>
@@ -161,6 +172,16 @@ export function AccountDetailsScreen({
                 <Button label={t('accounts.backup.complete')} onPress={onCompleteBackup} variant="secondary" />
               ) : onOpenRecovery ? (
                 <Button label={t('recovery.title')} onPress={onOpenRecovery} variant="secondary" />
+              ) : onUpgradeWatchOnly ? (
+                <Button label={t('accounts.upgrade.title')} onPress={onUpgradeWatchOnly} variant="secondary" />
+              ) : null}
+              {prepareWatchOnlyConversion && onConverted ? (
+                <WatchOnlyConversionAction
+                  key={account.id}
+                  active={active}
+                  prepare={prepareWatchOnlyConversion}
+                  onConverted={onConverted}
+                />
               ) : null}
             </View>
           </>

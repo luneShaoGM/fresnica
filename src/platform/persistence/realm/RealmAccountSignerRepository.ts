@@ -1,3 +1,4 @@
+import { assertWatchOnlyConversionCurrent, type WatchOnlySignerRemoval } from '../../../capabilities/account/watchOnlyConversion';
 import { matchesDiscardableMnemonicDraft } from '../../../capabilities/account/pendingMnemonicDraft';
 import { signerInventory, type ProtectionUpdate } from '../../../capabilities/application-security/recoveryManagement';
 import type Realm from 'realm';
@@ -136,6 +137,23 @@ export class RealmAccountSignerRepository implements AccountSignerRepository {
         this.realm.delete(reference);
       }
       this.deleteOrphanSigners();
+    });
+  }
+
+  removeUniqueAccountSigner(expected: WatchOnlySignerRemoval): void {
+    this.realm.write(() => {
+      assertWatchOnlyConversionCurrent(this, expected);
+      const refs = this.realm.objects(ACCOUNT_SIGNER_REFERENCE_ENTITY).filtered(
+        'accountId == $0 OR signerId == $1', expected.account.id, expected.signerId,
+      );
+      const signer = this.realm.objectForPrimaryKey(SIGNER_ENTITY, expected.signerId);
+      if (refs.length !== 1 || !signer) throw new Error('watch-only-conversion-retired');
+      if (this.realm.objects(PENDING_SUBMISSION_ENTITY).filtered(
+        'accountId == $0 AND (state == "submitting" OR state == "uncertain")', expected.account.id,
+      ).length > 0) throw new Error('watch-only-conversion-pending');
+      // These are the only two records retired. The Account and its public partitions stay intact.
+      this.realm.delete(refs);
+      this.realm.delete(signer);
     });
   }
 

@@ -41,6 +41,7 @@ export type SettingsStackParamList = {
   'accounts-settings': ProductRouteParams['accounts-settings'];
   'account-details': ProductRouteParams['account-details'];
   'complete-account-backup': { accountId: string };
+  'upgrade-watch-only': { id: string; address: string; networkId: string };
   'add-account': ProductRouteParams['add-account'];
   'security-settings': ProductRouteParams['security-settings'];
   'recovery-material': { accountId: string };

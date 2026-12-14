@@ -40,6 +40,7 @@ export function createNetworkAccountRepository(
     upgradeWatchOnlyAccountWithSigner: registration => records.upgradeWatchOnlyAccountWithSigner(registration),
     attachSigner: (accountId, signerId, createdAt) => records.attachSigner(accountId, signerId, createdAt),
     detachSigner: (accountId, signerId) => records.detachSigner(accountId, signerId),
+    removeUniqueAccountSigner: expected => records.removeUniqueAccountSigner(expected),
     deleteAccount: id => records.deleteAccount(id),
     discardPendingMnemonicDraft: (accountId, signerId, envelope) =>
       records.discardPendingMnemonicDraft(accountId, signerId, envelope),

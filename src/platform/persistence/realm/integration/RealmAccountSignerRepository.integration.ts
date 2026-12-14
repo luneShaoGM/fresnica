@@ -604,3 +604,44 @@ describe('Realm pre-broadcast crash-window recovery', () => {
     }
   });
 });
+
+it('reopens a converted Classic account read-only without deleting another key or the default account', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fresnica-watch-only-conversion-'));
+  const path = join(dir, 'wallet.realm');
+  let realm: Awaited<ReturnType<typeof openWalletRealm>> | undefined;
+  try {
+    const target = { ...account('observed'), address: 'G' + 'A'.repeat(55) };
+    const key = { ...signer('observed'), publicKey: target.address };
+    const other = account('other');
+    const otherKey = signer('other');
+    realm = await openWalletRealm({ path });
+    const oldRepo = new RealmAccountSignerRepository(realm);
+    oldRepo.createAccountWithSigner({ account: target, signer: key, attachedAt: now });
+    oldRepo.createAccountWithSigner({ account: other, signer: otherKey, attachedAt: now });
+    new RealmDefaultAccountPreferenceStore(realm).setDefaultAccountId(target.networkId, target.id);
+    const expected = { account: target, signerId: key.id, envelopeRevision: key.envelopeRevision };
+    expect(() => oldRepo.removeUniqueAccountSigner({ ...expected, envelopeJson: 'stale' }))
+      .toThrow('watch-only-conversion-retired');
+    expect(oldRepo.isWatchOnly(target.id)).toBe(false);
+    oldRepo.removeUniqueAccountSigner({ ...expected, envelopeJson: key.envelopeJson! });
+    realm.close();
+    realm = undefined;
+
+    realm = await openWalletRealm({ path });
+    const repo = new RealmAccountSignerRepository(realm);
+    expect(repo.getAccount(target.id)).toEqual(target);
+    expect(repo.isWatchOnly(target.id)).toBe(true);
+    expect(repo.getSigner(key.id)).toBeUndefined();
+    expect(repo.listSignersForAccount(other.id)).toEqual([otherKey]);
+    expect(new RealmDefaultAccountPreferenceStore(realm).getDefaultAccountId(target.networkId)).toBe(target.id);
+
+    repo.upgradeWatchOnlyAccountWithSigner({
+      accountId: target.id, signer: { ...key, id: 'restored-key' }, attachedAt: now,
+    });
+    expect(repo.getAccount(target.id)).toEqual(target);
+    expect(repo.isWatchOnly(target.id)).toBe(false);
+  } finally {
+    realm?.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

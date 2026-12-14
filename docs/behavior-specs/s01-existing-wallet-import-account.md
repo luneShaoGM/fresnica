@@ -63,6 +63,24 @@ Realm persistence failure, duplicate rejection, invalid recovery material, wrong
 Import mnemonic fields are mnemonic, optional mnemonic passphrase, derivation index and optional language. Import secret accepts only Stellar `S...` material.
 
 No imported path displays a backup phrase after success and no imported path creates pending-backup state.
+## Explicit watch-only upgrade from Account Details
+
+From **Settings → Accounts → Account Details → Add signing key**, a visible
+watch-only Classic `G...` account in the current network context can add a
+recovery phrase or Stellar secret. Unlike general Add Account import, this
+route shows and binds the original full public address, local account ID and
+network context. It calls Native protect with that exact address as the
+expected signer public key and rechecks the returned identity and original
+record before a single atomic Signer + reference write. A mismatch or a
+retired flow does not attach anything or fall back to creating an account.
+
+The flow reuses the shared App Passphrase policy above, retains the account's
+local metadata and associated data, and leaves the current/default account
+selection unchanged. It performs no ledger write, does not enroll system
+authentication automatically, and does not claim to change a ledger's signer
+thresholds. Hidden accounts must be restored before upgrading; contracts and
+accounts that already have a signer are not eligible.
+
 ## Acceptance requirements
 
 - wrong current App Passphrase: all unique protected verification targets are attempted; zero Import writes;
@@ -81,3 +99,9 @@ No imported path displays a backup phrase after success and no imported path cre
 - navigation state, logs and projected errors contain no mnemonic, secret, App Passphrase or envelope JSON.
 
 S01 remains `L3 partial` after this slice. HD additional-account and Android+iOS aggregate S01 acceptance remain separate work.
+
+## Local conversion to read-only
+
+Settings → Accounts → Account Details exposes a separate destructive confirmation for a visible Classic account with exactly one exclusively owned, recoverable software signer matching the account address. Pending/deferred and unknown backups, shared or duplicate signing keys, hardware and external signers do not qualify. A verified or previously imported backup state is not proof a usable copy still exists: require the user to explicitly acknowledge their external backup and verify the current wallet passphrase for this exact protected signer.
+
+The conversion runs under the existing wallet-protection gate. Unresolved submissions, loss of foreground authorization, or a stale signer snapshot stop it. Remove only that signer's native biometric enrollment, revoke that account's dApp access, and atomically remove its signer reference and signer record. Keep the Account row, public address, balances, history, preferences and default selection. No on-chain signer, threshold or asset is changed. If native cleanup or the local write fails, the key stays attached; a removed biometric enrollment may need re-enabling. Do not claim physical erasure from device storage or previous backups. Reuse Add signing key to restore local signing to the same address.

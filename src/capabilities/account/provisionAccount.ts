@@ -50,6 +50,38 @@ export type ImportMnemonicAccountInput = ProvisionAccountBaseInput & {
   language?: string;
 };
 
+export type WatchOnlyUpgradeTarget = Readonly<Pick<AccountRecord, 'id' | 'address' | 'networkId'>>;
+
+type WatchOnlyUpgradeInput = Readonly<{
+  appPassphrase: string;
+  confirmAppPassphrase?: string;
+  shortPassphraseRiskAccepted?: boolean;
+}> & (
+  | Readonly<{ kind: 'secret'; secret: string }>
+  | Readonly<{ kind: 'mnemonic'; mnemonic: string; mnemonicPassphrase: string; index: number; language?: string }>
+);
+
+export function canUpgradeWatchOnlyAccount(
+  repository: AccountSignerRepository,
+  target: WatchOnlyUpgradeTarget,
+): boolean {
+  return resolveWatchOnlyUpgradeTarget(repository, target) !== undefined;
+}
+
+function resolveWatchOnlyUpgradeTarget(
+  repository: AccountSignerRepository,
+  target: WatchOnlyUpgradeTarget,
+): AccountRecord | undefined {
+  const account = repository.getAccount(target.id);
+  return account?.identityKind === 'classic' &&
+    account.networkId === target.networkId &&
+    account.address === target.address &&
+    /^G[A-Z2-7]{55}$/u.test(account.address) &&
+    !account.hidden &&
+    repository.isWatchOnly(account.id)
+    ? account : undefined;
+}
+
 export type GenerateMnemonicAccountInput = ProvisionAccountBaseInput & {
   language: string;
   strength: number;
@@ -209,6 +241,54 @@ export async function importMnemonicAccount(
       duplicatePolicy: 'upgrade-watch-only',
       assertProtectionCurrent,
       reviewAddress,
+    });
+  });
+}
+
+/** Attach authority to the reviewed public identity, never provision a different account. */
+export async function upgradeWatchOnlyAccount(
+  dependencies: ProvisionAccountDependencies,
+  target: WatchOnlyUpgradeTarget,
+  input: WatchOnlyUpgradeInput,
+  assertCurrent: () => void,
+): Promise<ProvisionedAccount> {
+  const expected = { id: target.id, address: target.address, networkId: target.networkId };
+  const assertTargetCurrent = () => {
+    assertCurrent();
+    const account = resolveWatchOnlyUpgradeTarget(dependencies.repository, expected);
+    if (!account) throw new Error('watch-only-upgrade-unavailable');
+    return account;
+  };
+  return runProtectedProvisioning(dependencies.repository, async () => {
+    assertTargetCurrent();
+    await authorizeAccountProtection(
+      dependencies, input.appPassphrase, input.confirmAppPassphrase, input.shortPassphraseRiskAccepted,
+    );
+  }, async assertProtectionCurrent => {
+    assertTargetCurrent();
+    const { appPassphrase } = input;
+    const expectedSignerPublicKey = expected.address;
+    let protectedSigner: ProtectedSigner;
+    try {
+      protectedSigner = input.kind === 'secret'
+        ? await dependencies.sdk.protectSecret({ secret: input.secret, appPassphrase, expectedSignerPublicKey })
+        : await dependencies.sdk.protectMnemonic({
+            mnemonic: input.mnemonic, mnemonicPassphrase: input.mnemonicPassphrase,
+            language: input.language, index: input.index, appPassphrase, expectedSignerPublicKey,
+          });
+    } catch (error) {
+      if (error && typeof error === 'object' && 'code' in error && error.code === 'identity-mismatch') {
+        throw new Error('watch-only-address-mismatch');
+      }
+      throw error;
+    }
+    assertTargetCurrent();
+    return persistProtectedSigner(dependencies, protectedSigner, {
+      networkId: expected.networkId,
+      recoveryKind: input.kind,
+      backupState: 'not-required',
+      watchOnlyUpgrade: { target: expected, assertTargetCurrent },
+      assertProtectionCurrent,
     });
   });
 }
@@ -496,6 +576,7 @@ type PersistProtectedSignerOptions = {
   duplicatePolicy?: 'reject' | 'upgrade-watch-only';
   reviewAddress?: MnemonicImportAddressReview;
   requireExactAddress?: boolean;
+  watchOnlyUpgrade?: Readonly<{ target: WatchOnlyUpgradeTarget; assertTargetCurrent: () => AccountRecord }>;
   assertProtectionCurrent: () => void;
 };
 
@@ -506,6 +587,9 @@ async function persistProtectedSigner(
 ): Promise<ProvisionedAccount> {
   const networkId = requireNonEmpty(options.networkId, 'networkId');
   const { signerPublicKey, envelopeJson } = protectedSigner;
+  const upgrade = options.watchOnlyUpgrade;
+  if (upgrade && signerPublicKey !== upgrade.target.address) throw new Error('watch-only-address-mismatch');
+  if (upgrade && !envelopeJson.trim()) throw new Error('protected-signer-envelope-missing');
   const identity = await dependencies.sdk.parseAccount(signerPublicKey);
 
   if (identity.kind !== 'classic') {
@@ -533,7 +617,8 @@ async function persistProtectedSigner(
       : [];
   // Legacy duplicate identities retain independent metadata and signer references.
   if (existingAccounts.length > 1) throw new Error('account-already-exists');
-  const existingAccount = existingAccounts[0];
+  if (upgrade && identity.address !== upgrade.target.address) throw new Error('watch-only-address-mismatch');
+  const existingAccount = upgrade?.assertTargetCurrent() ?? existingAccounts[0];
 
   if (existingAccount && !dependencies.repository.isWatchOnly(existingAccount.id)) {
     throw new Error('account-already-exists');
@@ -576,6 +661,7 @@ async function persistProtectedSigner(
   }
   options.assertProtectionCurrent();
   assertReviewCurrent?.();
+  upgrade?.assertTargetCurrent();
 
   if (existingAccount) {
     try {

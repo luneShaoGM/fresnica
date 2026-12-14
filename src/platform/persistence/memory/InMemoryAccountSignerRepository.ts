@@ -1,3 +1,4 @@
+import { assertWatchOnlyConversionCurrent, type WatchOnlySignerRemoval } from '../../../capabilities/account/watchOnlyConversion';
 import { matchesDiscardableMnemonicDraft } from '../../../capabilities/account/pendingMnemonicDraft';
 import { signerInventory, type ProtectionUpdate } from '../../../capabilities/application-security/recoveryManagement';
 import type {
@@ -101,6 +102,16 @@ export class InMemoryAccountSignerRepository implements AccountSignerRepository 
   detachSigner(accountId: string, signerId: string): void {
     this.references.delete(this.referenceId(accountId, signerId));
     this.deleteOrphanSigners();
+  }
+
+  removeUniqueAccountSigner(expected: WatchOnlySignerRemoval): void {
+    assertWatchOnlyConversionCurrent(this, expected);
+    const refs = [...this.references.values()].filter(
+      ref => ref.accountId === expected.account.id || ref.signerId === expected.signerId,
+    );
+    if (refs.length !== 1) throw new Error('watch-only-conversion-retired');
+    this.references.delete(refs[0].id);
+    this.signers.delete(expected.signerId);
   }
 
   deleteAccount(accountId: string): void {

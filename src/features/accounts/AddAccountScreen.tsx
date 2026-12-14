@@ -20,9 +20,12 @@ import { assessNewProtectionPassphrase } from '@capabilities/application-securit
 import { requiresExistingAppPassphrase } from '@capabilities/application-security/verifyExistingAppPassphrase';
 import {
   AccountProvisioningInProgressError,
+  canUpgradeWatchOnlyAccount,
   commitGeneratedMnemonicDraft,
   prepareGeneratedMnemonicDrafts,
   subscribeProtectedAccountProvisioning,
+  upgradeWatchOnlyAccount,
+  type WatchOnlyUpgradeTarget,
 } from '@capabilities/account/provisionAccount';
 import { Button, Card, Screen } from '@ui/components';
 import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
@@ -46,7 +49,7 @@ import {
   listExistingWalletHdSourceCandidates,
   stellarHdPath,
 } from './deriveExistingWalletAccount';
-import { importExistingWalletAccount } from './importExistingWalletAccount';
+import { importExistingWalletAccount, type ExistingWalletImportInput } from './importExistingWalletAccount';
 
 type AddMode = 'create' | 'derive-hd' | 'import-mnemonic' | 'import-secret' | 'watch-only';
 type CreatedState = Readonly<{
@@ -58,6 +61,7 @@ type CreatedState = Readonly<{
 type Props = Readonly<{
   dependencies: OnboardingProvisioningDependencies;
   watchOnlyScanner?: ClassicAddressScanner;
+  watchOnlyUpgradeTarget?: WatchOnlyUpgradeTarget;
   onCreatedAccountReady: (accountId: string) => void | Promise<void>;
   onAccountPersisted: () => void;
   onWatchOnlyComplete: () => void;
@@ -67,6 +71,7 @@ type Props = Readonly<{
 export function AddAccountScreen({
   dependencies,
   watchOnlyScanner,
+  watchOnlyUpgradeTarget,
   onCreatedAccountReady,
   onAccountPersisted,
   onWatchOnlyComplete,
@@ -119,7 +124,10 @@ export function AddAccountScreen({
   const [shortRiskAccepted, setShortRiskAccepted] = useState(false);
   const [passphraseAssessment, setPassphraseAssessment] = useState(() => assessNewProtectionPassphrase(''));
   const [confirmationMatches, setConfirmationMatches] = useState(false);
-  const lifetime = useSensitiveFlowLifetime(clearOwnedMaterial, resumePersistedBackup, dependencies);
+  const lifetime = useSensitiveFlowLifetime(
+    clearOwnedMaterial, resumePersistedBackup, dependencies,
+    watchOnlyUpgradeTarget && JSON.stringify([watchOnlyUpgradeTarget.id, watchOnlyUpgradeTarget.networkId, watchOnlyUpgradeTarget.address]),
+  );
   const { busy, retire, resumeWhenIdle, active: isFlowActive } = lifetime;
   useEffect(() => subscribeProtectedAccountProvisioning(dependencies.repository, resumeWhenIdle), [dependencies.repository, resumeWhenIdle]);
   const newPassphraseReady =
@@ -179,6 +187,13 @@ export function AddAccountScreen({
   }
 
   function resumePersistedBackup(reason?: 'provisioning') {
+    if (watchOnlyUpgradeTarget) {
+      if (needsAccountRefresh.current || reason === 'provisioning') {
+        needsAccountRefresh.current = false;
+        onAccountPersisted();
+      }
+      return;
+    }
     try {
       const draft = findPendingMnemonicDraft(dependencies.repository);
       const canContinueWallet = !draft || canDeferMnemonicDraft(dependencies.repository, draft);
@@ -231,6 +246,7 @@ export function AddAccountScreen({
   }
 
   function chooseMode(nextMode: AddMode) {
+    if (watchOnlyUpgradeTarget && nextMode !== 'import-mnemonic' && nextMode !== 'import-secret') return;
     lifetime.retire();
     resetImportMetadata();
     resetHdMetadata();
@@ -295,26 +311,24 @@ export function AddAccountScreen({
     let reconcileProvisioning = false;
     setError(undefined);
     try {
-      const result =
-        mode === 'import-secret'
-          ? await importExistingWalletAccount(dependencies, {
-              kind: 'secret',
-              secret,
-              ...protection,
-              label,
-            })
-          : await importExistingWalletAccount(dependencies, {
-              kind: 'mnemonic',
-              mnemonic,
-              mnemonicPassphrase,
-              index: parseDerivationIndex(mnemonicIndex),
-              ...(mnemonicLanguage.trim() ? { language: mnemonicLanguage.trim() } : {}),
-              ...protection,
-              label,
-            });
+      const input: ExistingWalletImportInput = mode === 'import-secret'
+        ? { kind: 'secret', secret, ...protection, label }
+        : {
+            kind: 'mnemonic', mnemonic, mnemonicPassphrase,
+            index: parseDerivationIndex(mnemonicIndex),
+            ...(mnemonicLanguage.trim() ? { language: mnemonicLanguage.trim() } : {}),
+            ...protection, label,
+          };
+      const account = watchOnlyUpgradeTarget
+        ? await upgradeWatchOnlyAccount(dependencies, watchOnlyUpgradeTarget, input, () => {
+            if (!lifetime.isCurrent(owner) || dependencies.networkId !== watchOnlyUpgradeTarget.networkId) {
+              throw new Error('watch-only-upgrade-unavailable');
+            }
+          })
+        : (await importExistingWalletAccount(dependencies, input)).account;
       if (lifetime.isCurrent(owner)) {
         onAccountPersisted();
-        await onCreatedAccountReady(result.account.account.id);
+        await onCreatedAccountReady(account.account.id);
       } else {
         needsAccountRefresh.current = true;
       }
@@ -456,17 +470,40 @@ export function AddAccountScreen({
     );
   }
 
+  const upgradeAvailable = !watchOnlyUpgradeTarget ||
+    (dependencies.networkId === watchOnlyUpgradeTarget.networkId &&
+      canUpgradeWatchOnlyAccount(dependencies.repository, watchOnlyUpgradeTarget));
+  const upgradeTargetSummary = watchOnlyUpgradeTarget ? (
+    <View style={styles.pathBox}>
+      <Text style={styles.pathLabel}>{t('accounts.upgrade.address')}</Text>
+      <Text style={styles.pathValue} selectable>{watchOnlyUpgradeTarget.address}</Text>
+    </View>
+  ) : null;
+
+  if (!upgradeAvailable && !busy) {
+    return (
+      <FlowShell title={t('accounts.upgrade.title')} onBack={() => { lifetime.retire(); onCancel(); }}>
+        <View style={styles.formContent}>
+          <Text accessibilityRole="alert" style={styles.error}>{t('accounts.upgrade.unavailable')}</Text>
+        </View>
+      </FlowShell>
+    );
+  }
+
   if (!mode) {
     return (
-      <FlowShell title={t('accounts.add.title')} onBack={() => { lifetime.retire(); onCancel(); }} backDisabled={busy}>
+      <FlowShell title={t(watchOnlyUpgradeTarget ? 'accounts.upgrade.title' : 'accounts.add.title')} onBack={() => { lifetime.retire(); onCancel(); }} backDisabled={busy}>
         <View style={styles.formContent}>
+          {upgradeTargetSummary}
           <Card inset={false}>
-            <ChoiceButton
-              icon="plus"
-              title={t('accounts.add.create.title')}
-              subtitle={t('accounts.add.create.subtitle')}
-              onPress={() => chooseMode('create')}
-            />
+            {!watchOnlyUpgradeTarget ? (
+              <ChoiceButton
+                icon="plus"
+                title={t('accounts.add.create.title')}
+                subtitle={t('accounts.add.create.subtitle')}
+                onPress={() => chooseMode('create')}
+              />
+            ) : null}
             <ChoiceButton
               icon="fileText"
               title={t('accounts.add.importMnemonic.title')}
@@ -475,28 +512,33 @@ export function AddAccountScreen({
             />
             <ChoiceButton
               icon="keyRound"
+              last={!!watchOnlyUpgradeTarget}
               title={t('accounts.add.importSecret.title')}
               subtitle={t('accounts.add.importSecret.subtitle')}
               onPress={() => chooseMode('import-secret')}
             />
-            <ChoiceButton
-              icon="gitFork"
-              title={t('accounts.add.deriveHd.title')}
-              subtitle={
-                hdSourceCandidates.length > 0
-                  ? t('accounts.add.deriveHd.subtitle')
-                  : t('accounts.add.deriveHd.unavailableSubtitle')
-              }
-              disabled={hdSourceCandidates.length === 0}
-              onPress={() => chooseMode('derive-hd')}
-            />
-            <ChoiceButton
-              icon="eye"
-              last
-              title={t('accounts.add.watchOnly.title')}
-              subtitle={t('accounts.add.watchOnly.subtitle')}
-              onPress={() => chooseMode('watch-only')}
-            />
+            {!watchOnlyUpgradeTarget ? (
+              <>
+                <ChoiceButton
+                  icon="gitFork"
+                  title={t('accounts.add.deriveHd.title')}
+                  subtitle={
+                    hdSourceCandidates.length > 0
+                      ? t('accounts.add.deriveHd.subtitle')
+                      : t('accounts.add.deriveHd.unavailableSubtitle')
+                  }
+                  disabled={hdSourceCandidates.length === 0}
+                  onPress={() => chooseMode('derive-hd')}
+                />
+                <ChoiceButton
+                  icon="eye"
+                  last
+                  title={t('accounts.add.watchOnly.title')}
+                  subtitle={t('accounts.add.watchOnly.subtitle')}
+                  onPress={() => chooseMode('watch-only')}
+                />
+              </>
+            ) : null}
           </Card>
           {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         </View>
@@ -611,7 +653,7 @@ export function AddAccountScreen({
   const creating = mode === 'create';
   const actionLabel = t(creating
     ? requiresCurrentPassphrase ? 'accounts.add.passphraseTitle' : 'accounts.add.create.next'
-    : `accounts.add.${operation}.action`);
+    : watchOnlyUpgradeTarget ? 'accounts.upgrade.action' : `accounts.add.${operation}.action`);
 
   function continueToGeneration() {
     if (locked || promptEpochAtRender !== promptEpoch.current || !lifetime.active() || pendingAuthorization.current ||
@@ -631,6 +673,7 @@ export function AddAccountScreen({
       currentPromptDependencies.current !== dependencies ||
       pendingAuthorization.current ||
       !lifetime.active() ||
+      !upgradeAvailable ||
       !protectionReady ||
       !importFormatReady ||
       !currentImportFormatIsValid()
@@ -646,6 +689,10 @@ export function AddAccountScreen({
     pendingAuthorization.current = {
       dependencies,
       sourceIsCurrent: () => {
+        if (watchOnlyUpgradeTarget) {
+          return dependencies.networkId === watchOnlyUpgradeTarget.networkId &&
+            canUpgradeWatchOnlyAccount(dependencies.repository, watchOnlyUpgradeTarget);
+        }
         if (!source) return true;
         const current = dependencies.repository.getSigner(source.id);
         return (
@@ -670,7 +717,7 @@ export function AddAccountScreen({
     }
     if (!action.sourceIsCurrent()) {
       closePassphrasePrompt();
-      setError(t('accounts.add.deriveHd.error'));
+      setError(t(watchOnlyUpgradeTarget ? 'accounts.upgrade.unavailable' : 'accounts.add.deriveHd.error'));
       return;
     }
     const passphrase = currentPassphraseInput.current?.consume();
@@ -708,9 +755,9 @@ export function AddAccountScreen({
       backDisabled={locked}
     >
       <View style={styles.formContent}>
-        <Text style={styles.description}>{flowIntro}</Text>
+        {watchOnlyUpgradeTarget ? upgradeTargetSummary : <Text style={styles.description}>{flowIntro}</Text>}
         <Card inset={false} style={styles.formCard}>
-          {creating ? null : labelField}
+          {creating || watchOnlyUpgradeTarget ? null : labelField}
           {isSecretImport ? (
             <SensitiveField
               label={t('accounts.add.import.secret')}
@@ -1035,6 +1082,8 @@ function readableImportError(
         ? 'accounts.add.import.invalidMnemonicMaterial'
         : 'accounts.add.import.invalidSecretFormat'),
       'default-account-persistence-failed': t('accounts.add.defaultError'),
+      'watch-only-address-mismatch': t('accounts.upgrade.addressMismatch'),
+      'watch-only-upgrade-unavailable': t('accounts.upgrade.unavailable'),
     },
   }).message;
 }

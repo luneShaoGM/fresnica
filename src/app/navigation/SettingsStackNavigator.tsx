@@ -9,6 +9,8 @@ import { useIsFocused } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import type { PendingMnemonicDraft } from '@capabilities/account/pendingMnemonicDraft';
+import { prepareWatchOnlyConversion, watchOnlyConversionSigner } from '@capabilities/account/watchOnlyConversion';
+import { canUpgradeWatchOnlyAccount } from '@capabilities/account/provisionAccount';
 import { isAccountReadOnly } from '@capabilities/account/isAccountReadOnly';
 import { moveAccount, orderAccounts } from '@capabilities/account/accountOrder';
 import { recoverySigners } from '@capabilities/application-security/recoveryManagement';
@@ -158,17 +160,33 @@ export function SettingsStackNavigator({
       <Stack.Screen name="account-details">
         {({ navigation, route }) => {
           const account = requireAccount(accounts, route.params.accountId);
-          const canOpenSend = () => !account.hidden && account.networkId === services.send.network.id &&
-            !isAccountReadOnly(account.identityKind, !services.onboarding.repository.isWatchOnly(account.id));
+          const readOnly = () => isAccountReadOnly(account.identityKind, !services.onboarding.repository.isWatchOnly(account.id));
+          const canOpenSend = () => !account.hidden && account.networkId === services.send.network.id && !readOnly();
+          const recovery = services.recoveryManagement;
+          const protection = recovery?.wholeTransactionProtection;
+          const prepareConversion = recovery && protection && watchOnlyConversionSigner(recovery.repository, account)
+            ? () => prepareWatchOnlyConversion({
+              ...recovery,
+              wholeTransactionProtection: protection,
+              revokeDappAccess: id => services.accountManagement.dappPermissions.revokeAccount(id),
+            }, account) : undefined;
           const canOpenAssets = () => !account.hidden && account.networkId === services.trustline.network.id;
           return (
             <AccountDetailsRoute
               account={account}
               copyPublicText={services.copyPublicText}
+              readOnly={readOnly()}
+              prepareWatchOnlyConversion={prepareConversion}
+              onConverted={onAccountsChanged}
               canHide={account.hidden || visibleAccountCount > 1}
               onCompleteBackup={deferredBackupAccountIds?.includes(account.id)
                 ? () => navigation.navigate('complete-account-backup', { accountId: account.id }) : undefined}
               onOpenRecovery={services.recoveryManagement && recoverySigners(services.recoveryManagement.repository, account.id).length > 0 ? () => navigation.navigate('recovery-material', { accountId: account.id }) : undefined}
+              onUpgradeWatchOnly={account.networkId === services.onboarding.networkId &&
+                canUpgradeWatchOnlyAccount(services.onboarding.repository, account)
+                ? () => navigation.navigate('upgrade-watch-only', {
+                    id: account.id, address: account.address, networkId: account.networkId,
+                  }) : undefined}
               onBack={() => navigation.goBack()}
               onRename={label => {
                 renameAccount(services.accountManagement, account.id, label);
@@ -201,6 +219,18 @@ export function SettingsStackNavigator({
             dependencies={services.onboarding}
             navigation={navigation}
             onAccountsChanged={onAccountsChanged}
+          />
+        )}
+      </Stack.Screen>
+      <Stack.Screen name="upgrade-watch-only" options={{ gestureEnabled: false }}>
+        {({ navigation, route }) => (
+          <AddAccountScreen
+            dependencies={services.onboarding}
+            watchOnlyUpgradeTarget={route.params}
+            onAccountPersisted={onAccountsChanged}
+            onCreatedAccountReady={() => navigation.goBack()}
+            onWatchOnlyComplete={() => navigation.goBack()}
+            onCancel={() => navigation.goBack()}
           />
         )}
       </Stack.Screen>
