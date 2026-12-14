@@ -178,6 +178,7 @@
   "accounts.convert.access": "Access",
   "accounts.convert.title": "Convert to read-only",
   "accounts.convert.description": "This removes this account’s signing key from this device on all networks. Your address, funds and history stay unchanged. The account’s dApp connections are revoked. To sign again, restore the account with its recovery phrase or secret key.",
+  "accounts.convert.lastSignerNotice": "If this is the last protected signing key on this device, Fresnica will no longer ask you to unlock the app until you add a signing key again.",
   "accounts.convert.backup": "I have a backup I can use to restore this account.",
   "accounts.convert.error": "Could not convert to read-only. Check the account and try again.",
   "accounts.convert.invalidPassphrase": "Incorrect wallet passphrase.",

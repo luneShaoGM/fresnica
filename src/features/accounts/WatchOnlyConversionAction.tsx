@@ -105,6 +105,7 @@ export function WatchOnlyConversionAction({ active, prepare, onConverted }: Read
       >
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <Text style={styles.body}>{t('accounts.convert.description')}</Text>
+          <Text style={styles.body}>{t('accounts.convert.lastSignerNotice')}</Text>
           <Pressable
             accessibilityRole="checkbox"
             accessibilityState={{ checked: confirmed, disabled: busy }}
