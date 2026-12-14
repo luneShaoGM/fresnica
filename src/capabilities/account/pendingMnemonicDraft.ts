@@ -50,12 +50,10 @@ export function canDeferMnemonicDraft(
   );
 }
 
-// Selecting an already saved test-build account defers backup; it does not confirm it.
-export function deferSavedMnemonicAccountForSelection(
+export function assertSavedMnemonicAccountSelectable(
   repository: AccountSignerRepository,
   expected: PendingMnemonicDraft,
   networkId: string,
-  now: Date,
 ): void {
   const draft = findPendingMnemonicDraft(repository);
   const account = repository.getAccount(expected.accountId);
@@ -68,7 +66,6 @@ export function deferSavedMnemonicAccountForSelection(
       !isPendingMnemonicSigner(signer) || !signer.envelopeJson?.trim() ||
       repository.listSigners().some(item => item.id !== signer.id && item.publicKey === signer.publicKey) ||
       !canDeferMnemonicDraft(repository, expected)) throw new Error('account-not-selectable');
-  repository.setSignerBackupState(signer.id, 'deferred', now);
 }
 
 export function matchesDiscardableMnemonicDraft(

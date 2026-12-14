@@ -36,6 +36,9 @@ import {
 } from './applicationSession';
 import { createNetworkAccountRepository } from '../capabilities/account/createNetworkAccountRepository';
 import { createWalletSelectionPreferences } from './createWalletSelectionPreferences';
+import { selectSavedPendingAccount } from './navigation/accountSelection';
+import type { PendingMnemonicDraft } from '@capabilities/account/pendingMnemonicDraft';
+import type { AccountRecord } from '@capabilities/account/types';
 import { createNetworkSettings, type NetworkSettings } from '../capabilities/network/createNetworkSettings';
 import {
   DEFAULT_NETWORK_PREFERENCES,
@@ -182,6 +185,7 @@ export type AppServices = Readonly<{
   nodeReadSession: NodeReadSession;
   localePreferences: RealmLocalePreferenceStore;
   accountSelectionPreferences: AccountSelectionPreferenceStore;
+  selectPendingAccount: (draft: PendingMnemonicDraft) => AccountRecord[];
   externalUrl: ExternalUrlOpener;
   close: () => void;
 }>;
@@ -877,6 +881,19 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
       nodeReadSession,
       localePreferences,
       accountSelectionPreferences,
+      selectPendingAccount: draft => {
+        session.assertOpen();
+        const state = applicationSession.getSnapshot();
+        if (state.locked || !state.foreground) throw new Error('application-session-locked');
+        return selectSavedPendingAccount(draft, {
+          repository,
+          usableRepository,
+          networkId: network.id,
+          preferences: accountSelectionPreferences,
+          now: new Date(),
+          write: commit => realm.write(commit),
+        });
+      },
       externalUrl: reactNativeExternalUrlOpener,
       close,
     };
