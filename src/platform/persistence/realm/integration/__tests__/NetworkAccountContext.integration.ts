@@ -5,6 +5,7 @@ import Realm from 'realm';
 import { createNetworkAccountRepository } from '../../../../../capabilities/account/createNetworkAccountRepository';
 import { deleteLocalAccount } from '../../../../../capabilities/account/deleteLocalAccount';
 import { createWalletSelectionPreferences } from '../../../../../app/createWalletSelectionPreferences';
+import { selectSavedPendingAccount } from '../../../../../app/navigation/accountSelection';
 import type { AccountRecord } from '../../../../../capabilities/account/types';
 import { openWalletRealm } from '../../openWalletRealm';
 import { RealmAccountSignerRepository } from '../../RealmAccountSignerRepository';
@@ -32,6 +33,65 @@ const account: AccountRecord = {
 };
 afterAll(() => Realm.shutdown());
 describe('persisted identity and per-network runtime contexts', () => {
+  it('rolls back a failed pending-account selection across reopen and commits a retry atomically', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'fresnica-pending-selection-'));
+    const path = join(directory, 'wallet.realm');
+    const pending = { ...account, id: 'draft', address: 'GDRAFT', sortOrder: 1 };
+    const draft = { accountId: pending.id, signerId: 'draft-key', signerPublicKey: pending.address };
+    const open = async () => {
+      const realm = await openWalletRealm({ path });
+      const records = new RealmAccountSignerRepository(realm);
+      const repository = createNetworkAccountRepository(records, test);
+      const usableRepository = createNetworkAccountRepository(records, test, true);
+      const store = new RealmDefaultAccountPreferenceStore(realm);
+      const preferences = createWalletSelectionPreferences(store, usableRepository);
+      const select = () => selectSavedPendingAccount(draft, {
+        repository, usableRepository, networkId: test, preferences, now, write: commit => realm.write(commit),
+      });
+      return { realm, records, usableRepository, preferences, store, select };
+    };
+    let f = await open();
+    try {
+      for (const row of [account, pending]) {
+        f.records.createAccountWithSigner({
+          account: row,
+          signer: {
+            id: row.id + '-key', publicKey: row.address, kind: 'protected-software', recoveryKind: 'mnemonic',
+            envelopeJson: '{opaque-fixture}', backupState: row === account ? 'confirmed' : 'pending',
+            createdAt: now, updatedAt: now,
+          },
+          attachedAt: now,
+        });
+      }
+      f.preferences.setDefaultAccountId(test, account.id);
+      const save = f.preferences.setDefaultAccountId;
+      jest.spyOn(f.preferences, 'setDefaultAccountId').mockImplementationOnce((networkId, id) => {
+        save(networkId, id);
+        throw new Error('preference-write-failed');
+      });
+      expect(f.select).toThrow('preference-write-failed');
+      const expectQuarantined = () => {
+        expect(f.records.getSigner(draft.signerId)?.backupState).toBe('pending');
+        expect(f.usableRepository.getSigner(draft.signerId)).toBeUndefined();
+        expect(f.usableRepository.getAccount(draft.accountId)).toBeUndefined();
+        expect(f.store.getDefaultAccountId('classic-wallet-selection')).toBe(account.id);
+      };
+      expectQuarantined();
+      f.realm.close();
+      f = await open();
+      expectQuarantined();
+      expect(f.select().map(row => row.id)).toEqual([account.id, pending.id]);
+      f.realm.close();
+      f = await open();
+      expect(f.usableRepository.getSigner(draft.signerId)?.backupState).toBe('deferred');
+      expect(f.preferences.getDefaultAccountId(test)).toBe(pending.id);
+      expect(f.preferences.getDefaultAccountId(main)).toBe(pending.id);
+    } finally {
+      f.realm.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it('reopens existing records, metadata, selection, signer references and separate caches without migrating identity', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'fresnica-network-context-'));
     const path = join(directory, 'wallet.realm');

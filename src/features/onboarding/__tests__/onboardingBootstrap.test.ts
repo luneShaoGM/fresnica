@@ -1,6 +1,5 @@
-import { deferSavedMnemonicAccountForSelection } from '@capabilities/account/pendingMnemonicDraft';
 import { createNetworkAccountRepository } from '@capabilities/account/createNetworkAccountRepository';
-import { selectPersistedAccountAndDefault } from '../../../app/navigation/accountSelection';
+import { selectPersistedAccountAndDefault, selectSavedPendingAccount } from '../../../app/navigation/accountSelection';
 import type { FresnicaSdkPort } from '../../../capabilities/ports/FresnicaSdkPort';
 import { InMemoryAccountSignerRepository } from '../../../platform/persistence/memory/InMemoryAccountSignerRepository';
 import type { ProvisionAccountDependencies } from '../../../capabilities/account/provisionAccount';
@@ -161,9 +160,11 @@ it('reopens an existing wallet with a durable pending draft but never exposes it
 it('lets a saved legacy account become current without revealing, unlocking or confirming its backup', () => {
   const f = draftFixture();
   const usable = createNetworkAccountRepository(f.repository, f.pending.networkId, true);
-  deferSavedMnemonicAccountForSelection(f.repository, f.draft, f.pending.networkId, now);
   const preferences = { setDefaultAccountId: jest.fn(), getDefaultAccountId: jest.fn(), clearDefaultAccountId: jest.fn() };
-  expect(selectPersistedAccountAndDefault(usable, f.pending.id, f.pending.networkId, preferences)).toBe(f.pending.id);
+  expect(selectSavedPendingAccount(f.draft, {
+    repository: f.repository, usableRepository: usable, networkId: f.pending.networkId,
+    preferences, now, write: commit => commit(),
+  })).toEqual([f.existing, f.pending]);
   expect(preferences.setDefaultAccountId).toHaveBeenCalledWith(f.pending.networkId, f.pending.id);
   expect(usable.getSigner(f.signer.id)).toEqual({ ...f.signer, backupState: 'deferred' });
   expect(usable.isWatchOnly(f.pending.id)).toBe(false);
@@ -184,7 +185,12 @@ it.each(['first-wallet', 'hidden', 'wrong-network', 'mismatched-signer', 'ambigu
     if (reason === 'ambiguous-signer') f.repository.attachSigner(f.pending.id, 'existing-signer', now);
     const key = reason === 'mismatched-signer' ? { ...f.draft, signerPublicKey: 'GOTHER' } : f.draft;
     const network = reason === 'wrong-network' ? 'stellar-mainnet' : f.pending.networkId;
-    expect(() => deferSavedMnemonicAccountForSelection(f.repository, key, network, now)).toThrow('account-not-selectable');
+    const preferences = { setDefaultAccountId: jest.fn(), getDefaultAccountId: jest.fn(), clearDefaultAccountId: jest.fn() };
+    expect(() => selectSavedPendingAccount(key, {
+      repository: f.repository, usableRepository: createNetworkAccountRepository(f.repository, network, true),
+      networkId: network, preferences, now, write: commit => commit(),
+    })).toThrow('account-not-selectable');
+    expect(preferences.setDefaultAccountId).not.toHaveBeenCalled();
     expect(f.repository.getSigner(f.signer.id)?.backupState).toBe('pending');
   },
 );

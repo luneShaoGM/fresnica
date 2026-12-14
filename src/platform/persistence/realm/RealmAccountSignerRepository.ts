@@ -300,7 +300,8 @@ export class RealmAccountSignerRepository implements AccountSignerRepository {
     backupState: BackupState,
     updatedAt: Date,
   ): void {
-    this.realm.write(() => {
+    // Legacy account selection commits the backup state and wallet default together.
+    const update = () => {
       const signer = this.realm.objectForPrimaryKey(SIGNER_ENTITY, signerId);
       if (!signer) {
         throw new Error('signer-not-found');
@@ -308,7 +309,9 @@ export class RealmAccountSignerRepository implements AccountSignerRepository {
 
       (signer as unknown as PersistedSigner).backupState = backupState;
       (signer as unknown as PersistedSigner).updatedAt = updatedAt;
-    });
+    };
+    if (this.realm.isInTransaction) update();
+    else this.realm.write(update);
   }
 
   isWatchOnly(accountId: string): boolean {

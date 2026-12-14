@@ -1,4 +1,4 @@
-import { deferSavedMnemonicAccountForSelection, type PendingMnemonicDraft } from '@capabilities/account/pendingMnemonicDraft';
+import type { PendingMnemonicDraft } from '@capabilities/account/pendingMnemonicDraft';
 import { createDappContractTracking } from './createDappContractTracking';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createBottomTabNavigator, type BottomTabBarProps, type BottomTabScreenProps } from '@react-navigation/bottom-tabs';
@@ -266,26 +266,20 @@ function MainTabsWithSelection({
       try {
         let nextAccounts = accounts;
         if (pendingDraft?.accountId === accountId) {
-          const { repository, now } = services.onboarding;
-          deferSavedMnemonicAccountForSelection(repository, pendingDraft, networkId, now());
+          nextAccounts = services.selectPendingAccount(pendingDraft);
           deferred = true;
-          nextAccounts = services.send.repository.listAccounts();
+        } else {
+          selectAndPersistDefaultAccountId(accounts, accountId, networkId, services.accountSelectionPreferences);
         }
-        const persistedAccountId = selectAndPersistDefaultAccountId(
-          nextAccounts,
-          accountId,
-          networkId,
-          services.accountSelectionPreferences,
-        );
-        if (persistedAccountId !== swapSelectionStore.getCurrentSelection()?.selectedAccountId) {
+        if (accountId !== swapSelectionStore.getCurrentSelection()?.selectedAccountId) {
           // Persisted selection is authoritative now, even if React has not
           // rendered the new route props yet (A→B→A in one tick).
           swapSelectionStore.update({
-            selectedAccountId: persistedAccountId,
+            selectedAccountId: accountId,
             accounts: nextAccounts,
             network: services.send.network,
           });
-          setSelectedAccountId(persistedAccountId);
+          setSelectedAccountId(accountId);
         }
       } catch (error) {
         services.diagnostics.warn('default-account-persistence-failed', {
