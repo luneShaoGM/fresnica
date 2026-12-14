@@ -53,12 +53,20 @@ type CatalogState =
     }>;
 
 type Section = 'discover' | 'myApps' | 'recent';
-type SavedDapp = Readonly<{ origin: string; title?: string }>;
+type PersonalApp = Readonly<{ origin: string; title?: string }>;
+type SavedDapp = PersonalApp & Readonly<{ catalogId: string; key: string; launchUrl: string }>;
 type FavoriteScope = Readonly<{ scope: string; section: Section }>;
 type FavoriteMenu = FavoriteScope & Readonly<{ app: SavedDapp; entry?: DappCatalogEntry }>;
 
-function personalAppEntry(app: SavedDapp): DappCatalogEntry {
-  return { id: app.origin, title: app.title ?? app.origin, description: '', category: '', websiteUrl: app.origin };
+function personalAppEntry(app: PersonalApp | SavedDapp): DappCatalogEntry {
+  const saved = 'catalogId' in app ? app : undefined;
+  return {
+    id: saved?.catalogId ?? app.origin,
+    title: app.title ?? app.origin,
+    description: '',
+    category: '',
+    websiteUrl: saved?.launchUrl ?? app.origin,
+  };
 }
 
 const POPULAR_PREVIEW_LIMIT = 4;
@@ -67,7 +75,17 @@ const EMPTY_FAVORITES: readonly SavedDapp[] = [];
 
 function savedCatalogApp(entry: DappCatalogEntry): SavedDapp | undefined {
   try {
-    return { origin: normalizeUntrustedDappUrl(entry.websiteUrl).origin, title: entry.title };
+    const target = normalizeUntrustedDappUrl(entry.websiteUrl);
+    // Keep the advertised public path, never query or fragment data. A favorite
+    // remains an unreviewed website, even if the Discover entry is live.
+    const [launchUrl] = target.url.split(/[?#]/u, 1);
+    return {
+      catalogId: entry.id,
+      key: JSON.stringify([entry.id, target.origin]),
+      origin: target.origin,
+      title: entry.title,
+      launchUrl,
+    };
   } catch {
     return undefined;
   }
@@ -185,7 +203,7 @@ export function DAppsScreen({
   const recentScope = useRef({ history: recentHistory, scope, section });
   recentScope.current = { history: recentHistory, scope, section };
   const favorites = favoritesByNetwork.get(scope) ?? EMPTY_FAVORITES;
-  const isSaved = (origin: string) => favorites.some(app => app.origin === origin);
+  const isSaved = (candidate: SavedDapp) => favorites.some(app => app.key === candidate.key);
   const showingRecent = section === 'recent';
   const showingInterfaceSample = state.kind === 'unavailable' && showInterfaceSample;
   const launchedCatalogRow = useRef<DappCatalogEntry | undefined>(undefined);
@@ -469,8 +487,8 @@ export function DAppsScreen({
     dismissFavoriteMenu();
     setFavoritesByNetwork(previous => {
       const all = previous.get(menu.scope) ?? EMPTY_FAVORITES;
-      const next = all.some(app => app.origin === menu.app.origin)
-        ? all.filter(app => app.origin !== menu.app.origin)
+      const next = all.some(app => app.key === menu.app.key)
+        ? all.filter(app => app.key !== menu.app.key)
         : [menu.app, ...all];
       return new Map(previous).set(menu.scope, next);
     });
@@ -671,9 +689,18 @@ export function DAppsScreen({
     ),
     [ownsCatalog, state],
   );
+  const catalogEntriesById = useMemo(
+    () => new Map((state.kind === 'ready' && ownsCatalog ? state.entries : []).map(entry => [entry.id, entry])),
+    [ownsCatalog, state],
+  );
+  const favoriteListing = (app: SavedDapp) => {
+    const entry = catalogEntriesById.get(app.catalogId);
+    const current = entry && savedCatalogApp(entry);
+    return current?.key === app.key && current.launchUrl === app.launchUrl ? entry : undefined;
+  };
   const favoritesWithKnownTitles = favorites.map(app => ({
     ...app,
-    title: catalogEntriesByOrigin.get(app.origin)?.title ?? app.title,
+    title: favoriteListing(app)?.title ?? app.title,
   }));
   const favoriteMatches = favoritesWithKnownTitles.filter(app => matchesPersonalQuery(personalQuery, app.origin, app.title));
   const recentMatches = recentOrigins
@@ -684,23 +711,25 @@ export function DAppsScreen({
     catalog,
     JSON.stringify(showAllPopular ? ['popular', popularList.map(entry => entry.id)] :
       section === 'discover' ? [section, popularPreview.map(entry => entry.id), visibleEntries.map(entry => entry.id)] :
-        [section, personalMatches.map(app => app.origin)]),
+        [section, personalMatches.map(app => 'key' in app ? app.key : app.origin)]),
   );
   const catalogIconsActive =
     active && focused && ownsCatalog && !urlSheetOpen && !preparedWebsite;
 
-  const renderPersonalRows = (apps: readonly SavedDapp[]) => apps.map((app, index) => {
+  const renderPersonalRows = (apps: readonly (PersonalApp | SavedDapp)[]) => apps.map((app, index) => {
     const originLabel = app.title ? `${app.title} · ${app.origin}` : app.origin;
-    const listing = catalogEntriesByOrigin.get(app.origin);
+    const saved = 'key' in app ? app : undefined;
+    const rowKey = saved?.key ?? app.origin;
+    const listing = saved ? favoriteListing(saved) : catalogEntriesByOrigin.get(app.origin);
     return (
       <DappListRow
-        key={iconViewport.rowKey(app.origin)}
+        key={iconViewport.rowKey(rowKey)}
         entry={listing ?? personalAppEntry(app)}
         media={listing ? catalog.publicMedia : undefined}
-        loadIcon={!!listing && catalogIconsActive && iconViewport.visible(app.origin)}
+        loadIcon={!!listing && catalogIconsActive && iconViewport.visible(rowKey)}
         // Reading a private list must not send requests to third-party icon hosts.
         online={false}
-        onLayout={iconViewport.onRowLayout(app.origin)}
+        onLayout={iconViewport.onRowLayout(rowKey)}
         subtitle={app.title ? app.origin : ''}
         first={index === 0}
         last={index === apps.length - 1}
@@ -712,7 +741,7 @@ export function DAppsScreen({
             if (!recentHistory || !canEditRecent(recentHistory) || current.catalog !== catalog ||
               !recentHistory.getSnapshot().origins.includes(app.origin)) return;
           }
-          prepareWebsite(app.origin);
+          prepareWebsite(saved?.launchUrl ?? app.origin);
         }}
         openLabel={t('dapps.website.openInApp')}
         accessibleIdentity={originLabel}
@@ -725,12 +754,12 @@ export function DAppsScreen({
               recentHistory.remove(app.origin);
             }
           },
-        } : undefined : {
+        } : undefined : saved ? {
           icon: 'ellipsis',
           label: t('dapps.catalog.appOptions', { name: app.title ?? app.origin }),
-          onPress: () => openFavoriteMenu(app, listing),
-        }}
-        saved={!showingRecent}
+          onPress: () => openFavoriteMenu(saved, listing),
+        } : undefined}
+        saved={!!saved}
       />
     );
   });
@@ -773,16 +802,16 @@ export function DAppsScreen({
           label: t('dapps.catalog.appOptions', { name: identity }),
           onPress: () => openFavoriteMenu(app, entry),
         } : undefined}
-        saved={app !== undefined && isSaved(app.origin)}
+        saved={app !== undefined && isSaved(app)}
       />
     );
   });
   const detailListing = favoriteMenu?.entry && ownsCatalog && state.kind === 'ready' &&
     state.entries.includes(favoriteMenu.entry) ? favoriteMenu.entry : undefined;
   const detailEntry = favoriteMenu ? detailListing ?? personalAppEntry(favoriteMenu.app) : undefined;
-  // Show a launch path only from the current public listing and never expose
-  // the query or fragment. The separately labelled origin is the wallet boundary.
-  const listedPath = detailListing?.websiteUrl.split(/[?#]/u, 1)[0];
+  // The public path shown here is the one stored for launch. The separately
+  // labelled origin is the wallet boundary.
+  const listedPath = favoriteMenu?.app.launchUrl;
   const detailLaunchUrl = listedPath && listedPath !== favoriteMenu?.app.origin &&
     listedPath !== favoriteMenu?.app.origin + '/' ? listedPath : undefined;
   if ((focused && (resumeCatalogId ?? resumeOrigin) && !handledResume.current) || (openingResume && focused)) {
@@ -1134,7 +1163,7 @@ export function DAppsScreen({
                   </View>
                 ) : null}
                 <NativeButton
-                  label={t(isSaved(favoriteMenu.app.origin) ? 'dapps.catalog.removeFavorite' : 'dapps.catalog.addFavorite')}
+                  label={t(isSaved(favoriteMenu.app) ? 'dapps.catalog.removeFavorite' : 'dapps.catalog.addFavorite')}
                   onPress={() => toggleFavorite(favoriteMenu)}
                   variant="secondary"
                 />

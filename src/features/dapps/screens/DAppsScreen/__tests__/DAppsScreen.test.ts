@@ -114,6 +114,7 @@ jest
 
 const { ListQueryHeader, ListSearchField } = require('@ui/components/ListQueryHeader') as typeof import('@ui/components/ListQueryHeader');
 const { DappCatalogIcon, DappInitialsIcon } = require('../../../DappCatalogIcon') as typeof import('../../../DappCatalogIcon');
+const { DappListRow } = require('../../../DappListRow') as typeof import('../../../DappListRow');
 const { DAppsScreen: ScreenImplementation } = require('../DAppsScreen') as typeof import('../DAppsScreen');
 const historyRepository = { read: jest.fn(() => [] as readonly string[]), replace: jest.fn() };
 let history = createDappRecentHistory(historyRepository, 'stellar-testnet');
@@ -190,6 +191,7 @@ type NodeProps = Readonly<{
   autoCorrect?: boolean;
   secureTextEntry?: boolean;
   onPress?: () => void;
+  trailingAction?: { onPress: () => void };
   onLayout?: (event: { nativeEvent: { layout: { y: number; height: number } } }) => void;
   onScroll?: (event: { nativeEvent: { contentOffset: { y: number }; layoutMeasurement: { height: number } } }) => void;
   loadWhenVisible?: boolean;
@@ -429,6 +431,65 @@ describe('catalog presentation parity', () => {
     render().find(node => node.props.accessibilityLabel === 'dapps.catalog.appOptions')?.props.onPress?.();
     render().find(node => node.props.label === 'dapps.catalog.removeFavorite')?.props.onPress?.();
     expect(saved()).toBeUndefined();
+  });
+
+  it('opens two same-origin favorites at their own public paths only after approval', async () => {
+    const origin = 'https://favorite.example.org';
+    const trade = { ...entry, id: 'trade', title: 'Trade', websiteUrl: origin + '/trade?fixture=omit' };
+    const pool = { ...entry, id: 'pool', title: 'Pool', websiteUrl: origin + '/pool' };
+    const catalog: DappCatalogPort = {
+      load: async () => ({ kind: 'ready', entries: [trade, pool] }),
+      isTrustedLiveEntry: () => true,
+    };
+    const openInApp = jest.fn();
+    const openCatalogInApp = jest.fn();
+    history.record(origin);
+    const render = () => {
+      beginRender();
+      return elements(DAppsScreen({ catalog, openCatalogInApp, openExternalUrl, openInApp }));
+    };
+    const find = (property: 'accessibilityLabel' | 'label', label: string) => {
+      const matches = render().find(node => node.props[property] === label);
+      expect(matches).toBeDefined();
+      return matches;
+    };
+    const press = (property: 'accessibilityLabel' | 'label', label: string) => find(property, label)?.props.onPress?.();
+    render();
+    await settle();
+    const openOptions = (id: string) => {
+      const action = render().find(node => node.type === DappListRow && node.props.entry?.id === id)?.props.trailingAction;
+      expect(action).toBeDefined();
+      action?.onPress();
+    };
+    openOptions(trade.id);
+    press('label', 'dapps.catalog.addFavorite');
+    openOptions(pool.id);
+    press('label', 'dapps.catalog.addFavorite');
+    enterSection(render(), 'myApps');
+
+    press('accessibilityLabel', 'dapps.website.openInApp: Trade · ' + origin);
+    expect(render().some(node => node.props.visible === true && node.props.title === 'dapps.website.unreviewed')).toBe(true);
+    expect(openInApp).not.toHaveBeenCalled();
+    expect(openCatalogInApp).not.toHaveBeenCalled();
+    press('label', 'dapps.website.openInApp');
+    expect(openInApp).toHaveBeenLastCalledWith(origin + '/trade');
+
+    press('accessibilityLabel', 'dapps.website.openInApp: Pool · ' + origin);
+    expect(openInApp).toHaveBeenCalledTimes(1);
+    press('label', 'dapps.website.openInApp');
+    expect(openInApp).toHaveBeenLastCalledWith(origin + '/pool');
+    expect(openCatalogInApp).not.toHaveBeenCalled();
+
+    openOptions(trade.id);
+    press('label', 'dapps.catalog.removeFavorite');
+    expect(render().some(node => node.props.accessibilityLabel === 'dapps.website.openInApp: Trade · ' + origin)).toBe(false);
+    find('accessibilityLabel', 'dapps.website.openInApp: Pool · ' + origin);
+
+    enterSection(render(), 'recent');
+    press('accessibilityLabel', 'dapps.website.openInApp: ' + origin);
+    expect(openInApp).toHaveBeenCalledTimes(2);
+    press('label', 'dapps.website.openInApp');
+    expect(openInApp).toHaveBeenLastCalledWith(origin + '/');
   });
 
   it('shows only public catalog metadata in the row options sheet without requesting details', async () => {
