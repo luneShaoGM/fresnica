@@ -1,4 +1,5 @@
 import type { AccountSignerRepository } from './AccountSignerRepository';
+import { canDeferMnemonicDraft, findPendingMnemonicDraft } from './pendingMnemonicDraft';
 import type { AccountRecord } from './types';
 import type { SignerRecord } from '../signer/types';
 import type { FresnicaSdkPort } from '../ports/FresnicaSdkPort';
@@ -47,6 +48,9 @@ export function watchOnlyConversionSigner(
       repository.listSigners().some(other => other.id !== signer.id && other.publicKey === signer.publicKey) ||
       repository.listAccounts().some(other => other.id !== account.id &&
         repository.listSignersForAccount(other.id).some(item => item.id === signer.id))) return undefined;
+  // The next bootstrap must not turn a separate legacy draft into a blocking backup.
+  const pending = findPendingMnemonicDraft(repository);
+  if (pending && !canDeferMnemonicDraft(repository, pending, account.id)) return undefined;
   return { ...signer, envelopeJson: signer.envelopeJson };
 }
 
