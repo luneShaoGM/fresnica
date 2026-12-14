@@ -429,6 +429,27 @@ describe('LC5 S14 dApp detail and icon candidate consumer', () => {
 describe('network-scoped dApp icon bytes', () => {
   const image = { mimeType: 'image/png' as const, dataUri: 'data:image/png;base64,iVBORw0KGgo=' };
 
+  it('hydrates private list rows only from local bytes, even online, without fetching missing icons or detail metadata', async () => {
+    const now = 11_000;
+    const read = jest.fn(async (key: string) => key === JSON.stringify(['stellar-testnet', sample.id])
+      ? { ...image, sourceUrl: icon, savedAtUnixMs: now } : undefined);
+    const transport = { available: true, readText: jest.fn(), readDappIcon: jest.fn(), readIcon: jest.fn(), close: jest.fn() };
+    const service = createFchainDappPublicMedia({
+      networkId: 'stellar-testnet', cache: memoryCache().cache, initialEnabled: true, now: () => now, transport,
+      diskCache: { read, setEnabled: jest.fn(), write: jest.fn(), remove: jest.fn(), close: jest.fn() },
+    });
+    service.setIconsReadable(true);
+    const signal = new AbortController().signal;
+    expect(await service.loadIcon(sample, signal, false)).toBe(image.dataUri);
+    expect(await service.loadIcon({ ...sample, id: 'no.disk' }, signal, false)).toBeUndefined();
+    expect(await service.loadIcon({ ...sample, id: 'no.metadata', iconUrl: undefined }, signal, false)).toBeUndefined();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(transport.readText).not.toHaveBeenCalled();
+    expect(transport.readDappIcon).not.toHaveBeenCalled();
+    expect(transport.readIcon).not.toHaveBeenCalled();
+    service.close();
+  });
+
   it('reopens a disk image offline, refreshes after 30 days, and rejects a changed source or network', async () => {
     let now = 10_000;
     const bytes = new Map<string, CachedTokenIcon>();

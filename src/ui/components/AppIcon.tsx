@@ -27,6 +27,8 @@ import ArrowRightLeft from 'lucide-react-native/icons/arrow-right-left';
 import ArrowUpRight from 'lucide-react-native/icons/arrow-up-right';
 import FileText from 'lucide-react-native/icons/file-text';
 import History from 'lucide-react-native/icons/history';
+import Clipboard from 'lucide-react-native/icons/clipboard';
+import ListX from 'lucide-react-native/icons/list-x';
 import Plus from 'lucide-react-native/icons/plus';
 import RefreshCw from 'lucide-react-native/icons/refresh-cw';
 import SlidersHorizontal from 'lucide-react-native/icons/sliders-horizontal';
@@ -62,6 +64,8 @@ const icons = { eye: Eye, keyRound: KeyRound, gitFork: GitFork, cameraOff: Camer
   share: Share2,
   fingerprint: Fingerprint,
   lockKeyhole: LockKeyhole,
+  clipboard: Clipboard,
+  listX: ListX,
   copy: Copy, chevronRight: ChevronRight, chevronLeft: ChevronLeft, ellipsis: Ellipsis,
   arrowDownLeft: ArrowDownLeft, arrowRightLeft: ArrowRightLeft, arrowUpRight: ArrowUpRight, fileText: FileText, history: History, plus: Plus, refresh: RefreshCw, settings: SlidersHorizontal, switchAssets: ArrowDownUp,
   check: Check, chevronDown: ChevronDown, arrowLeft: ArrowLeft, chevronUp: ChevronUp, wallet: Wallet, close: X, contact: ContactRound,

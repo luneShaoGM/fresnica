@@ -115,19 +115,23 @@ export function listedFeaturedEntries(
   return result;
 }
 
-// Titles only: Recent continues to persist, display and open public origins.
-export function uniqueCatalogTitlesByOrigin(entries: readonly DappCatalogEntry[]): ReadonlyMap<string, string> {
-  const titles = new Map<string, string>();
+// Display metadata only. A unique listing cannot authorize a saved origin.
+export function uniqueCatalogEntriesByOrigin(entries: readonly DappCatalogEntry[]): ReadonlyMap<string, DappCatalogEntry> {
+  const matching = new Map<string, DappCatalogEntry>();
   const ambiguous = new Set<string>();
   for (const entry of entries) {
     const origin = publicTarget(entry.websiteUrl)?.origin;
     if (!origin || ambiguous.has(origin)) continue;
-    if (titles.has(origin)) {
-      titles.delete(origin);
+    if (matching.has(origin)) {
+      matching.delete(origin);
       ambiguous.add(origin);
     } else {
-      titles.set(origin, entry.title);
+      matching.set(origin, entry);
     }
   }
-  return titles;
+  return matching;
+}
+
+export function uniqueCatalogTitlesByOrigin(entries: readonly DappCatalogEntry[]): ReadonlyMap<string, string> {
+  return new Map(Array.from(uniqueCatalogEntriesByOrigin(entries), ([origin, entry]) => [origin, entry.title]));
 }

@@ -1,3 +1,4 @@
+import { reactNativeRequestIngress } from '@platform/system/requestIngress';
 import type { DappContractTracking } from '@capabilities/dapp-interaction/dappContractTracking';
 import { readDappNotificationTime, showDappNotification } from '../../platform/dapp-browser/dappNotification';
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -41,6 +42,8 @@ export function DAppsStackNavigator({
   catalog,
   catalogLaunch: sharedLaunch,
   recentHistory,
+  networkId,
+  onManageConnections,
   openExternalUrl,
   runtime,
   currentSelection,
@@ -60,6 +63,8 @@ export function DAppsStackNavigator({
   catalog: DappCatalogPort;
   catalogLaunch?: CatalogBrowserLaunch;
   recentHistory?: DappRecentHistory;
+  networkId?: NetworkId;
+  onManageConnections?: () => void;
   openExternalUrl: (url: string) => Promise<void>;
   runtime: LedgerReadRuntime;
   currentSelection: () => DappPublicSelection | undefined;
@@ -76,6 +81,7 @@ export function DAppsStackNavigator({
   browserNetworks?: NetworkSettings;
   dappNetworkNavigation?: DappNetworkNavigation;
 }>) {
+  const mainTabFocused = useIsFocused();
   const reads = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot, runtime.getSnapshot);
   const localLaunch = useRef<CatalogBrowserLaunch | undefined>(undefined);
   const existing = sharedLaunch ?? localLaunch.current;
@@ -86,6 +92,7 @@ export function DAppsStackNavigator({
       <Stack.Screen name="dapps">
         {({ route, navigation }) => (
           <DAppsRoute
+            mainTabFocused={mainTabFocused}
             catalogLaunch={launch}
             scannedUrl={route?.params?.scannedUrl ?? (route?.params?.confirmFex ? FEX_WEBSITE : undefined)}
             shortcutUrl={route?.params?.openFex === true ? FEX_WEBSITE : undefined}
@@ -95,6 +102,8 @@ export function DAppsStackNavigator({
             dappNetworkNavigation={dappNetworkNavigation}
             catalog={catalog}
             recentHistory={recentHistory}
+            networkId={networkId}
+            onManageConnections={onManageConnections}
             openExternalUrl={openExternalUrl}
             foreground={reads.foreground}
             online={reads.connectivity !== 'offline'}
@@ -148,6 +157,7 @@ export function DAppsStackNavigator({
 }
 
 function DAppsRoute({
+  mainTabFocused,
   catalogLaunch,
   dappNetworkNavigation,
   scannedUrl,
@@ -157,6 +167,8 @@ function DAppsRoute({
   clearShortcut,
   catalog,
   recentHistory,
+  networkId,
+  onManageConnections,
   openExternalUrl,
   foreground,
   online,
@@ -165,6 +177,7 @@ function DAppsRoute({
   trustedLaunch,
   catalogDisplay,
 }: Readonly<{
+  mainTabFocused: boolean;
   catalogLaunch: CatalogBrowserLaunch;
   dappNetworkNavigation?: DappNetworkNavigation;
   scannedUrl?: string;
@@ -174,6 +187,8 @@ function DAppsRoute({
   clearShortcut: () => void;
   catalog: DappCatalogPort;
   recentHistory?: DappRecentHistory;
+  networkId?: NetworkId;
+  onManageConnections?: () => void;
   openExternalUrl: (url: string) => Promise<void>;
   foreground: boolean;
   online: boolean;
@@ -199,6 +214,8 @@ function DAppsRoute({
   const canOpenInApp = useSyncExternalStore(subscribeSelection, hasClassicSelection) && canMountDappWebView();
   return (
     <DAppsScreen
+      readClipboardText={reactNativeRequestIngress.readClipboardText}
+      mainTabFocused={mainTabFocused}
       resumeCatalogId={resume && 'catalogId' in resume ? resume.catalogId : undefined}
       resumeOrigin={resume && 'origin' in resume ? resume.origin : undefined}
       onResumeHandled={finishResume}
@@ -208,6 +225,8 @@ function DAppsRoute({
       clearShortcut={clearShortcut}
       catalog={catalog}
       recentHistory={recentHistory}
+      networkId={networkId}
+      onManageConnections={onManageConnections}
       openExternalUrl={openExternalUrl}
       openInApp={
         canOpenInApp

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, Image, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, StyleSheet, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { AppIcon } from '@ui/components/AppIcon';
 import { HeaderActionButton } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
@@ -113,7 +113,7 @@ jest
     getSnapshot()) as typeof react.useSyncExternalStore);
 
 const { ListQueryHeader, ListSearchField } = require('@ui/components/ListQueryHeader') as typeof import('@ui/components/ListQueryHeader');
-const { DappCatalogIcon } = require('../../../DappCatalogIcon') as typeof import('../../../DappCatalogIcon');
+const { DappCatalogIcon, DappInitialsIcon } = require('../../../DappCatalogIcon') as typeof import('../../../DappCatalogIcon');
 const { DAppsScreen: ScreenImplementation } = require('../DAppsScreen') as typeof import('../DAppsScreen');
 const historyRepository = { read: jest.fn(() => [] as readonly string[]), replace: jest.fn() };
 let history = createDappRecentHistory(historyRepository, 'stellar-testnet');
@@ -176,8 +176,10 @@ async function renderCatalog(
 type NodeProps = Readonly<{
   children?: React.ReactNode;
   title?: string;
+  icon?: string;
   label?: string;
   value?: string;
+  headerActions?: ReadonlyArray<{ label: string; busy?: boolean; disabled?: boolean; onPress: () => void }>;
   accessibilityLabel?: string;
   accessibilityRole?: string;
   accessibilityState?: { selected?: boolean; busy?: boolean; disabled?: boolean };
@@ -191,6 +193,8 @@ type NodeProps = Readonly<{
   onLayout?: (event: { nativeEvent: { layout: { y: number; height: number } } }) => void;
   onScroll?: (event: { nativeEvent: { contentOffset: { y: number }; layoutMeasurement: { height: number } } }) => void;
   loadWhenVisible?: boolean;
+  online?: boolean;
+  color?: string;
   styles?: ReturnType<typeof createStyles>['listIcon'];
   entry?: DappCatalogEntry;
   refreshControl?: React.ReactElement<{ refreshing: boolean; onRefresh: () => void }>;
@@ -198,6 +202,7 @@ type NodeProps = Readonly<{
   onSubmitEditing?: () => void;
   disabled?: boolean;
   visible?: boolean;
+  variant?: string;
   closeLabel?: string;
   onClose?: () => void;
 }>;
@@ -226,6 +231,13 @@ function elements(node: React.ReactNode) {
   return found;
 }
 
+function enterSection(nodes: ReturnType<typeof elements>, section: 'discover' | 'myApps' | 'recent') {
+  const tab = nodes.find(node => node.props.accessibilityRole === 'tab' &&
+    node.props.accessibilityLabel === `dapps.catalog.${section}`);
+  expect(tab).toBeDefined();
+  tab?.props.onPress?.();
+}
+
 function openUrlSheetFrom(nodes: ReturnType<typeof elements>) {
   const launcher = nodes.find(node => node.props.accessibilityLabel === 'dapps.website.customTitle');
   expect(launcher).toBeDefined();
@@ -249,19 +261,232 @@ describe('catalog presentation parity', () => {
         entries: [alpha, beta],
         featured: [{ ...alpha, websiteUrl: beta.websiteUrl }, beta, beta],
       }),
+      isTrustedLiveEntry: () => true,
     };
     const nodes = elements(await renderCatalog(listing));
     const headingAt = (name: string) => nodes.findIndex(node => node.props.children === name);
-    const recommended = headingAt('dapps.catalog.featured');
+    const recommended = headingAt('dapps.catalog.popular');
     const all = headingAt('dapps.catalog.allApps');
     expect(recommended).toBeGreaterThanOrEqual(0);
     expect(all).toBeGreaterThan(recommended);
     expect(
-      nodes.slice(recommended, all).filter(node => node.props.accessibilityLabel === 'dapps.website.openInApp: Beta'),
+      nodes.slice(recommended, all).filter(node => node.props.accessibilityLabel === 'dapps.website.openInApp: Beta · beta.example.org'),
     ).toHaveLength(1);
     expect(
-      nodes.slice(recommended, all).some(node => node.props.accessibilityLabel === 'dapps.website.openInApp: Alpha'),
+      nodes.slice(recommended, all).some(node => node.props.accessibilityLabel?.startsWith('dapps.website.openInApp: Alpha')),
     ).toBe(false);
+  });
+
+  it('distinguishes same-name sites by host and port before opening them without exposing query data', async () => {
+    const entries = ['alpha.example.org', 'alpha.example.org:8443'].map((host, index) => ({
+      ...entry, id: String(index), websiteUrl: 'https://' + host + '/app?test=private',
+    }));
+    const nodes = elements(await renderCatalog({
+      load: async () => ({ kind: 'ready', entries, featured: entries }),
+      isTrustedLiveEntry: () => true,
+    }));
+    for (const host of ['alpha.example.org', 'alpha.example.org:8443']) {
+      expect(nodes.filter(node => node.props.children === host)).toHaveLength(2);
+      expect(nodes.filter(node => node.props.accessibilityLabel === 'dapps.website.openInApp: Demo Exchange · ' + host)).toHaveLength(2);
+    }
+    expect(nodes.some(node => String(node.props.accessibilityLabel).includes('private'))).toBe(false);
+  });
+
+  it('previews four verified Popular apps, opens a dedicated list, and preserves the Discover filter', async () => {
+    const entries = Array.from({ length: 7 }, (_, index) => ({
+      ...entry, id: String(index), title: 'App ' + index, websiteUrl: `https://app${index}.example.org`,
+    }));
+    const catalog: DappCatalogPort = {
+      load: async () => ({ kind: 'ready', entries, featured: entries.slice(0, 6) }),
+      isTrustedLiveEntry: app => app.id !== '0',
+    };
+    const render = async () => elements(await renderCatalog(catalog));
+    const popularLabels = (nodes: ReturnType<typeof elements>) => {
+      const start = nodes.findIndex(node => node.props.children === 'dapps.catalog.popular');
+      const end = nodes.findIndex(node => node.props.children === 'dapps.catalog.allApps');
+      return nodes.slice(start, end).filter(node => node.props.accessibilityLabel?.startsWith('dapps.website.openInApp:'))
+        .map(node => node.props.accessibilityLabel);
+    };
+    let nodes = await render();
+    expect(popularLabels(nodes)).toEqual([1, 2, 3, 4].map(i => 'dapps.website.openInApp: App ' + i + ' · app' + i + '.example.org'));
+    nodes.find(node => node.type === SelectableChip && node.props.label === 'Exchange')?.props.onPress?.();
+    nodes = await render();
+    nodes.find(node => node.props.accessibilityLabel === 'dapps.catalog.viewAll')?.props.onPress?.();
+    nodes = await render();
+    expect(nodes.some(node => node.props.children === 'dapps.catalog.allApps')).toBe(false);
+    expect(nodes.some(node => node.props.label === 'dapps.catalog.myApps')).toBe(false);
+    expect(nodes.filter(node => node.props.accessibilityLabel?.startsWith('dapps.website.openInApp:'))
+      .map(node => node.props.accessibilityLabel)).toEqual([1, 2, 3, 4, 5].map(i => 'dapps.website.openInApp: App ' + i));
+    nodes.find(node => node.type === ListSearchField)?.props.onChangeText?.('app5.example.org');
+    nodes = await render();
+    expect(nodes.filter(node => node.props.accessibilityLabel?.startsWith('dapps.website.openInApp:'))
+      .map(node => node.props.accessibilityLabel)).toEqual(['dapps.website.openInApp: App 5']);
+    nodes.find(node => node.props.accessibilityLabel === 'dapps.catalog.backToDiscover')?.props.onPress?.();
+    nodes = await render();
+    expect(nodes.find(node => node.type === SelectableChip && node.props.label === 'Exchange')?.props.selected).toBe(true);
+    expect(popularLabels(nodes)).toEqual([1, 2, 3, 4].map(i => 'dapps.website.openInApp: App ' + i + ' · app' + i + '.example.org'));
+    nodes.find(node => node.type === ListSearchField)?.props.onChangeText?.('app5.example.org');
+    expect((await render()).some(node => node.props.children === 'dapps.catalog.popular')).toBe(false);
+  });
+
+  it('exposes one row of peer tabs with exactly one selected, and gives Manage to My Apps', async () => {
+    const catalog: DappCatalogPort = {
+      load: async () => ({ kind: 'ready', entries: [entry] }),
+    };
+    const onManageConnections = jest.fn();
+    let mainTabFocused = true;
+    let focused = true;
+    const render = () => {
+      beginRender();
+      return elements(DAppsScreen({ catalog, onManageConnections, openExternalUrl, mainTabFocused, focused }));
+    };
+    const sections = ['discover', 'myApps', 'recent'] as const;
+    const assertSelection = (selected: string) => {
+      const nodes = render();
+      const tabs = nodes.filter(node => node.props.accessibilityRole === 'tab');
+      expect(tabs.map(tab => tab.props.accessibilityLabel)).toEqual(sections.map(section => `dapps.catalog.${section}`));
+      expect(tabs.filter(tab => tab.props.accessibilityState?.selected)
+        .map(tab => tab.props.accessibilityLabel)).toEqual([`dapps.catalog.${selected}`]);
+      expect(nodes.some(node => node.props.accessibilityLabel === 'dapps.catalog.manageConnections')).toBe(selected === 'myApps');
+    };
+    render();
+    await settle();
+    assertSelection('discover');
+    enterSection(render(), 'recent');
+    assertSelection('recent');
+    enterSection(render(), 'myApps');
+    assertSelection('myApps');
+    render().find(node => node.props.accessibilityLabel === 'dapps.catalog.manageConnections')?.props.onPress?.();
+    expect(onManageConnections).toHaveBeenCalledTimes(1);
+    focused = false; // Child screen covered the dApps listing.
+    render();
+    await settle();
+    focused = true;
+    assertSelection('myApps');
+
+    mainTabFocused = false; // The user left the main dApps tab.
+    focused = false;
+    render();
+    await settle();
+    mainTabFocused = true;
+    focused = true;
+    assertSelection('discover');
+  });
+
+  it('keeps favorites per network, searchable, and independent from Recent and its clear action', async () => {
+    const listedApp = { ...entry, websiteUrl: 'https://favorite.example.org/landing' };
+    const catalog: DappCatalogPort = {
+      load: async () => ({ kind: 'ready', entries: [listedApp] }),
+      isTrustedLiveEntry: () => true,
+    };
+    const openCatalogInApp = jest.fn();
+    history.record('https://one.example.org');
+    history.record('https://two.example.org');
+    const render = (networkId = 'testnet', mainTabFocused = true) => {
+      beginRender();
+      return elements(DAppsScreen({ catalog, networkId, openCatalogInApp, openExternalUrl, mainTabFocused,
+        focused: mainTabFocused }));
+    };
+    render();
+    await settle();
+    render().find(node => node.props.accessibilityLabel === 'dapps.catalog.appOptions')?.props.onPress?.();
+    const save = render().find(node => node.props.label === 'dapps.catalog.addFavorite');
+    expect(save).toBeDefined();
+    save?.props.onPress?.();
+    enterSection(render(), 'myApps');
+    expect(render('mainnet').some(node => node.props.title === 'dapps.catalog.favoritesEmpty')).toBe(true);
+    const saved = () => render().find(node =>
+      node.props.accessibilityLabel === 'dapps.website.openInApp: Demo Exchange · https://favorite.example.org');
+    expect(saved()).toBeDefined();
+    render('testnet', false);
+    await settle();
+    expect(render().find(node => node.props.accessibilityLabel === 'dapps.catalog.discover')
+      ?.props.accessibilityState?.selected).toBe(true);
+    enterSection(render(), 'myApps');
+    expect(saved()).toBeDefined();
+    expect(history.getSnapshot().origins).toHaveLength(2);
+    render().find(node => node.type === ListSearchField)?.props.onChangeText?.('not found');
+    expect(saved()).toBeUndefined();
+    render().find(node => node.type === ListSearchField)?.props.onChangeText?.('favorite.example.org');
+    saved()?.props.onPress?.();
+    expect(render().some(node => node.props.visible === true && node.props.title === 'dapps.website.unreviewed')).toBe(true);
+    expect(openCatalogInApp).not.toHaveBeenCalled();
+    expect(openExternalUrl).not.toHaveBeenCalled();
+    enterSection(render(), 'recent');
+    const recentRows = render().filter(node =>
+      /^dapps\.website\.openInApp: https:\/\/(one|two)\.example\.org$/u.test(node.props.accessibilityLabel ?? ''));
+    expect(Array.from(new Set(recentRows.map(node => node.props.accessibilityLabel)))).toEqual([
+      'dapps.website.openInApp: https://two.example.org',
+      'dapps.website.openInApp: https://one.example.org',
+    ]);
+    render().find(node => node.type === ListSearchField)?.props.onChangeText?.('one.example');
+    expect(render().some(node => node.props.accessibilityLabel === 'dapps.website.openInApp: https://two.example.org')).toBe(false);
+    render().find(node => node.props.accessibilityLabel === 'dapps.website.recentClear')?.props.onPress?.();
+    render().find(node => node.props.label === 'dapps.website.recentClearConfirm')?.props.onPress?.();
+    expect(history.getSnapshot().origins).toEqual([]);
+    enterSection(render(), 'myApps');
+    expect(saved()).toBeDefined();
+    render().find(node => node.props.accessibilityLabel === 'dapps.catalog.appOptions')?.props.onPress?.();
+    render().find(node => node.props.label === 'dapps.catalog.removeFavorite')?.props.onPress?.();
+    expect(saved()).toBeUndefined();
+  });
+
+  it('shows only public catalog metadata in the row options sheet without requesting details', async () => {
+    const listedApp = { ...entry, websiteUrl: 'https://favorite.example.org:8443/landing?value=not-for-display' };
+    const loadDetail = jest.fn();
+    const openCatalogInApp = jest.fn();
+    const publicMedia: DappPublicMediaPort = {
+      available: true,
+      loadDetail,
+      readCachedDetail: jest.fn(),
+      getIconState: () => ({ enabled: false, revision: 0 }),
+      subscribeIcons: () => () => undefined,
+      setIconsEnabled: jest.fn(),
+      setIconsReadable: jest.fn(),
+      readIcon: jest.fn(),
+      loadIcon: jest.fn(),
+      close: jest.fn(),
+    };
+    const catalog: DappCatalogPort = { load: async () => ({ kind: 'ready', entries: [listedApp] }), publicMedia };
+    const render = () => {
+      beginRender();
+      return elements(DAppsScreen({ catalog, openCatalogInApp, openExternalUrl }));
+    };
+    render();
+    await settle();
+    render().find(node => node.props.accessibilityLabel === 'dapps.catalog.appOptions')?.props.onPress?.();
+    const rendered = render();
+    const sheet = rendered.find(node => node.props.visible === true && node.props.title === listedApp.title);
+    expect(sheet).toBeDefined();
+    const sheetNodes = elements(sheet!);
+    expect(sheetNodes.find(node => node.type === DappCatalogIcon)?.props).toMatchObject({ entry: listedApp, media: publicMedia });
+    const content = sheetNodes.map(node => node.props.children).filter((child): child is string => typeof child === 'string');
+    expect(content).toEqual(expect.arrayContaining([
+      'dapps.details.siteOrigin', 'https://favorite.example.org:8443',
+      'dapps.details.launchDestination', 'https://favorite.example.org:8443/landing',
+      listedApp.category, listedApp.description,
+    ]));
+    expect(content.join(' ')).not.toContain('not-for-display');
+    expect(loadDetail).not.toHaveBeenCalled();
+    expect(openCatalogInApp).not.toHaveBeenCalled();
+    expect(sheetNodes.some(node => node.props.label === 'dapps.catalog.addFavorite')).toBe(true);
+  });
+
+  it('keeps many categories compact without hiding the active category', async () => {
+    const catalog: DappCatalogPort = { load: async () => ({
+      kind: 'ready',
+      entries: [1, 2, 3, 4, 5].map(id => ({ ...entry, id: String(id), category: 'Category ' + id })),
+    }) };
+    const chips = async () => elements(await renderCatalog(catalog)).filter(node => node.type === SelectableChip);
+    let controls = await chips();
+    expect(controls.map(node => node.props.label)).toEqual([
+      'dapps.catalog.all', 'Category 1', 'Category 2', 'Category 3', 'dapps.catalog.moreCategories',
+    ]);
+    controls.find(node => node.props.label === 'dapps.catalog.moreCategories')?.props.onPress?.();
+    controls = await chips();
+    controls.find(node => node.props.label === 'Category 5')?.props.onPress?.();
+    controls.find(node => node.props.label === 'dapps.catalog.fewerCategories')?.props.onPress?.();
+    expect((await chips()).find(node => node.props.label === 'Category 5')?.props.selected).toBe(true);
   });
 
   it('finds a listed app using its host and catalog ID, without opening it or reloading the directory', async () => {
@@ -271,7 +496,7 @@ describe('catalog presentation parity', () => {
       load: jest.fn(async () => ({ kind: 'ready' as const, entries: [listing, another] })),
     };
     const initial = elements(await renderCatalog(catalog));
-    const field = initial.find(node => node.type === TextInput && node.props.accessibilityLabel === 'dapps.catalog.search');
+    const field = initial.find(node => node.props.accessibilityLabel === 'dapps.catalog.search' && typeof node.props.onChangeText === 'function');
     field?.props.onChangeText?.('PORTAL  asset-lune');
     const searched = elements(await renderCatalog(catalog));
     expect(searched.some(node => node.props.accessibilityLabel === 'dapps.website.openInApp: ' + listing.title)).toBe(true);
@@ -321,10 +546,13 @@ describe('catalog presentation parity', () => {
     );
 
     uri = undefined;
-    const fallback = render();
+    const fallbackIcon = render();
+    expect(fallbackIcon.type).toBe(DappInitialsIcon);
+    const fallback = DappInitialsIcon(fallbackIcon.props);
     expect(fallback.props.children.props.children).toBe('DE');
-    expect(StyleSheet.flatten(fallback.props.style).backgroundColor).toBe(theme.colors.surfaceMuted);
-    expect(StyleSheet.flatten(fallback.props.children.props.style).color).toBe(theme.colors.textPrimary);
+    expect(StyleSheet.flatten(fallback.props.style).backgroundColor).toBe(theme.colors.actionPrimaryMuted);
+    expect(StyleSheet.flatten(fallback.props.children.props.style).color).toBe(theme.colors.actionPrimary);
+    expect(StyleSheet.flatten(fallback.props.style)).toMatchObject({ width: 40, height: 40, borderRadius: 13 });
   });
 
   it('limits directory icon loading to measured visible rows and stops when unfocused', async () => {
@@ -364,23 +592,108 @@ describe('catalog presentation parity', () => {
     expect(icon(after, 'b')?.props.loadWhenVisible).toBe(false);
   });
 
-  it('labels known Recent sites without granting them the catalog launch path', async () => {
-    const named = { ...entry, websiteUrl: 'https://named.example.org/catalog' };
-    history.record('https://named.example.org/private?q=secret');
+  it('reuses cached catalog logos without fetching from personal lists or treating a display match as launch proof', async () => {
+    const origin = 'https://mainnet.blend.capital';
+    const named = { ...entry, title: 'Blend', websiteUrl: origin + '/catalog', iconUrl: 'https://icons.example.org/blend.png' };
+    const readIcon = jest.fn(() => undefined);
+    const media: DappPublicMediaPort = {
+      available: true,
+      readCachedDetail: () => undefined,
+      loadDetail: jest.fn(),
+      loadIcon: jest.fn(),
+      getIconState: () => ({ enabled: true, revision: 0 }),
+      subscribeIcons: () => () => undefined,
+      setIconsEnabled: jest.fn(),
+      setIconsReadable: jest.fn(),
+      readIcon,
+      close: jest.fn(),
+    };
+    const openCatalogInApp = jest.fn();
+    history.record('https://mainnet.blend.capital:444/path');
+    history.record(origin + '/private?q=secret');
     const listing: DappCatalogPort = {
       load: async () => ({ kind: 'ready', entries: [named] }),
       isTrustedLiveEntry: () => true,
+      publicMedia: media,
     };
-    const home = elements(await renderCatalog(listing));
-    home.filter(node => node.props.accessibilityState?.selected !== undefined)[1]?.props.onPress?.();
-    const recent = elements(await renderCatalog(listing));
-    const row = recent.find(node => node.props.label === 'Demo Exchange · https://named.example.org');
+    const render = () => {
+      beginRender();
+      return elements(DAppsScreen({ catalog: listing, openCatalogInApp, openExternalUrl }));
+    };
+    const catalogIcon = (nodes: ReturnType<typeof elements>) =>
+      nodes.find(node => node.type === DappCatalogIcon && node.props.entry === named);
+    render();
+    await settle();
+    const home = render();
+    expect(catalogIcon(home)?.props.online).toBe(true);
+    expect(readIcon).toHaveBeenCalledWith(named);
+    home.find(node => node.props.accessibilityLabel === 'dapps.catalog.appOptions')?.props.onPress?.();
+    render().find(node => node.props.label === 'dapps.catalog.addFavorite')?.props.onPress?.();
+
+    enterSection(render(), 'myApps');
+    readIcon.mockClear();
+    expect(catalogIcon(render())?.props.online).toBe(false);
+    expect(readIcon).toHaveBeenCalledWith(named);
+
+    enterSection(render(), 'recent');
+    readIcon.mockClear();
+    const recent = render();
+    const row = recent.find(node => node.props.accessibilityLabel === 'dapps.website.openInApp: Blend · ' + origin);
     expect(row).toBeDefined();
+    expect(recent.some(node => node.props.children === origin)).toBe(true);
+    expect(readIcon.mock.calls).toEqual([[named]]);
+    const unknown = recent.find(node => node.type === DappCatalogIcon && node.props.entry?.id === origin + ':444');
+    expect(unknown?.props.loadWhenVisible).toBe(false);
+    expect(catalogIcon(recent)?.props.loadWhenVisible).toBe(false);
+    recent.find(node => node.props.onScroll)?.props.onLayout?.({ nativeEvent: { layout: { y: 0, height: 200 } } });
+    recent.find(node => node.props.entry === named && node.props.onLayout)
+      ?.props.onLayout?.({ nativeEvent: { layout: { y: 80, height: 74 } } });
+    const measured = render();
+    expect(catalogIcon(measured)?.props).toMatchObject({ loadWhenVisible: true, online: false });
+    const remove = measured.find(node => node.props.accessibilityLabel === 'dapps.website.recentRemoveLabel');
+    expect(remove?.props.children).toMatchObject({
+      type: AppIcon, props: { name: 'trash', color: defaultTheme.colors.negativeStrong },
+    });
+    const clear = measured.find(node => node.type === HeaderActionButton &&
+      (node.props as { action?: { label?: string } }).action?.label === 'dapps.website.recentClear');
+    expect(clear).toMatchObject({ props: { action: { icon: {
+      type: AppIcon, props: { name: 'listX', color: defaultTheme.colors.negativeStrong },
+    } } } });
     row?.props.onPress?.();
-    const confirmation = elements(await renderCatalog(listing));
-    expect(confirmation.some(node => node.props.children === 'dapps.website.unreviewed')).toBe(true);
+    expect(render().some(node => node.props.visible === true && node.props.title === 'dapps.website.unreviewed')).toBe(true);
+    expect(openCatalogInApp).not.toHaveBeenCalled();
     expect(openExternalUrl).not.toHaveBeenCalled();
   });
+
+  it.each(['verified', 'stale', 'ambiguous', 'wrong-port'] as const)(
+    'keeps saved origins on the explicit website review path even for a current listing: %s',
+    async mode => {
+      const origin = 'https://exchange.example.org';
+      const listing = { ...entry, websiteUrl: origin + '/catalog-start' };
+      const other = { ...listing, id: 'other', websiteUrl: origin + '/other' };
+      history.record((mode === 'wrong-port' ? origin + ':8443' : origin) + '/history?q=private');
+      const catalog: DappCatalogPort = {
+        load: async () => ({
+          kind: 'ready', entries: mode === 'ambiguous' ? [listing, other] : [listing], stale: mode === 'stale',
+        }),
+      };
+      const openCatalogInApp = jest.fn();
+      const render = () => {
+        beginRender();
+        return elements(DAppsScreen({ catalog, openCatalogInApp, openExternalUrl }));
+      };
+      render();
+      await settle();
+      enterSection(render(), 'recent');
+      const row = render().find(node => node.props.accessibilityLabel?.startsWith('dapps.website.openInApp:'));
+      expect(row).toBeDefined();
+      row?.props.onPress?.();
+      const review = render().some(node => node.props.visible === true && node.props.title === 'dapps.website.unreviewed');
+      expect(openCatalogInApp).not.toHaveBeenCalled();
+      expect(review).toBe(true);
+      expect(openExternalUrl).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('dApp catalog pull to refresh', () => {
@@ -444,7 +757,7 @@ describe('dApp catalog pull to refresh', () => {
       });
     const catalog = { load };
     const failed = elements(await renderCatalog(catalog));
-    expect(failed.some(node => node.props.title === 'dapps.catalog.loadFailed')).toBe(true);
+    expect(failed.find(node => node.props.title === 'dapps.catalog.loadFailed')?.props.icon).toBe('globe');
     const action = failed.find(node => node.props.accessibilityLabel === 'dapps.catalog.refresh');
     expect(action?.props.accessibilityRole).toBe('button');
     expect(action?.props.disabled).toBe(false);
@@ -468,7 +781,7 @@ describe('dApp catalog pull to refresh', () => {
     const updated = elements(await renderCatalog(catalog));
     expect(load).toHaveBeenCalledTimes(2);
     const old = updated.find(node => node.props.accessibilityLabel === 'dapps.catalog.refresh');
-    updated.filter(node => node.props.accessibilityState?.selected !== undefined)[1]?.props.onPress?.();
+    enterSection(updated, 'recent');
     const recent = elements(await renderCatalog(catalog));
     expect(recent.some(node => node.props.accessibilityLabel === 'dapps.catalog.refresh')).toBe(false);
     old?.props.onPress?.();
@@ -508,9 +821,9 @@ describe('dApp catalog pull to refresh', () => {
     const load = jest.fn().mockResolvedValue({ kind: 'ready', entries: [entry] });
     const catalog: DappCatalogPort = { load };
     const initial = elements(await renderCatalog(catalog));
-    initial.filter(node => node.props.accessibilityState?.selected !== undefined)[1]?.props.onPress?.();
+    enterSection(initial, 'recent');
     const recentNodes = elements(await renderCatalog(catalog));
-    expect(recentNodes.some(node => node.props.title === 'dapps.website.recentEmpty')).toBe(true);
+    expect(recentNodes.find(node => node.props.title === 'dapps.website.recentEmpty')?.props.icon).toBe('history');
     expect(recentNodes.some(node => node.props.refreshControl)).toBe(false);
     resetHarness();
     const offlineNodes = elements(await renderCatalog(catalog, false, true, false));
@@ -550,10 +863,12 @@ describe('DAppsScreen native field and catalog states', () => {
     beginRender();
     const nodes = elements(DAppsScreen({ ...props, scannedUrl: undefined }));
     expect(nodes.some(node => node.props.label === 'dapps.website.confirm')).toBe(true);
+    expect(nodes.some(node => node.props.label === 'dapps.website.openInApp')).toBe(true);
     expect(nodes.some(node => node.props.children === 'https://wallet.example.org/page')).toBe(true);
     expect(openExternalUrl).not.toHaveBeenCalled();
     expect(props.openInApp).not.toHaveBeenCalled();
-    nodes.find(node => node.props.label === 'dapps.website.cancel')?.props.onPress?.();
+    nodes.find(node => node.props.label === 'dapps.website.openInApp')?.props.onPress?.();
+    expect(props.openInApp).toHaveBeenCalledWith('https://wallet.example.org/page');
     expect(openExternalUrl).not.toHaveBeenCalled();
   });
 
@@ -620,15 +935,15 @@ describe('DAppsScreen native field and catalog states', () => {
     },
   );
 
-  it('shows the unconfigured catalog without a search field', async () => {
+  it('keeps the shared search slot but disables it for the unconfigured catalog', async () => {
     const catalog: DappCatalogPort = { load: jest.fn().mockResolvedValue({ kind: 'unavailable' }) };
     const tree = await renderCatalog(catalog);
     const nodes = elements(tree);
 
     expect(nodes.some(node => node.props.title === 'dapps.catalog.unavailable')).toBe(true);
-    expect(nodes.some(node => node.type === TextInput && node.props.accessibilityLabel === 'dapps.catalog.search')).toBe(
-      false,
-    );
+    expect(nodes.find(node => node.type === ListSearchField)?.props).toMatchObject({
+      label: 'dapps.catalog.search', disabled: true,
+    });
     expect(nodes.some(node => node.props.label === 'dapps.website.preview')).toBe(true);
   });
 
@@ -636,7 +951,7 @@ describe('DAppsScreen native field and catalog states', () => {
     const catalog: DappCatalogPort = { load: jest.fn().mockResolvedValue({ kind: 'unavailable' }) };
     const tree = await renderCatalog(catalog, true);
     const nodes = elements(tree);
-    const field = nodes.find(node => node.type === TextInput && node.props.accessibilityLabel === 'dapps.catalog.search');
+    const field = nodes.find(node => node.props.accessibilityLabel === 'dapps.catalog.search' && typeof node.props.onChangeText === 'function');
     const button = nodes.find(node => node.props.label === 'dapps.catalog.previewClear');
 
     expect(nodes.some(node => node.props.title === 'dapps.catalog.unavailable')).toBe(true);
@@ -649,14 +964,14 @@ describe('DAppsScreen native field and catalog states', () => {
     field?.props.onChangeText?.('missing-sample');
     beginRender();
     const filtered = elements(DAppsScreen({ catalog, showInterfaceSample: true, openExternalUrl }));
-    expect(filtered.some(node => node.props.title === 'dapps.catalog.noMatch')).toBe(true);
+    expect(filtered.find(node => node.props.title === 'dapps.catalog.noMatch')?.props.icon).toBe('search');
     expect(filtered.some(node => node.props.children === 'dapps.catalog.sample.directory.title')).toBe(false);
 
     filtered.find(node => node.props.label === 'dapps.catalog.previewClear')?.props.onPress?.();
     beginRender();
     const cleared = elements(DAppsScreen({ catalog, showInterfaceSample: true, openExternalUrl }));
     expect(
-      cleared.find(node => node.type === TextInput && node.props.accessibilityLabel === 'dapps.catalog.search')?.props
+      cleared.find(node => node.props.accessibilityLabel === 'dapps.catalog.search' && typeof node.props.onChangeText === 'function')?.props
         .value,
     ).toBe('');
     expect(cleared.some(node => node.props.children === 'dapps.catalog.sample.tools.title')).toBe(true);
@@ -687,13 +1002,40 @@ describe('DAppsScreen native field and catalog states', () => {
     );
   });
 
+  it('puts every tab search in the same wrapper above ready, offline, and error content', async () => {
+    const catalog: DappCatalogPort = { load: async () => { throw new Error('unavailable'); } };
+    const render = async (online: boolean) => elements(await renderCatalog(catalog, false, true, online));
+    const assertSearch = (nodes: ReturnType<typeof elements>, label: string) => {
+      const headers = nodes.filter(node => node.type === ListQueryHeader);
+      expect(headers).toHaveLength(1);
+      expect(nodes.filter(node => node.type === ListSearchField)).toHaveLength(1);
+      expect(elements(headers[0].props.children).find(node => node.type === ListSearchField)?.props.label).toBe(label);
+      expect(nodes.indexOf(headers[0])).toBeGreaterThan(nodes.findIndex(node => node.props.accessibilityRole === 'tab'));
+    };
+    let nodes = await render(true);
+    assertSearch(nodes, 'dapps.catalog.search');
+    expect(nodes.some(node => node.props.title === 'dapps.catalog.loadFailed')).toBe(true);
+    enterSection(nodes, 'myApps');
+    nodes = await render(false);
+    assertSearch(nodes, 'dapps.catalog.searchFavorites');
+    enterSection(nodes, 'recent');
+    nodes = await render(false);
+    assertSearch(nodes, 'dapps.catalog.searchRecent');
+    expect(nodes.some(node => node.props.title === 'dapps.website.recentEmpty')).toBe(true);
+    enterSection(nodes, 'discover');
+    nodes = await render(false);
+    assertSearch(nodes, 'dapps.catalog.search');
+    expect(nodes.some(node => node.props.title === 'dapps.catalog.offline')).toBe(true);
+  });
+
   it('places directory search after the page switch and before categories; clearing it preserves the category', async () => {
     const utility = { ...entry, id: 'utility', title: 'Only Utility', category: 'Utility' };
     const catalog: DappCatalogPort = {
       load: jest.fn().mockResolvedValue({ kind: 'ready', entries: [entry, utility] }),
     };
     const initial = elements(await renderCatalog(catalog));
-    const recentIndex = initial.findIndex(node => node.props.label === 'dapps.catalog.recent');
+    const recentIndex = initial.findIndex(node => node.props.accessibilityRole === 'tab' &&
+      node.props.accessibilityLabel === 'dapps.catalog.recent');
     const controlsIndex = initial.findIndex(node => node.type === ListQueryHeader);
     const searchIndex = initial.findIndex(node => node.type === ListSearchField);
     const exchangeIndex = initial.findIndex(node => node.type === SelectableChip && node.props.label === 'Exchange');
@@ -723,7 +1065,7 @@ describe('DAppsScreen native field and catalog states', () => {
     const catalog: DappCatalogPort = { load: jest.fn().mockResolvedValue({ kind: 'ready', entries: [entry] }) };
     const tree = await renderCatalog(catalog);
     const field = elements(tree).find(
-      node => node.type === TextInput && node.props.accessibilityLabel === 'dapps.catalog.search',
+      node => node.props.accessibilityLabel === 'dapps.catalog.search' && typeof node.props.onChangeText === 'function',
     );
 
     expect(field?.props.accessibilityLabel).toBe('dapps.catalog.search');
@@ -736,7 +1078,7 @@ describe('DAppsScreen native field and catalog states', () => {
     const searched = DAppsScreen({ catalog, openExternalUrl });
     const searchedNodes = elements(searched);
     const searchedField = searchedNodes.find(
-      node => node.type === TextInput && node.props.accessibilityLabel === 'dapps.catalog.search',
+      node => node.props.accessibilityLabel === 'dapps.catalog.search' && typeof node.props.onChangeText === 'function',
     );
 
     expect(searchedField?.props.value).toBe('missing-catalog-row');
@@ -891,7 +1233,7 @@ describe('DAppsScreen native field and catalog states', () => {
       expect(openCatalogInApp).toHaveBeenCalledTimes(1);
       expect(openCatalogInApp).toHaveBeenCalledWith(entry, !stale);
       expect(loadDetail).not.toHaveBeenCalled();
-      expect(after.some(node => node.props.children === 'dapps.website.unreviewed')).toBe(false);
+      expect(after.some(node => node.props.visible === true && node.props.title === 'dapps.website.unreviewed')).toBe(false);
       expect(openExternalUrl).not.toHaveBeenCalled();
     },
   );
@@ -918,22 +1260,20 @@ describe('DAppsScreen native field and catalog states', () => {
     nodes.find(node => node.props.accessibilityLabel === 'dapps.website.openInApp: Demo Exchange')?.props.onPress?.();
     beginRender();
     const reviewed = elements(DAppsScreen({ catalog, openExternalUrl }));
-    expect(reviewed.some(node => node.props.children === 'dapps.website.unreviewed')).toBe(true);
+    expect(reviewed.some(node => node.props.visible === true && node.props.title === 'dapps.website.unreviewed')).toBe(true);
     expect(openExternalUrl).not.toHaveBeenCalled();
   });
 
   it('leaves the catalog search behind when Recent is selected', async () => {
     const catalog: DappCatalogPort = { load: jest.fn().mockResolvedValue({ kind: 'ready', entries: [entry] }) };
     const tree = await renderCatalog(catalog);
-    const recent = elements(tree).filter(node => node.props.accessibilityState?.selected !== undefined)[1];
-
-    recent?.props.onPress?.();
+    enterSection(elements(tree), 'recent');
     beginRender();
     const recentTree = DAppsScreen({ catalog, openExternalUrl });
     const nodes = elements(recentTree);
 
     expect(nodes.some(node => node.props.title === 'dapps.website.recentEmpty')).toBe(true);
-    expect(nodes.some(node => node.type === TextInput && node.props.accessibilityLabel === 'dapps.catalog.search')).toBe(
+    expect(nodes.some(node => node.props.accessibilityLabel === 'dapps.catalog.search' && typeof node.props.onChangeText === 'function')).toBe(
       false,
     );
   });
@@ -957,7 +1297,10 @@ describe('S15 untrusted URL risk confirmation and shared Recent', () => {
     expect(launch).toBeDefined();
     launch?.props.onPress?.();
     let nodes = websiteNodes();
-    expect(nodes.find(node => node.props.closeLabel === 'dapps.website.cancel')?.props.visible).toBe(true);
+    expect(nodes.find(node => node.props.closeLabel === 'dapps.website.cancel')?.props).toMatchObject({
+      visible: true, title: 'dapps.website.entryTitle', variant: 'content', avoidAndroidKeyboard: true,
+    });
+    expect(nodes.some(node => node.props.label === 'dapps.website.cancel')).toBe(false);
     nodes
       .find(node => node.props.accessibilityLabel === 'dapps.website.input')
       ?.props.onChangeText?.('https://example.org');
@@ -965,6 +1308,55 @@ describe('S15 untrusted URL risk confirmation and shared Recent', () => {
     nodes.find(node => node.props.closeLabel === 'dapps.website.cancel')?.props.onClose?.();
     nodes = websiteNodes();
     expect(nodes.find(node => node.props.closeLabel === 'dapps.website.cancel')?.props.visible).toBe(false);
+    expect(openExternalUrl).not.toHaveBeenCalled();
+  });
+
+  it('pastes only after a tap, then requires Review before any navigation', async () => {
+    const readClipboardText = jest.fn(async () => 'example.org/path');
+    const nodes = () => {
+      beginRender();
+      return elements(DAppsScreen({ catalog, openExternalUrl, readClipboardText, showInterfaceSample: false }));
+    };
+    await renderCatalog(catalog);
+    openUrlSheetFrom(nodes());
+    expect(readClipboardText).not.toHaveBeenCalled();
+    nodes().find(node => node.props.accessibilityLabel === 'dapps.website.paste')!.props.onPress!();
+    await settle();
+    expect(nodes().find(node => node.props.accessibilityLabel === 'dapps.website.input')?.props.value).toBe('example.org/path');
+    expect(openExternalUrl).not.toHaveBeenCalled();
+    nodes().find(node => node.props.label === 'dapps.website.preview')!.props.onPress!();
+    expect(nodes().some(node => node.props.children === 'https://example.org/path')).toBe(true);
+    expect(openExternalUrl).not.toHaveBeenCalled();
+    expect(readClipboardText).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a late paste after typing or reopening, and does not display unrelated clipboard text', async () => {
+    let resolve!: (value: string) => void;
+    const readClipboardText = () => new Promise<string>(done => { resolve = done; });
+    const nodes = () => {
+      beginRender();
+      return elements(DAppsScreen({ catalog, openExternalUrl, readClipboardText, showInterfaceSample: false }));
+    };
+    const paste = () => nodes().find(node => node.props.accessibilityLabel === 'dapps.website.paste')!.props.onPress!();
+    const input = () => nodes().find(node => node.props.accessibilityLabel === 'dapps.website.input')!;
+    await renderCatalog(catalog);
+    openUrlSheetFrom(nodes());
+    paste();
+    input().props.onChangeText!('other.example.org');
+    resolve('old.example.org');
+    await settle();
+    expect(input().props.value).toBe('other.example.org');
+    paste();
+    resolve('not an address');
+    await settle();
+    expect(input().props.value).toBe('other.example.org');
+    expect(nodes().some(node => node.props.children === 'dapps.website.pasteFailed')).toBe(true);
+    paste();
+    nodes().find(node => node.props.closeLabel === 'dapps.website.cancel')!.props.onClose!();
+    openUrlSheetFrom(nodes());
+    resolve('old.example.org');
+    await settle();
+    expect(input().props.value).toBe('');
     expect(openExternalUrl).not.toHaveBeenCalled();
   });
 
@@ -981,7 +1373,8 @@ describe('S15 untrusted URL risk confirmation and shared Recent', () => {
     const sheet = nodes.find(node => node.props.closeLabel === 'dapps.website.cancel');
     expect(sheet?.props.visible).toBe(true);
     const content = elements(sheet?.props.children);
-    expect(content.some(node => node.props.children === 'dapps.website.unreviewed')).toBe(true);
+    expect(sheet?.props.title).toBe('dapps.website.unreviewed');
+    expect(content.some(node => node.props.children === 'dapps.website.unreviewed')).toBe(false);
     expect(content.some(node => node.props.children === 'https://example.org/path')).toBe(true);
     expect(content.some(node => node.props.accessibilityLabel === 'dapps.website.input')).toBe(false);
     expect(openExternalUrl).not.toHaveBeenCalled();
@@ -1010,8 +1403,12 @@ describe('S15 untrusted URL risk confirmation and shared Recent', () => {
     expect(nodes().find(node => node.props.closeLabel === 'dapps.website.cancel')?.props.visible).toBe(false);
     const next = preview('https://second.example.org/path');
     first?.props.onClose?.();
-    oldContent.find(node => node.props.label === 'dapps.website.confirm')?.props.onPress?.();
-    oldContent.find(node => node.props.label === 'dapps.website.openInApp')?.props.onPress?.();
+    const queued = oldContent.find(node => node.props.label === 'dapps.website.openInApp');
+    expect(queued).toBeDefined();
+    const queuedExternal = oldContent.find(node => node.props.label === 'dapps.website.confirm');
+    expect(queuedExternal).toBeDefined();
+    queuedExternal?.props.onPress?.();
+    queued?.props.onPress?.();
     expect(openExternalUrl).not.toHaveBeenCalled();
     expect(openInApp).not.toHaveBeenCalled();
     expect(nodes().find(node => node.props.closeLabel === 'dapps.website.cancel')?.props.visible).toBe(true);
@@ -1038,7 +1435,7 @@ describe('S15 untrusted URL risk confirmation and shared Recent', () => {
 
     const after = websiteNodes();
     expect(after.find(node => node.props.closeLabel === 'dapps.website.cancel')?.props.visible).toBe(false);
-    expect(after.some(node => node.props.children === 'dapps.website.unreviewed')).toBe(false);
+    expect(after.some(node => node.props.visible === true && node.props.title === 'dapps.website.unreviewed')).toBe(false);
     expect(openExternalUrl).not.toHaveBeenCalled();
   });
 
@@ -1065,7 +1462,7 @@ describe('S15 untrusted URL risk confirmation and shared Recent', () => {
     const after = websiteNodes();
     expect(after.find(node => node.props.closeLabel === 'dapps.website.cancel')?.props.visible).toBe(true);
     expect(after.find(node => node.props.accessibilityLabel === 'dapps.website.input')?.props.value).toBe('');
-    expect(after.some(node => node.props.children === 'dapps.website.unreviewed')).toBe(false);
+    expect(after.some(node => node.props.visible === true && node.props.title === 'dapps.website.unreviewed')).toBe(false);
     expect(openExternalUrl).not.toHaveBeenCalled();
 
     after
@@ -1083,14 +1480,14 @@ describe('S15 untrusted URL risk confirmation and shared Recent', () => {
     const initial = elements(await renderCatalog(catalog));
     openUrlSheetFrom(initial);
     const input = websiteNodes().find(
-      node => node.type === 'Field' && node.props.accessibilityLabel === 'dapps.website.input',
+      node => node.props.accessibilityLabel === 'dapps.website.input',
     );
     input?.props.onChangeText?.('https://EXAMPLE.org/asset?a=1');
     let nodes = websiteNodes();
     expect(openExternalUrl).not.toHaveBeenCalled();
     nodes.find(node => node.props.label === 'dapps.website.preview')?.props.onPress?.();
     nodes = websiteNodes();
-    expect(nodes.some(node => node.props.children === 'dapps.website.unreviewed')).toBe(true);
+    expect(nodes.some(node => node.props.visible === true && node.props.title === 'dapps.website.unreviewed')).toBe(true);
     expect(nodes.some(node => node.props.children === 'https://example.org')).toBe(true);
     expect(openExternalUrl).not.toHaveBeenCalled();
     nodes
@@ -1098,7 +1495,7 @@ describe('S15 untrusted URL risk confirmation and shared Recent', () => {
       .slice(-1)[0]
       ?.props.onPress?.();
     nodes = websiteNodes();
-    expect(nodes.some(node => node.props.children === 'dapps.website.unreviewed')).toBe(false);
+    expect(nodes.some(node => node.props.visible === true && node.props.title === 'dapps.website.unreviewed')).toBe(false);
     expect(openExternalUrl).not.toHaveBeenCalled();
   });
 
@@ -1129,7 +1526,7 @@ describe('S15 untrusted URL risk confirmation and shared Recent', () => {
     const initial = elements(await renderCatalog(catalog));
     openUrlSheetFrom(initial);
     const input = websiteNodes().find(
-      node => node.type === 'Field' && node.props.accessibilityLabel === 'dapps.website.input',
+      node => node.props.accessibilityLabel === 'dapps.website.input',
     );
     input?.props.onChangeText?.('java' + 'script:alert(1)');
     websiteNodes()
@@ -1146,7 +1543,7 @@ describe('S15 untrusted URL risk confirmation and shared Recent', () => {
     const initial = elements(await renderCatalog(catalog));
     openUrlSheetFrom(initial);
     websiteNodes()
-      .find(node => node.type === 'Field' && node.props.accessibilityLabel === 'dapps.website.input')
+      .find(node => node.props.accessibilityLabel === 'dapps.website.input')
       ?.props.onChangeText?.('https://example.org/path');
     websiteNodes()
       .find(node => node.props.label === 'dapps.website.preview')
@@ -1166,8 +1563,8 @@ describe('S15 untrusted URL risk confirmation and shared Recent', () => {
     await Promise.resolve();
     expect(openExternalUrl).toHaveBeenCalledTimes(2);
     const home = websiteNodes();
-    home.filter(node => node.props.accessibilityState?.selected !== undefined)[1]?.props.onPress?.();
-    expect(websiteNodes().some(node => node.props.label === 'https://example.org')).toBe(true);
+    enterSection(home, 'recent');
+    expect(websiteNodes().some(node => node.props.accessibilityLabel === 'dapps.website.openInApp: https://example.org')).toBe(true);
   });
 
   it('keeps a successful browser open successful when Recent cannot save, with retry feedback', async () => {
@@ -1191,9 +1588,7 @@ describe('S15 untrusted URL risk confirmation and shared Recent', () => {
     expect(history.getSnapshot().origins).toEqual([]);
     expect(websiteNodes().some(node => node.props.children === 'dapps.website.failed')).toBe(false);
     expect(websiteNodes().some(node => node.props.children === 'dapps.website.recentUnavailable')).toBe(true);
-    websiteNodes()
-      .filter(node => node.props.accessibilityState?.selected !== undefined)[1]
-      ?.props.onPress?.();
+    enterSection(websiteNodes(), 'recent');
     websiteNodes()
       .find(node => node.props.label === 'dapps.catalog.retry')
       ?.props.onPress?.();
@@ -1203,28 +1598,51 @@ describe('S15 untrusted URL risk confirmation and shared Recent', () => {
   it('shows shared history offline and reopens only after explicit confirmation', async () => {
     history.record('https://visited.example.org/path?token=private');
     const initial = elements(await renderCatalog(catalog, false, true, false));
-    initial.filter(node => node.props.accessibilityState?.selected !== undefined)[1]?.props.onPress?.();
+    enterSection(initial, 'recent');
     const recent = websiteNodes();
-    recent.find(node => node.props.label === 'https://visited.example.org')?.props.onPress?.();
+    recent.find(node => node.props.accessibilityLabel === 'dapps.website.openInApp: https://visited.example.org')?.props.onPress?.();
     expect(openExternalUrl).not.toHaveBeenCalled();
-    expect(websiteNodes().some(node => node.props.children === 'dapps.website.unreviewed')).toBe(true);
+    expect(websiteNodes().some(node => node.props.visible === true && node.props.title === 'dapps.website.unreviewed')).toBe(true);
     expect(history.getSnapshot().origins).toEqual(['https://visited.example.org']);
+  });
+
+  it('retains the last saved rows and keeps deletion controls hidden after a storage failure', async () => {
+    history.record('https://visited.example.org');
+    historyRepository.replace.mockImplementationOnce(() => { throw new Error('disk-full'); });
+    history.remove('https://visited.example.org');
+    expect(history.getSnapshot().unavailable).toBe(true);
+    const initial = elements(await renderCatalog(catalog));
+    enterSection(initial, 'recent');
+    const recent = websiteNodes();
+    expect(recent.some(node => node.props.children === 'dapps.website.recentUnavailable')).toBe(true);
+    expect(recent.some(node => node.props.accessibilityLabel === 'dapps.website.recentClear')).toBe(false);
+    expect(recent.some(node => node.props.accessibilityLabel === 'dapps.website.recentRemoveLabel')).toBe(false);
+    const saved = recent.find(node => node.props.accessibilityLabel === 'dapps.website.openInApp: https://visited.example.org');
+    expect(saved).toBeDefined();
+    saved?.props.onPress?.();
+    expect(websiteNodes().some(node => node.props.visible === true && node.props.title === 'dapps.website.unreviewed')).toBe(true);
+    expect(history.getSnapshot().origins).toEqual(['https://visited.example.org']);
+    expect(openExternalUrl).not.toHaveBeenCalled();
   });
 
   it('deletes one offline without opening it, and clears the rest only after confirmation', async () => {
     history.record('https://first.example.org');
     history.record('https://second.example.org');
     const initial = elements(await renderCatalog(catalog, false, true, false));
-    initial.filter(node => node.props.accessibilityState?.selected !== undefined)[1]?.props.onPress?.();
+    enterSection(initial, 'recent');
     websiteNodes()
       .find(node => node.props.accessibilityLabel === 'dapps.website.recentRemoveLabel')
       ?.props.onPress?.();
     expect(history.getSnapshot().origins).toEqual(['https://first.example.org']);
     const tap = (label: string) => {
-      const button = websiteNodes().find(node => node.props.label === label);
+      const button = websiteNodes().find(node => node.props.label === label || node.props.accessibilityLabel === label);
       expect(button).toBeDefined();
       button?.props.onPress?.();
     };
+    const launch = websiteNodes().find(node => node.type === HeaderActionButton &&
+      (node.props as { action?: { label?: string } }).action?.label === 'dapps.website.recentClear');
+    expect(launch).toBeDefined();
+    expect(websiteNodes().some(node => node.props.label === 'dapps.website.recentClear')).toBe(false);
     tap('dapps.website.recentClear');
     expect(history.getSnapshot().origins).toEqual(['https://first.example.org']);
     const stale = websiteNodes().find(node => node.props.label === 'dapps.website.recentClearConfirm');
@@ -1235,6 +1653,7 @@ describe('S15 untrusted URL risk confirmation and shared Recent', () => {
     tap('dapps.website.recentClearConfirm');
     expect(history.getSnapshot().origins).toEqual([]);
     expect(websiteNodes().some(node => node.props.title === 'dapps.website.recentEmpty')).toBe(true);
+    expect(websiteNodes().some(node => node.props.accessibilityLabel === 'dapps.website.recentClear')).toBe(false);
     expect(openExternalUrl).not.toHaveBeenCalled();
   });
 
@@ -1261,12 +1680,10 @@ describe('S15 untrusted URL risk confirmation and shared Recent', () => {
       expect(openExternalUrl).toHaveBeenCalledWith(url);
       expect(record).toHaveBeenCalledWith('https://example.org');
       expect(history.getSnapshot().origins).toEqual(['https://example.org']);
-      websiteNodes()
-        .filter(node => node.props.accessibilityState?.selected !== undefined)[1]
-        ?.props.onPress?.();
+      enterSection(websiteNodes(), 'recent');
       const recent = websiteNodes();
       expect(JSON.stringify(recent)).not.toContain('private');
-      recent.find(node => node.props.label === 'https://example.org')?.props.onPress?.();
+      recent.find(node => node.props.accessibilityLabel === 'dapps.website.openInApp: https://example.org')?.props.onPress?.();
       websiteNodes()
         .find(node => node.props.label === 'dapps.website.confirm')
         ?.props.onPress?.();
@@ -1283,7 +1700,7 @@ describe('S15 untrusted URL risk confirmation and shared Recent', () => {
     const initial = elements(await renderCatalog(catalog));
     openUrlSheetFrom(initial);
     websiteNodes()
-      .find(node => node.type === 'Field' && node.props.accessibilityLabel === 'dapps.website.input')
+      .find(node => node.props.accessibilityLabel === 'dapps.website.input')
       ?.props.onChangeText?.('example.org/path');
     websiteNodes()
       .find(node => node.props.label === 'dapps.website.preview')
@@ -1297,10 +1714,9 @@ describe('S15 untrusted URL risk confirmation and shared Recent', () => {
     expect(openExternalUrl).toHaveBeenCalledTimes(1);
     expect(openExternalUrl).toHaveBeenCalledWith('https://example.org/path');
     const home = websiteNodes();
-    const recent = home.filter(node => node.props.accessibilityState?.selected !== undefined)[1];
-    recent?.props.onPress?.();
+    enterSection(home, 'recent');
     const nodes = websiteNodes();
-    expect(nodes.some(node => node.props.label === 'https://example.org')).toBe(true);
+    expect(nodes.some(node => node.props.accessibilityLabel === 'dapps.website.openInApp: https://example.org')).toBe(true);
     expect(openExternalUrl).toHaveBeenCalledTimes(1);
   });
 });
@@ -1432,11 +1848,9 @@ describe('catalog and browser lifecycle', () => {
     await renderCatalog(catalog, false, false);
     opened();
     await settle();
-    elements(await renderCatalog(catalog))
-      .filter(node => node.props.accessibilityState?.selected !== undefined)[1]
-      ?.props.onPress?.();
+    enterSection(elements(await renderCatalog(catalog)), 'recent');
     const recent = elements(await renderCatalog(catalog));
-    expect(recent.some(node => node.props.label === 'https://example.org')).toBe(false);
+    expect(recent.some(node => node.props.accessibilityLabel === 'dapps.website.openInApp: https://example.org')).toBe(false);
   });
   it('records a confirmed OS browser handoff across backgrounding while the same route stays focused', async () => {
     let opened!: () => void;
@@ -1460,10 +1874,8 @@ describe('catalog and browser lifecycle', () => {
     await renderCatalog(catalog, false, false, true, true);
     opened();
     await settle();
-    elements(await renderCatalog(catalog))
-      .filter(node => node.props.accessibilityState?.selected !== undefined)[1]
-      ?.props.onPress?.();
-    expect(elements(await renderCatalog(catalog)).some(node => node.props.label === 'https://example.org')).toBe(true);
+    enterSection(elements(await renderCatalog(catalog)), 'recent');
+    expect(elements(await renderCatalog(catalog)).some(node => node.props.accessibilityLabel === 'dapps.website.openInApp: https://example.org')).toBe(true);
   });
 });
 
@@ -1518,7 +1930,7 @@ it('uses the explicit system browser handoff when a directory row cannot start a
   beginRender();
   const after = elements(DAppsScreen(props));
   expect(openCatalogInApp).toHaveBeenCalledWith(publicEntry, true);
-  expect(after.some(node => node.props.children === 'dapps.website.unreviewed')).toBe(true);
+  expect(after.some(node => node.props.visible === true && node.props.title === 'dapps.website.unreviewed')).toBe(true);
   expect(openExternalUrl).not.toHaveBeenCalled();
   after.find(node => node.props.label === 'dapps.website.confirm')?.props.onPress?.();
   await settle();
@@ -1578,19 +1990,19 @@ it('keeps cached browser details visible and coalesces refresh presses in the de
     );
   };
   const action = (tree: ReturnType<typeof frame>) =>
-    tree.find(node => node.props.accessibilityLabel === 'dapps.details.retry');
+    tree.flatMap(node => node.props.headerActions ?? []).find(item => item.label === 'dapps.details.retry');
 
   frame();
   await settle();
-  const press = action(frame())?.props.onPress;
+  const press = action(frame())?.onPress;
   expect(press).toBeDefined();
   press?.();
   press?.();
   await settle();
   const pending = frame();
-  expect(action(pending)?.props.accessibilityState).toMatchObject({ busy: true, disabled: true });
+  expect(action(pending)).toMatchObject({ busy: true });
   expect(pending.some(node => node.props.children === 'Cached details')).toBe(true);
-  action(pending)?.props.onPress?.();
+  action(pending)?.onPress?.();
   frame();
   await settle();
   expect(loadDetail).toHaveBeenCalledTimes(2);
@@ -1601,7 +2013,7 @@ it('keeps cached browser details visible and coalesces refresh presses in the de
   finish?.(updated);
   await settle();
   const done = frame();
-  expect(action(done)?.props.accessibilityState).toMatchObject({ busy: false, disabled: false });
+  expect(action(done)).toMatchObject({ busy: false, disabled: false });
   expect(done.some(node => node.props.children === 'Updated details')).toBe(true);
 });
 

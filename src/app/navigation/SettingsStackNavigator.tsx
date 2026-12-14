@@ -294,6 +294,7 @@ export function SettingsStackNavigator({
       <Stack.Screen name="connected-dapps">
         {({ navigation }) => (
           <ConnectedDappsScreen
+            catalog={services.dappCatalog}
             permissions={services.dappPermissions}
             networkId={services.networkProfile.id}
             accounts={accounts}

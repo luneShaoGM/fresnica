@@ -67,9 +67,16 @@ export function DappCatalogIcon({
       />
     );
   }
+  return <DappInitialsIcon title={entry.title === entry.websiteUrl ? entry.title.replace(/^https:\/\//i, '') : entry.title} styles={styles} />;
+}
+
+export function DappInitialsIcon({
+  title,
+  styles,
+}: Readonly<{ title: string; styles: IconStyles }>) {
   return (
-    <View style={styles.appIcon}>
-      <Text style={styles.appInitials}>{entry.title.trim().slice(0, 2).toUpperCase()}</Text>
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.appIcon}>
+      <Text allowFontScaling={false} style={styles.appInitials}>{title.trim().slice(0, 2).toUpperCase()}</Text>
     </View>
   );
 }

@@ -2,6 +2,7 @@ import {
   catalogCategories,
   filterCatalogEntries,
   listedFeaturedEntries,
+  uniqueCatalogEntriesByOrigin,
   uniqueCatalogTitlesByOrigin,
   type DappCatalogEntry,
 } from '../catalog';
@@ -73,12 +74,15 @@ describe('S14 read-only dApp catalog', () => {
     const second = { ...entries[1], websiteUrl: 'https://example.org:444/' };
     const conflict = { ...entries[2], websiteUrl: 'https://example.org:443/other' };
     const invalid = { ...entries[2], websiteUrl: 'invalid://example.org' };
-    expect(uniqueCatalogTitlesByOrigin([named, invalid, second])).toEqual(new Map([
-      ['https://example.org', entries[0].title],
-      ['https://example.org:444', entries[1].title],
+    expect(uniqueCatalogEntriesByOrigin([named, invalid, second])).toEqual(new Map([
+      ['https://example.org', named],
+      ['https://example.org:444', second],
     ]));
     expect(uniqueCatalogTitlesByOrigin([named, second, conflict, named])).toEqual(
-      new Map([['https://example.org:444', entries[1].title]]),
+      new Map([['https://example.org:444', second.title]]),
+    );
+    expect(uniqueCatalogEntriesByOrigin([named, second, conflict, named])).toEqual(
+      new Map([['https://example.org:444', second]]),
     );
   });
 

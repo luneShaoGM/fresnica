@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 
 import type { DappCatalogEntry } from '@capabilities/dapp-catalog/catalog';
 import type { PublicDappDetailResult, DappPublicMediaPort } from '@capabilities/dapp-catalog/dappPublicMedia';
 import { BottomSheet } from '@ui/components';
+import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { NativeButton } from '@ui/components/NativeButton';
-import { RefreshAction } from '@ui/components/RefreshAction';
 import { useLocalization } from '../../locale';
 import { DappCatalogIcon, useDappIconState } from './DappCatalogIcon';
 
@@ -109,27 +109,28 @@ export function DappDetailSheet({
 
   const detail = currentState?.kind === 'ready' ? currentState.value.detail : undefined;
   return (
-    <BottomSheet closeLabel={t('common.close')} onClose={onClose} visible={!!entry}>
+    <BottomSheet
+      title={entry?.title ?? t('dapps.details.title')}
+      closeLabel={t('common.close')}
+      onClose={onClose}
+      visible={!!entry}
+      headerActions={active && online && entry && media ? [{
+        icon: 'refresh',
+        label: t('dapps.details.retry'),
+        onPress: () => {
+          const refresh = detailRefresh.current;
+          if (refresh?.entry === entry && refresh.media === media) refresh.run();
+        },
+        busy: detailPending && !!currentState && currentState.kind !== 'loading',
+        disabled: !currentState || currentState.kind === 'loading',
+      }] : undefined}
+    >
       <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.urlSheet}>
+        <Text style={styles.websiteDetail}>{t('dapps.details.untrusted')}</Text>
         <View style={styles.urlSheetHeader}>
           {entry ? <DappCatalogIcon entry={entry} media={media} styles={styles} /> : null}
-          <Text style={[styles.sectionTitle, styles.sheetHeaderTitle]}>{entry?.title ?? t('dapps.details.title')}</Text>
-          {active && online && entry && media ? (
-            <RefreshAction
-              label={t('dapps.details.retry')}
-              onPress={() => {
-                const refresh = detailRefresh.current;
-                if (refresh?.entry === entry && refresh.media === media) refresh.run();
-              }}
-              busy={detailPending || !currentState || currentState.kind === 'loading'}
-            />
-          ) : null}
-          <NativeButton label={t('common.close')} onPress={onClose} size="sm" variant="secondary" />
+          <Text selectable style={[styles.websiteOrigin, styles.sheetHeaderTitle]}>{siteOrigin}</Text>
         </View>
-        <Text style={styles.websiteDetail}>{t('dapps.details.untrusted')}</Text>
-        <Text selectable style={styles.websiteOrigin}>
-          {siteOrigin}
-        </Text>
         <Text style={styles.websiteDetail}>
           {t('dapps.permission.network')}: {networkLabel}
         </Text>
@@ -137,7 +138,7 @@ export function DappDetailSheet({
         {!media ? (
           <Text style={styles.websiteDetail}>{t('dapps.details.unavailable')}</Text>
         ) : !currentState || currentState.kind === 'loading' ? (
-          <ActivityIndicator accessibilityLabel={t('dapps.details.loading')} />
+          <ListLoadingPlaceholder layout="detail" title={t('dapps.details.loading')} />
         ) : detail ? (
           <>
             {currentState?.kind === 'ready' && currentState.value.stale ? (
