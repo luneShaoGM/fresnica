@@ -70,17 +70,21 @@ export function SessionGate({
     if (session && snapshot.foreground) refresh();
   }, [session, snapshot.foreground, refresh]);
   useLayoutEffect(() => {
-    if (runtime.kind !== 'ready' || !snapshot.foreground) return;
+    if (!snapshot.foreground) return;
     let live = true;
     const frame = requestAnimationFrame(() => {
       readNativePrivacyState()
         .then(native => {
-          if (!live || !native || (session && session.getSnapshot() !== snapshot)) return;
+          if (!live || !native) return;
+          // Loading and startup errors are non-sensitive. Uncover them without
+          // retiring a missed background; the ready session still locks first.
+          if (runtime.kind !== 'ready' || !session) return revealForegroundSurface(native.generation);
+          if (session.getSnapshot() !== snapshot) return;
           const missed =
             native.backgroundCount - acknowledged.current.native >
             snapshot.backgroundRevision - acknowledged.current.js;
           acknowledged.current = { native: native.backgroundCount, js: snapshot.backgroundRevision };
-          if (session && missed) {
+          if (missed) {
             session.retireMissedBackground();
             return;
           }
