@@ -63,14 +63,13 @@ export function createAssetDetailsSheetStyles(theme: AppTheme) {
     },
     warning: { ...theme.typography.caption, color: theme.colors.negativeStrong },
     issuerRow: { flexDirection: 'column', width: '100%', minWidth: 0, gap: theme.spacing.xs },
-    issuerButton: { width: '100%', minWidth: 0, gap: theme.spacing.xs },
+    issuerValue: { flexDirection: 'row', alignItems: 'center', width: '100%', minWidth: 0, gap: theme.spacing.xs },
     issuerAddress: {
       ...theme.typography.label,
       color: theme.colors.textPrimary,
-      width: '100%',
-      flexShrink: 1,
+      flex: 1,
+      minWidth: 0,
     },
-    issuerCopy: { textAlign: 'right' },
     actions: { flexDirection: 'row', gap: theme.spacing.sm },
     action: {
       flex: 1,

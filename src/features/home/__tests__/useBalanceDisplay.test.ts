@@ -30,6 +30,7 @@ const mockSameDeps = (a: readonly unknown[] | undefined, b: readonly unknown[]) 
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
   useMemo: (factory: () => unknown) => factory(),
+  useLayoutEffect: jest.fn(),
   useState: (initial: unknown) => {
     const index = mockCursor++;
     if (!mockSlots[index]) mockSlots[index] = { value: initial };

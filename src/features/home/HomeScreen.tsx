@@ -2,7 +2,7 @@ import { lockFrostSurface } from '@ui/components/Screen/lockFrostSurface';
 import type { XlmQuotePort } from '@capabilities/valuation/xlmQuote';
 import { useXlmQuote } from '@features/valuation/useXlmQuote';
 import { estimateFiat } from '@capabilities/valuation/xlmQuote';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Platform,
@@ -34,7 +34,7 @@ import { useLocalization } from '../../locale';
 import { AccountPickerSheet } from '@features/accounts/AccountPickerSheet';
 import { discreetAccountLabel } from '@features/accounts/discreetAccountLabel';
 import { AccountSummary } from './components/AccountSummary';
-import { AssetList, NativeAssetRow } from './components/AssetList';
+import { AssetList, NativeAssetRow, type HomeBalanceReveal } from './components/AssetList';
 import { HomeAssetFiltersSheet } from './components/HomeAssetFiltersSheet';
 import { defaultHomeAssetFilters, filterHomeAssetBalances, type HomeAssetFilters } from './homeAssetFilters';
 import { matchingNativeBalance, useNativeBalanceBreakdown } from './useNativeBalanceBreakdown';
@@ -133,6 +133,19 @@ export function HomeScreen({
   const [friendbotStateByAccount, setFriendbotStateByAccount] = useState<Record<string, FriendbotFundingState>>({});
   const [assetFilters, setAssetFilters] = useState(defaultHomeAssetFilters);
   const [assetFiltersVisible, setAssetFiltersVisible] = useState(false);
+  const [revealedAsset, setRevealedAsset] = useState<{ scope: string; key: string }>();
+  const revealScope = active && discreet && assetCategory === 'tokens'
+    ? JSON.stringify([account.id, account.address, account.networkId])
+    : undefined;
+  useLayoutEffect(() => {
+    setRevealedAsset(undefined);
+  }, [revealScope]);
+  const balanceReveal: HomeBalanceReveal | undefined = revealScope === undefined ? undefined : {
+    key: revealedAsset?.scope === revealScope ? revealedAsset.key : undefined,
+    toggle: key => setRevealedAsset(previous =>
+      previous?.scope === revealScope && previous.key === key ? undefined : { scope: revealScope, key },
+    ),
+  };
   const currentAccountId = useRef(account.id);
   const friendbotRequestAccountIds = useRef<Set<string>>(new Set());
   currentAccountId.current = account.id;
@@ -280,6 +293,7 @@ export function HomeScreen({
     tokenSection && nativeLine ? (
       <NativeAssetRow
         discreet={discreet}
+        balanceReveal={balanceReveal}
         showReserve={displayPreferences?.reserveDisplay}
         formatAmount={formatNumber ? value => formatNumber(value, 7) : undefined}
         line={nativeLine}
@@ -457,6 +471,7 @@ export function HomeScreen({
                   filtersApplied ? () => setAssetFilters(defaultHomeAssetFilters) : undefined,
                   formatNumber ? value => formatNumber(value, 7) : undefined,
                   discreet,
+                  balanceReveal,
                 )}
         </ScrollView>
         {!largeText ? freshnessNotice : null}
@@ -540,6 +555,7 @@ function renderPortfolio(
   onClearFilters?: () => void,
   formatAmount?: (value: string) => string,
   discreet?: boolean,
+  balanceReveal?: HomeBalanceReveal,
 ): React.ReactNode {
   if (state.kind === 'loading') {
     return <ListLoadingPlaceholder title={t('home.loadingAssets')} />;
@@ -583,6 +599,7 @@ function renderPortfolio(
   return (
     <AssetList
       discreet={discreet}
+      balanceReveal={balanceReveal}
       formatAmount={formatAmount}
       balances={visibleBalances}
       emptyState={onClearFilters ? (
