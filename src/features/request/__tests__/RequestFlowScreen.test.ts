@@ -710,6 +710,22 @@ describe('Mainnet native Request fiat entry', () => {
     return { read, copy };
   }
 
+  it('closes the link sheet on draft changes and never resurrects a dismissed preview', () => {
+    const { read, copy } = setup();
+    expect(read().linkPreviewOpen).toBe(false);
+    read().onOpenLinkPreview();
+    expect(read().linkPreviewOpen).toBe(true);
+    read().onChangeAmount('3');
+    expect(read().linkPreviewOpen).toBe(false);
+    read().onChangeAmount('2.5');
+    expect(read().linkPreviewOpen).toBe(false);
+    read().onOpenLinkPreview();
+    expect(read().linkPreviewOpen).toBe(true);
+    read().onCloseLinkPreview();
+    expect(read().linkPreviewOpen).toBe(false);
+    expect(copy).not.toHaveBeenCalled();
+  });
+
   it('keeps the preview pinned, refuses expiry between render and press, then applies a new quote explicitly', async () => {
     const { read, copy } = setup();
     const oldForm = read();

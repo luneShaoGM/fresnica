@@ -98,6 +98,7 @@ export function RequestFlowScreen({
   const [busy, setBusy] = useState(false);
   const [outputError, setOutputError] = useState<string>();
   const [status, setStatus] = useState<string>();
+  const [linkPreview, setLinkPreview] = useState<Readonly<{ uri: string; scope: string }>>();
   const [ingressCarrier, setIngressCarrier] = useState<RequestIngressCarrier | undefined>(initialScan ? 'scan' : initialPaste ? 'paste' : undefined);
   const [ingressResult, setIngressResult] = useState<RequestIngressResult>();
   const [ingressPermission, setIngressPermission] = useState<RequestIngressPermissionViewState>();
@@ -196,6 +197,12 @@ export function RequestFlowScreen({
 
   const visibleUri = useRef<string | undefined>(undefined);
   visibleUri.current = editingFiat ? undefined : projection.uri;
+  const linkScope = JSON.stringify([account.id, account.networkId, activeAccountId, dependencies.network.id]);
+  const shownLink = foreground && !!visibleUri.current &&
+    linkPreview?.uri === visibleUri.current && linkPreview.scope === linkScope;
+  useEffect(() => {
+    if (!foreground || !shownLink) setLinkPreview(undefined);
+  }, [foreground, shownLink, linkScope]);
 
   const clearOutputFeedback = () => {
     setOutputError(undefined);
@@ -501,12 +508,24 @@ export function RequestFlowScreen({
     <RequestFormScreen
       accountAddress={account.address}
       accountLabel={account.label.trim() || t('request.accountFallback')}
+      active={foreground && !account.hidden}
       amount={amount}
       amountEnabled={amountEnabled}
       assetWarning={assetWarning}
       assets={assets}
       busy={busy}
       canonicalUri={editingFiat ? undefined : projection.uri}
+      linkPreviewOpen={shownLink}
+      onOpenLinkPreview={() => {
+        const uri = visibleUri.current;
+        if (!foreground || busy || !uri) return;
+        clearOutputFeedback();
+        setLinkPreview({ uri, scope: linkScope });
+      }}
+      onCloseLinkPreview={() => {
+        setLinkPreview(undefined);
+        clearOutputFeedback();
+      }}
       error={editingFiat ? undefined : outputError ?? projection.error}
       fiatEntry={showFiat && xlmQuotes && !editingFiat ? {
         currency,

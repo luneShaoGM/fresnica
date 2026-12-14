@@ -1,17 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 
 import { CopyAddressButton } from '@features/accounts/CopyAddressButton';
 import { BottomSheet } from '@ui/components/BottomSheet';
 import { NativeButton } from '@ui/components/NativeButton';
 import { useThemedStyles } from '@ui/theme';
+import { formatPublicAddress } from '@ui/formatPublicAddress';
 
 import { useLocalization } from '../../locale';
-import { createReceiveSheetStyles } from './receiveSheetStyles';
+import { createReceiveSheetStyles, receiveSheetMetrics } from './receiveSheetStyles';
 
 type Props = Readonly<{
   address: string;
+  accountLabel?: string;
   networkId: string;
   copyPublicText: (text: string) => Promise<void>;
   onShareAddress: () => Promise<void>;
@@ -19,9 +21,11 @@ type Props = Readonly<{
   onCreateRequestLink: () => void;
 }>;
 
-export function ReceiveSheet({ address, networkId, copyPublicText, onShareAddress, onClose, onCreateRequestLink }: Props) {
+export function ReceiveSheet({ address, accountLabel, networkId, copyPublicText, onShareAddress, onClose, onCreateRequestLink }: Props) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createReceiveSheetStyles);
+  const { width } = useWindowDimensions();
+  const qrSize = Math.max(1, Math.min(receiveSheetMetrics.qrSize, width - 2 * receiveSheetMetrics.bodyInset));
   const closing = useRef(false);
   const mounted = useRef(true);
   const submittingShare = useRef(false);
@@ -62,57 +66,56 @@ export function ReceiveSheet({ address, networkId, copyPublicText, onShareAddres
 
   return (
     <BottomSheet
+      variant="content"
       closeLabel={t('common.close')}
       onClose={close}
-      swipeHeader={
-        <View style={styles.header}>
-          <Text accessibilityRole="header" style={styles.title}>
-            {t('receive.title')}
-          </Text>
-          <Text style={styles.network}>{networkLabel}</Text>
-        </View>
-      }
+      title={t('receive.title')}
       visible
     >
-      <View style={styles.layout}>
-        <ScrollView contentContainerStyle={styles.content}>
-          <View style={styles.addressCard}>
-            <Text style={styles.addressLabel}>{t('request.address')}</Text>
-            <CopyAddressButton
-              address={address}
-              addressStyle={styles.address}
-              numberOfLines={0}
-              copyPublicText={async text => {
-                if (closing.current) throw new Error('receive-sheet-closed');
-                await copyPublicText(text);
-              }}
-            />
-          </View>
-          <View
-            accessible
-            accessibilityLabel={t('receive.qr.accessibility', { address })}
-            accessibilityRole="image"
-            style={styles.qr}
-          >
-            <QRCode value={address} size={192} quietZone={28} />
-          </View>
-        </ScrollView>
-        {shareError ? (
-          <Text accessibilityRole="alert" style={styles.addressLabel}>{t('receive.shareError')}</Text>
-        ) : null}
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+        <View style={styles.identity}>
+          <Text style={styles.accountName}>{accountLabel?.trim() || formatPublicAddress(address)}</Text>
+          <Text style={styles.network}>{networkLabel}</Text>
+        </View>
+        <View
+          accessible
+          accessibilityLabel={t('receive.qr.accessibility', { address })}
+          accessibilityRole="image"
+          style={styles.qr}
+        >
+          <QRCode value={address} size={qrSize} quietZone={28} />
+        </View>
+        <View style={styles.addressCard}>
+          <CopyAddressButton
+            address={address}
+            addressStyle={styles.address}
+            appearance="interface-flow"
+            numberOfLines={0}
+            copyPublicText={async text => {
+              if (closing.current) throw new Error('receive-sheet-closed');
+              await copyPublicText(text);
+            }}
+          />
+        </View>
+        <View style={styles.primaryAction}>
+          <NativeButton
+            label={t('receive.createRequestLink')}
+            appearance="interface-flow"
+            onPress={() => {
+              if (close()) onCreateRequestLink();
+            }}
+          />
+        </View>
         <NativeButton
           label={t('receive.shareAddress')}
           variant="quiet"
           disabled={sharing}
           onPress={() => void share()}
         />
-        <NativeButton
-          label={t('receive.createRequestLink')}
-          onPress={() => {
-            if (close()) onCreateRequestLink();
-          }}
-        />
-      </View>
+        {shareError ? (
+          <Text accessibilityRole="alert" style={styles.shareError}>{t('receive.shareError')}</Text>
+        ) : null}
+      </ScrollView>
     </BottomSheet>
   );
 }

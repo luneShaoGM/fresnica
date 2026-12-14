@@ -1807,5 +1807,6 @@
   "preferences.imageThemePreview": "Appearance preview",
   "preferences.imageThemeEmpty": "No theme image selected",
   "preferences.imageThemeChooseAgain": "Choose another image",
-  "preferences.imageThemeUseSaved": "Use saved colors"
+  "preferences.imageThemeUseSaved": "Use saved colors",
+  "request.receivingAccount": "Receiving account"
 }

@@ -64,7 +64,7 @@ export function BottomSheet({
             onPress={action.onPress}
             style={({ pressed }) => [styles.pickerClose, pressed && styles.pickerPressed]}
           >
-            {action.busy ? <ActivityIndicator size="small" /> : <AppIcon name={action.icon} />}
+            {action.busy ? <ActivityIndicator size="small" /> : <AppIcon name={action.icon} size={20} />}
           </Pressable>
         ))}
       </View>

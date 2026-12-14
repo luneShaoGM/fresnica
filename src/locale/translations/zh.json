@@ -1807,5 +1807,6 @@
   "preferences.imageThemePreview": "外观预览",
   "preferences.imageThemeEmpty": "尚未选择主题图片",
   "preferences.imageThemeChooseAgain": "重新选择图片",
-  "preferences.imageThemeUseSaved": "使用已保存的配色"
+  "preferences.imageThemeUseSaved": "使用已保存的配色",
+  "request.receivingAccount": "收款账户"
 }

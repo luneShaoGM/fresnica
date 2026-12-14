@@ -3,11 +3,33 @@ import React from 'react';
 import { ScrollView, Text, TextInput } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 
+import { buildRequestUri, parseRequestInput } from '@capabilities/request/requestUri';
+
 import { Screen } from '@ui/components';
+import { AccountIdentity } from '@ui/components/AccountIdentityCard';
+import { SegmentedControl } from '@ui/components/SegmentedControl';
 import { SelectField } from '@ui/components/SelectField';
+import { formatPublicAddress } from '@ui/formatPublicAddress';
 import { defaultTheme } from '@ui/theme';
 
+import { TokenAssetIcon } from '../../assets/TokenAssetIcon';
+import { AccountAvatar } from '../../contacts/AccountAvatar';
 import { RequestFormScreen } from '../RequestFormScreen';
+
+const mockTokenMetadata = {
+  enabled: false,
+  readDomain: jest.fn<string | undefined, [{ issuer: string }]>(),
+};
+jest.mock('../../assets/tokenIconContext', () => ({
+  useTokenIconContext: () => ({
+    service: { readDomain: mockTokenMetadata.readDomain },
+    snapshot: { enabled: mockTokenMetadata.enabled },
+  }),
+}));
+beforeEach(() => {
+  mockTokenMetadata.enabled = false;
+  mockTokenMetadata.readDomain.mockReset();
+});
 
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null }));
 
@@ -30,6 +52,7 @@ jest.mock('../../../ui/theme', () => {
 jest.mock('../../../locale', () => ({
   useLocalization: () => ({
     t: (key: string, params?: Record<string, string>) => {
+      if (key === 'request.addressAccessibility') return `address:${params?.address}`;
       if (key === 'request.qr.accessibility') return `qr:${params?.address}:${params?.uri}`;
       if (key === 'request.assetChoiceIssued') return `issued:${params?.code}:${params?.issuer}`;
       return key;
@@ -42,6 +65,8 @@ type NodeProps = Readonly<{
   accessibilityLabel?: string;
   accessibilityState?: { selected?: boolean; disabled?: boolean };
   label?: string;
+  appearance?: string;
+  leading?: React.ReactElement<React.ComponentProps<typeof TokenAssetIcon>>;
   disabled?: boolean;
   onPress?: () => void;
   keyboardType?: string;
@@ -60,6 +85,10 @@ type NodeProps = Readonly<{
 function visit(node: React.ReactNode, callback: (element: React.ReactElement<NodeProps>) => void): void {
   if (!React.isValidElement<NodeProps>(node)) return;
   callback(node);
+  if (node.type === AccountIdentity) {
+    visit(AccountIdentity((node as React.ReactElement<React.ComponentProps<typeof AccountIdentity>>).props), callback);
+    return;
+  }
   React.Children.forEach(node.props.children, child => visit(child, callback));
 }
 
@@ -75,6 +104,9 @@ function renderForm(overrides: Partial<React.ComponentProps<typeof RequestFormSc
   const canonicalUri = 'web+stellar:pay?destination=GDESTINATION&amount=1';
   const layout = RequestFormScreen({
     accountLabel: 'Primary',
+    linkPreviewOpen: true,
+    onOpenLinkPreview: jest.fn(),
+    onCloseLinkPreview: jest.fn(),
     accountAddress: 'GDESTINATION',
     assets: [{ kind: 'native' }, { kind: 'credit', code: 'usd', issuer: 'GISSUER' }],
     selectedAsset: { kind: 'native' },
@@ -101,6 +133,26 @@ function renderForm(overrides: Partial<React.ComponentProps<typeof RequestFormSc
 }
 
 describe('RequestFormScreen', () => {
+  it('renders one compact receiving-account card and uses the selected token for the chip and amount unit', () => {
+    const address = 'G' + 'A'.repeat(52) + 'XYZ';
+    const usd = { kind: 'credit' as const, code: 'USD', issuer: 'GUSDISSUER' };
+    const { root } = renderForm({ accountAddress: address, active: false, assets: [usd], selectedAsset: usd, linkPreviewOpen: false });
+    const nodes: React.ReactElement<NodeProps>[] = [];
+    visit(root, node => nodes.push(node));
+
+    const identity = nodes.find(node => node.type === AccountIdentity);
+    expect(identity?.props).toMatchObject({ address, name: 'Primary', label: 'request.receivingAccount' });
+    expect(identity?.props.onPress).toBeUndefined();
+    expect(nodes.find(node => node.type === AccountAvatar)?.props).toEqual({ address, active: false, size: 38 });
+    expect(nodes.find(node => node.props.accessibilityLabel === `address:${address}`)?.props.children)
+      .toBe(formatPublicAddress(address));
+    const asset = selectField(root, 'request.asset');
+    expect(asset?.props.appearance).toBe('asset');
+    expect(asset?.props.leading?.type).toBe(TokenAssetIcon);
+    expect(asset?.props.leading?.props.asset).toEqual(usd);
+    expect(nodes.some(node => node.type === Text && node.props.children === 'USD')).toBe(true);
+  });
+
   it('keeps the localized Back callback available during idle/busy and preserves the Request title', () => {
 
     for (const busy of [false, true]) {
@@ -127,6 +179,27 @@ describe('RequestFormScreen', () => {
         showsVerticalScrollIndicator: false,
       });
     }
+  });
+
+  it('uses the shared amount selector without changing open, fixed or busy behavior', () => {
+    const onSetAmountEnabled = jest.fn();
+    for (const amountEnabled of [false, true]) {
+      const { root } = renderForm({ amountEnabled, busy: amountEnabled, onSetAmountEnabled });
+      const groups: React.ReactElement<React.ComponentProps<typeof SegmentedControl>>[] = [];
+      visit(root, element => {
+        if (element.type === SegmentedControl) groups.push(
+          element as React.ReactElement<React.ComponentProps<typeof SegmentedControl>>,
+        );
+      });
+      expect(groups).toHaveLength(1);
+      const { options, value, disabled, onValueChange } = groups[0].props;
+      expect(options.map(option => option.label)).toEqual(['request.amount.open', 'request.amount.fixed']);
+      expect(value).toBe(amountEnabled ? 'fixed' : 'open');
+      expect(disabled).toBe(amountEnabled);
+      if (!disabled) onValueChange('fixed');
+    }
+    expect(onSetAmountEnabled).toHaveBeenCalledTimes(1);
+    expect(onSetAmountEnabled).toHaveBeenCalledWith(true);
   });
 
   it('exposes amount, memo and message inputs with accessibility labels', () => {
@@ -168,8 +241,7 @@ describe('RequestFormScreen', () => {
       value: '15.00',
     });
     expect(nodes.some(node => node.type === QRCode)).toBe(false);
-    expect(nodes.find(node => node.props.label === 'request.copy')?.props.disabled).toBe(true);
-    expect(nodes.find(node => node.props.label === 'request.share')?.props.disabled).toBe(true);
+    expect(nodes.some(node => node.props.label === 'request.copy' || node.props.label === 'request.share')).toBe(false);
     nodes.find(node => node.props.label === 'request.fiat.apply')?.props.onPress?.();
     nodes.find(node => node.props.label === 'request.fiat.cancel')?.props.onPress?.();
     expect(onApply).toHaveBeenCalledTimes(1);
@@ -189,7 +261,7 @@ describe('RequestFormScreen', () => {
     });
     const picker = selectField(root, 'request.asset');
     const issuedOptions = picker?.props.options?.filter(option => option.label === 'USD');
-    expect(issuedOptions?.map(option => option.description)).toEqual([issuerA, issuerB]);
+    expect(issuedOptions?.map(option => option.description)).toEqual(['GAAA...AAAA', 'GBBB...BBBB']);
     expect(issuedOptions?.map(option => option.accessibilityLabel)).toEqual([
       `issued:USD:${issuerA}`, `issued:USD:${issuerB}`,
     ]);
@@ -224,7 +296,7 @@ describe('RequestFormScreen', () => {
     expect(onSelectMemoType).not.toHaveBeenCalled();
   });
 
-  it('routes Copy and Share without a QR visibility control', () => {
+  it('routes Copy and Share from the open request-link sheet', () => {
     const { root, onCopy, onShare } = renderForm();
     const actions = new Map<string, React.ReactElement<NodeProps>>();
     visit(root, element => {
@@ -247,7 +319,7 @@ describe('RequestFormScreen', () => {
     expect(labels).not.toContain('request.ingress.scan');
   });
 
-  it('keeps the canonical URI in QR without rendering the long raw link by default', () => {
+  it('keeps the exact canonical URI in the link-sheet QR without exposing the raw string', () => {
     for (const canonicalUri of [
       'web+stellar:pay?destination=GDESTINATION',
       'web+stellar:pay?destination=GDESTINATION&amount=4&memo=7&memo_type=MEMO_ID&msg=Invoice',
@@ -276,7 +348,36 @@ describe('RequestFormScreen', () => {
         states.push({ disabled: element.props.disabled });
       }
     });
-    expect(states).toEqual([{ disabled: true }, { disabled: true }]);
+    expect(states).toEqual([]);
+  });
+
+  it.each([2953, 2954])('handles a generated %i-byte Testnet request at the QR boundary', length => {
+    const destination = 'GAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQDZ7H';
+    const network = { id: 'stellar-testnet' as const, networkPassphrase: 'Test SDF Network ; September 2015' };
+    const deps = { currentNetwork: network, isClassicAccountAddress: (value: string) => value === destination };
+    const message = '收'.repeat(292) + 'a'.repeat(length - 2952);
+    const memo = { type: 'return' as const, value: 'ff'.repeat(32) };
+    const canonicalUri = buildRequestUri(deps, { destination, network, amount: '1.20', memo, message });
+    expect(canonicalUri).toHaveLength(length);
+    expect(parseRequestInput(deps, canonicalUri)).toMatchObject({
+      status: 'accepted',
+      intent: { destination, amount: '1.20', memo, message, networkId: network.id },
+    });
+    const { root } = renderForm({ canonicalUri, accountAddress: destination });
+    const qrValues: string[] = [];
+    const actions: string[] = [];
+    let tooLong = false;
+    visit(root, element => {
+      if (element.type === QRCode && element.props.value) qrValues.push(element.props.value);
+      if (element.type === Text && element.props.children === 'request.qr.tooLong') tooLong = true;
+      if (element.props.label === 'request.copy' || element.props.label === 'request.share') {
+        expect(element.props.disabled).toBe(false);
+        actions.push(element.props.label);
+      }
+    });
+    expect(qrValues).toEqual(length === 2953 ? [canonicalUri] : []);
+    expect(tooLong).toBe(length === 2954);
+    expect(actions).toEqual(['request.copy', 'request.share']);
   });
 
   it('preserves Copy and Share when a valid link is too long to render safely', () => {
@@ -292,5 +393,30 @@ describe('RequestFormScreen', () => {
     });
     expect(labels).not.toContain(canonicalUri);
     expect(labels).toContain('request.qr.tooLong');
+  });
+});
+
+
+it('uses a cached domain for option display while still making the full issuer searchable and readable', () => {
+  const asset = { kind: 'credit' as const, code: 'USD', issuer: 'G' + 'A'.repeat(55) };
+  mockTokenMetadata.readDomain.mockReturnValue('issuer.example');
+  const props = { assets: [asset], selectedAsset: asset };
+  const describeAsset = () => selectField(renderForm(props).root, 'request.asset')?.props.options?.[0];
+  expect(describeAsset()?.description).toBe('GAAA...AAAA');
+  expect(mockTokenMetadata.readDomain).not.toHaveBeenCalled();
+  mockTokenMetadata.enabled = true;
+  expect(describeAsset()).toMatchObject({
+    description: 'issuer.example',
+    descriptionNumberOfLines: 1,
+    accessibilityLabel: `issued:USD:${asset.issuer}`,
+    searchText: asset.issuer,
+  });
+});
+
+it('keeps generated QR and share actions out of the form until opening the link preview', () => {
+  const { root } = renderForm({ linkPreviewOpen: false });
+  visit(root, element => {
+    expect(element.type).not.toBe(QRCode);
+    expect(['request.copy', 'request.share']).not.toContain(element.props.label);
   });
 });
