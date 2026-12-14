@@ -1,14 +1,13 @@
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null }));
 import React from 'react';
-import { createDappRecentHistory } from '@capabilities/dapp-interaction/dappRecentHistory';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { DappCatalogPort, DappCatalogEntry } from '@capabilities/dapp-catalog/catalog';
 import { AppModal } from '@ui/components/AppModal';
 import { ActionsScrollView } from '../ActionsScrollView';
 import type { MainTabBarProps } from '../MainTabBar';
 
 const mockEffects: Array<() => void> = [];
-let mockRecentSessionRef: { current: unknown } = { current: undefined };
+let mockActionsSessionRef: { current: unknown } = { current: undefined };
 let mockActiveOverlayId: string | undefined;
 let mockLocale = 'en';
 let mockFexPreference: boolean | undefined;
@@ -20,8 +19,7 @@ jest.mock('react', () => {
     useMemo: (factory: () => unknown) => factory(),
     useState: (initial: unknown) => [typeof initial === 'function' ? (initial as () => unknown)() : initial, jest.fn()],
     useContext: () => undefined,
-    useRef: (initial: unknown) => initial === false ? { current: false } : mockRecentSessionRef,
-    useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot(),
+    useRef: (initial: unknown) => initial === false ? { current: false } : mockActionsSessionRef,
     useEffect: (effect: () => void) => {
       mockEffects.push(effect);
     },
@@ -108,7 +106,7 @@ function renderSwap(
   node: Partial<
     Pick<
       MainTabBarProps,
-      'nodePhase' | 'nodeFailure' | 'onRetryNode' | 'selectedAccountId' | 'recentHistory' | 'catalog' | 'foreground' | 'prepareFeaturedLaunch'
+      'nodePhase' | 'nodeFailure' | 'onRetryNode' | 'selectedAccountId' | 'catalog' | 'foreground' | 'prepareFeaturedLaunch'
     >
   > = {},
   actionState?: MainTabBarProps['actionState'],
@@ -204,103 +202,27 @@ describe('Swap action uses the current account route', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it('shows only the latest four shared origins and dismisses into untrusted website review', () => {
-    const history = createDappRecentHistory({ read: () => [], replace: () => {} }, 'testnet');
-    for (let i = 0; i < 6; i++) history.record(`https://app${i}.example.org/path?token=private`);
-    const { navigate, overlay } = renderSwap(true, undefined, { recentHistory: history });
-    expect(findPressable(overlay, 'https://app5.example.org')).toBeDefined();
-    expect(findPressable(overlay, 'https://app2.example.org')).toBeDefined();
-    expect(findPressable(overlay, 'https://app1.example.org')).toBeUndefined();
-    findPressable(overlay, 'https://app5.example.org')?.props.onPress?.();
-    expect(mockDismissOverlay.mock.invocationCallOrder[0]).toBeLessThan(navigate.mock.invocationCallOrder[0]);
-    expect(navigate).toHaveBeenCalledWith('dapps', {
-      screen: 'dapps',
-      params: { scannedUrl: 'https://app5.example.org' },
-    });
-    expect(JSON.stringify(overlay)).not.toContain('private');
-  });
-
-  it('labels a uniquely named Actions recent from the current public cache, never changing its untrusted origin handoff', () => {
-    const history = createDappRecentHistory({ read: () => [], replace: () => {} }, 'testnet');
-    const known: DappCatalogEntry = {
-      id: 'known', title: 'Known Wallet', description: 'Public', category: 'Wallets',
-      websiteUrl: 'https://known.example.org/catalog?doNotOpen=private',
-    };
-    const ambiguous = { ...known, id: 'first', websiteUrl: 'https://ambiguous.example.org/path' };
-    history.record('https://known.example.org/visited?session=private');
-    history.record('https://ambiguous.example.org/visited');
-    const catalog: DappCatalogPort = {
-      readCached: () => ({
-        kind: 'ready',
-        entries: [known, ambiguous, { ...ambiguous, id: 'second', title: 'Other' }],
-        stale: true,
-      }),
-      load: jest.fn(),
-      isTrustedLiveEntry: jest.fn(() => true),
-    };
-    const { navigate, overlay } = renderSwap(true, undefined, { recentHistory: history, catalog });
-    expect(findPressable(overlay, 'https://ambiguous.example.org')).toBeDefined();
-    const named = findPressable(overlay, 'Known Wallet · https://known.example.org');
-    expect(named).toBeDefined();
-    named?.props.onPress?.();
-    expect(navigate).toHaveBeenCalledWith('dapps', {
-      screen: 'dapps',
-      params: { scannedUrl: 'https://known.example.org' },
-    });
-    expect(JSON.stringify(overlay)).not.toContain('doNotOpen');
-    expect(catalog.load).not.toHaveBeenCalled();
-    expect(catalog.isTrustedLiveEntry).not.toHaveBeenCalled();
-  });
-
-  it('reopens a hydrated React Native pathless-query visit without restoring query data', () => {
-    const originalURL = global.URL;
-    global.URL = jest.requireActual<{ URL: typeof URL }>('react-native/Libraries/Blob/URL').URL;
-    try {
-      let saved: readonly string[] = [];
-      const repository = {
-        read: () => saved,
-        replace: (_network: string, origins: readonly string[]) => {
-          saved = origins;
-        },
-      };
-      const first = createDappRecentHistory(repository, 'testnet');
-      first.record('https://example.org?session=private');
-      first.close();
-      const restored = createDappRecentHistory(repository, 'testnet');
-      const { navigate, overlay } = renderSwap(true, undefined, { recentHistory: restored });
-      expect(JSON.stringify(overlay)).not.toContain('private');
-      findPressable(overlay, 'https://example.org')?.props.onPress?.();
-      expect(navigate).toHaveBeenCalledWith('dapps', {
-        screen: 'dapps',
-        params: { scannedUrl: 'https://example.org' },
-      });
-    } finally {
-      global.URL = originalURL;
+  it('keeps Our Suggestions above quick actions in the actual sheet without a Recent section', () => {
+    const catalog: DappCatalogPort = { load: async () => ({ kind: 'ready', entries: [] }) };
+    const { overlay } = renderSwap(true, undefined, { catalog });
+    if (!React.isValidElement<React.ComponentProps<typeof ActionsScrollView>>(overlay)) {
+      throw new Error('Actions sheet missing');
     }
-  });
-
-  it('refreshes an open Actions panel after a visit and retires old network callbacks', () => {
-    const repository = { read: () => [], replace: () => {} };
-    const first = createDappRecentHistory(repository, 'testnet');
-    first.record('https://test.example.org');
-    const old = renderSwap(true, undefined, { recentHistory: first });
-    const late = findPressable(old.overlay, 'https://test.example.org')?.props.onPress;
-    first.record('https://latest.example.org');
-    mockActiveOverlayId = 'actions';
-    renderSwap(true, undefined, { recentHistory: first }, undefined, false);
-    mockEffects.at(-1)?.();
-    expect(findPressable(mockPresentOverlay.mock.lastCall?.[1], 'https://latest.example.org')).toBeDefined();
-    const second = createDappRecentHistory(repository, 'mainnet');
-    renderSwap(true, undefined, { recentHistory: second }, undefined, false);
-    late?.();
-    expect(old.navigate).not.toHaveBeenCalled();
+    const scrollStyle = StyleSheet.flatten(overlay.props.style);
+    expect(scrollStyle).toMatchObject({ flexGrow: 0, flexShrink: 1 });
+    expect(scrollStyle?.height).toBeUndefined();
+    const [recommendations, quickTitle] = React.Children.toArray(overlay.props.children);
+    expect(React.isValidElement<{ catalog: DappCatalogPort }>(recommendations) && recommendations.props.catalog).toBe(catalog);
+    expect(textValues(quickTitle)).toContain('nav.quickActions');
+    expect(textValues(overlay)).not.toContain('dapps.catalog.recent');
+    expect(findPressable(overlay, 'actions.scan')).toBeDefined();
   });
 
   beforeEach(() => {
     mockPresentOverlay.mockClear();
     mockDismissOverlay.mockClear();
     mockEffects.length = 0;
-    mockRecentSessionRef = { current: undefined };
+    mockActionsSessionRef = { current: undefined };
     mockActiveOverlayId = undefined;
     mockLocale = 'en';
     mockFexPreference = undefined;
@@ -343,16 +265,9 @@ describe('Swap action uses the current account route', () => {
     });
   });
 
-  it('opens payment paste from Actions and ignores a retained overlay callback', () => {
-    const { navigate, overlay } = renderSwap(false, undefined, {}, 'inactive');
-    const paste = findPressable(overlay, 'request.ingress.paste');
-    expect(paste).toBeDefined();
-    paste?.props.onPress?.();
-    paste?.props.onPress?.();
-    expect(navigate).toHaveBeenCalledTimes(1);
-    expect(navigate).toHaveBeenCalledWith('home', {
-      screen: 'request', params: { accountId: 'wallet-1', initialPaste: true },
-    });
+  it('does not expose payment paste as a shortcut in Actions', () => {
+    const { overlay } = renderSwap(false, undefined, {}, 'inactive');
+    expect(findPressable(overlay, 'request.ingress.paste')).toBeUndefined();
   });
 
   it('exposes Swap as the only fixed shortcut and gives explicit read-only feedback', () => {
@@ -546,7 +461,7 @@ describe('Chinese FEX shortcut', () => {
     mockPresentOverlay.mockClear();
     mockDismissOverlay.mockClear();
     mockActiveOverlayId = undefined;
-    mockRecentSessionRef = { current: undefined };
+    mockActionsSessionRef = { current: undefined };
   });
   afterEach(() => {
     mockLocale = 'en';

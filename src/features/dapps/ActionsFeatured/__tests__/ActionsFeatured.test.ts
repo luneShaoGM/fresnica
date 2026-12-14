@@ -1,5 +1,6 @@
+import { RefreshAction } from '@ui/components/RefreshAction';
 import React from 'react';
-import { FlatList, Pressable, type FlatListProps } from 'react-native';
+import { FlatList, Pressable, type FlatListProps, type LayoutChangeEvent } from 'react-native';
 import type { DappCatalogEntry, DappCatalogLoadResult, DappCatalogPort } from '@capabilities/dapp-catalog/catalog';
 import type { DappPublicMediaPort } from '@capabilities/dapp-catalog/dappPublicMedia';
 
@@ -9,6 +10,7 @@ jest.mock('@ui/theme', () => {
   const actual = jest.requireActual<typeof import('@ui/theme')>('@ui/theme');
   return {
     ...actual,
+    useAppTheme: () => actual.defaultTheme,
     useThemedStyles: (factory: (theme: typeof actual.defaultTheme) => unknown) => factory(actual.defaultTheme),
   };
 });
@@ -102,10 +104,10 @@ function setup(catalog: DappCatalogPort) {
 function items(tree: React.ReactNode): readonly DappCatalogEntry[] {
   return (find(tree, node => node.type === FlatList)?.props.data ?? []) as readonly DappCatalogEntry[];
 }
-function rowElement(tree: React.ReactNode) {
+function rowElement(tree: React.ReactNode, index = 0) {
   const list = find(tree, node => node.type === FlatList)!;
   return (list.props.renderItem as (input: { item: DappCatalogEntry }) => React.ReactElement<Record<string, unknown>>)({
-    item: items(tree)[0],
+    item: items(tree)[index],
   });
 }
 function reportVisible(tree: React.ReactNode, indices: readonly number[]) {
@@ -123,6 +125,9 @@ function reportVisible(tree: React.ReactNode, indices: readonly number[]) {
 }
 function pressRow(tree: React.ReactNode) {
   return rowElement(tree).props.onPress as () => void;
+}
+function refreshAction(tree: React.ReactNode) {
+  return find(tree, node => node.type === RefreshAction) as React.ReactElement<React.ComponentProps<typeof RefreshAction>> | undefined;
 }
 function text(tree: React.ReactNode, key: string) {
   return !!find(tree, node => node.props.children === key);
@@ -181,6 +186,40 @@ describe('Actions featured lifecycle', () => {
     expect(onOpen).toHaveBeenCalledTimes(2);
   });
 
+  it('fits four flat tiles at the measured sheet width without removing overflow suggestions', () => {
+    const entries = Array.from({ length: 5 }, (_, i) => ({
+      ...entry, id: String(i), title: 'App ' + i, websiteUrl: `https://app${i}.example.org`,
+    }));
+    const { render } = setup({ readCached: () => ready(entries), load: jest.fn() });
+    const first = render();
+    const list = find(first, node => node.type === FlatList)!;
+    const layout = list.props.onLayout as (event: LayoutChangeEvent) => void;
+    layout({ nativeEvent: { layout: { x: 0, y: 0, width: 358, height: 70 } } } as LayoutChangeEvent);
+    const measured = render();
+    expect(items(measured)).toHaveLength(5);
+    expect(rowElement(measured).props.width).toBe((358 - 24) / 4);
+    expect(find(measured, node => node.type === FlatList)?.props.showsHorizontalScrollIndicator).toBe(false);
+  });
+
+  it('shows each canonical website before launch, including a nondefault port, without exposing paths or queries', () => {
+    const first = { ...entry, websiteUrl: 'https://a.very-long-public-website.example.org/app?mode=preview' };
+    const second = { ...entry, id: 'second', websiteUrl: 'https://b.very-long-public-website.example.org:8443/path' };
+    const { render, onOpen } = setup({ readCached: () => ready([first, second]), load: jest.fn() });
+    const tree = render();
+    [first, second].forEach((app, index) => {
+      const row = rowElement(tree, index);
+      const renderTile = row.type as (props: Record<string, unknown>) => React.ReactElement<Record<string, unknown>>;
+      const button = renderWith(`origin-row-${index}`, () => renderTile(row.props));
+      const site = new URL(app.websiteUrl);
+      expect(button.props.accessibilityLabel).toBe(`${entry.title}: ${site.origin}`);
+      const origin = find(button, node => node.props.children === site.host);
+      expect(origin).toBeDefined();
+      expect(origin?.props.numberOfLines).toBeUndefined();
+      expect(find(button, node => node.props.children === app.websiteUrl)).toBeUndefined();
+    });
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   it('does not mark a cached recommendation fresh, even when the cache omits its stale flag', () => {
     const { render, onOpen } = setup({ readCached: () => ready([entry]), load: jest.fn() });
     pressRow(render())();
@@ -210,20 +249,45 @@ describe('Actions featured lifecycle', () => {
     expect(onOpen).toHaveBeenCalledWith(entry, true);
   });
 
-  it('keeps cached entries on failure and recovers on explicit retry', async () => {
-    const load = jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(ready([]));
-    const { render } = setup({ readCached: () => ready([entry], true), load });
+  it('keeps cards through silent refresh, failure and duplicate rapid retries, without granting cached trust', async () => {
+    let completeRetry!: (value: DappCatalogLoadResult) => void;
+    const onlineRetry = new Promise<DappCatalogLoadResult>(done => { completeRetry = done; });
+    const load = jest.fn().mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(onlineRetry);
+    const { render, onOpen } = setup({ readCached: () => ready([entry], true), load });
+    const initial = render();
+    expect(items(initial)).toEqual([entry]);
+    expect(refreshAction(initial)).toBeUndefined();
+    await flush();
+    const failed = render();
+    expect(items(failed)).toEqual([entry]);
+    expect(text(failed, 'dapps.catalog.stale')).toBe(false);
+    expect(refreshAction(failed)?.props).toMatchObject({ label: 'dapps.catalog.retry: dapps.catalog.error', disabled: false });
+    const retry = refreshAction(failed)!.props.onPress;
+    retry();
+    retry();
+    const busy = render();
+    expect(items(busy)).toEqual([entry]);
+    expect(refreshAction(busy)?.props).toMatchObject({ label: 'dapps.catalog.loading', busy: true, disabled: true });
+    await flush();
+    expect(load).toHaveBeenCalledTimes(2);
+    const during = render();
+    expect(items(during)).toEqual([entry]);
+    pressRow(during)();
+    expect(onOpen).toHaveBeenCalledWith(entry, false);
+    completeRetry(ready([]));
+    await flush();
+    expect(render()).toBeNull();
+  });
+
+  it('uses a stale display snapshot returned by the same catalog without making it fresh', async () => {
+    const { render, onOpen } = setup({ load: async () => ready([entry], true) });
     render();
     await flush();
-    let tree = render();
+    const tree = render();
     expect(items(tree)).toEqual([entry]);
-    expect(text(tree, 'dapps.catalog.stale')).toBe(true);
-    (find(tree, node => node.props.label === 'dapps.catalog.retry')?.props.onPress as () => void)();
-    render();
-    await flush();
-    tree = render();
-    expect(items(tree)).toEqual([]);
-    expect(text(tree, 'actions.suggestions')).toBe(false);
+    expect(refreshAction(tree)?.props.label).toBe('dapps.catalog.retry: dapps.catalog.error');
+    pressRow(tree)();
+    expect(onOpen).toHaveBeenCalledWith(entry, false);
   });
 
   it('ignores close-time results and callbacks, then refreshes on reopening', async () => {
@@ -252,51 +316,94 @@ describe('Actions featured lifecycle', () => {
   it('never displays an old network snapshot or accepts its late response/callback', async () => {
     let resolve!: (value: DappCatalogLoadResult) => void;
     const old: DappCatalogPort = {
-      readCached: () => ready([entry], true),
+      readCached: () => ({ kind: 'ready', entries: [entry], featured: [], stale: true }),
       load: () =>
         new Promise(done => {
           resolve = done;
         }),
     };
     const nextEntry = { ...entry, id: 'main', websiteUrl: 'https://main.example.org/' };
-    const next: DappCatalogPort = { readCached: () => ready([nextEntry], true), load: async () => ready([nextEntry]) };
+    const nextResult = { kind: 'ready' as const, entries: [nextEntry] };
+    const next: DappCatalogPort = { readCached: () => ({ ...nextResult, stale: true }), load: async () => nextResult };
     const { render, onOpen } = setup(old);
     const late = pressRow(render());
     await flush();
     expect(items(render(true, true, next))).toEqual([nextEntry]);
     await flush();
-    resolve(ready([entry]));
+    resolve({ kind: 'ready', entries: [entry], featured: [] });
     await flush();
     expect(items(render(true, true, next))).toEqual([nextEntry]);
     late();
     expect(onOpen).not.toHaveBeenCalled();
   });
 
-  it('hides only confirmed empty suggestions, preserving loading and retry failures', async () => {
+  it('does not reserve space for cold loading or confirmed empty; failures use only a compact accessible retry', async () => {
     const load = jest.fn().mockResolvedValueOnce(ready([])).mockRejectedValueOnce(new Error('offline'));
     const { render } = setup({ load });
-    expect(text(render(), 'actions.suggestions')).toBe(true);
+    expect(render()).toBeNull();
     await flush();
-    expect(text(render(), 'actions.suggestions')).toBe(false);
+    expect(render()).toBeNull();
     render(false);
     render(true);
     await flush();
     const failed = render();
     expect(text(failed, 'actions.suggestions')).toBe(true);
-    expect(text(failed, 'dapps.catalog.stale')).toBe(true);
-    expect(find(failed, node => node.props.label === 'dapps.catalog.retry')).toBeDefined();
+    expect(text(failed, 'dapps.catalog.error')).toBe(false);
+    expect(items(failed)).toEqual([]);
+    const action = refreshAction(failed)!;
+    expect(action.props).toMatchObject({ label: 'dapps.catalog.retry: dapps.catalog.error', disabled: false });
+    const pressable = find(RefreshAction(action.props), node => node.type === Pressable)!;
+    expect(pressable.props).toMatchObject({ accessibilityRole: 'button', accessibilityLabel: 'dapps.catalog.retry: dapps.catalog.error' });
+    const style = pressable.props.style as (input: { pressed: boolean }) => Array<{ minWidth?: number; minHeight?: number }>;
+    expect(style({ pressed: false })[0]).toMatchObject({ minWidth: 44, minHeight: 44 });
   });
 
-  it('shows legacy/all-only data as empty and cached suggestions offline without fetching', async () => {
-    const load = jest.fn(async () => ({ kind: 'ready' as const, entries: [entry] }));
-    const { render } = setup({ readCached: () => ({ kind: 'ready', entries: [entry] }), load });
-    expect(items(render())).toEqual([]);
+  it('does not enable refresh or start a new load while offline', async () => {
+    const load = jest.fn();
+    const { render } = setup({ readCached: () => ready([entry], true), load });
+    const offline = render(true, false);
+    expect(items(offline)).toEqual([entry]);
+    expect(refreshAction(offline)?.props).toMatchObject({ label: 'dapps.catalog.offline', disabled: true });
+    refreshAction(offline)?.props.onPress();
     await flush();
-    expect(text(render(), 'actions.suggestions')).toBe(false);
-    const offline: DappCatalogPort = { readCached: () => ready([entry], true), load: jest.fn() };
-    expect(items(render(true, false, offline))).toEqual([entry]);
+    expect(load).not.toHaveBeenCalled();
+    expect(items(render(true, false))).toEqual([entry]);
+  });
+
+  it.each(['empty', 'absent'])('fills up to four rows from API catalog order when featured is %s', async featuredState => {
+    const all = Array.from({ length: 5 }, (_, index) => ({
+      ...entry,
+      id: `app-${index}`,
+      websiteUrl: `https://catalog.example.org/app-${index}`,
+    }));
+    const load = jest.fn(async (): Promise<DappCatalogLoadResult> => ({
+      kind: 'ready',
+      entries: [all[0], { ...all[0], id: 'same-url' }, { ...all[1], id: all[0].id }, ...all.slice(1)],
+      ...(featuredState === 'empty' ? { featured: [] } : {}),
+    }));
+    const { render, onOpen } = setup({ load });
+    render();
     await flush();
-    expect(offline.load).not.toHaveBeenCalled();
+    const tree = render();
+    expect(items(tree)).toEqual(all.slice(0, 4));
+    pressRow(tree)();
+    expect(onOpen).toHaveBeenCalledWith(all[0], true);
+  });
+
+  it('shows fewer than four when the current API catalog has fewer, including offline cache without granting freshness', async () => {
+    const second = { ...entry, id: 'second', websiteUrl: 'https://second.example.org/app' };
+    const allOnly = { kind: 'ready' as const, entries: [entry, second], featured: [] };
+    const load = jest.fn(async () => allOnly);
+    const { render, onOpen } = setup({ readCached: () => ({ ...allOnly, stale: true }), load });
+    const tree = render(true, false);
+    expect(items(tree)).toEqual([entry, second]);
+    pressRow(tree)();
+    expect(onOpen).toHaveBeenCalledWith(entry, false);
+    await flush();
+    expect(load).not.toHaveBeenCalled();
+    render(true, true);
+    await flush();
+    expect(items(render())).toEqual([entry, second]);
   });
 
   it('cancels retained horizontal cards when their row leaves the outer vertical viewport', async () => {
@@ -454,7 +561,7 @@ describe('Actions featured lifecycle', () => {
     expect(rowElement(render(true, true, next)).props.visible).toBe(true);
   });
 
-  it('loads visible row icons when enabled and aborts when hidden or disabled', async () => {
+  it('loads fallback row icons only when visible and enabled, and aborts when hidden or disabled', async () => {
     let enabled = false;
     const loadIcon = jest.fn(async () => undefined);
     const media = {
@@ -465,8 +572,8 @@ describe('Actions featured lifecycle', () => {
       loadIcon,
     } as unknown as DappPublicMediaPort;
     const catalog: DappCatalogPort = {
-      readCached: () => ready([entry]),
-      load: async () => ready([entry]),
+      readCached: () => ({ kind: 'ready', entries: [entry], featured: [] }),
+      load: async () => ({ kind: 'ready', entries: [entry], featured: [] }),
       publicMedia: media,
     };
     const { render } = setup(catalog);
