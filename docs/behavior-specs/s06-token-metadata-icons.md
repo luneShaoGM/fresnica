@@ -430,6 +430,8 @@ network lookup or the unknown-token fallback.
 
 ## Add Asset viewport and cache
 
+The active Add Asset viewport extends the 2026-11-10 visible-consumer policy
+only for the bounded lookahead below. No background portfolio scan is allowed.
 When public icons are enabled, visible rows may request their exact icons.
 Mounted offscreen rows can read cached images only. After the list reports
 its viewport, a single worker may warm up to 32 **following** filtered rows,

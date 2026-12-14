@@ -1,4 +1,7 @@
 import { stripAmountPadding } from '@ui/formatDisplayAmount';
+import { TransactionResult } from '@ui/components/TransactionResult/TransactionResult';
+import { AppIcon } from '@ui/components/AppIcon';
+import { AccountIdentityCard } from '@ui/components/AccountIdentityCard';
 import { isWalletBiometricCancellation } from '@capabilities/transaction/walletReviewAuthentication';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { findReviewValueCollisions, ReviewPublicValue, reviewNetworkLabel } from '@ui/components/ReviewDetails/ReviewDetails';
@@ -6,6 +9,8 @@ import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { useReviewAuthorization } from '@ui/components/PassphrasePrompt/useReviewAuthorization';
 import { NativeButton } from '@ui/components/NativeButton';
+import { cachedAssetSubtitles } from '../assets/cachedAssetSubtitles';
+import { useTokenIconContext } from '../assets/tokenIconContext';
 import { TokenAssetIcon } from '../assets/TokenAssetIcon';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -30,6 +35,7 @@ import type { BalanceLine } from '../../capabilities/balance/types';
 import type { TrustlineReview } from '../../capabilities/trustline/buildTrustlineReview';
 import type { TrustlineAction } from '../../capabilities/trustline/prepareTrustline';
 import { useLocalization, type LocalizationRuntime } from '../../locale';
+import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { useAppTheme, useThemedStyles } from '../../ui/theme';
 import { projectFeatureError } from '../featureError';
 import { AddAssetSheet, type AddAssetSelection } from './AddAssetSheet';
@@ -92,10 +98,15 @@ export function ManageAssetsScreen({
 }: Props) {
   const focused = useIsFocused();
   const { t } = useLocalization();
+  const { service: tokenIcons, snapshot: tokenSettings } = useTokenIconContext();
   const theme = useAppTheme();
   const styles = useThemedStyles(createManageAssetsStyles);
   const openedForReviewRef = useRef(requestedAdd !== undefined);
   const [loadState, setLoadState] = useState<LoadState>({ kind: 'loading' });
+  const subtitle = cachedAssetSubtitles(
+    loadState.kind === 'ready' ? loadState.trustlines.map(line => line.asset) : [],
+    asset => tokenSettings.enabled ? tokenIcons?.readDomain(asset) : undefined,
+  );
   const [flow, setFlow] = useState<FlowState>(requestedAdd ? { kind: 'preparing' } : { kind: 'manage' });
   const displayedReview = useRef<TrustlineReview | undefined>(undefined);
   displayedReview.current = flow.kind === 'review' ? flow.review : undefined;
@@ -444,34 +455,18 @@ export function ManageAssetsScreen({
   }
 
   if (flow.kind === 'result') {
-    const positive = flow.result.status === 'submitted';
-    const uncertain = flow.result.status === 'uncertain';
     return (
       <Screen scrollable={false} contentInset="none">
-        <ScrollView contentContainerStyle={styles.resultContent}>
-          <View
-            style={[
-              styles.resultIcon,
-              positive ? styles.resultPositive : uncertain ? styles.resultUncertain : styles.resultNegative,
-            ]}
-          >
-            <Text style={[styles.resultGlyph, positive ? styles.resultGlyphPositive : uncertain ? styles.resultGlyphUncertain : styles.resultGlyphNegative]}>{positive ? '✓' : uncertain ? '?' : '!'}</Text>
-          </View>
-          <Text accessibilityRole="header" style={styles.resultTitle}>
-            {resultTitle(flow.result, t)}
-          </Text>
-          <Text style={styles.resultDescription}>{resultDescription(flow.result, t)}</Text>
-        </ScrollView>
-        <View style={styles.bottomBar}>
-          <Pressable
-            accessibilityLabel={t('trustlines.result.done')}
-            accessibilityRole="button"
-            onPress={onDone}
-            style={({ pressed }) => [styles.primaryButton, pressed ? styles.pressed : undefined]}
-          >
-            <Text style={styles.primaryButtonText}>{t('trustlines.result.done')}</Text>
-          </Pressable>
-        </View>
+        <CenteredPageHeader title={t('send.result.pageTitle')} backLabel={t('common.back')} onBack={onDone} />
+        <TransactionResult
+          layout="inline-status"
+          tone={flow.result.status === 'submitted' ? 'success' : flow.result.status === 'uncertain' ? 'unverified' : 'failed'}
+          title={resultTitle(flow.result, t)}
+          subtitle={resultDescription(flow.result, t)}
+          details={[]}
+          actions={[]}
+          primaryAction={{ label: t('trustlines.result.done'), onPress: onDone }}
+        />
       </Screen>
     );
   }
@@ -494,7 +489,6 @@ export function ManageAssetsScreen({
       <MessageScreen
         backLabel={t('common.back')}
         headerTitle={t('trustlines.title')}
-        message={t('trustlines.inactive.message')}
         onBack={onDone}
         title={t('trustlines.inactive.title')}
       />
@@ -535,39 +529,12 @@ export function ManageAssetsScreen({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <Text numberOfLines={1} style={styles.accountCaption}>
-          {account.label || account.address}
-        </Text>
-
-        <Text accessibilityRole="header" style={styles.sectionLabel}>
-          {t('trustlines.add.section')}
-        </Text>
-        <View style={styles.addBlock}>
-          <Pressable
-            accessibilityLabel={t('trustlines.add.title')}
-            accessibilityRole="button"
-            onPress={() => setAddSheetOpen(true)}
-            style={({ pressed }) => [styles.primaryButton, pressed ? styles.pressed : undefined]}
-          >
-            <Text style={styles.primaryButtonText}>{t('trustlines.add.title')}</Text>
-          </Pressable>
-        </View>
-        {addSheetOpen && active ? (
-          <AddAssetSheet
-            account={account}
-            balanceDependencies={balanceDependencies}
-            catalog={catalog}
-            active={active}
-            invalidationRevision={invalidationRevision}
-            onAddAndSign={asset => {
-              setAddSheetOpen(false);
-              void prepare('add', asset.code, asset.issuer);
-            }}
-            onClose={() => setAddSheetOpen(false)}
-            signing={building}
-            visible
-          />
-        ) : null}
+        <AccountIdentityCard
+          address={account.address}
+          name={account.label}
+          label={t('trustlines.review.source')}
+          presentation="compact-card"
+        />
 
         <Text accessibilityRole="header" style={styles.sectionLabel}>
           {t('trustlines.assets.section')}
@@ -586,67 +553,68 @@ export function ManageAssetsScreen({
               if (asset.kind !== 'credit') {
                 return null;
               }
+              const identity = subtitle(asset);
               const editingLimit = limitEditor?.code === asset.code && limitEditor.issuer === asset.issuer;
               return (
-                <React.Fragment key={`${asset.code}:${asset.issuer}`}>
-                  <View style={styles.assetRow}>
-                    <View style={styles.assetIcon}>
-                      <TokenAssetIcon asset={asset} />
-                    </View>
+                <View key={`${asset.code}:${asset.issuer}`} style={styles.assetCard}>
+                  <View style={styles.assetHeading}>
+                    <TokenAssetIcon asset={asset} active={active} />
                     <View style={styles.assetIdentity}>
-                      <Text style={styles.assetCode}>{asset.code}</Text>
-                      <Text numberOfLines={1} style={styles.assetIssuer}>
-                        {asset.issuer}
-                      </Text>
-                      <Text style={styles.balance}>{t('trustlines.asset.balance', { balance: stripAmountPadding(line.balance) })}</Text>
-                      <Text style={styles.limitText}>
-                        {t('trustlines.asset.limit', {
-                          limit: stripAmountPadding(line.limit ?? t('trustlines.value.unavailable')),
-                        })}
+                      <Text accessibilityRole="header" style={styles.assetCode}>{asset.code}</Text>
+                      <Text accessibilityLabel={asset.issuer} numberOfLines={identity.numberOfLines} style={styles.assetIssuer}>
+                        {identity.text}
                       </Text>
                     </View>
-                    <View style={styles.assetActions}>
-                      <Pressable
-                        accessibilityLabel={t('trustlines.asset.setLimitAccessibility', {
+                  </View>
+                  <View style={styles.assetSummary}>
+                    <Text style={styles.balance}>{t('trustlines.asset.balance', { balance: stripAmountPadding(line.balance) })}</Text>
+                    <Text style={styles.limitText}>
+                      {t('trustlines.asset.limit', {
+                        limit: stripAmountPadding(line.limit ?? t('trustlines.value.unavailable')),
+                      })}
+                    </Text>
+                  </View>
+                  <View style={styles.assetActions}>
+                    <Pressable
+                      accessibilityLabel={t('trustlines.asset.setLimitAccessibility', {
+                        code: asset.code,
+                      })}
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: building }}
+                      disabled={building}
+                      onPress={() => {
+                        setError(undefined);
+                        setLimitEditor({
                           code: asset.code,
-                        })}
-                        accessibilityRole="button"
-                        accessibilityState={{ disabled: building }}
-                        disabled={building}
-                        onPress={() => {
-                          setError(undefined);
-                          setLimitEditor({
-                            code: asset.code,
-                            issuer: asset.issuer,
-                            ...(line.limit === undefined ? {} : { currentLimit: line.limit }),
-                            value: stripAmountPadding(line.limit ?? ''),
-                          });
-                        }}
-                        style={({ pressed }) => [
-                          styles.limitButton,
-                          building ? styles.disabled : undefined,
-                          pressed ? styles.pressed : undefined,
-                        ]}
-                      >
-                        <Text style={styles.limitButtonText}>{t('trustlines.asset.setLimit')}</Text>
-                      </Pressable>
-                      <Pressable
-                        accessibilityLabel={t('trustlines.asset.removeAccessibility', {
-                          code: asset.code,
-                        })}
-                        accessibilityRole="button"
-                        accessibilityState={{ disabled: building }}
-                        disabled={building}
-                        onPress={() => void prepare('remove', asset.code, asset.issuer)}
-                        style={({ pressed }) => [
-                          styles.removeButton,
-                          building ? styles.disabled : undefined,
-                          pressed ? styles.pressed : undefined,
-                        ]}
-                      >
-                        <Text style={styles.removeText}>{t('trustlines.asset.remove')}</Text>
-                      </Pressable>
-                    </View>
+                          issuer: asset.issuer,
+                          ...(line.limit === undefined ? {} : { currentLimit: line.limit }),
+                          value: stripAmountPadding(line.limit ?? ''),
+                        });
+                      }}
+                      style={({ pressed }) => [
+                        styles.limitButton,
+                        building ? styles.disabled : undefined,
+                        pressed ? styles.pressed : undefined,
+                      ]}
+                    >
+                      <Text style={styles.limitButtonText}>{t('trustlines.asset.setLimit')}</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityLabel={t('trustlines.asset.removeAccessibility', {
+                        code: asset.code,
+                      })}
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: building }}
+                      disabled={building}
+                      onPress={() => void prepare('remove', asset.code, asset.issuer)}
+                      style={({ pressed }) => [
+                        styles.removeButton,
+                        building ? styles.disabled : undefined,
+                        pressed ? styles.pressed : undefined,
+                      ]}
+                    >
+                      <Text style={styles.removeText}>{t('trustlines.asset.remove')}</Text>
+                    </Pressable>
                   </View>
                   {editingLimit && limitEditor ? (
                     <View style={styles.limitEditor}>
@@ -665,7 +633,7 @@ export function ManageAssetsScreen({
                         keyboardType="decimal-pad"
                         onChangeText={value => setLimitEditor(current => (current ? { ...current, value } : current))}
                         placeholder={t('trustlines.limit.placeholder')}
-                        placeholderTextColor={theme.colors.textTertiary}
+                        placeholderTextColor={theme.colors.textSecondary}
                         style={styles.input}
                         value={limitEditor.value}
                       />
@@ -707,7 +675,7 @@ export function ManageAssetsScreen({
                       </View>
                     </View>
                   ) : null}
-                </React.Fragment>
+                </View>
               );
             })
           )}
@@ -715,6 +683,30 @@ export function ManageAssetsScreen({
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
       </ScrollView>
+      <View style={styles.manageFooter}>
+        <NativeButton
+          appearance="interface-flow"
+          label={t('trustlines.add.title')}
+          onPress={() => setAddSheetOpen(true)}
+          variant="primary"
+        />
+      </View>
+      {addSheetOpen && active ? (
+        <AddAssetSheet
+          account={account}
+          balanceDependencies={balanceDependencies}
+          catalog={catalog}
+          active={active}
+          invalidationRevision={invalidationRevision}
+          onAddAndSign={asset => {
+            setAddSheetOpen(false);
+            void prepare('add', asset.code, asset.issuer);
+          }}
+          onClose={() => setAddSheetOpen(false)}
+          signing={building}
+          visible
+        />
+      ) : null}
     </Screen>
   );
 }
@@ -734,7 +726,7 @@ function MessageScreen({
   loading = false,
 }: Readonly<{
   title: string;
-  message: string;
+  message?: string;
   headerTitle: string;
   backLabel: string;
   onBack: () => void;
@@ -742,28 +734,25 @@ function MessageScreen({
   onAction?: () => void;
   loading?: boolean;
 }>) {
-  const theme = useAppTheme();
   const styles = useThemedStyles(createManageAssetsStyles);
 
   return (
     <Screen scrollable={false} contentInset="none">
       <Header backLabel={backLabel} title={headerTitle} onBack={onBack} />
-      <ScrollView contentContainerStyle={styles.messageBody}>
+      <ScrollView contentContainerStyle={loading ? [styles.manageContent, styles.loadingInset] : styles.messageBody}>
         {loading ? (
-          <ActivityIndicator
-            accessibilityLabel={message}
-            accessibilityRole="progressbar"
-            color={theme.colors.actionPrimary}
-          />
+          <ListLoadingPlaceholder title={title} message={message} />
         ) : (
-          <View accessible={false} style={styles.messageIcon}>
-            <Text style={styles.messageGlyph}>!</Text>
-          </View>
+          <>
+            <View accessible={false} style={styles.messageIcon}>
+              <AppIcon name="warning" size={24} color={styles.messageGlyph.color} />
+            </View>
+            <Text accessibilityRole="header" style={styles.messageTitle}>
+              {title}
+            </Text>
+            {message ? <Text style={styles.messageText}>{message}</Text> : null}
+          </>
         )}
-        <Text accessibilityRole="header" style={styles.messageTitle}>
-          {title}
-        </Text>
-        <Text style={styles.messageText}>{message}</Text>
         {actionLabel && onAction ? (
           <Pressable
             accessibilityLabel={actionLabel}

@@ -35,3 +35,13 @@ within the sheet's horizontal content bounds. No account, asset, network,
 cache, send, remove or copy-authority semantics change. This is a clean-room
 S06 presentation repair; repository/UI-tree tests do not prove Android/iOS
 native pixel, selection, accessibility or dynamic-font acceptance.
+
+## Manage Assets and picker display
+
+Manage Assets uses the shared source account card, balance/limit cards, the
+common loading placeholder and transaction result. A known cached domain is
+a display hint only; the exact issuer stays available to assistive technology
+and in the review. Send, Swap and order pickers support cached-domain search
+when display metadata is enabled. Overlapping codes retain issuer labels and
+colliding address abbreviations expand without truncation. Picker ordering,
+exact selection, review and authorization rules are unchanged.

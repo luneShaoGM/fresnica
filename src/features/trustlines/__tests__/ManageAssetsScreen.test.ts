@@ -1,7 +1,9 @@
+import { TokenAssetIcon } from '@features/assets/TokenAssetIcon';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
+import { TransactionResult } from '@ui/components/TransactionResult/TransactionResult';
 import { NativeButton } from '@ui/components/NativeButton';
 import React, { useState } from 'react';
-import { AccessibilityInfo, Pressable, StyleSheet, Text, TextInput, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, StyleSheet, Text, TextInput, type ViewStyle } from 'react-native';
 
 import type { AccountRecord } from '../../../capabilities/account/types';
 import type { BalanceProductDependencies } from '@capabilities/balance/BalanceCacheHydration';
@@ -15,6 +17,21 @@ import {
   type TrustlineProductDependencies,
   type TrustlineSubmissionResult,
 } from '../trustlineProductFlow';
+
+const mockTokenMetadata = {
+  enabled: false,
+  readDomain: jest.fn<string | undefined, [{ issuer: string }]>(),
+};
+jest.mock('../../assets/tokenIconContext', () => ({
+  useTokenIconContext: () => ({
+    service: { readDomain: mockTokenMetadata.readDomain },
+    snapshot: { enabled: mockTokenMetadata.enabled },
+  }),
+}));
+beforeEach(() => {
+  mockTokenMetadata.enabled = false;
+  mockTokenMetadata.readDomain.mockReset();
+});
 
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null }));
 
@@ -226,6 +243,14 @@ describe('ManageAssetsScreen Stage 4 hardening', () => {
     jest.restoreAllMocks();
   });
 
+  it('blocks inactive accounts without repeating activation instructions', () => {
+    const { root } = renderWithState({ loadState: { kind: 'inactive' } });
+    expect(root.props.title).toBe('Account not activated');
+    expect(root.props.message).toBeUndefined();
+    expect(root.props.actionLabel).toBeUndefined();
+    expect(root.props.onAction).toBeUndefined();
+  });
+
   it('exposes a localized retry after load failure and retries the authoritative balance path', async () => {
     mockedLoadBalanceSnapshot.mockRejectedValue(new Error('offline'));
     const { root, setters } = renderWithState({ loadState: { kind: 'error' } });
@@ -258,16 +283,16 @@ describe('ManageAssetsScreen Stage 4 hardening', () => {
       },
     });
 
-    const add = elementsWithLabel(root, 'Add asset')[0];
+    let add: React.ReactElement<NodeProps> | undefined;
+    visit(root, element => {
+      if (element.type === NativeButton && element.props.label === 'Add asset') add = element;
+    });
     const setLimit = elementsWithLabel(root, 'Set limit for USD')[0];
     const remove = elementsWithLabel(root, 'Remove USD trustline')[0];
     const reviewLimit = elementsWithLabel(root, 'Review limit')[0];
     const limitInput = elementsWithLabel(root, 'New USD trustline limit')[0];
 
-    expect(add?.type).toBe(Pressable);
-    expect(add?.props).toMatchObject({
-      accessibilityRole: 'button',
-    });
+    expect(add?.props).toMatchObject({ label: 'Add asset', variant: 'primary', onPress: expect.any(Function) });
     expect(setLimit?.props).toMatchObject({
       accessibilityRole: 'button',
       accessibilityState: { disabled: false },
@@ -282,6 +307,7 @@ describe('ManageAssetsScreen Stage 4 hardening', () => {
     });
     expect(limitInput?.type).toBe(TextInput);
     expect(limitInput?.props.placeholder).toBe('New positive limit');
+    expect(limitInput?.props).toHaveProperty('placeholderTextColor', defaultTheme.colors.textSecondary);
   });
 
   it('shows Continue and a hidden shared password prompt before authorization', () => {
@@ -292,13 +318,20 @@ describe('ManageAssetsScreen Stage 4 hardening', () => {
     });
     let prompt: React.ReactElement<React.ComponentProps<typeof PassphrasePrompt>> | undefined;
     let next: React.ReactElement<NodeProps> | undefined;
+    let iconFrame: unknown;
     visit(root, element => {
+      if (React.isValidElement(element.props.children) && element.props.children.type === TokenAssetIcon) {
+        iconFrame = (element.props as { style?: unknown }).style;
+      }
       if (element.type === PassphrasePrompt) prompt = element as unknown as typeof prompt;
       if (element.type === NativeButton && element.props.label === 'Continue') next = element;
     });
     expect(prompt?.props).toMatchObject({
       visible: false,
       hasValue: false,
+    });
+    expect(iconFrame).toEqual({
+      width: 60, height: 60, alignItems: 'center', justifyContent: 'center', marginBottom: 5,
     });
     expect(next?.props).toMatchObject({ label: 'Continue', loadingLabel: 'Submitting…', disabled: false, loading: false });
     next?.props.onPress?.();
@@ -359,19 +392,21 @@ describe('ManageAssetsScreen Stage 4 hardening', () => {
     ],
   ])('renders localized %s result state', (result, expectedTitle, expectedDescription) => {
     const { root } = renderWithState({ flow: { kind: 'result', result } });
-    const text = renderedText(root);
-    const done = elementsWithLabel(root, 'Done')[0];
-
-    expect(text).toContain(expectedTitle);
-    expect(text).toContain(expectedDescription);
-    expect(text).toContain('Done');
-    expect(done?.props.accessibilityRole).toBe('button');
+    let sharedResult: React.ReactElement<React.ComponentProps<typeof TransactionResult>> | undefined;
+    visit(root, element => {
+      if (element.type === TransactionResult) sharedResult = element as typeof sharedResult;
+    });
+    expect(sharedResult?.props).toMatchObject({
+      title: expectedTitle,
+      subtitle: expectedDescription,
+      primaryAction: { label: 'Done', onPress: expect.any(Function) },
+      tone: result.status === 'submitted' ? 'success' : result.status === 'uncertain' ? 'unverified' : 'failed',
+    });
   });
 
   it('uses minimum heights for localized action controls so dynamic type can expand them', () => {
     const styles = createManageAssetsStyles(defaultTheme);
     const controls = [
-      styles.primaryButton,
       styles.limitButton,
       styles.removeButton,
       styles.cancelLimitButton,
@@ -384,6 +419,13 @@ describe('ManageAssetsScreen Stage 4 hardening', () => {
       expect(flattened.height).toBeUndefined();
       expect(flattened.minHeight).toBeGreaterThan(0);
     }
+  });
+
+  it('uses the design’s card frame and horizontally paired asset amounts', () => {
+    const styles = createManageAssetsStyles(defaultTheme);
+    expect(StyleSheet.flatten(styles.assetCard)).toMatchObject({ borderWidth: 1, borderRadius: 16 });
+    expect(StyleSheet.flatten(styles.assetSummary)).toMatchObject({ flexDirection: 'row', paddingHorizontal: 14 });
+    expect(StyleSheet.flatten(styles.limitText)).toMatchObject({ textAlign: 'right' });
   });
 
   it('keeps inline async errors passive because failures use one proactive announcement path', () => {
@@ -399,4 +441,15 @@ describe('ManageAssetsScreen Stage 4 hardening', () => {
     expect(error).toBeDefined();
     expect(error?.props.accessibilityLiveRegion).toBeUndefined();
   });
+});
+
+
+it('uses a cached domain in the asset list but keeps issuer identity in the trustline review', () => {
+  mockTokenMetadata.enabled = true;
+  mockTokenMetadata.readDomain.mockReturnValue('issuer.example');
+  const { root } = renderWithState();
+  expect(renderedText(root)).toContain('issuer.example');
+  expect(elementsWithLabel(root, 'GISSUER').some(node => node.props.children === 'issuer.example')).toBe(true);
+  const reviewPage = renderWithState({ flow: { kind: 'review', review } }).root;
+  expect(renderedText(reviewPage)).not.toContain('issuer.example');
 });
