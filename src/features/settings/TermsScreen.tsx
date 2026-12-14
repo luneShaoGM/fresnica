@@ -1,3 +1,4 @@
+import { lockFrostSurface } from '@ui/components/Screen/lockFrostSurface';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -21,7 +22,7 @@ export function TermsScreen({
   const documentState = resolveTermsDocument(approvedDocument);
 
   return (
-    <SettingsSubpage title={t(supportError ? 'settings.support' : 'settings.terms')} onBack={onBack}>
+    <SettingsSubpage nativeID={supportError ? undefined : lockFrostSurface.terms} title={t(supportError ? 'settings.support' : 'settings.terms')} onBack={onBack}>
       {supportError ? (
         <Text style={styles.paragraph}>{t('settings.supportOpenFailed')}</Text>
       ) : documentState.status === 'ready' ? (

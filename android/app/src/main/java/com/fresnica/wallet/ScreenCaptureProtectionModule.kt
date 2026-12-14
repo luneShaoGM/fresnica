@@ -21,17 +21,30 @@ class ScreenCaptureProtectionModule(private val context: ReactApplicationContext
       promise.resolve(required || resumed)
     }
   }
+  @ReactMethod fun configureLockFrost(source: String?) {
+    UiThreadUtil.runOnUiThread { AppLockFrost.configure(source) }
+  }
+  @ReactMethod fun prepareLockFrost(source: String, promise: Promise) {
+    UiThreadUtil.runOnUiThread {
+      if (resumed) context.currentActivity?.window?.decorView?.let { AppLockFrost.capture(it, source) }
+      promise.resolve(null)
+    }
+  }
   private fun protect() { context.currentActivity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE) }
   // Dialogs have independent windows; keep them protected even during the Activity's capture opt-out.
-  override fun onExtraWindowCreate(window: Window) { window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) }
-  override fun onExtraWindowDestroy(window: Window) = Unit
+  override fun onExtraWindowCreate(window: Window) {
+    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    AppLockFrost.dialogOpened(window)
+  }
+  override fun onExtraWindowDestroy(window: Window) { AppLockFrost.dialogClosed(window) }
   override fun onHostResume() { resumed = true; protect() }
   override fun onHostPause() { resumed = false; protect() }
-  override fun onHostDestroy() { resumed = false; protect() }
+  override fun onHostDestroy() { resumed = false; protect(); AppLockFrost.configure(null) }
   override fun invalidate() {
     resumed = false
     UiThreadUtil.runOnUiThread {
       protect()
+      AppLockFrost.configure(null)
       context.removeExtraWindowEventListener(this)
     }
     context.removeLifecycleEventListener(this)

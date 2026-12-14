@@ -1,3 +1,4 @@
+import { lockFrostSurface } from '@ui/components/Screen/lockFrostSurface';
 import type { XlmQuotePort } from '@capabilities/valuation/xlmQuote';
 import { useXlmQuote } from '@features/valuation/useXlmQuote';
 import { estimateFiat } from '@capabilities/valuation/xlmQuote';
@@ -293,7 +294,7 @@ export function HomeScreen({
     ) : null;
 
   return (
-    <Screen scrollable={false} contentInset="none" safeAreaEdges={['top', 'right', 'left']} safeAreaTone="surface">
+    <Screen nativeID={lockFrostSurface.home} scrollable={false} contentInset="none" safeAreaEdges={['top', 'right', 'left']} safeAreaTone="surface">
       <View style={styles.homeLayout}>
         <ScrollView
           style={styles.headerScroll}

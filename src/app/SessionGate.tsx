@@ -1,3 +1,6 @@
+import { configureLockFrost, prepareLockFrost } from '../platform/system/lockFrost';
+import type { LockFrostSurfaceId } from '@ui/components/Screen/lockFrostSurface';
+import { LockBlurView } from '../platform/system/LockBlurView';
 import { leaseSessionServices } from './leaseSessionServices';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { AppRuntimeState } from './runtimeState';
@@ -22,11 +25,37 @@ export function SessionGate({
 }: Readonly<{
   runtime: AppRuntimeState;
   refresh: () => void;
-  children: React.ReactElement<{ runtime: AppRuntimeState }>;
+  children: React.ReactElement<{ runtime: AppRuntimeState; onLockSurface?: (source?: LockFrostSurfaceId) => void }>;
 }>) {
   const acknowledged = useRef({ native: 0, js: 0 });
   const session = runtime.kind === 'ready' ? runtime.services.applicationSession : undefined;
   const snapshot = useSyncExternalStore(session?.subscribe ?? subscribeNothing, session?.getSnapshot ?? readUnguarded);
+  // Remember only a surface identifier. Background and lock still retire the navigator.
+  const frost = useMemo(() => ({ session, source: undefined as LockFrostSurfaceId | undefined }), [session]);
+  const claimAutomaticUnlock = useMemo(() => {
+    let available = !!session && snapshot.locked;
+    return () => {
+      if (!available) return false;
+      available = false;
+      return true;
+    };
+  }, [session, snapshot.locked]);
+  const isCurrent = () => {
+    const current = frost.session?.getSnapshot();
+    return current?.foreground && !current.locked && current.revision === snapshot.revision;
+  };
+  const onLockSurface = (source?: LockFrostSurfaceId) => {
+    if (!isCurrent()) return;
+    frost.source = source;
+    configureLockFrost(source);
+  };
+  const lock = () => {
+    if (!session || !isCurrent()) return;
+    const source = frost.source;
+    // Queue the drawing before unmount. Never await a cosmetic effect to revoke access.
+    if (source) prepareLockFrost(source);
+    session.lock();
+  };
   const leasedRuntime = useMemo(
     () =>
       runtime.kind === 'ready' && session
@@ -69,6 +98,8 @@ export function SessionGate({
     return (
       <SessionUnlockScreen
         key={snapshot.revision}
+        backdrop={frost.source ? <LockBlurView sourceId={frost.source} /> : undefined}
+        claimAutomaticUnlock={claimAutomaticUnlock}
         unlock={session.unlock}
         cancel={session.cancelUnlock}
         canUseBiometrics={session.canUseBiometrics}
@@ -76,9 +107,9 @@ export function SessionGate({
       />
     );
   return (
-    <SessionControlsContext.Provider value={session ? { canLock: snapshot.canLock, lock: session.lock } : undefined}>
+    <SessionControlsContext.Provider value={session ? { canLock: snapshot.canLock, lock } : undefined}>
       <React.Fragment key={snapshot.revision}>
-        {React.cloneElement(children, { runtime: leasedRuntime })}
+        {React.cloneElement(children, { runtime: leasedRuntime, onLockSurface })}
       </React.Fragment>
     </SessionControlsContext.Provider>
   );

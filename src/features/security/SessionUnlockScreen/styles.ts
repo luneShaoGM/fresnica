@@ -1,3 +1,4 @@
+import type { LockGlassPalette } from '@ui/theme/lockGlass';
 import { StyleSheet } from 'react-native';
 import type { AppTheme } from '@ui/theme';
 export function createStyles(theme: AppTheme) {
@@ -16,5 +17,28 @@ export function createStyles(theme: AppTheme) {
       borderRadius: theme.radii.md,
       padding: theme.spacing.md,
     },
+  });
+}
+
+export const lockStyles = StyleSheet.create({
+  root: { flex: 1 },
+  backdrop: StyleSheet.absoluteFill,
+  rootContent: { flex: 1, paddingTop: 28, paddingBottom: 64 },
+  content: { flexGrow: 1, paddingHorizontal: 24 },
+  hero: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', minHeight: 160, paddingBottom: 108 },
+  title: { marginTop: -2, fontSize: 25, lineHeight: 33, fontWeight: '500', textAlign: 'center' },
+  subtitle: { fontSize: 13, lineHeight: 20, textAlign: 'center', marginTop: 50 },
+  actions: { width: '100%' },
+  action: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 8 },
+  actionFeedback: { opacity: 0.65 },
+  actionLabel: { fontSize: 16, lineHeight: 24, fontWeight: '500', textAlign: 'center' },
+});
+
+export function createLockColors(palette: LockGlassPalette) {
+  return StyleSheet.create({
+    background: { backgroundColor: palette.background },
+    veil: { backgroundColor: palette.veil, opacity: palette.veilOpacity },
+    primary: { color: palette.text },
+    subtitle: { color: palette.subtitle },
   });
 }

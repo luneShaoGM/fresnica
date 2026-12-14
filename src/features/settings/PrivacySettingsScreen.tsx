@@ -1,3 +1,4 @@
+import { lockFrostSurface } from '@ui/components/Screen/lockFrostSurface';
 import { AppModal, Button } from '@ui/components';
 import React, { useRef, useState, useSyncExternalStore } from 'react';
 import { Switch, Text, View } from 'react-native';
@@ -90,7 +91,7 @@ export function PrivacySettingsScreen({
   };
 
   return (
-    <SettingsSubpage title={t('settings.privacy')} onBack={onBack}>
+    <SettingsSubpage nativeID={lockFrostSurface['privacy-settings']} title={t('settings.privacy')} onBack={onBack}>
       <View style={styles.section}>
         <View style={styles.toggleRow}>
           <Text style={styles.toggleTitle}>{t('settings.privacy.tokenImages')}</Text>

@@ -1,3 +1,4 @@
+import { lockFrostSurface } from '@ui/components/Screen/lockFrostSurface';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -504,7 +505,7 @@ export function DAppsScreen({
     );
   }
   return (
-    <Screen scrollable={false} contentInset="none" safeAreaEdges={['top', 'right', 'left']}>
+    <Screen nativeID={lockFrostSurface.dapps} scrollable={false} contentInset="none" safeAreaEdges={['top', 'right', 'left']}>
       <ScrollView
         onLayout={iconViewport.onViewportLayout}
         onScroll={iconViewport.onScroll}

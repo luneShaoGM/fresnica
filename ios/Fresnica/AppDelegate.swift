@@ -1,3 +1,4 @@
+import CoreImage
 import UIKit
 import React
 import React_RCTAppDelegate
@@ -36,6 +37,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
   func applicationWillResignActive(_ application: UIApplication) {
     PrivacyShield.cover()
+    PrivacyShield.captureBackgroundFrost()
   }
 
   func applicationDidEnterBackground(_ application: UIApplication) {
@@ -60,6 +62,76 @@ class ReactNativeDelegate: RCTDefaultReactNativeFactoryDelegate {
     Bundle.main.url(forResource: "main", withExtension: "jsbundle")
 #endif
   }
+}
+
+// Native-only backing for the lock overlay. Render just the marked page, never
+// its window, and finish the Gaussian pass before retaining anything.
+private enum AppLockFrost {
+  private static let context = CIContext(options: [.cacheIntermediates: false, .useSoftwareRenderer: true])
+  private static let blurAmount: CGFloat = 15
+  private static let allowed: Set<String> = [
+    "fresnica-frost-home", "fresnica-frost-activity", "fresnica-frost-dapps",
+    "fresnica-frost-settings-home", "fresnica-frost-general-settings",
+    "fresnica-frost-language-settings", "fresnica-frost-theme-settings",
+    "fresnica-frost-privacy-settings", "fresnica-frost-terms", "fresnica-frost-about",
+  ]
+  private static var source: String?
+  private static var frame: (id: String, image: UIImage)?
+
+  static func configure(_ id: String?) {
+    source = id.flatMap { allowed.contains($0) ? $0 : nil }
+    frame = nil
+  }
+
+  private static func findView(_ view: UIView, id: String) -> UIView? {
+    guard !view.isHidden, view.alpha > 0, view.window != nil else { return nil }
+    if view.accessibilityIdentifier == id { return view }
+    for child in view.subviews.reversed() {
+      if let found = findView(child, id: id) { return found }
+    }
+    return nil
+  }
+
+  static func capture(_ window: UIWindow?, expectedSource: String? = nil) {
+    frame = nil
+    guard let id = source, expectedSource == nil || id == expectedSource,
+          let controller = window?.rootViewController, controller.presentedViewController == nil,
+          let root = controller.viewIfLoaded, let view = findView(root, id: id) else { return }
+    let bounds = view.bounds
+    guard bounds.width > 0, bounds.height > 0,
+          view.convert(bounds, to: root).intersects(root.bounds),
+          !UIAccessibility.isReduceTransparencyEnabled else { return }
+    let scale = min(0.5, 640 / max(bounds.width, bounds.height))
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = scale
+    let drawing = UIGraphicsImageRenderer(size: bounds.size, format: format).image { renderer in
+      renderer.cgContext.translateBy(x: -bounds.minX, y: -bounds.minY)
+      view.layer.render(in: renderer.cgContext)
+    }
+    guard let pixels = drawing.cgImage else { return }
+    let input = CIImage(cgImage: pixels)
+    let blurred = input.clampedToExtent().applyingGaussianBlur(sigma: blurAmount * scale)
+    if let output = context.createCGImage(blurred, from: input.extent) {
+      frame = (id, UIImage(cgImage: output))
+    }
+  }
+
+  static func take(_ expected: String?) -> UIImage? {
+    defer { configure(nil) }
+    return frame?.id == expected && !UIAccessibility.isReduceTransparencyEnabled ? frame?.image : nil
+  }
+}
+
+private final class LockBlurView: UIImageView {
+  @objc var sourceId: String? {
+    didSet { image = AppLockFrost.take(sourceId) }
+  }
+}
+
+@objc(FresnicaLockBlurManager)
+class FresnicaLockBlurManager: RCTViewManager {
+  override func view() -> UIView! { LockBlurView() }
+  override static func requiresMainQueueSetup() -> Bool { true }
 }
 
 @objc(PrivacyShield)
@@ -126,6 +198,21 @@ class PrivacyShield: NSObject {
     PrivacyShield.captureProtected = required
     PrivacyShield.refreshVisibility()
     resolve(true)
+  }
+
+  @objc func configureLockFrost(_ source: String?) {
+    AppLockFrost.configure(source)
+  }
+
+  static func captureBackgroundFrost() {
+    AppLockFrost.capture(captureActive ? nil : contentWindow)
+  }
+
+  @objc func prepareLockFrost(_ source: String, resolver resolve: RCTPromiseResolveBlock, rejecter reject: RCTPromiseRejectBlock) {
+    if UIApplication.shared.applicationState == .active {
+      AppLockFrost.capture(PrivacyShield.captureActive ? nil : PrivacyShield.contentWindow, expectedSource: source)
+    }
+    resolve(nil)
   }
 
   static func recordBackground() { backgroundCount += 1 }

@@ -1,7 +1,8 @@
 import { AccountAvatarContext } from '@features/contacts/accountAvatarContext';
-import React, {useMemo, useState} from 'react';
+import React, {useMemo, useRef, useState} from 'react';
 import {ActivityIndicator, Text, View} from 'react-native';
-import {DefaultTheme, NavigationContainer} from '@react-navigation/native';
+import { lockFrostSurface, type LockFrostSurfaceId } from '@ui/components/Screen/lockFrostSurface';
+import {DefaultTheme, NavigationContainer, type NavigationContainerRef} from '@react-navigation/native';
 import {createNativeStackNavigator} from '@react-navigation/native-stack';
 
 import {OnboardingScreen} from '@features/onboarding/OnboardingScreen';
@@ -27,6 +28,7 @@ import type {RootStackParamList} from './navigationTypes';
 const RootStack = createNativeStackNavigator<RootStackParamList>();
 
 type Props = Readonly<{
+  onLockSurface?: (source?: LockFrostSurfaceId) => void;
   runtime: AppRuntimeState;
   onRefreshBootstrap: () => void;
   deepLink?: RequestDeepLinkResolved;
@@ -38,6 +40,7 @@ type Props = Readonly<{
 
 export function AppNavigator({
   runtime,
+  onLockSurface,
   onRefreshBootstrap,
   deepLink,
   onDismissDeepLink,
@@ -45,6 +48,13 @@ export function AppNavigator({
   captureDeepLinkSession,
   dappNetworkNavigation,
 }: Props) {
+  const navigation = useRef<NavigationContainerRef<RootStackParamList>>(null);
+  const updateLockSurface = () => {
+    const route = navigation.current?.getCurrentRoute()?.name;
+    onLockSurface?.(route && Object.prototype.hasOwnProperty.call(lockFrostSurface, route)
+      ? lockFrostSurface[route as keyof typeof lockFrostSurface]
+      : undefined);
+  };
   const appTheme = useAppTheme();
   const navigationTheme = useMemo(() => createNavigationTheme(appTheme), [appTheme]);
   const [continuedDeepLink, setContinuedDeepLink] =
@@ -59,7 +69,7 @@ export function AppNavigator({
 
   return (
     <AccountAvatarContext.Provider value={runtime.services.accountAvatars}>
-      <NavigationContainer theme={navigationTheme}>
+      <NavigationContainer ref={navigation} theme={navigationTheme} onReady={updateLockSurface} onStateChange={updateLockSurface}>
         <RootStack.Navigator screenOptions={{headerShown: false, animation: 'none'}}>
           {renderRootScreen(
             runtime,

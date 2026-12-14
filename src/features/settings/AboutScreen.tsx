@@ -1,3 +1,4 @@
+import { lockFrostSurface } from '@ui/components/Screen/lockFrostSurface';
 import React from 'react';
 import { ScrollView, Text, View } from 'react-native';
 
@@ -21,7 +22,7 @@ export function AboutScreen({ onBack, appName, projectName, isMainnet }: Props) 
   const { t } = useLocalization();
 
   return (
-    <Screen scrollable={false} contentInset="none">
+    <Screen nativeID={lockFrostSurface.about} scrollable={false} contentInset="none">
       <CenteredPageHeader title={t('settings.about')} backLabel={t('common.back')} onBack={onBack} />
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>

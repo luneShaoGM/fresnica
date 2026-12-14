@@ -3,7 +3,14 @@ package com.fresnica.wallet;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.widget.ImageView;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
 import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import com.facebook.react.bridge.BridgeReactContext;
@@ -36,6 +43,7 @@ public final class ScreenCaptureProtectionNativeTest extends Instrumentation {
         module[0] = new ScreenCaptureProtectionModule(context[0]);
       });
       Promise promise = (Promise) Proxy.newProxyInstance(Promise.class.getClassLoader(), new Class<?>[]{Promise.class}, (proxy, method, args) -> null);
+      String frostResult = verifyFrost(host);
       onUi(() -> module[0].setProtected(true, promise));
       assertSecure(host, true, "explicit-protection");
       onUi(() -> module[0].setProtected(false, promise));
@@ -83,7 +91,7 @@ public final class ScreenCaptureProtectionNativeTest extends Instrumentation {
       assertSecure(dialogWindow, true, "open-dialog-invalidation-protected");
       assertSecure(modal[0].getDialog().getWindow(), true, "new-dialog-invalidation-protected");
       success = true;
-      detail = "Activity and real RN Modal: foreground opt-out, dialog creation/reopen, background refusal, resume, explicit protection and invalidation passed";
+      detail = "Activity and real RN Modal: foreground opt-out, dialog creation/reopen, background refusal, resume, explicit protection and invalidation passed. " + frostResult;
     } catch (Throwable error) { detail = error.toString(); }
     finally {
       if (modal[0] != null) runOnMainSync(() -> modal[0].onDropInstance());
@@ -93,6 +101,59 @@ public final class ScreenCaptureProtectionNativeTest extends Instrumentation {
       finish(success ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
     }
   }
+  private String verifyFrost(Activity host) {
+    final String source = "fresnica-frost-settings-home";
+    // An ordinary settings-shaped page with no wallet, readable text or other data.
+    onUi(() -> {
+      View page = new View(host) {
+        @Override protected void onDraw(Canvas canvas) {
+          canvas.drawColor(Color.WHITE);
+          Paint paint = new Paint();
+          for (int row = 0; row < 6; row++) {
+            float top = getHeight() * (0.10f + row * 0.105f);
+            paint.setColor(0xff82958b);
+            canvas.drawRoundRect(getWidth() * 0.08f, top, getWidth() * 0.24f,
+                top + getHeight() * 0.055f, 12, 12, paint);
+            paint.setColor(0xffadb9b3);
+            canvas.drawRect(getWidth() * 0.29f, top + getHeight() * 0.016f,
+                getWidth() * 0.63f, top + getHeight() * 0.039f, paint);
+          }
+        }
+      };
+      page.setTag(com.facebook.react.R.id.view_tag_native_id, source);
+      host.setContentView(page, new ViewGroup.LayoutParams(-1, -1));
+    });
+    onUi(() -> {
+      AppLockFrost frost = AppLockFrost.INSTANCE;
+      View root = host.getWindow().getDecorView();
+      frost.configure(source);
+      frost.capture(root, source);
+      ImageView layer = new ImageView(host);
+      new LockBlurViewManager().show(layer, source);
+      check(layer.getDrawable() instanceof android.graphics.drawable.BitmapDrawable, "native-blur-visible");
+      Bitmap image = ((android.graphics.drawable.BitmapDrawable)layer.getDrawable()).getBitmap();
+      check(image != null && Math.max(image.getWidth(), image.getHeight()) <= 640, "native-blur-bounded");
+      int y = Math.round(image.getHeight() * 0.1275f);
+      int center = Color.red(image.getPixel(Math.round(image.getWidth() * 0.16f), y));
+      int edge = Color.red(image.getPixel(Math.round(image.getWidth() * 0.08f), y));
+      int far = Color.red(image.getPixel(Math.round(image.getWidth() * 0.86f), y));
+      check(center + 8 < edge && edge + 8 < far, "filtered-edge-and-visible-shape " + center + "/" + edge + "/" + far);
+      check(frost.take(source) == null, "consumed-once");
+      frost.configure(source);
+      frost.capture(root, source);
+      check(frost.take("fresnica-frost-home") == null && frost.take(source) == null, "mismatch-discards");
+      frost.configure(source);
+      frost.dialogOpened(host.getWindow());
+      frost.capture(root, source);
+      frost.dialogClosed(host.getWindow());
+      check(frost.take(source) == null, "no-dialog");
+      frost.configure("fresnica-frost-recovery");
+      frost.capture(root, "fresnica-frost-recovery");
+      check(frost.take("fresnica-frost-recovery") == null, "no-sensitive-route");
+    });
+    return "Native layer, blurred edges, single use, route mismatch and dialog exclusion passed.";
+  }
+
   private void onUi(Runnable action) {
     java.util.concurrent.atomic.AtomicReference<Throwable> failure = new java.util.concurrent.atomic.AtomicReference<>();
     runOnMainSync(() -> { try { action.run(); } catch (Throwable error) { failure.set(error); } });

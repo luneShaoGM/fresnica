@@ -19,6 +19,7 @@ jest.mock('@platform/system/requestIngress', () => ({
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
   useMemo: (fn: () => unknown) => fn(),
+  useRef: (current: unknown) => ({ current }),
   useState: () => [mockContinued, (value: typeof mockContinued) => { mockContinued = value; }],
 }));
 jest.mock('@react-navigation/native', () => ({ NavigationContainer: 'navigation', DefaultTheme: { colors: {} } }));
@@ -216,4 +217,28 @@ it('enters Send for the deliberate system-link payer, preserving the original in
   expect(currentSend?.()).toBe(true);
   current = false;
   expect(currentSend?.()).toBe(false);
+});
+
+it('exposes only the active ordinary surface to the lock and clears it for protected routes', () => {
+  const onLockSurface = jest.fn();
+  const root = AppNavigator({
+    runtime: state(true), onRefreshBootstrap: jest.fn(), onDismissDeepLink: jest.fn(), onLockSurface,
+  });
+  const container = elements(root).find(node => node.type === 'navigation')!;
+  const { ref, onReady, onStateChange } = container.props as {
+    ref: { current: { getCurrentRoute(): { name: string } | undefined } };
+    onReady(): void;
+    onStateChange(): void;
+  };
+  let route: string | undefined = 'settings-home';
+  ref.current = { getCurrentRoute: () => route ? { name: route } : undefined };
+  onReady();
+  expect(onLockSurface).toHaveBeenLastCalledWith('fresnica-frost-settings-home');
+  for (route of ['recovery-material', 'change-passphrase', 'dapp-browser', 'send-form', 'request-deep-link', undefined]) {
+    onStateChange();
+    expect(onLockSurface).toHaveBeenLastCalledWith(undefined);
+  }
+  route = 'home';
+  onStateChange();
+  expect(onLockSurface).toHaveBeenLastCalledWith('fresnica-frost-home');
 });

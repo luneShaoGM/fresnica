@@ -1,3 +1,4 @@
+import { lockFrostSurface } from '@ui/components/Screen/lockFrostSurface';
 import {
   loadHistoryHead,
   backfillHistory,
@@ -495,7 +496,7 @@ export function ActivityScreen({
     indicatorColor: theme.colors.actionPrimaryPressed,
   };
   return (
-    <Screen scrollable={false} contentInset="none" safeAreaEdges={['top', 'right', 'left']}>
+    <Screen nativeID={lockFrostSurface.activity} scrollable={false} contentInset="none" safeAreaEdges={['top', 'right', 'left']}>
       <View style={styles.header}>
         <Text accessibilityRole="header" style={[styles.headerIdentity, styles.title]}>{t('activity.title')}</Text>
         <View style={styles.headerActions}>
