@@ -24,8 +24,9 @@ class MainActivity : ReactActivity() {
 
   override fun onPause() {
     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-    AppLockFrost.capture(window.decorView)
+    // Dispatch host pause (including session retirement) before cosmetic work.
     super.onPause()
+    AppLockFrost.capture(window.decorView)
   }
 
   /**

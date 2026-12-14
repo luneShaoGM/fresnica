@@ -34,7 +34,7 @@ export function SessionUnlockScreen({
   const inputRef = useRef<PassphraseInputHandle>(null);
   const live = useRef(true);
   const flight = useRef(false);
-  const biometricsLocked = useRef(false);
+  const passwordSelected = useRef(false);
   const passwordOpened = useRef(false);
   const [busy, setBusy] = useState(false);
   const [passwordVisible, setPasswordVisible] = useState(false);
@@ -68,23 +68,19 @@ export function SessionUnlockScreen({
     if (flight.current) cancel();
   }
 
-  const requestUnlock = useCallback(async () => {
-    if (!live.current || AppState.currentState !== 'active' || flight.current || passwordOpened.current)
+  const requestAutomaticUnlock = useCallback(async () => {
+    const available = await canUseBiometrics().catch(() => false);
+    if (!live.current || AppState.currentState !== 'active' || passwordSelected.current) return;
+    if (!available) {
+      showPassphrase();
       return;
+    }
     flight.current = true;
     setBusy(true);
     try {
-      const available = !biometricsLocked.current && await canUseBiometrics().catch(() => false);
-      if (!live.current || AppState.currentState !== 'active') return;
-      if (!available) {
-        showPassphrase();
-        return;
-      }
       await unlockWithBiometrics(t('session.biometricReason'), t('session.usePassphrase'));
     } catch {
-      // This SDK reports a single false for cancellation and failure. Stay
-      // locked and let the next explicit Unlock open the existing password sheet.
-      biometricsLocked.current = true;
+      // Cancellation and failure both leave the explicit password action available.
     } finally {
       flight.current = false;
       if (live.current) setBusy(false);
@@ -97,7 +93,7 @@ export function SessionUnlockScreen({
       if (AppState.currentState !== 'active' || frame !== undefined) return;
       frame = requestAnimationFrame(() => {
         frame = undefined;
-        if (live.current && AppState.currentState === 'active' && claimAutomaticUnlock()) requestUnlock();
+        if (live.current && AppState.currentState === 'active' && claimAutomaticUnlock()) requestAutomaticUnlock();
       });
     };
     const subscription = AppState.addEventListener('change', state => {
@@ -108,7 +104,7 @@ export function SessionUnlockScreen({
       subscription.remove();
       if (frame !== undefined) cancelAnimationFrame(frame);
     };
-  }, [claimAutomaticUnlock, requestUnlock]);
+  }, [claimAutomaticUnlock, requestAutomaticUnlock]);
 
   async function submitPassphrase() {
     if (!live.current || flight.current || !passwordOpened.current) return;
@@ -152,9 +148,11 @@ export function SessionUnlockScreen({
               accessibilityState={{ busy, disabled: busy }}
               disabled={busy}
               onPress={() => {
-                if (AppState.currentState !== 'active') return;
+                if (!live.current || AppState.currentState !== 'active' || flight.current || passwordOpened.current) return;
+                // Manual choice wins even if the availability check finishes after dismissal.
+                passwordSelected.current = true;
                 claimAutomaticUnlock();
-                requestUnlock();
+                showPassphrase();
               }}
               style={({ pressed }) => [styles.action, (pressed || busy) && styles.actionFeedback]}
             >

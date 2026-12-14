@@ -1548,3 +1548,9 @@ it('keeps cached browser details visible and coalesces refresh presses in the de
   expect(action(done)?.props.accessibilityState).toMatchObject({ busy: false, disabled: false });
   expect(done.some(node => node.props.children === 'Updated details')).toBe(true);
 });
+
+test('the loaded directory registers its native lock background', async () => {
+  resetHarness();
+  const root = await renderCatalog({ load: async () => ({ kind: 'ready', entries: [entry], stale: false }) });
+  expect(root.props).toMatchObject({ nativeID: 'fresnica-frost-dapps' });
+});

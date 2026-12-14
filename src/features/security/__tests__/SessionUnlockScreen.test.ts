@@ -228,7 +228,8 @@ test('a dismissed legacy biometric prompt stays locked and lets the user select 
 
 test('unmount before capability check resolves never starts a native prompt', async () => {
   const f = fixture();
-  f.press();
+  jest.runOnlyPendingTimers();
+  expect(f.canUseBiometrics).toHaveBeenCalledTimes(1);
   f.cleanup!();
   await flush();
   expect(f.cancel).toHaveBeenCalledTimes(1);
@@ -244,4 +245,38 @@ test('a password cancellation retires a pending authorization', async () => {
   f.prompt().onCancel(); // The shared sheet uses this callback when AppState loses focus.
   expect(f.cancel).toHaveBeenCalledTimes(1);
   expect(f.prompt().visible).toBe(false);
+});
+
+test('manual password choice cancels a pending availability check even after dismissal', async () => {
+  const f = fixture();
+  let resolve!: (available: boolean) => void;
+  f.canUseBiometrics.mockImplementationOnce(() => new Promise(complete => { resolve = complete; }));
+  await runFrame();
+  expect(f.tree().find(node => node.type === Pressable)?.props).toMatchObject({ disabled: false });
+  f.press();
+  expect(f.prompt().visible).toBe(true);
+  f.prompt().onCancel();
+  resolve(true);
+  await flush();
+  expect(f.unlockWithBiometrics).not.toHaveBeenCalled();
+  expect(f.prompt().visible).toBe(false);
+});
+test('password fallback survives background remount of a still-locked session', async () => {
+  const f = fixture();
+  f.unlockWithBiometrics.mockRejectedValue(new Error('session-auth-failed'));
+  await runFrame();
+  expect(f.unlockWithBiometrics).toHaveBeenCalledTimes(1);
+  changeAppState('background');
+  f.cleanup();
+  refs.length = 0;
+  states.length = 0;
+  effects.length = 0;
+  changeAppState('active');
+  f.tree();
+  effects.slice(0, 2).forEach(effect => effect());
+  await runFrame();
+  f.press();
+  await flush();
+  expect(f.unlockWithBiometrics).toHaveBeenCalledTimes(1);
+  expect(f.prompt().visible).toBe(true);
 });

@@ -499,13 +499,13 @@ export function DAppsScreen({
   );
   if ((focused && (resumeCatalogId ?? resumeOrigin) && !handledResume.current) || (openingResume && focused)) {
     return (
-      <Screen nativeID={lockFrostSurface.dapps}>
+      <Screen>
         <ActivityIndicator accessibilityLabel={t('dapps.catalog.loading')} />
       </Screen>
     );
   }
   return (
-    <Screen scrollable={false} contentInset="none" safeAreaEdges={['top', 'right', 'left']}>
+    <Screen nativeID={lockFrostSurface.dapps} scrollable={false} contentInset="none" safeAreaEdges={['top', 'right', 'left']}>
       <ScrollView
         onLayout={iconViewport.onViewportLayout}
         onScroll={iconViewport.onScroll}
