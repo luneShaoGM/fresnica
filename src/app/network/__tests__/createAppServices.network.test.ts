@@ -236,8 +236,12 @@ describe('production Claimable revision composition', () => {
           }
         });
       });
+      const beforeChecking = services.ledgerReadInvalidation.getRevision(account.networkId, account.id);
       services.ledgerReadRuntime.update({ foreground: true, connectivity: 'online' });
+      expect(services.nodeReadSession.getSnapshot().phase).toBe('checking');
+      expect(services.ledgerReadInvalidation.getRevision(account.networkId, account.id)).toBe(beforeChecking);
       await ready;
+      expect(services.ledgerReadInvalidation.getRevision(account.networkId, account.id)).toBe(beforeChecking + 1);
       mockClaimablePage.mockRejectedValueOnce(new Error('claimable-read-failed'));
       expect(await services.claimables.refresh(account)).toEqual({ snapshot, stale: true, refreshFailed: true });
       expect(await services.claimables.refresh(account)).toEqual({ snapshot, stale: true, refreshFailed: true });

@@ -928,6 +928,7 @@
   "balance.cache.retry": "Retry",
   "balance.cache.inactive": "The last snapshot showed an inactive account. Refresh to verify.",
   "balance.cache.missing": "This asset was absent from the last snapshot. Refresh to verify.",
+  "balance.cache.staleLabelFailed": "Refresh failed · Cached",
   "balance.cache.balanceLabel": "Last known balance",
   "home.asset.balanceTitle": "Balance",
   "home.asset.nativeExplanation": "Your XLM balance on the configured network.",

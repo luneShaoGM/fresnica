@@ -81,9 +81,10 @@ S05/S06 presentation maintenance; maturity and Capability ownership unchanged.
 Adapt the user-reported clipped failure feedback using existing Fresnica UI,
 independently written with no donor implementation or new architecture scope.
 
-- With cached balances, show a compact, politely announced text hint below the
-  asset scrolling region, outside the height-limited header and pinned XLM.
-  Text wraps with system font size; no fixed height, overlay or large Retry button.
+- With cached balances, use the existing XLM subtitle for the compact, politely
+  announced feedback (updated 2026-12-14). Large text can wrap. An inactive
+  account reuses its funding message slot. Do not insert another warning row
+  or overlay. Only a snapshot missing its native line needs a separate hint.
 - Keep the failure/previous-balances message visible so cached data is never
   presented as current. Pull-to-refresh remains the retry path. Fresh success
   removes the hint; other accounts/networks use their own existing display state.
@@ -153,10 +154,14 @@ presentation only.
   action is a quiet icon in the asset section with a 44-point hit target. Pull
   refresh and manual feedback remain available wherever aggregate refresh is
   supported; do not offer an inert aggregate action in the Contracts category.
-- If a refresh fails while balances are cached, keep the compact failure hint and
-  provide a localized, clickable Retry beside the feedback. It reuses the same
-  guarded refresh as the header action and the pull gesture; do not create a
-  second request or a new loading state.
+- If a refresh fails while balances are cached, the same accessible header
+  action becomes Retry next to the XLM feedback, without moving the asset list.
+  Without an XLM row, retain the inactive panel's own refresh or a separate
+  clickable Retry beside the fallback hint. All use the same guarded refresh
+  as the pull gesture. Do not create a second request or a new loading state.
+  Checking the node or retiring a superseded read is not a balance failure.
+  Manual retry asks the shared session to reprobe the same node if eligible;
+  a healthy balance read need not wait for unrelated transaction recovery.
 - Without accepted data, Home Tokens, Activity, and the dApp directory use one
   static row placeholder and one localized loading status. Skeleton decoration
   is hidden from assistive technology, with no shimmer or other perpetual

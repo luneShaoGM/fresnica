@@ -928,6 +928,7 @@
   "balance.cache.retry": "重試",
   "balance.cache.inactive": "上次快照顯示帳戶未啟用，請重新整理確認。",
   "balance.cache.missing": "上次快照中沒有此資產，請重新整理確認。",
+  "balance.cache.staleLabelFailed": "重新整理失敗 · 舊餘額",
   "balance.cache.balanceLabel": "上次讀取的餘額",
   "home.asset.balanceTitle": "餘額",
   "home.asset.nativeExplanation": "你在目前網路上的 XLM 餘額。",

@@ -928,6 +928,7 @@
   "balance.cache.retry": "重试",
   "balance.cache.inactive": "上次快照显示账户未激活，请刷新确认。",
   "balance.cache.missing": "上次快照中没有此资产，请刷新确认。",
+  "balance.cache.staleLabelFailed": "刷新失败 · 旧余额",
   "balance.cache.balanceLabel": "上次读取的余额",
   "home.asset.balanceTitle": "余额",
   "home.asset.nativeExplanation": "你在当前网络上的 XLM 余额。",

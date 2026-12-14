@@ -1,5 +1,5 @@
 import { isNodeFault, NodeReadError, type NodeReadFailure } from '@capabilities/network/NodeReadError';
-import type { NodeHealthSnapshot } from '@capabilities/network/NodeHealthMonitor';
+import { HORIZON_NODE_PROBE_TIMEOUT_MS, type NodeHealthSnapshot } from '@capabilities/network/NodeHealthMonitor';
 import type { LedgerReadRuntime } from './LedgerReadRuntime';
 
 export type NodeReadSnapshot = NodeHealthSnapshot;
@@ -21,6 +21,8 @@ export function createNodeReadSession(
   let closed = false;
   let failures = 0;
   let retryAt = 0;
+  let serverRetryAt = 0;
+  let manualProbeUsed = false;
   let healthySince = 0;
   let lastFailure: NodeReadFailure | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -59,7 +61,9 @@ export function createNodeReadSession(
     lastFailure = error.kind;
     const exponential = Math.min(NODE_READ_TIMING.maxRetry, NODE_READ_TIMING.retry * 2 ** Math.min(failures++, 5));
     const delay = exponential * (0.75 + (deps.random ?? Math.random)() * 0.25);
-    retryAt = Math.max(retryAt, performance.now() + Math.max(delay, error.retryAfterMs ?? 0));
+    const now = performance.now();
+    serverRetryAt = Math.max(serverRetryAt, now + (error.retryAfterMs ?? 0));
+    retryAt = Math.max(retryAt, now + delay, serverRetryAt);
     replaceGeneration();
     publish(error.kind === 'wrong-network' ? 'wrong-network' : 'cooldown');
     schedule();
@@ -84,7 +88,10 @@ export function createNodeReadSession(
     const onAbort = () => cancel(new NodeReadError('superseded'));
     externalSignal?.addEventListener('abort', onAbort, { once: true });
     if (externalSignal?.aborted) onAbort();
-    const timeout = setTimeout(() => cancel(new NodeReadError('timeout')), NODE_READ_TIMING.timeout);
+    const timeout = setTimeout(
+      () => cancel(new NodeReadError('timeout')),
+      checking ? HORIZON_NODE_PROBE_TIMEOUT_MS : NODE_READ_TIMING.timeout,
+    );
     const assertCurrent = () => {
       if (
         closed ||
@@ -103,7 +110,10 @@ export function createNodeReadSession(
       });
       const value = await Promise.race([read, cancelled]);
       assertCurrent();
-      if (!checking && performance.now() - healthySince >= NODE_READ_TIMING.stable) failures = 0;
+      if (!checking && performance.now() - healthySince >= NODE_READ_TIMING.stable) {
+        failures = 0;
+        manualProbeUsed = false;
+      }
       return value;
     } catch (error) {
       reportFailure(error, lease);
@@ -152,6 +162,7 @@ export function createNodeReadSession(
     },
     run<T>(load: (signal: AbortSignal, endpoint: string) => Promise<T>, signal?: AbortSignal): Promise<T> {
       if (closed || !available()) return Promise.reject(new NodeReadError('paused'));
+      if (snapshot.phase === 'checking') return Promise.reject(new NodeReadError('checking'));
       if (snapshot.phase !== 'healthy') return Promise.reject(new NodeReadError('cooldown'));
       return execute(load, false, signal);
     },
@@ -161,7 +172,21 @@ export function createNodeReadSession(
     },
     reportFailure,
     retry() {
-      if (snapshot.phase !== 'healthy' && snapshot.phase !== 'checking') schedule();
+      if (closed || !available() || snapshot.phase === 'healthy' || snapshot.phase === 'checking') return;
+      if (
+        snapshot.phase === 'cooldown' &&
+        !manualProbeUsed &&
+        (lastFailure === 'timeout' || lastFailure === 'unavailable') &&
+        performance.now() >= serverRetryAt
+      ) {
+        // One manual probe can cut short local backoff, but never server backpressure.
+        // Only a stable business read (or explicitly changing endpoint) restores the allowance.
+        manualProbeUsed = true;
+        cancelTimer();
+        check();
+        return;
+      }
+      schedule();
     },
     replaceEndpoint(next: string) {
       const validated = validateEndpoint(next);
@@ -170,6 +195,8 @@ export function createNodeReadSession(
       replaceGeneration();
       endpoint = validated;
       retryAt = 0;
+      serverRetryAt = 0;
+      manualProbeUsed = false;
       failures = 0;
       lastFailure = undefined;
       publish('paused');

@@ -6,6 +6,7 @@ import {
   type BalanceProductDependencies,
 } from '@capabilities/balance/BalanceCacheHydration';
 import { loadBalanceSnapshot } from '@capabilities/balance/loadBalanceSnapshot';
+import { NodeReadError } from '@capabilities/network/NodeReadError';
 import { projectFeatureError } from '../featureError';
 import { failBalanceRefresh, startBalanceRefresh, type BalanceDisplayState } from './balanceReadModel';
 
@@ -81,6 +82,15 @@ export function useBalanceDisplay(
         })
         .catch(error => {
           if (version.current !== request) return;
+          // A foreground root probe is not a failed balance request. Health
+          // publication invalidates this read once the node finishes checking.
+          if ((error instanceof NodeReadError && (error.kind === 'checking' || error.kind === 'superseded')) ||
+              (error instanceof Error && error.message === 'ledger-read-superseded')) {
+            setState(current => current.kind === 'ready' && !current.refreshing
+              ? { ...current, stale: true, refreshing: true }
+              : current);
+            return;
+          }
           const message = projectFeatureError(error, {
             fallbackMessage: 'Unable to load balances.',
             fallbackRetryable: true,

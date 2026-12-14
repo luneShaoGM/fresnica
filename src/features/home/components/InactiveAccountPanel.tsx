@@ -13,6 +13,7 @@ type Props = Readonly<{
   address?: string;
   stale: boolean;
   verifiedInactive?: boolean;
+  refreshFailed?: boolean;
   friendbotAvailable: boolean;
   friendbotState: FriendbotFundingState;
   onFundWithFriendbot: () => void;
@@ -23,6 +24,7 @@ export function InactiveAccountPanel({
   address,
   stale,
   verifiedInactive = false,
+  refreshFailed = false,
   friendbotAvailable,
   friendbotState,
   onFundWithFriendbot,
@@ -35,8 +37,8 @@ export function InactiveAccountPanel({
     <View style={styles.inactiveContainer} testID="not-activated-account-container">
       <Text style={styles.inactiveTitle}>{t(showStale ? 'home.inactive.staleTitle' : 'home.inactive.title')}</Text>
 
-      <Text style={styles.inactiveStepText}>
-        {t(showStale ? 'balance.cache.inactive' : 'home.inactive.fundMessage')}
+      <Text style={styles.inactiveStepText} accessibilityLiveRegion="polite">
+        {t(showStale || refreshFailed ? 'balance.cache.inactive' : 'home.inactive.fundMessage')}
       </Text>
 
       {address ? (

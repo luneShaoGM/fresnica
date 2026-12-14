@@ -7,6 +7,7 @@ export type NodeReadFailure =
   | 'request'
   | 'paused'
   | 'superseded'
+  | 'checking'
   | 'cooldown';
 
 // Safe diagnostic metadata only; never carries raw Horizon payloads or request bodies.

@@ -1,3 +1,4 @@
+import { HORIZON_NODE_PROBE_TIMEOUT_MS } from './NodeHealthMonitor';
 import { NodeReadError } from './NodeReadError';
 import {
   DEFAULT_NETWORK_PREFERENCES,
@@ -82,7 +83,7 @@ export function createNetworkSettings(
     const timer = setTimeout(() => {
       rejectCancellation(new Error('node-timeout'));
       request.abort();
-    }, 10000);
+    }, HORIZON_NODE_PROBE_TIMEOUT_MS);
     let result: NodeTestResult;
     try {
       assertCurrent(signal);

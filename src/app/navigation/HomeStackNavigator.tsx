@@ -201,7 +201,14 @@ export function HomeStackNavigator({
                     }
                   : undefined
               }
-              onManualRefresh={() => services.transactionRecovery.reconcile('manual-refresh')}
+              onManualRefresh={async () => {
+                const node = services.nodeReadSession;
+                if (node && node.getSnapshot().phase !== 'healthy') {
+                  node.retry();
+                  return;
+                }
+                await services.transactionRecovery.reconcile('manual-refresh');
+              }}
               onBalanceReload={onBalanceReload}
               invalidationRevision={invalidationRevision}
             />

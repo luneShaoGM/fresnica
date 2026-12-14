@@ -5,6 +5,8 @@ import { Button } from '@ui/components';
 import { RefreshAction } from '@ui/components/RefreshAction';
 import { HomeScreen } from '../HomeScreen';
 import { InactiveAccountPanel } from '../components/InactiveAccountPanel';
+import { PinnedNativeAssetRow } from '../components/AssetList';
+import { NodeReadError } from '@capabilities/network/NodeReadError';
 import { BalanceFreshnessNotice } from '../components/BalanceFreshnessNotice';
 import type { AccountRecord } from '@capabilities/account/types';
 import type { StellarAccountBalanceResult } from '@capabilities/stellar/types';
@@ -332,7 +334,7 @@ function elements(node: React.ReactNode): React.ReactElement<ElementProps>[] {
   if (!React.isValidElement<ElementProps>(node)) return [];
   return [node, ...React.Children.toArray(node.props.children).flatMap(elements)];
 }
-function homeFrame(current: ReturnType<typeof setup>, revision = 0) {
+function homeFrame(current: ReturnType<typeof setup>, revision = 0, onManualRefresh = async () => {}) {
   mockCursor = 0;
   const fundAccount = jest.fn();
   const root = HomeScreen({
@@ -347,7 +349,7 @@ function homeFrame(current: ReturnType<typeof setup>, revision = 0) {
     onSend: jest.fn(),
     onManageAssets: jest.fn(),
     onOpenAsset: jest.fn(),
-    onManualRefresh: async () => undefined,
+    onManualRefresh,
     invalidationRevision: revision,
     active: true,
   });
@@ -360,11 +362,9 @@ function homeFrame(current: ReturnType<typeof setup>, revision = 0) {
     state: mockSlots[0].value,
     buttons: elements(content).filter(node => node.type === Button),
     text: JSON.stringify(content),
-    notice: elements(root).find(
-      node =>
-        node.type === BalanceFreshnessNotice &&
-        BalanceFreshnessNotice(node.props as React.ComponentProps<typeof BalanceFreshnessNotice>) !== null,
-    ),
+    notice: (elements(root).find(node => node.type === PinnedNativeAssetRow)?.props as
+      React.ComponentProps<typeof PinnedNativeAssetRow> | undefined)?.balanceStatus ??
+      (JSON.stringify(content).includes('balance.cache.inactive') ? 'inactive' : undefined),
     sendEnabled: elements(root).find(node => node.props.label === 'nav.send')?.props.enabled,
     refreshing: controls.find(node => node.type === RefreshControl)?.props.refreshing,
     onPullRefresh: controls.find(node => node.type === RefreshControl)?.props.onRefresh,
@@ -403,7 +403,8 @@ it('keeps the real Home Friendbot button mounted through background revalidation
   const failed = homeFrame(current, 2);
   expect(failed.buttons.map(button => button.props.label)).toEqual(ready.buttons.map(button => button.props.label));
   expect(failed.buttons[0].props.disabled).toBe(true);
-  expect(failed.notice).toBeDefined();
+  expect(failed.notice).toBe('inactive');
+  expect(failed.refreshAction?.label).toBe('balance.cache.retry');
   const retry = deferred<StellarAccountBalanceResult>();
   current.gateway.loadAccountBalances.mockReturnValueOnce(retry.promise);
   homeFrame(current, 3);
@@ -726,7 +727,7 @@ it('isolates XLM details across account, network and reader changes and ignores 
   expect(current.render(2, 0, accountA, true, current.reader)).not.toBe(accepted);
 });
 
-it('places Home cached failure feedback outside both scroll regions and clears it after success', async () => {
+it('keeps Home cached failure in the existing XLM subtitle and clears it after success', async () => {
   const current = setup();
   homeFrame(current);
   current.effects();
@@ -736,7 +737,8 @@ it('places Home cached failure feedback outside both scroll regions and clears i
   current.effects();
   await settle();
   const failed = homeFrame(current, 1);
-  expect(failed.notice).toBeDefined();
+  expect(failed.notice).toBe('failed');
+  expect(failed.refreshAction?.label).toBe('balance.cache.retry');
   for (const scroll of elements(failed.root).filter(node => node.type === ScrollView)) {
     expect(elements(scroll.props.children).some(node => node.type === BalanceFreshnessNotice)).toBe(false);
   }
@@ -766,4 +768,61 @@ it.each(['button', 'pull'] as const)('only shows the feedback at the deliberate 
   const done = homeFrame(current);
   expect(done.refreshAction?.busy).toBe(false);
   expect(done.refreshing).toBe(false);
+});
+
+it('keeps cached balances while the node checks or the old read is superseded, then retries when healthy', async () => {
+  const current = setup();
+  homeFrame(current);
+  current.effects();
+  await settle();
+
+  current.gateway.loadAccountBalances.mockRejectedValueOnce(new NodeReadError('checking'));
+  homeFrame(current, 1);
+  current.effects();
+  await settle();
+  const checking = homeFrame(current, 1);
+  expect(checking.state).toMatchObject({ kind: 'ready', stale: true, refreshing: true, refreshFailed: false });
+  expect(checking.notice).toBe('stale');
+  current.gateway.loadAccountBalances.mockRejectedValueOnce(new NodeReadError('superseded'));
+  homeFrame(current, 2);
+  current.effects();
+  await settle();
+  expect(homeFrame(current, 2).notice).toBe('stale');
+  homeFrame(current, 3);
+  current.effects();
+  await settle();
+  expect(homeFrame(current, 3).notice).toBeUndefined();
+});
+
+it('waits through cold node verification without hiding a subsequent offline error or blocking a retry', async () => {
+  const current = setup();
+  current.gateway.loadAccountBalances.mockRejectedValueOnce(new NodeReadError('checking'));
+  current.render();
+  current.effects();
+  await settle();
+  expect(current.render().state.kind).toBe('loading');
+  current.gateway.loadAccountBalances.mockRejectedValueOnce(new Error('ledger-read-offline'));
+  current.render(accountA, true, 1);
+  current.effects();
+  await settle();
+  const failed = current.render(accountA, true, 1);
+  expect(failed.state.kind).toBe('error');
+  await failed.refresh();
+  expect(current.render(accountA, true, 1).state).toMatchObject({ kind: 'ready', stale: false });
+});
+
+it('loads Home balances during a slow unrelated transaction status check', async () => {
+  const current = setup();
+  const status = deferred<void>();
+  const recover = jest.fn(() => status.promise);
+  homeFrame(current);
+  current.effects();
+  await settle();
+  current.gateway.loadAccountBalances.mockClear();
+  homeFrame(current, 0, recover).onPullRefresh?.();
+  await settle();
+  expect(recover).toHaveBeenCalledTimes(1);
+  expect(current.gateway.loadAccountBalances).toHaveBeenCalledTimes(1);
+  expect(homeFrame(current, 0, recover).refreshing).toBe(false);
+  status.resolve(undefined);
 });

@@ -1,3 +1,4 @@
+import { HORIZON_NODE_PROBE_TIMEOUT_MS } from '@capabilities/network/NodeHealthMonitor';
 import { NodeReadError } from '@capabilities/network/NodeReadError';
 import { createHorizonPublicReadGateway } from '@platform/stellar/HorizonPublicReadGateway';
 import { createNodeReadSession, NODE_READ_TIMING as timing } from '../createNodeReadSession';
@@ -56,7 +57,7 @@ describe('shared node read session', () => {
   it('validates the network before allowing any read and keeps business request errors separate', async () => {
     const s = setup();
     const load = jest.fn(async () => 'value');
-    await expect(s.node.run(load)).rejects.toMatchObject({ kind: 'cooldown' });
+    await expect(s.node.run(load)).rejects.toMatchObject({ kind: 'checking' });
     expect(load).not.toHaveBeenCalled();
     await settle();
     expect(s.node.getSnapshot().phase).toBe('healthy');
@@ -153,6 +154,89 @@ describe('shared node read session', () => {
     expect(s.probe).toHaveBeenCalledTimes(2);
     expect(s.node.getSnapshot().phase).toBe('healthy');
     s.node.retry();
+    expect(s.probe).toHaveBeenCalledTimes(2);
+    s.node.close();
+  });
+  it('accepts a slow verified root without increasing the business-read deadline', async () => {
+    const s = setup();
+    const root = deferred<string>();
+    s.probe.mockReturnValueOnce(root.promise);
+    await settle();
+    jest.advanceTimersByTime(21_000);
+    expect(s.node.getSnapshot().phase).toBe('checking');
+    expect(s.probe.mock.calls[0]?.[1].aborted).toBe(false);
+    const load = jest.fn(async () => 'data');
+    await expect(s.node.run(load)).rejects.toMatchObject({ kind: 'checking' });
+    expect(load).not.toHaveBeenCalled();
+
+    root.resolve('expected-network');
+    await settle();
+    expect(s.node.getSnapshot().phase).toBe('healthy');
+    await expect(s.node.run(load)).resolves.toBe('data');
+    s.node.close();
+  });
+  it('expires a hung verification and ignores its delayed result', async () => {
+    const s = setup();
+    const root = deferred<string>();
+    s.probe.mockReturnValueOnce(root.promise);
+    await settle();
+    jest.advanceTimersByTime(HORIZON_NODE_PROBE_TIMEOUT_MS);
+    await settle();
+    expect(s.node.getSnapshot()).toMatchObject({ phase: 'cooldown', failure: 'timeout' });
+    expect(s.probe.mock.calls[0]?.[1].aborted).toBe(true);
+    root.resolve('expected-network');
+    await settle();
+    expect(s.node.getSnapshot().phase).toBe('cooldown');
+    s.node.close();
+  });
+  it('reprobes the same node immediately once on manual retry of a transient fault', async () => {
+    const s = setup();
+    await settle();
+    const fail = () =>
+      s.node.run(async () => {
+        throw new NodeReadError('unavailable');
+      });
+    await expect(fail()).rejects.toMatchObject({ kind: 'unavailable' });
+    s.probe.mockRejectedValueOnce(new NodeReadError('unavailable'));
+    s.node.retry();
+    s.node.retry();
+    expect(s.node.getSnapshot().phase).toBe('checking');
+    await settle();
+    expect(s.probe).toHaveBeenCalledTimes(2);
+    expect(s.probe.mock.calls[1]?.[0]).toBe('https://first.test');
+
+    s.node.retry();
+    s.node.retry();
+    await settle();
+    expect(s.probe).toHaveBeenCalledTimes(2);
+    jest.advanceTimersByTime(2 * timing.retry);
+    await settle();
+    expect(s.probe).toHaveBeenCalledTimes(3);
+    expect(s.node.getSnapshot().phase).toBe('healthy');
+
+    jest.advanceTimersByTime(timing.stable);
+    await s.node.run(async () => 'stable');
+    await expect(fail()).rejects.toMatchObject({ kind: 'unavailable' });
+    s.node.retry();
+    await settle();
+    expect(s.probe).toHaveBeenCalledTimes(4);
+    s.node.close();
+  });
+  it('does not accelerate a server-signaled 503 cooldown via manual retries', async () => {
+    const s = setup();
+    await settle();
+    await expect(
+      s.node.run(async () => {
+        throw new NodeReadError('unavailable', 5000);
+      }),
+    ).rejects.toMatchObject({ kind: 'unavailable' });
+    s.node.retry();
+    jest.advanceTimersByTime(4999);
+    s.node.retry();
+    await settle();
+    expect(s.probe).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(1);
+    await settle();
     expect(s.probe).toHaveBeenCalledTimes(2);
     s.node.close();
   });

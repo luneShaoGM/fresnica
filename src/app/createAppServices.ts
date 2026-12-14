@@ -394,7 +394,9 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
         diagnostics.info('node-read-state', {
           details: { phase: snapshot.phase, generation: snapshot.generation, failure: snapshot.failure },
         });
-        if (['checking', 'healthy', 'cooldown', 'wrong-network'].includes(snapshot.phase)) {
+        // Checking has no usable network result yet. Invalidate on a verified
+        // generation or a definitive fault, rather than starting reads too early.
+        if (['healthy', 'cooldown', 'wrong-network'].includes(snapshot.phase)) {
           for (const account of repository.listAccounts()) {
             if (!account.hidden && account.networkId === network.id)
               ledgerReadInvalidation.refresh({ networkId: network.id, accountId: account.id, reason: 'node-recovery' });

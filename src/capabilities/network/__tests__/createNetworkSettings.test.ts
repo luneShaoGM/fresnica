@@ -1,3 +1,4 @@
+import { HORIZON_NODE_PROBE_TIMEOUT_MS } from '../NodeHealthMonitor';
 import { NodeReadError } from '../NodeReadError';
 import { createNetworkSettings } from '../createNetworkSettings';
 import { DEFAULT_NETWORK_PREFERENCES, NETWORKS, type NetworkPreferences } from '../networkPreferences';
@@ -291,7 +292,7 @@ describe('confirmed node and network settings', () => {
       const probe = deferred<string>();
       s.probe.mockReturnValueOnce(probe.promise);
       const work = s.settings.testNode(main, NETWORKS[main].horizonUrl);
-      jest.advanceTimersByTime(10000);
+      jest.advanceTimersByTime(HORIZON_NODE_PROBE_TIMEOUT_MS);
       await expect(work).resolves.toMatchObject({ status: 'unavailable' });
       expect(s.probe.mock.calls[0]?.[1].aborted).toBe(true);
       expect(s.store.save).not.toHaveBeenCalled();
