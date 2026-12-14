@@ -35,9 +35,13 @@ export function findPendingMnemonicDraft(repository: AccountSignerRepository, ac
   return { accountId: attached[0].id, signerId: signer.id, signerPublicKey: signer.publicKey };
 }
 
-export function canDeferMnemonicDraft(repository: AccountSignerRepository, draft?: Pick<PendingMnemonicDraft, 'accountId'>): boolean {
+export function canDeferMnemonicDraft(
+  repository: AccountSignerRepository,
+  draft?: Pick<PendingMnemonicDraft, 'accountId'>,
+  convertingToWatchOnlyId?: string,
+): boolean {
   return repository.listAccounts().some(account =>
-    account.id !== draft?.accountId && !account.hidden && account.identityKind === 'classic' &&
+    account.id !== draft?.accountId && account.id !== convertingToWatchOnlyId && !account.hidden && account.identityKind === 'classic' &&
     repository.listSignersForAccount(account.id).some(signer =>
       signer.kind === 'protected-software' && !!signer.envelopeJson &&
       (signer.backupState === 'confirmed' || signer.backupState === 'not-required' ||

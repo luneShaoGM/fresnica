@@ -178,6 +178,7 @@
   "accounts.convert.access": "账户权限",
   "accounts.convert.title": "转为只读",
   "accounts.convert.description": "此操作会移除这个账户在本机保存的签名密钥，对所有网络生效。账户地址、资产和历史记录不变，该账户的 dApp 连接会断开。如需恢复签名，请重新导入助记词或私钥。",
+  "accounts.convert.lastSignerNotice": "如果这是本机最后一个受保护的签名密钥，转换后打开 Fresnica 将不再要求解锁，直到你重新添加签名密钥。",
   "accounts.convert.backup": "我确认已有可恢复此账户的备份。",
   "accounts.convert.error": "无法转为只读。请检查账户后重试。",
   "accounts.convert.invalidPassphrase": "钱包口令不正确。",

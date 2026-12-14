@@ -61,6 +61,51 @@ it.each(['deferred', 'pending', undefined] as const)('restricts unverified backu
   expect(watchOnlyConversionSigner(f.repository, account)).toBeUndefined();
   expect(() => prepareWatchOnlyConversion(f.deps, account)).toThrow('watch-only-conversion-unavailable');
 });
+function addMnemonicAccount(repository: InMemoryAccountSignerRepository, id: 'B' | 'C', backupState: 'pending' | 'deferred' | 'confirmed') {
+  const address = 'G' + id.repeat(55);
+  repository.createAccountWithSigner({
+    account: { ...account, id, address },
+    signer: { ...attached, id: 'key-' + id, publicKey: address, backupState },
+    attachedAt: now,
+  });
+}
+
+it('preserves the last usable signer when another account has a legacy pending backup', () => {
+  const f = fixture();
+  addMnemonicAccount(f.repository, 'B', 'pending');
+  expect(watchOnlyConversionSigner(f.repository, account)).toBeUndefined();
+  expect(() => prepareWatchOnlyConversion(f.deps, account)).toThrow('watch-only-conversion-unavailable');
+  expect(f.sdk.verifyProtectedSignerPassphrase).not.toHaveBeenCalled();
+  expect(f.repository.getSigner(attached.id)).toEqual(attached);
+  expect(f.repository.getSigner('key-B')?.backupState).toBe('pending');
+});
+
+it.each([false, true])('keeps a deferred account usable after conversion (also has pending: %s)', async withPending => {
+  const f = fixture();
+  addMnemonicAccount(f.repository, 'B', 'deferred');
+  if (withPending) addMnemonicAccount(f.repository, 'C', 'pending');
+  await prepareWatchOnlyConversion(f.deps, account)(f.input);
+  expect(f.repository.isWatchOnly(account.id)).toBe(true);
+  expect(f.repository.getSigner('key-B')?.backupState).toBe('deferred');
+  if (withPending) expect(f.repository.getSigner('key-C')?.backupState).toBe('pending');
+});
+
+it('rechecks the remaining visible signer after authorization before removing any access', async () => {
+  const f = fixture();
+  addMnemonicAccount(f.repository, 'B', 'pending');
+  addMnemonicAccount(f.repository, 'C', 'confirmed');
+  const convert = prepareWatchOnlyConversion(f.deps, account);
+  f.sdk.verifyProtectedSignerPassphrase.mockImplementationOnce(async () => {
+    f.repository.setAccountHidden('C', true, now);
+    return true;
+  });
+  await expect(convert(f.input)).rejects.toThrow('watch-only-conversion-retired');
+  expect(f.sdk.removeSignerSystemAuth).not.toHaveBeenCalled();
+  expect(f.deps.revokeDappAccess).not.toHaveBeenCalled();
+  expect(f.repository.getSigner(attached.id)).toEqual(attached);
+  expect(f.repository.getSigner('key-B')?.backupState).toBe('pending');
+});
+
 it('accepts an explicitly backed-up import without requiring biometric enrollment', async () => {
   const f = fixture({ ...attached, backupState: 'not-required', recoveryKind: 'secret' });
   f.sdk.hasSystemAuthDomain.mockResolvedValueOnce(false);

@@ -178,6 +178,7 @@
   "accounts.convert.access": "帳戶權限",
   "accounts.convert.title": "轉為唯讀",
   "accounts.convert.description": "這會移除此帳戶在本機儲存的簽名金鑰，並對所有網路生效。帳戶位址、資產和歷史記錄不變，該帳戶的 dApp 連線會中斷。如需恢復簽名，請重新匯入助記詞或私密金鑰。",
+  "accounts.convert.lastSignerNotice": "如果這是本機最後一個受保護的簽名金鑰，轉換後開啟 Fresnica 將不再要求解鎖，直到你重新加入簽名金鑰。",
   "accounts.convert.backup": "我確認已有可恢復此帳戶的備份。",
   "accounts.convert.error": "無法轉為唯讀。請檢查帳戶後再試。",
   "accounts.convert.invalidPassphrase": "錢包密碼不正確。",

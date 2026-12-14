@@ -119,6 +119,7 @@ describe('AccountsScreen sort controls', () => {
 
   it('distinguishes signable Classic, read-only and contract accounts', () => {
     const root = AccountsScreen({
+      copyPublicText: jest.fn(),
       accounts: [account('signable'), account('watch'), { ...account('contract'), identityKind: 'contract' }],
       isWatchOnlyAccount: id => id === 'watch',
       onBack: jest.fn(),
@@ -138,6 +139,7 @@ describe('AccountsScreen sort controls', () => {
     const onOpenAccount = jest.fn();
     const draft = account('awaiting-backup');
     const props: Omit<React.ComponentProps<typeof AccountsScreen>, 'pendingBackup'> = {
+      copyPublicText: jest.fn(),
       accounts: [account('verified'), draft],
       isWatchOnlyAccount: () => false,
       onBack: jest.fn(),
@@ -170,6 +172,9 @@ describe('AccountsScreen sort controls', () => {
     expect(onOpen).toHaveBeenCalledTimes(1);
     expect(onOpenAccount).not.toHaveBeenCalled();
     expect(entries.filter(node => node.type === AccountIdentity)).toHaveLength(2);
+    expect(entries.filter(node => node.type === CopyAddressButton).map(node => node.props)).toEqual([
+      expect.objectContaining({ address: 'Gverified', copyPublicText: props.copyPublicText }),
+    ]);
 
     const confirmed = AccountsScreen(props);
     expect(elementsWithLabel(confirmed, recoveryLabel)).toHaveLength(0);
@@ -183,6 +188,7 @@ describe('AccountsScreen sort controls', () => {
     const hidden = { ...account('hidden'), hidden: true };
     for (const active of [true, false]) {
       const root = AccountsScreen({
+        copyPublicText: jest.fn(),
         accounts: [visible, hidden],
         active,
         isWatchOnlyAccount: () => false,
@@ -259,6 +265,7 @@ describe('AccountsScreen sort controls', () => {
   it('uses the shared centered header and keeps Back wired', () => {
     const onBack = jest.fn();
     const root = AccountsScreen({
+      copyPublicText: jest.fn(),
       isWatchOnlyAccount: () => false,
       accounts: [account('a'), account('b')],
       onBack,
@@ -281,6 +288,7 @@ describe('AccountsScreen sort controls', () => {
     const onMoveAccount = jest.fn();
     for (const accounts of [[], [account('single')], [account('visible'), { ...account('hidden'), hidden: true }]]) {
       const root = AccountsScreen({
+        copyPublicText: jest.fn(),
         isWatchOnlyAccount: () => false, accounts, onOpenAccount: jest.fn(), onAddAccount, onMoveAccount, onBack: jest.fn(),
       });
       let actions: React.ComponentProps<typeof CenteredPageHeader>['actions'];
@@ -304,6 +312,7 @@ describe('AccountsScreen sort controls', () => {
     const setSorting = jest.fn();
     mockedUseState.mockReturnValueOnce([undefined, jest.fn()]).mockReturnValueOnce([false, jest.fn()]).mockReturnValueOnce([true, setSorting]);
     const root = AccountsScreen({
+      copyPublicText: jest.fn(),
       isWatchOnlyAccount: () => false, accounts: [account('a'), account('b')],
       onOpenAccount: jest.fn(), onAddAccount: jest.fn(), onMoveAccount: jest.fn(), onBack: jest.fn(),
     });
@@ -322,6 +331,7 @@ describe('AccountsScreen sort controls', () => {
   it('exposes disabled move boundaries to assistive technology and visually dims them', () => {
     mockedUseState.mockReturnValueOnce([undefined, jest.fn()]).mockReturnValueOnce([false, jest.fn()]).mockReturnValueOnce([true, jest.fn()]);
     const root = AccountsScreen({
+      copyPublicText: jest.fn(),
       isWatchOnlyAccount: () => false,
       accounts: [account('a'), account('b')],
       onOpenAccount: jest.fn(),
@@ -348,6 +358,7 @@ describe('AccountsScreen sort controls', () => {
     mockedUseState.mockReturnValueOnce([undefined, jest.fn()]).mockReturnValueOnce([true, jest.fn()]).mockReturnValueOnce([false, jest.fn()]);
 
     const root = AccountsScreen({
+      copyPublicText: jest.fn(),
       isWatchOnlyAccount: () => false,
       accounts: [account('a'), account('b')],
       onOpenAccount: jest.fn(),
@@ -367,6 +378,7 @@ describe('AccountsScreen sort controls', () => {
   it('opens account details from the whole AS11 card and only badges testnet', () => {
     const onOpenAccount = jest.fn();
     const root = AccountsScreen({
+      copyPublicText: jest.fn(),
       accounts: [{ ...account('first'), networkId: 'stellar-mainnet' }, { ...account('hidden'), hidden: true }],
       isWatchOnlyAccount: () => false,
       onOpenAccount,
@@ -386,10 +398,33 @@ describe('AccountsScreen sort controls', () => {
     expect(contents).toContain('accounts.hidden');
   });
 
+  it('keeps copy outside the details target for saved watch-only, hidden and backup-deferred rows', () => {
+    const copyPublicText = jest.fn();
+    const onOpenAccount = jest.fn();
+    const accounts = [account('watch'), { ...account('hidden'), hidden: true }, account('later')];
+    const root = AccountsScreen({
+      accounts, copyPublicText, onOpenAccount, deferredBackupAccountIds: ['later'],
+      isWatchOnlyAccount: id => id === 'watch', onAddAccount: jest.fn(), onMoveAccount: jest.fn(), onBack: jest.fn(),
+    });
+    const nodes: React.ReactElement<TestElementProps>[] = [];
+    visit(root, node => nodes.push(node));
+    expect(nodes.filter(node => node.type === CopyAddressButton).map(node => node.props))
+      .toEqual(accounts.map(({ address }) => expect.objectContaining({ address, copyPublicText, numberOfLines: 1 })));
+    for (const button of nodes.filter(node => node.type === Pressable)) {
+      visit(button, child => expect(child.type).not.toBe(CopyAddressButton));
+    }
+    for (const identity of nodes.filter(node => node.type === AccountIdentity)) {
+      expect(identity.props).toMatchObject({ showAddress: false });
+    }
+    expect(onOpenAccount).not.toHaveBeenCalled();
+    expect(copyPublicText).not.toHaveBeenCalled();
+  });
+
   it('renders distinct colliding addresses without abbreviation', () => {
     const first = 'GABC' + 'A'.repeat(48) + 'CDEF';
     const second = 'GABC' + 'B'.repeat(48) + 'CDEF';
     const root = AccountsScreen({
+      copyPublicText: jest.fn(),
       accounts: [{ ...account('first'), address: first }, { ...account('second'), address: second }],
       isWatchOnlyAccount: () => false,
       onOpenAccount: jest.fn(),
@@ -397,16 +432,19 @@ describe('AccountsScreen sort controls', () => {
       onMoveAccount: jest.fn(),
       onBack: jest.fn(),
     });
-    for (const address of [first, second]) {
-      const [text] = elementsWithLabel(root, address);
-      expect(text.props).toMatchObject({ numberOfLines: 0, children: address });
-    }
+    const rows: React.ReactElement<TestElementProps>[] = [];
+    visit(root, node => rows.push(node));
+    expect(rows.filter(node => node.type === CopyAddressButton).map(node => node.props)).toEqual([
+      expect.objectContaining({ numberOfLines: 0, address: first }),
+      expect.objectContaining({ numberOfLines: 0, address: second }),
+    ]);
   });
 
   it('announces an asynchronous reorder failure', async () => {
     mockedUseState.mockReturnValueOnce([undefined, jest.fn()]).mockReturnValueOnce([false, jest.fn()]).mockReturnValueOnce([true, jest.fn()]);
     const onMoveAccount = jest.fn().mockRejectedValue(new Error('write-failed'));
     const root = AccountsScreen({
+      copyPublicText: jest.fn(),
       isWatchOnlyAccount: () => false,
       accounts: [account('a'), account('b')],
       onOpenAccount: jest.fn(),

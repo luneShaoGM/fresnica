@@ -496,7 +496,6 @@ function MainTabsWithSelection({
           actionAvailability={actionAvailability}
           actionState={signerActionAvailable ? actionState : 'read-only'}
           selectedAccountId={effectiveSelectedAccountId}
-          recentHistory={services.dappRecent}
           catalog={services.dappCatalog}
           prepareFeaturedLaunch={prepareFeaturedLaunch}
           foreground={readRuntime.foreground}
