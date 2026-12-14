@@ -293,7 +293,7 @@ export function AppModal({
     </Overlay>
   );
   const hosted = (
-    <SelectOverlayHost modal enabled={visible} backRef={closeSelect}>
+    <SelectOverlayHost modal enabled={visible && !exitMotion?.closing} backRef={closeSelect}>
       {overlay}
     </SelectOverlayHost>
   );
