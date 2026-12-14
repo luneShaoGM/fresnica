@@ -33,6 +33,7 @@ export type AppModalProps = React.PropsWithChildren<
   Readonly<{
     visible: boolean;
     presentation?: 'dialog' | 'sheet';
+    compactDialog?: boolean;
     scrollable?: boolean;
     avoidAndroidKeyboard?: boolean;
     onRequestClose: () => void;
@@ -61,6 +62,7 @@ export function AppModal({
   swipeHeader,
   children,
   presentation = 'dialog',
+  compactDialog = false,
   scrollable = false,
   avoidAndroidKeyboard = false,
   animationType = 'fade',
@@ -181,7 +183,7 @@ export function AppModal({
     </>
   );
   const overlay = (
-    <Overlay {...overlayProps} style={[styles.overlay, presentation === 'sheet' ? styles.sheetOverlay : undefined]}>
+    <Overlay {...overlayProps} style={[styles.overlay, presentation === 'sheet' ? styles.sheetOverlay : compactDialog ? styles.compactDialogOverlay : undefined]}>
       <Pressable
         accessibilityLabel={accessibleHandle ? undefined : closeLabel}
         accessibilityRole={accessibleHandle ? undefined : 'button'}
@@ -194,6 +196,7 @@ export function AppModal({
       <Animated.View
         style={[
           styles.dialog,
+          compactDialog && presentation === 'dialog' ? styles.compactDialog : undefined,
           presentation === 'sheet' ? styles.sheet : undefined,
           presentation === 'sheet' && sheetPreset === 'picker' ? styles.pickerSheet : undefined,
           presentation === 'sheet' && sheetBackground === 'background' ? styles.sheetBackground : undefined,

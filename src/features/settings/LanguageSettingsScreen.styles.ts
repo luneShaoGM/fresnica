@@ -1,6 +1,7 @@
-import {StyleSheet} from 'react-native';
+import { StyleSheet } from 'react-native';
+import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
 
-import type {AppTheme} from '../../ui/theme';
+import type { AppTheme } from '../../ui/theme';
 
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
@@ -9,55 +10,47 @@ export function createStyles(theme: AppTheme) {
       backgroundColor: theme.colors.background,
     },
     content: {
-      paddingHorizontal: theme.spacing.lg,
-      paddingTop: theme.spacing.md,
-      paddingBottom: theme.spacing.xxl,
+      paddingHorizontal: 16,
+      paddingTop: 8,
+      paddingBottom: 22,
     },
     note: {
-      ...theme.typography.caption,
+      fontSize: 13,
+      lineHeight: 20,
       color: theme.colors.textSecondary,
-      marginBottom: theme.spacing.md,
+      marginTop: 8,
+      marginBottom: 16,
     },
+    card: { ...surfaceGroupChrome(theme).card, overflow: 'hidden' },
+    last: { borderBottomWidth: 0 },
     row: {
-      minHeight: 66,
+      minHeight: 56,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      gap: theme.spacing.sm,
-      paddingVertical: theme.spacing.sm,
+      gap: 12,
+      paddingVertical: 10,
+      paddingHorizontal: 14,
       borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: theme.colors.border,
+      borderBottomColor: theme.colors.separatorSubtle,
     },
     labelColumn: {
       flex: 1,
     },
     localName: {
-      ...theme.typography.label,
+      fontSize: 14,
+      lineHeight: 20,
+      fontWeight: '600',
       color: theme.colors.textPrimary,
     },
     englishName: {
-      ...theme.typography.caption,
-      color: theme.colors.textTertiary,
-      marginTop: theme.spacing.xs,
-    },
-    statusColumn: {
-      alignItems: 'flex-end',
-      maxWidth: 150,
+      fontSize: 12,
+      lineHeight: 17,
+      color: theme.colors.textSecondary,
+      marginTop: 2,
     },
     current: {
-      ...theme.typography.caption,
-      color: theme.colors.positive,
-      fontWeight: '700',
-    },
-    translated: {
-      ...theme.typography.caption,
       color: theme.colors.actionPrimary,
-      textAlign: 'right',
-    },
-    fallback: {
-      ...theme.typography.caption,
-      color: theme.colors.textSecondary,
-      textAlign: 'right',
     },
     pressed: {
       opacity: 0.62,

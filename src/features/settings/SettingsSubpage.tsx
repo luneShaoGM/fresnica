@@ -7,19 +7,19 @@ import { useLocalization } from '../../locale';
 import { createStyles } from './SettingsSubpage.styles';
 
 export function SettingsSubpage({
-  nativeID,
   title,
+  nativeID,
   onBack,
   children,
   scrollable = true,
   action,
 }: Readonly<{
-  nativeID?: string;
   title: string;
+  nativeID?: string;
   onBack: () => void;
   children: React.ReactNode;
   scrollable?: boolean;
-  action?: Readonly<{ label: string; onPress: () => void; disabled?: boolean }>;
+  action?: Readonly<{ label: string; onPress: () => void; disabled?: boolean; icon?: React.ReactNode }>;
 }>) {
   const styles = useThemedStyles(createStyles);
   const { t } = useLocalization();

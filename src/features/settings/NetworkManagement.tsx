@@ -1,16 +1,21 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 
 import type { NetworkSettings } from '@capabilities/network/createNetworkSettings';
 import { isNodeAvailable, NETWORKS, type NetworkId } from '@capabilities/network/networkPreferences';
 import { AppModal, Field } from '@ui/components';
+import { AppIcon } from '@ui/components/AppIcon';
+import { SettingsToggleRow } from './SettingsToggleRow';
+import { NetworkRadio } from './NetworkRadio';
 import { NativeButton } from '@ui/components/NativeButton';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
 import { createStyles } from './NetworkSettingsScreen.styles';
 import type { NodeHealthMonitor } from '@capabilities/network/NodeHealthMonitor';
 import { NetworkNodeHealth } from './NetworkNodeHealth';
+import { NetworkNodeConfirmationDialog } from './NetworkNodeConfirmationDialog';
+import { createStyles as createDialogStyles } from './NetworkNodeConfirmationDialog.styles';
 
 type Prompt =
   | { kind: 'enable' | 'disable' }
@@ -46,6 +51,7 @@ export function NetworkManagement({
   const { preferences, busy } = snapshot;
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
+  const dialog = useThemedStyles(createDialogStyles);
   const [prompt, setPrompt] = useState<Prompt>();
   const [endpoint, setEndpoint] = useState('');
   const [error, setError] = useState<string>();
@@ -119,30 +125,23 @@ export function NetworkManagement({
   };
   return (
     <View
-      style={section === 'developer-mode' ? [styles.nodeSection, styles.developerSection] : styles.nodeList}
+      style={section === 'developer-mode' ? undefined : styles.nodeList}
       testID="network-management"
     >
-      {section === 'developer-mode' ? <Text style={styles.nodeTitle}>{t('settings.developerMode')}</Text> : null}
       {section !== 'developer-mode' ? (
         <View style={styles.listNotice}>
           <Text style={styles.noticeText}>
             {t(preferences.selectionConfirmed ? 'networkManage.partitionNotice' : 'networkManage.initialChoice')}
           </Text>
-          {preferences.retainedTestnet ? (
-            <Text style={styles.noticeText}>{t('networkManage.retainedTestnet')}</Text>
-          ) : null}
         </View>
       ) : null}
       {section !== 'nodes' ? (
-        <Text style={styles.nodeStatus}>
-          {t(preferences.developerMode ? 'networkManage.developerOn' : 'networkManage.developerOff')}
-        </Text>
-      ) : null}
-      {section !== 'nodes' ? (
-        <Switch
-          accessibilityLabel={t('settings.developerMode')}
+        <SettingsToggleRow
+          title={t('settings.developerMode')}
+          subtitle={section === 'all' ? t(preferences.developerMode ? 'networkManage.developerOn' : 'networkManage.developerOff') : undefined}
           disabled={busy}
           value={preferences.developerMode}
+          last={!preferences.developerMode || section === 'all'}
           onValueChange={() => open({ kind: preferences.developerMode ? 'disable' : 'enable' })}
         />
       ) : null}
@@ -150,15 +149,15 @@ export function NetworkManagement({
         ? (Object.keys(NETWORKS) as NetworkId[])
             .filter(id => isNodeAvailable(preferences, id, NETWORKS[id].horizonUrl))
             .map(id => (
-              <View key={id}>
+              <View key={id} style={styles.nodeCard}>
                 <View style={styles.listSectionHeader}>
                   <View
                     style={[styles.listNetworkDot, id === 'stellar-mainnet' ? styles.mainnetDot : styles.testnetDot]}
                   />
                   <Text style={[styles.nodeTitle, styles.flex]}>
                     {t(`networkManage.name.${id}`)}
-                    {preferences.networkId === id ? ` · ${t('networkManage.currentNetwork')}` : ''}
                   </Text>
+                  {preferences.networkId === id ? <Text style={styles.noticeText}>{t('networkManage.currentNetwork')}</Text> : null}
                   {id === 'stellar-mainnet' || preferences.developerMode ? (
                     <Pressable
                       accessibilityRole="button"
@@ -168,7 +167,7 @@ export function NetworkManagement({
                       onPress={() => open({ kind: 'add', id })}
                       style={styles.nodeIconButton}
                     >
-                      <Text style={styles.nodeIcon}>+</Text>
+                      <AppIcon name="plus" size={18} color={styles.nodeIcon.color} />
                     </Pressable>
                   ) : null}
                 </View>
@@ -176,13 +175,13 @@ export function NetworkManagement({
                   NETWORKS[id].horizonUrl,
                   ...(id === 'stellar-mainnet' || preferences.developerMode ? preferences.customNodes[id] : []),
                 ].map(
-                  node => {
+                  (node, index, nodes) => {
                     const selected = preferences.endpoints[id] === node;
                     const current = preferences.networkId === id && selected && preferences.selectionConfirmed;
                     const health = snapshot.tests[JSON.stringify([id, node])];
                     return (
-                      <View key={node} style={[styles.listNode, selected && styles.listSelected]}>
-                        <View style={styles.listNodeRow}>
+                      <View key={node} style={[styles.listNode, current && styles.listSelected, index === nodes.length - 1 && styles.lastRow]}>
+                        <View style={styles.listNodeText}>
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel={node}
@@ -191,12 +190,23 @@ export function NetworkManagement({
                             onPress={() => {
                               if (!current) open({ kind: 'select', id, endpoint: node });
                             }}
-                            style={[styles.listNodeIdentity, styles.flex]}
+                            style={styles.listNodeIdentity}
                           >
                             <Text style={styles.nodeEndpoint}>{node}</Text>
-                            {selected ? <Text style={styles.noticeText}>{t('networkManage.defaultNode')}</Text> : null}
-                            {current ? <Text style={styles.noticeText}>{t('networkHealth.currentNode')}</Text> : null}
+                            <Text style={styles.noticeText}>
+                              {[t(node === NETWORKS[id].horizonUrl ? 'networkManage.defaultNode' : 'networkManage.customNode'),
+                                current ? t('networkHealth.currentNode') : ''].filter(Boolean).join(' · ')}
+                            </Text>
                           </Pressable>
+                          {current && monitor ? <NetworkNodeHealth monitor={monitor} compact /> : null}
+                          {health ? (
+                            <Text accessibilityLiveRegion="polite" style={styles.noticeText}>
+                              {t(`networkManage.test.${health.status}`)} ·{' '}
+                              {new Date(health.checkedAt).toLocaleTimeString()}
+                            </Text>
+                          ) : null}
+                        </View>
+                        <View style={styles.listNodeActions}>
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel={`${t('networkManage.test')}: ${node}`}
@@ -205,7 +215,7 @@ export function NetworkManagement({
                             onPress={() => run(() => settings.testNode(id, node))}
                             style={styles.nodeIconButton}
                           >
-                            <Text style={styles.nodeIcon}>↻</Text>
+                            <AppIcon name="refresh" size={18} color={styles.nodeIcon.color} />
                           </Pressable>
                           {node !== NETWORKS[id].horizonUrl ? (
                             <Pressable
@@ -216,7 +226,7 @@ export function NetworkManagement({
                               onPress={() => open({ kind: 'remove', id, endpoint: node })}
                               style={styles.nodeIconButton}
                             >
-                              <Text style={styles.nodeIcon}>×</Text>
+                              <AppIcon name="trash" size={18} color={styles.removeIcon.color} />
                             </Pressable>
                           ) : null}
                           <Pressable
@@ -229,64 +239,66 @@ export function NetworkManagement({
                             }}
                             style={styles.nodeIconButton}
                           >
-                            <Text style={styles.nodeIcon}>{selected ? '●' : '○'}</Text>
+                            <NetworkRadio checked={selected} />
                           </Pressable>
                         </View>
-                        {current && monitor ? <NetworkNodeHealth monitor={monitor} compact /> : null}
-                        {health ? (
-                          <Text accessibilityLiveRegion="polite" style={styles.noticeText}>
-                            {t(`networkManage.test.${health.status}`)} ·{' '}
-                            {new Date(health.checkedAt).toLocaleTimeString()}
-                          </Text>
-                        ) : null}
                       </View>
                     );
                   },
                 )}
+                {id === 'stellar-testnet' && !preferences.developerMode && preferences.retainedTestnet ? (
+                  <Text style={[styles.noticeText, styles.retainedNotice]}>{t('networkManage.retainedTestnet')}</Text>
+                ) : null}
               </View>
             ))
         : null}
-      {prompt ? (
-        <AppModal
-          avoidAndroidKeyboard={prompt.kind === 'add'}
-          visible
-          onRequestClose={cancel}
-          title={t(`networkManage.prompt.${prompt.kind}`)}
-        >
-          <ScrollView
-            style={styles.dialogScroll}
-            contentContainerStyle={styles.dialogContent}
-            keyboardShouldPersistTaps="handled"
-          >
-            {prompt.kind === 'add' ? (
-              <Field
-                label={t('networkManage.endpoint')}
-                value={endpoint}
-                onChangeText={setEndpoint}
-                keyboardType="url"
-                autoCapitalize="none"
-                autoCorrect={false}
-                editable={!busy}
-              />
-            ) : null}
-            {'endpoint' in prompt ? (
-              <Text selectable style={styles.nodeEndpoint}>
-                {prompt.endpoint}
-              </Text>
-            ) : null}
-            <NativeButton
-              label={t(busy ? 'networkManage.working' : 'networkManage.confirm')}
-              disabled={busy}
-              onPress={confirm}
-              size="sm"
+      {prompt?.kind === 'select' ? (
+        <NetworkNodeConfirmationDialog
+          networkId={prompt.id}
+          endpoint={prompt.endpoint}
+          switchingNetwork={preferences.networkId !== prompt.id}
+          busy={busy}
+          error={error}
+          onCancel={cancel}
+          onConfirm={confirm}
+        />
+      ) : prompt ? (
+        <AppModal visible compactDialog scrollable onRequestClose={cancel} closeLabel={t('networkManage.cancel')}>
+          <Text accessibilityRole="header" style={dialog.title}>{t(`networkManage.${prompt.kind}`)}</Text>
+          {'id' in prompt ? (
+            <View style={dialog.target}>
+              <Text style={dialog.network}>{t(`networkManage.name.${prompt.id}`)}</Text>
+              {'endpoint' in prompt ? <Text selectable style={dialog.endpoint}>{prompt.endpoint}</Text> : null}
+            </View>
+          ) : null}
+          <Text style={dialog.detail}>{t(`networkManage.prompt.${prompt.kind}`)}</Text>
+          {prompt.kind === 'add' ? (
+            <Field
+              label={t('networkManage.endpoint')}
+              placeholder="https://"
+              value={endpoint}
+              onChangeText={setEndpoint}
+              keyboardType="url"
+              autoCapitalize="none"
+              autoCorrect={false}
+              editable={!busy}
             />
-            <NativeButton label={t('networkManage.cancel')} onPress={cancel} size="sm" variant="quiet" />
-            {error ? (
-              <Text accessibilityRole="alert" style={styles.noticeText}>
-                {t(error)}
-              </Text>
-            ) : null}
-          </ScrollView>
+          ) : null}
+          {error ? <Text accessibilityRole="alert" style={dialog.error}>{t(error)}</Text> : null}
+          <View style={dialog.actions}>
+            <View style={dialog.action}>
+              <NativeButton appearance="interface-flow" label={t('networkManage.cancel')} onPress={cancel} variant="quiet" />
+            </View>
+            <View style={dialog.action}>
+              <NativeButton
+                appearance="interface-flow"
+                label={t(busy ? 'networkManage.working' : prompt.kind === 'add' || prompt.kind === 'remove' ? `networkManage.${prompt.kind}` : 'networkManage.confirm')}
+                disabled={busy}
+                variant={prompt.kind === 'remove' ? 'danger' : 'primary'}
+                onPress={confirm}
+              />
+            </View>
+          </View>
         </AppModal>
       ) : null}
       {error && !prompt ? (

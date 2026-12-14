@@ -1,3 +1,4 @@
+import { BottomSheet } from '@ui/components/BottomSheet';
 import React from 'react';
 import { AppModal, Field } from '@ui/components';
 import { NativeButton } from '@ui/components/NativeButton';
@@ -9,6 +10,7 @@ import {
 } from '@capabilities/network/networkPreferences';
 import type { NodeHealthMonitor } from '@capabilities/network/NodeHealthMonitor';
 import { NetworkSwitchModal } from '../NetworkSwitchModal';
+import { NetworkNodeConfirmationDialog } from '../NetworkNodeConfirmationDialog';
 
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null }));
 jest.mock('@react-navigation/native', () => ({ useFocusEffect: jest.fn() }));
@@ -27,12 +29,15 @@ jest.mock('react', () => ({
   useCallback: (fn: unknown) => fn,
   useSyncExternalStore: (_subscribe: unknown, get: () => unknown) => get(),
 }));
-type Prompt = { kind: 'select' | 'remove' | 'added'; id: 'stellar-mainnet' | 'stellar-testnet'; endpoint: string };
+type Prompt =
+  | { kind: 'select' | 'remove' | 'added'; id: 'stellar-mainnet' | 'stellar-testnet'; endpoint: string }
+  | { kind: 'add'; id: 'stellar-mainnet' | 'stellar-testnet' };
 type Props = {
   children?: React.ReactNode;
   label?: string;
   presentation?: string;
   swipeToDismiss?: boolean;
+  selectable?: boolean;
   accessibilityLabel?: string;
   accessibilityRole?: string;
   accessibilityState?: { checked?: boolean; disabled?: boolean };
@@ -45,7 +50,9 @@ type Props = {
 function nodes(root: React.ReactNode): React.ReactElement<Props>[] {
   if (!React.isValidElement<Props>(root)) return [];
   const rendered =
-    typeof root.type === 'function' && root.type.name === 'CurrentNodeStatus'
+    root.type === NetworkNodeConfirmationDialog
+      ? NetworkNodeConfirmationDialog(root.props as React.ComponentProps<typeof NetworkNodeConfirmationDialog>)
+      : typeof root.type === 'function' && root.type.name === 'CurrentNodeStatus'
       ? (root.type as (props: Props) => React.ReactElement<Props>)(root.props)
       : undefined;
   return [root, ...React.Children.toArray(rendered ?? root.props.children).flatMap(nodes)];
@@ -108,34 +115,38 @@ beforeEach(() => jest.clearAllMocks());
 describe('Home network panel', () => {
   it('shows network identity/default endpoint/radio and expanded node test/select/add controls in a bottom sheet', () => {
     const deps = setup();
-    const { all } = render(deps);
-    expect(all.find(node => node.type === AppModal)?.props.presentation).toBe('sheet');
-    expect(all.find(node => node.type === AppModal)?.props.swipeToDismiss).toBe(true);
+    const { all, setPrompt } = render(deps);
+    expect(all.find(node => node.type === BottomSheet)?.props).toMatchObject({ title: expect.any(String), avoidAndroidKeyboard: true });
     expect(button(all, 'Use network: Stellar Mainnet').accessibilityState?.checked).toBe(true);
     expect(button(all, `Use node: ${NETWORKS['stellar-mainnet'].horizonUrl}`).accessibilityState?.checked).toBe(true);
     expect(button(all, `Test node: ${NETWORKS['stellar-mainnet'].horizonUrl}`)).toBeDefined();
     expect(all.some(node => node.props.accessibilityLabel?.startsWith('Remove node:'))).toBe(false);
-    expect(all.some(node => node.type === Field && node.props.label === 'Add RPC URL (Horizon)')).toBe(true);
-    expect(button(all, 'Add node (Stellar Mainnet)').disabled).toBe(true);
+    expect(all.some(node => node.type === Field)).toBe(false);
+    button(all, 'Add RPC URL (Horizon)').onPress?.();
+    expect(setPrompt).toHaveBeenCalledWith({ kind: 'add', id: 'stellar-mainnet' });
     expect(deps.save).not.toHaveBeenCalled();
   });
   it('hides gated Testnet/custom mutation controls without retention, and opens confirmation before switching', () => {
     const gated = setup({ developerMode: false });
     const hidden = render(gated);
     expect(hidden.all.some(node => node.props.accessibilityLabel?.includes('Stellar Testnet'))).toBe(false);
-    expect(hidden.all.find(node => node.type === Field)?.props.editable).toBe(true);
-    expect(button(hidden.all, 'Add node (Stellar Mainnet)').disabled).toBe(true);
-    const ready = render(gated, undefined, 'stellar-mainnet', 'https://node.example');
-    expect(button(ready.all, 'Add node (Stellar Mainnet)').disabled).toBe(false);
+    expect(hidden.all.find(node => node.type === Field)).toBeUndefined();
+    const addPrompt: Prompt = { kind: 'add', id: 'stellar-mainnet' };
+    const empty = render(gated, addPrompt);
+    expect(button(empty.all, 'Add node').disabled).toBe(true);
+    const ready = render(gated, addPrompt, 'stellar-mainnet', 'https://node.example');
+    expect(button(ready.all, 'Add node').disabled).toBe(false);
     expect(ready.all.some(node => node.props.label === 'Enable custom RPC URLs')).toBe(false);
     expect(gated.save).not.toHaveBeenCalled();
     const deps = setup();
     const { all, setExpanded, setPrompt } = render(deps);
     button(all, 'Stellar Testnet').onPress?.();
     expect(setExpanded).toHaveBeenCalledWith('stellar-testnet');
+    expect(setPrompt).not.toHaveBeenCalled();
+    button(all, 'Use network: Stellar Testnet').onPress?.();
     expect(setPrompt).toHaveBeenCalledWith(testPrompt);
     expect(deps.probe).not.toHaveBeenCalled();
-    all.find(node => node.type === AppModal)?.props.onRequestClose?.();
+    (all.find(node => node.type === BottomSheet)?.props as React.ComponentProps<typeof BottomSheet> | undefined)?.onClose();
     expect(deps.onClose).toHaveBeenCalledTimes(1);
     expect(deps.save).not.toHaveBeenCalled();
   });
@@ -154,7 +165,7 @@ describe('Home network panel', () => {
     const { all, setPrompt } = render(deps, undefined, 'stellar-mainnet');
     expect(all.some(node => node.props.accessibilityLabel?.includes('Stellar Testnet'))).toBe(false);
     expect(all.some(node => node.props.accessibilityLabel?.includes(custom))).toBe(false);
-    expect(all.find(node => node.type === Field)?.props.editable).toBe(true);
+    expect(button(all, 'Add RPC URL (Horizon)')).toBeDefined();
     expect(setPrompt).not.toHaveBeenCalled();
     expect(deps.save).not.toHaveBeenCalled();
     expect(deps.settings.getSnapshot().preferences.endpoints['stellar-testnet']).toBe(custom);
@@ -167,6 +178,19 @@ describe('Home network panel', () => {
       networkId: 'stellar-testnet',
       endpoints: { 'stellar-testnet': testPrompt.endpoint },
     });
+  });
+  it('adds a node from the separate URL dialog without changing the current selection', async () => {
+    const endpoint = 'https://rpc.example.org';
+    const deps = setup();
+    const prompt: Prompt = { kind: 'add', id: 'stellar-mainnet' };
+    const draft = render(deps, prompt, 'stellar-mainnet', endpoint);
+    expect(draft.all.find(node => node.type === Field)?.props.editable).toBe(true);
+    expect(deps.probe).not.toHaveBeenCalled();
+    await button(draft.all, 'Add node').onPress?.();
+    expect(deps.probe).toHaveBeenCalledWith(endpoint, expect.any(AbortSignal));
+    expect(draft.setPrompt).toHaveBeenLastCalledWith({ kind: 'added', id: 'stellar-mainnet', endpoint });
+    expect(deps.settings.getSnapshot().preferences.endpoints['stellar-mainnet']).toBe(NETWORKS['stellar-mainnet'].horizonUrl);
+    expect(deps.restart).not.toHaveBeenCalled();
   });
   it('invokes the browser removal handler only after confirmation', async () => {
     const endpoint = 'https://custom.example.org';
@@ -187,10 +211,28 @@ describe('Home network panel', () => {
     const { all, setPrompt } = render(deps, testPrompt);
     expect(all.find(node => node.type === AppModal)?.props.presentation).toBe('dialog');
     expect(all.find(node => node.type === AppModal)?.props.swipeToDismiss).toBe(false);
+    expect(button(all, 'Network: Stellar Testnet').children).toBe('Stellar Testnet');
+    expect(button(all, `HTTPS Horizon endpoint: ${testPrompt.endpoint}`).children).toBe(testPrompt.endpoint);
     button(all, 'Cancel').onPress?.();
     expect(setPrompt).toHaveBeenCalledWith(undefined);
     expect(deps.onClose).not.toHaveBeenCalled();
     expect(deps.save).not.toHaveBeenCalled();
+  });
+  it('separates the target network and full selectable URL for a same-network node change', async () => {
+    const endpoint = 'https://main.example.org/horizon';
+    const deps = setup({ customNodes: { ...DEFAULT_NETWORK_PREFERENCES.customNodes, 'stellar-mainnet': [endpoint] } });
+    const { all } = render(deps, { kind: 'select', id: 'stellar-mainnet', endpoint });
+    expect(text(all)).toContain('Use this node?');
+    expect(text(all)).toContain('Reads and new submissions will use this Horizon node.');
+    expect(button(all, 'Network: Stellar Mainnet').children).toBe('Stellar Mainnet');
+    expect(button(all, `HTTPS Horizon endpoint: ${endpoint}`)).toMatchObject({ children: endpoint, selectable: true });
+    expect(deps.probe).not.toHaveBeenCalled();
+    await button(all, 'Use node').onPress?.();
+    expect(deps.probe).toHaveBeenCalledWith(endpoint, expect.any(AbortSignal));
+    expect(deps.settings.getSnapshot().preferences).toMatchObject({
+      networkId: 'stellar-mainnet',
+      endpoints: { 'stellar-mainnet': endpoint },
+    });
   });
   it('keeps the old network on pending rejection and allows explicit retry', async () => {
     const guard = jest.fn((): void => {
@@ -241,11 +283,11 @@ describe('Home network panel', () => {
     expect(deps.settings.getSnapshot().preferences.customNodes['stellar-mainnet']).toEqual([]);
     expect(deps.restart).not.toHaveBeenCalled();
   });
-  it('validates and saves an inline endpoint, then offers use-now without silently activating', async () => {
+  it('validates and saves an endpoint from the dialog, then offers use-now without silently activating', async () => {
     const custom = 'https://main.example.org';
     const deps = setup();
-    const { all, setPrompt } = render(deps, undefined, 'stellar-mainnet', custom + '/');
-    await button(all, 'Add node (Stellar Mainnet)').onPress?.();
+    const { all, setPrompt } = render(deps, { kind: 'add', id: 'stellar-mainnet' }, 'stellar-mainnet', custom + '/');
+    await button(all, 'Add node').onPress?.();
     expect(deps.settings.getSnapshot().preferences.customNodes['stellar-mainnet']).toContain(custom);
     expect(deps.settings.getSnapshot().preferences.endpoints['stellar-mainnet']).toBe(
       NETWORKS['stellar-mainnet'].horizonUrl,
@@ -265,11 +307,11 @@ describe('Home network panel', () => {
     deps.probe.mockResolvedValueOnce(NETWORKS['stellar-testnet'].networkPassphrase);
     const { all, setPrompt, setInput, setError } = render(
       deps,
-      undefined,
+      { kind: 'add', id: 'stellar-mainnet' },
       'stellar-mainnet',
       'https://wrong.example.org',
     );
-    await button(all, 'Add node (Stellar Mainnet)').onPress?.();
+    await button(all, 'Add node').onPress?.();
     expect(setError).toHaveBeenLastCalledWith('networkManage.error.wrong-network');
     expect(setInput).not.toHaveBeenCalled();
     expect(setPrompt).not.toHaveBeenCalled();
@@ -285,7 +327,8 @@ describe('Home network panel', () => {
     };
     const { all } = render(deps, undefined, 'stellar-mainnet', '', monitor);
     const visible = text(all);
-    expect(visible).toContain('Current node · Basic connection verified');
+    expect(visible).toContain('Current node');
+    expect(visible).toContain('Basic connection verified');
     expect(visible).toContain(
       'Connection check covers only node reachability and network identity. Balance and activity requests may still fail.',
     );
@@ -304,7 +347,8 @@ describe('Home network panel', () => {
     const { all } = render(deps, undefined, 'stellar-mainnet', '', monitor);
     const visible = text(all);
     expect(visible).toContain('Last test: reachable');
-    expect(visible).toContain('Current node · Retrying connection');
+    expect(visible).toContain('Current node');
+    expect(visible).toContain('Retrying connection');
     button(all, 'Retry connection').onPress?.();
     expect(retry).toHaveBeenCalledTimes(1);
   });

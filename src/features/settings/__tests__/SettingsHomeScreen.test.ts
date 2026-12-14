@@ -1,6 +1,6 @@
 import React from 'react';
 
-import { ListRow, Screen } from '@ui/components';
+import { ListRow, PrimaryTabHeader, Screen } from '@ui/components';
 import { NativeScreen } from '@ui/components/NativeScreen';
 
 import { createLocalization } from '../../../locale/localization';
@@ -101,12 +101,15 @@ describe('Settings Home native scroll integration', () => {
       scrollable: false,
       contentInset: 'none',
       safeAreaEdges: ['top', 'right', 'left'],
+      safeAreaTone: 'surface',
     });
     expect(nativeScreen?.props).toMatchObject({ scroll: true, padded: false });
+    expect(collect(root, element => element.type === PrimaryTabHeader)).toHaveLength(1);
+    expect(collect(nativeScreen, element => element.type === PrimaryTabHeader)).toHaveLength(0);
     expect(collect(root, element => element.type === ListRow)).toHaveLength(10);
 
     const styles = createStyles(defaultTheme);
-    expect(styles.content.paddingHorizontal).toBe(defaultTheme.spacing.lg);
+    expect(styles.content.paddingHorizontal).toBe(defaultTheme.spacing.md);
     expect(styles.content.paddingBottom).toBe(defaultTheme.spacing.sm);
   });
 

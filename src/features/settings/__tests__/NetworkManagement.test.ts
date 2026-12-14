@@ -1,8 +1,12 @@
 import React from 'react';
-import { Pressable, Switch } from 'react-native';
+import { SettingsToggleRow } from '../SettingsToggleRow';
+import { Pressable, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { AppModal, Field } from '@ui/components';
 import { NativeButton } from '@ui/components/NativeButton';
 import { NetworkManagement, networkSettingsError } from '../NetworkManagement';
+import { NetworkNodeConfirmationDialog } from '../NetworkNodeConfirmationDialog';
+import { NetworkNodeHealth } from '../NetworkNodeHealth';
+import type { NodeHealthMonitor } from '@capabilities/network/NodeHealthMonitor';
 import { createNetworkSettings } from '@capabilities/network/createNetworkSettings';
 import { DEFAULT_NETWORK_PREFERENCES, NETWORKS } from '@capabilities/network/networkPreferences';
 
@@ -35,6 +39,7 @@ type Props = {
   onRequestClose?: () => void;
   value?: boolean;
   onValueChange?: (value: boolean) => void;
+  style?: StyleProp<ViewStyle>;
 };
 function nodes(root: React.ReactNode): React.ReactElement<Props>[] {
   if (!React.isValidElement<Props>(root)) return [];
@@ -56,13 +61,13 @@ describe('network management presentation and event wiring', () => {
   it('separates Advanced mode and node controls while keeping bootstrap controls together', () => {
     const { settings } = setup(true);
     const advanced = nodes(NetworkManagement({ settings, section: 'developer-mode' }));
-    expect(advanced.some(n => n.type === Switch)).toBe(true);
+    expect(advanced.some(n => n.type === SettingsToggleRow)).toBe(true);
     expect(advanced.some(n => n.type === Pressable && n.props.accessibilityLabel === 'Add node')).toBe(false);
     const network = nodes(NetworkManagement({ settings, section: 'nodes' }));
-    expect(network.some(n => n.type === Switch)).toBe(false);
+    expect(network.some(n => n.type === SettingsToggleRow)).toBe(false);
     expect(network.filter(n => n.type === Pressable && n.props.accessibilityLabel === 'Add node')).toHaveLength(2);
     const bootstrap = nodes(NetworkManagement({ settings }));
-    expect(bootstrap.some(n => n.type === Switch)).toBe(true);
+    expect(bootstrap.some(n => n.type === SettingsToggleRow)).toBe(true);
     expect(bootstrap.some(n => n.type === Pressable && n.props.accessibilityLabel === 'Add node')).toBe(true);
   });
   it('requests a warning first without changing persisted mode or authenticating', () => {
@@ -70,7 +75,7 @@ describe('network management presentation and event wiring', () => {
     const setPrompt = jest.fn();
     jest.mocked(React.useState).mockReturnValueOnce([undefined, setPrompt]);
     const all = nodes(NetworkManagement({ settings, section: 'developer-mode' }));
-    all.find(n => n.type === Switch)?.props.onValueChange?.(true);
+    all.find(n => n.type === SettingsToggleRow)?.props.onValueChange?.(true);
     expect(setPrompt).toHaveBeenCalledWith({ kind: 'enable' });
     expect(settings.getSnapshot().preferences.developerMode).toBe(false);
   });
@@ -87,7 +92,7 @@ describe('network management presentation and event wiring', () => {
     const { settings } = setup();
     const all = nodes(NetworkManagement({ settings }));
     const labels = all.filter(n => n.type === Pressable).map(n => n.props.accessibilityLabel);
-    expect(all.find(n => n.type === Switch)?.props.value).toBe(false);
+    expect(all.find(n => n.type === SettingsToggleRow)?.props.value).toBe(false);
     expect(labels.filter(label => label === 'Add node')).toHaveLength(1);
     expect(labels).not.toContain('Remove node');
     expect(all.some(n => String(n.props.children).includes('Stellar Testnet'))).toBe(false);
@@ -132,11 +137,36 @@ describe('network management presentation and event wiring', () => {
         { kind: 'select', id: 'stellar-testnet', endpoint: NETWORKS['stellar-testnet'].horizonUrl },
         setPrompt,
       ]);
-    const dialog = nodes(NetworkManagement({ settings, section: 'nodes' })).find(n => n.type === AppModal);
-    expect(dialog?.props.visible).toBe(true);
-    dialog?.props.onRequestClose?.();
+    const dialog = nodes(NetworkManagement({ settings, section: 'nodes' })).find(
+      n => n.type === NetworkNodeConfirmationDialog,
+    );
+    expect(dialog?.props).toMatchObject({
+      networkId: 'stellar-testnet',
+      endpoint: NETWORKS['stellar-testnet'].horizonUrl,
+      switchingNetwork: true,
+    });
+    const shared = NetworkNodeConfirmationDialog(
+      dialog!.props as React.ComponentProps<typeof NetworkNodeConfirmationDialog>,
+    );
+    expect(shared.type).toBe(AppModal);
+    expect(shared.props.visible).toBe(true);
+    shared.props.onRequestClose();
     expect(setPrompt).toHaveBeenLastCalledWith(undefined);
     expect(select).not.toHaveBeenCalled();
+  });
+  it.each(['add', 'remove'] as const)('names the network and shows the correct %s action in a compact dialog', kind => {
+    const { settings } = setup(true);
+    const endpoint = 'https://horizon.example';
+    const id = 'stellar-testnet';
+    jest.mocked(React.useState).mockReturnValueOnce([kind === 'add' ? { kind, id } : { kind, id, endpoint }, jest.fn()]);
+    const all = nodes(NetworkManagement({ settings, section: 'nodes' }));
+    const dialog = all.find(n => n.type === AppModal);
+    expect(dialog?.props).toMatchObject({ compactDialog: true, scrollable: true });
+    const contents = nodes(dialog);
+    expect(contents.some(n => n.props.children === 'Stellar Testnet')).toBe(true);
+    expect(contents.some(n => n.props.children === endpoint)).toBe(kind === 'remove');
+    expect(contents.filter(n => n.type === NativeButton).map(n => n.props.label)).toEqual(['Cancel', kind === 'remove' ? 'Remove node' : 'Add node']);
+    expect(contents.some(n => n.type === Field)).toBe(kind === 'add');
   });
   it('enables on a single confirmation without rendering a credential field', async () => {
     const { settings } = setup();
@@ -161,4 +191,25 @@ describe('network management presentation and event wiring', () => {
     expect(networkSettingsError(new Error('token=private'))).toBe('networkManage.error.failed');
     expect(networkSettingsError(new Error('pending-submission'))).toBe('networkManage.error.pending-submission');
   });
+});
+
+it('centers all node actions beside the endpoint, description and health status', async () => {
+  const { settings } = setup(true);
+  const endpoint = 'https://long-node.example/stellar-mainnet';
+  await settings.addNode('stellar-mainnet', endpoint);
+  await settings.selectNode('stellar-mainnet', endpoint);
+  await settings.testNode('stellar-mainnet', endpoint);
+  const all = nodes(NetworkManagement({ settings, section: 'nodes', monitor: {} as NodeHealthMonitor }));
+  const row = all.find(node =>
+    StyleSheet.flatten(node.props.style)?.alignItems === 'center' &&
+    React.Children.count(node.props.children) === 2 &&
+    nodes(node).some(child => child.type === NetworkNodeHealth),
+  );
+  expect(row).toBeDefined();
+  const [description, actions] = React.Children.toArray(row?.props.children);
+  expect(nodes(description).some(node => node.type === NetworkNodeHealth)).toBe(true);
+  expect(nodes(description).some(node => node.props.accessibilityLabel === endpoint)).toBe(true);
+  expect(nodes(actions).filter(node => node.type === Pressable).map(node => node.props.accessibilityLabel)).toEqual([
+    `Test node: ${endpoint}`, `Remove node: ${endpoint}`, `Use node: ${endpoint}`,
+  ]);
 });

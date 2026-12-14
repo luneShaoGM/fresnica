@@ -1,3 +1,4 @@
+import React from 'react';
 import { AppState } from 'react-native';
 import { useXlmQuote } from '../useXlmQuote';
 import { NativeFiatEstimate } from '../NativeFiatEstimate';
@@ -252,4 +253,26 @@ it('refreshes on returning to Home without exposing an expired or old-provider v
   await settle();
   expect(QuoteHarness(quotes)).toMatchObject({ rate: '0.70000000' });
   effects();
+});
+
+
+it('invalidates the General two-column quote exactly at expiry even when subsequent reads are still pending', async () => {
+  const quotes = source();
+  const first = makeQuote();
+  quotes.load.mockResolvedValueOnce(first).mockImplementation(() => new Promise(() => undefined));
+  const render = jest.fn(() => React.createElement(React.Fragment));
+  const draw = () => {
+    mockCursor = 0;
+    NativeFiatEstimate({ quotes, amount: '1', currency: 'USD', active: true, children: render });
+    effects();
+  };
+  draw();
+  expect(render).toHaveBeenLastCalledWith(undefined);
+  await settle();
+  draw();
+  expect(quotes.load).toHaveBeenCalledTimes(1);
+  expect(render).toHaveBeenLastCalledWith({amount: '0.50', source: first.source, updatedAt: first.updatedAt});
+  jest.advanceTimersByTime(300_000);
+  draw();
+  expect(render).toHaveBeenLastCalledWith(undefined);
 });

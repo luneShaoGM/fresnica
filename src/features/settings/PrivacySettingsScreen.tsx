@@ -1,14 +1,15 @@
 import { lockFrostSurface } from '@ui/components/Screen/lockFrostSurface';
-import { AppModal, Button } from '@ui/components';
+import { BottomSheet, Button } from '@ui/components';
+import { SettingsToggleRow } from './SettingsToggleRow';
 import React, { useRef, useState, useSyncExternalStore } from 'react';
-import { Switch, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import type { NetworkSettings } from '@capabilities/network/createNetworkSettings';
 import { DEFAULT_NETWORK_PREFERENCES } from '@capabilities/network/networkPreferences';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
 import { SettingsSubpage } from './SettingsSubpage';
 import { useGeneralPreferences } from './generalPreferences';
-import { createStyles } from './SettingsSubpage.styles';
+import { createStyles } from './SettingsAdvanced.styles';
 
 const FALLBACK = Object.freeze({
   preferences: DEFAULT_NETWORK_PREFERENCES,
@@ -92,77 +93,50 @@ export function PrivacySettingsScreen({
 
   return (
     <SettingsSubpage nativeID={lockFrostSurface['privacy-settings']} title={t('settings.privacy')} onBack={onBack}>
-      <View style={styles.section}>
-        <View style={styles.toggleRow}>
-          <Text style={styles.toggleTitle}>{t('settings.privacy.tokenImages')}</Text>
-          <Switch
-            accessibilityLabel={t('settings.privacy.tokenImages')}
-            disabled={!settings || saving || snapshot.busy}
-            onValueChange={setExternalTokenImages}
-            value={snapshot.preferences.externalTokenImagesEnabled !== false}
-          />
+      <View style={styles.privacyGroups}>
+        <View style={styles.card}>
+          <SettingsToggleRow title={t('settings.privacy.tokenImages')} last disclosure
+            subtitle={[t('settings.privacy.tokenImagesInfo'), t('settings.privacy.tokenImagesNetworkInfo')].join(' ')}
+            disabled={!settings || saving || snapshot.busy} onValueChange={setExternalTokenImages}
+            value={snapshot.preferences.externalTokenImagesEnabled !== false} />
         </View>
-        <Text style={styles.label}>{t('settings.privacy.tokenImagesInfo')}</Text>
-        <Text style={styles.label}>{t('settings.privacy.tokenImagesNetworkInfo')}</Text>
-        <View style={styles.toggleRow}>
-          <Text style={styles.toggleTitle}>{t('settings.privacy.accountAvatars')}</Text>
-          <Switch
-            accessibilityLabel={t('settings.privacy.accountAvatars')}
-            disabled={!settings || saving || snapshot.busy}
-            onValueChange={setAccountAvatars}
-            value={snapshot.preferences.externalAccountAvatarsEnabled === true}
-          />
+        <View style={styles.card}>
+          <SettingsToggleRow title={t('settings.privacy.accountAvatars')} last disclosure subtitle={t('settings.privacy.accountAvatarsSummary')}
+            disabled={!settings || saving || snapshot.busy} onValueChange={setAccountAvatars}
+            value={snapshot.preferences.externalAccountAvatarsEnabled === true} />
         </View>
-        <Text style={styles.label}>{t('settings.privacy.accountAvatarsInfo')}</Text>
         {dappLogosAvailable ? (
-          <>
-            <View style={styles.toggleRow}>
-              <Text style={styles.toggleTitle}>{t('settings.privacy.dappLogos')}</Text>
-              <Switch
-                accessibilityLabel={t('settings.privacy.dappLogos')}
-                disabled={!settings || saving || snapshot.busy}
-                onValueChange={setExternalDappLogos}
-                value={snapshot.preferences.externalDappLogosEnabled !== false}
-              />
-            </View>
-            <Text style={styles.label}>{t('settings.privacy.dappLogosInfo')}</Text>
-          </>
+          <View style={styles.card}>
+            <SettingsToggleRow title={t('settings.privacy.dappLogos')} last disclosure subtitle={t('settings.privacy.dappLogosInfo')}
+              disabled={!settings || saving || snapshot.busy} onValueChange={setExternalDappLogos}
+              value={snapshot.preferences.externalDappLogosEnabled !== false} />
+          </View>
         ) : null}
-        <View style={styles.toggleRow}>
-          <Text style={styles.toggleTitle}>{t('settings.privacy.discreetHome')}</Text>
-          <Switch
-            accessibilityLabel={t('settings.privacy.discreetHome')}
-            disabled={!controller}
-            onValueChange={setDiscreetHome}
-            value={preferences.discreetHome === true}
-          />
+        <View style={styles.card}>
+          <SettingsToggleRow title={t('settings.privacy.discreetHome')} last disclosure subtitle={t('settings.privacy.discreetHomeInfo')}
+            disabled={!controller} onValueChange={setDiscreetHome} value={preferences.discreetHome === true} />
         </View>
-        <Text style={styles.label}>{t('settings.privacy.discreetHomeInfo')}</Text>
-        {!settings ? <Text style={styles.label}>{t('settings.controlsUnavailable')}</Text> : null}
-        {saveFailed ? <Text style={styles.label}>{t('settings.privacy.saveFailed')}</Text> : null}
       </View>
-      <AppModal visible={avatarPrompt} onRequestClose={() => setAvatarPrompt(false)} scrollable>
-        <View style={styles.dialogContent}>
-          <Text accessibilityRole="header" style={styles.title}>
-            {t('settings.privacy.avatarConsentTitle')}
-          </Text>
-          <Text style={styles.label}>{t('settings.privacy.accountAvatarsInfo')}</Text>
-          <Text style={styles.label}>{t('settings.privacy.avatarConsentDetail')}</Text>
-          <Button
-            label={t('settings.privacy.avatarConsentAccept')}
-            onPress={() => {
-              if (!avatarPrompt) return;
-              setAvatarPrompt(false);
-              persistAccountAvatars(true, true);
-            }}
-          />
-          <Button
-            label={t('settings.privacy.avatarConsentCancel')}
-            variant="secondary"
-            onPress={() => setAvatarPrompt(false)}
-          />
-        </View>
-      </AppModal>
+      {!settings ? <Text style={styles.note}>{t('settings.controlsUnavailable')}</Text> : null}
+      {saveFailed ? <Text accessibilityRole="alert" style={styles.error}>{t('settings.privacy.saveFailed')}</Text> : null}
+      <BottomSheet title={t('settings.privacy.avatarConsentTitle')} visible={avatarPrompt} variant="content" onClose={() => setAvatarPrompt(false)}>
+        <ScrollView style={styles.consentScroll} contentContainerStyle={styles.consentContent}>
+          <Text style={styles.note}>{t('settings.privacy.accountAvatarsInfo')}</Text>
+          <Text style={styles.disclosure}>{t('settings.privacy.avatarConsentDetail')}</Text>
+          <View style={styles.actions}>
+            <View style={styles.action}>
+              <Button label={t('settings.privacy.avatarConsentCancel')} variant="secondary" onPress={() => setAvatarPrompt(false)} />
+            </View>
+            <View style={styles.action}>
+              <Button label={t('settings.privacy.avatarConsentAccept')} onPress={() => {
+                if (!avatarPrompt) return;
+                setAvatarPrompt(false);
+                persistAccountAvatars(true, true);
+              }} />
+            </View>
+          </View>
+        </ScrollView>
+      </BottomSheet>
     </SettingsSubpage>
   );
 }

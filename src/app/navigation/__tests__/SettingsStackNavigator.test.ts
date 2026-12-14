@@ -7,6 +7,7 @@ import type { AppServices } from '../../createAppServices';
 import type { AccountRecord } from '@capabilities/account/types';
 import { SettingsStackNavigator } from '../SettingsStackNavigator';
 import { CompleteAccountBackupRoute } from '../CompleteAccountBackupRoute';
+import { APP_CONFIG } from '../../config/appConfig';
 import { PendingMnemonicBackupScreen } from '@features/onboarding/PendingMnemonicBackupScreen';
 import { SettingsHomeScreen } from '@features/settings/SettingsHomeScreen';
 import { PrivacySettingsScreen } from '@features/settings/PrivacySettingsScreen';
@@ -39,8 +40,10 @@ type ScreenProps = {
   onOpenPrivacy?: () => void;
   onOpenAdvanced?: () => void;
   onOpenLanguage?: () => void;
+  onOpenImageTheme?: () => void;
   onOpenNetwork?: () => void;
   onBack?: () => void;
+  selection?: unknown;
   settings?: unknown;
   dappLogosAvailable?: boolean;
   monitor?: unknown;
@@ -52,6 +55,7 @@ it('wires Settings→General→Language and Settings→Advanced→Network with t
   const navigation = { navigate: jest.fn(), goBack: jest.fn() };
   const services = {
     diagnostics: { sessionId: 'test-session' },
+    themeImageSelection: { cancel: jest.fn() },
     dappCatalog: { publicMedia: { available: true } },
     networkSettings: {},
     nodeReadSession: {},
@@ -94,6 +98,10 @@ it('wires Settings→General→Language and Settings→Advanced→Network with t
   expect(privacy.props.dappLogosAvailable).toBe(true);
   home.props.onOpenGeneral?.();
   expect(navigation.navigate).toHaveBeenLastCalledWith('general-settings');
+  const theme = screen('theme-settings');
+  theme.props.onOpenImageTheme?.();
+  expect(navigation.navigate).toHaveBeenLastCalledWith('image-theme-settings');
+  expect(screen('image-theme-settings').props.selection).toBe(services.themeImageSelection);
   const general = screen('general-settings');
   expect(general.type).toEqual(expect.any(Function));
   general.props.onOpenLanguage?.();
@@ -116,6 +124,9 @@ it('wires Settings→General→Language and Settings→Advanced→Network with t
   });
   network.props.onBack?.();
   expect(navigation.goBack).toHaveBeenCalledTimes(2);
+  expect(screen('session-logs').props).toMatchObject({ sessionId: 'test-session', source: services.diagnostics });
+  expect(screen('about').props).toMatchObject({ appVersion: APP_CONFIG.appVersion });
+  expect(root.props.initialRouteName).toBe('settings-home');
 });
 
 it.each(['native-back', 'background-gate'] as const)(
@@ -155,7 +166,7 @@ it.each(['native-back', 'background-gate'] as const)(
     });
     type Route = { name: string; listeners?: { beforeRemove(): void } };
     const route = React.Children.toArray(root.props.children).find(
-      node => React.isValidElement<Route>(node) && node.props.name === 'theme-settings',
+      node => React.isValidElement<Route>(node) && node.props.name === 'image-theme-settings',
     ) as React.ReactElement<Route>;
     const pending = selection.start();
     // Native-stack removal emits beforeRemove even when the screen never receives blur.

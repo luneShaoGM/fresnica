@@ -11,7 +11,15 @@ export function NativeFiatEstimate({
   currency,
   active,
   compact = false,
-}: Readonly<{ quotes?: XlmQuotePort; amount: string; currency: FiatCurrency; active: boolean; compact?: boolean }>) {
+  children,
+}: Readonly<{
+  quotes?: XlmQuotePort;
+  amount: string;
+  currency: FiatCurrency;
+  active: boolean;
+  compact?: boolean;
+  children?: (quote: Readonly<{ amount: string; source: string; updatedAt: number }> | undefined) => React.JSX.Element;
+}>) {
   const { t, formatNumber, formatDate } = useLocalization();
   const styles = useThemedStyles(createStyles);
   const quote = useXlmQuote(quotes, currency, active, true);
@@ -19,6 +27,12 @@ export function NativeFiatEstimate({
     quote?.currency === currency && Date.now() - quote.updatedAt <= 300_000
       ? estimateFiat(amount, quote.rate)
       : undefined;
+  if (children)
+    return children(
+      estimate !== undefined && quote
+        ? { amount: formatNumber(estimate, 2), source: quote.source, updatedAt: quote.updatedAt }
+        : undefined,
+    );
   if (compact && estimate === undefined) return null;
   return (
     <Text style={compact ? styles.compactHint : styles.hint}>

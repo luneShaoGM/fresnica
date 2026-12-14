@@ -40,16 +40,12 @@ export function NetworkNodeHealthContent({
           </Text>
         </>
       ) : null}
-      <Text
-        accessibilityLiveRegion="polite"
-        style={[
-          styles.nodeStatus,
-          snapshot.phase === 'healthy' ? styles.nodeHealthy : undefined,
-          retryable ? styles.nodeWarning : undefined,
-        ]}
-      >
-        {t(`networkHealth.phase.${snapshot.phase}`)}
-      </Text>
+      <View style={styles.healthHeading}>
+        <View accessible={false} style={[styles.listNetworkDot, snapshot.phase === 'healthy' ? styles.mainnetDot : retryable ? styles.testnetDot : styles.neutralDot]} />
+        <Text accessibilityLiveRegion="polite" style={styles.nodeStatus}>
+          {t(`networkHealth.phase.${snapshot.phase}`)}
+        </Text>
+      </View>
       {snapshot.phase === 'cooldown' && failureKey ? <Text style={styles.noticeText}>{t(failureKey)}</Text> : null}
       <Text style={styles.noticeText}>{t('networkHealth.readScope')}</Text>
       {retryable ? (

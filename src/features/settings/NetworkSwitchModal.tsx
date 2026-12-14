@@ -10,14 +10,20 @@ import {
   normalizeHorizonEndpoint,
   type NetworkId,
 } from '@capabilities/network/networkPreferences';
+import { NetworkRadio } from './NetworkRadio';
+import { AppIcon } from '@ui/components/AppIcon';
 import { AppModal, Field } from '@ui/components';
+import { BottomSheet } from '@ui/components/BottomSheet';
 import { NativeButton } from '@ui/components/NativeButton';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
 import { networkSettingsError } from './NetworkManagement';
+import { NetworkNodeConfirmationDialog } from './NetworkNodeConfirmationDialog';
 import { createStyles } from './NetworkSwitchModal.styles';
 
-type Prompt = { kind: 'select' | 'remove' | 'added'; id: NetworkId; endpoint: string };
+type Prompt =
+  | { kind: 'select' | 'remove' | 'added'; id: NetworkId; endpoint: string }
+  | { kind: 'add'; id: NetworkId };
 
 export function NetworkSwitchModal({
   settings,
@@ -84,7 +90,7 @@ export function NetworkSwitchModal({
     }
   };
   const confirm = async () => {
-    if (!prompt || busy) return;
+    if (!prompt || prompt.kind === 'add' || busy) return;
     const { id, endpoint, kind } = prompt;
     if (kind === 'remove') {
       await run(
@@ -96,7 +102,7 @@ export function NetworkSwitchModal({
     }
   };
   const add = async (id: NetworkId) => {
-    if (busy) return;
+    if (busy || !endpointInput.trim()) return;
     await run(
       () => settings.addNode(id, endpointInput),
       () => {
@@ -107,31 +113,6 @@ export function NetworkSwitchModal({
     );
   };
   const promptNetwork = prompt ? t(`networkManage.name.${prompt.id}`) : '';
-  const switchingNetwork = prompt?.kind === 'select' && preferences.networkId !== prompt.id;
-  const dialogTitle = !prompt
-    ? undefined
-    : prompt.kind === 'added'
-      ? t('networkSwitch.added')
-      : prompt.kind === 'remove'
-        ? t('networkManage.prompt.remove')
-        : switchingNetwork
-          ? t('networkSwitch.switchTitle', { network: promptNetwork })
-          : t('networkSwitch.useNodeTitle');
-  const dialogDetail =
-    prompt?.kind === 'select'
-      ? t(switchingNetwork ? 'networkSwitch.switchDetail' : 'networkSwitch.useNodeDetail')
-      : undefined;
-  const confirmLabel = !prompt
-    ? ''
-    : busy
-      ? t('networkManage.working')
-      : prompt.kind === 'added'
-        ? t('networkSwitch.useNow')
-        : switchingNetwork
-          ? t('networkSwitch.switchAction')
-          : prompt.kind === 'select'
-            ? t('networkManage.select')
-            : t('networkManage.confirm');
   const networks = (Object.keys(NETWORKS) as NetworkId[])
     .filter(id => id === 'stellar-mainnet' || preferences.developerMode)
     .map(id => {
@@ -141,58 +122,86 @@ export function NetworkSwitchModal({
       return { id, endpoint };
     });
 
-  return (
-    <AppModal
-      visible
-      onRequestClose={prompt ? dismissPrompt : cancel}
-      presentation={prompt ? 'dialog' : 'sheet'}
-      swipeToDismiss={!prompt}
-      title={dialogTitle}
-    >
-      {prompt ? (
+  if (prompt?.kind === 'add') return (
+    <AppModal visible onRequestClose={dismissPrompt} presentation="dialog" scrollable title={t('networkSwitch.addEndpoint')}>
+      <Field
+        label={t('networkSwitch.addEndpoint')}
+        placeholder="https://"
+        value={endpointInput}
+        onChangeText={setEndpointInput}
+        keyboardType="url"
+        autoCapitalize="none"
+        autoCorrect={false}
+        maxLength={2048}
+        editable={!busy}
+      />
+      {error ? <Text accessibilityRole="alert" style={[styles.status, styles.failed]}>{t(error)}</Text> : null}
+      <View style={styles.dialogActions}>
+        <View style={styles.dialogAction}>
+          <NativeButton label={t('networkManage.cancel')} variant="quiet" onPress={dismissPrompt} />
+        </View>
+        <View style={styles.dialogAction}>
+          <NativeButton
+            label={t(busy ? 'networkManage.working' : 'networkManage.add')}
+            disabled={busy || !endpointInput.trim()}
+            onPress={() => add(prompt.id)}
+          />
+        </View>
+      </View>
+    </AppModal>
+  );
+  if (prompt?.kind === 'select') {
+    return (
+      <NetworkNodeConfirmationDialog
+        networkId={prompt.id}
+        endpoint={prompt.endpoint}
+        switchingNetwork={preferences.networkId !== prompt.id}
+        busy={busy}
+        error={error}
+        onCancel={dismissPrompt}
+        onConfirm={confirm}
+      />
+    );
+  }
+  if (prompt) {
+    const added = prompt.kind === 'added';
+    return (
+      <AppModal
+        visible
+        onRequestClose={dismissPrompt}
+        presentation="dialog"
+        swipeToDismiss={false}
+        title={t(added ? 'networkSwitch.added' : 'networkManage.prompt.remove')}
+      >
         <ScrollView
           style={styles.dialog}
           contentContainerStyle={styles.dialogContent}
           keyboardShouldPersistTaps="handled"
         >
-          {prompt.kind === 'select' ? null : <Text style={styles.name}>{promptNetwork}</Text>}
-          <Text selectable style={prompt.kind === 'select' ? styles.dialogEndpoint : styles.endpoint}>
-            {prompt.endpoint}
-          </Text>
-          {dialogDetail ? <Text style={styles.dialogDetail}>{dialogDetail}</Text> : null}
-          {prompt.kind === 'select' ? (
-            <View style={styles.dialogActions}>
-              <View style={styles.dialogAction}>
-                <NativeButton onPress={dismissPrompt} variant="quiet" label={t('networkManage.cancel')} />
-              </View>
-              <View style={styles.dialogAction}>
-                <NativeButton disabled={busy} onPress={confirm} label={confirmLabel} />
-              </View>
-            </View>
-          ) : (
-            <>
-              <NativeButton disabled={busy} onPress={confirm} label={confirmLabel} />
-              <NativeButton
-                onPress={dismissPrompt}
-                variant="quiet"
-                label={t(prompt.kind === 'added' ? 'networkSwitch.notNow' : 'networkManage.cancel')}
-              />
-            </>
-          )}
+          <Text style={styles.name}>{promptNetwork}</Text>
+          <Text selectable style={styles.endpoint}>{prompt.endpoint}</Text>
+          <NativeButton
+            disabled={busy}
+            onPress={confirm}
+            label={t(busy ? 'networkManage.working' : added ? 'networkSwitch.useNow' : 'networkManage.confirm')}
+          />
+          <NativeButton
+            onPress={dismissPrompt}
+            variant="quiet"
+            label={t(added ? 'networkSwitch.notNow' : 'networkManage.cancel')}
+          />
           {error ? (
             <Text accessibilityRole="alert" style={[styles.status, styles.failed]}>
               {t(error)}
             </Text>
           ) : null}
         </ScrollView>
-      ) : (
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.sheet}>
-          <View style={styles.header}>
-            <Text accessibilityRole="header" style={styles.title}>
-              {t('networkSwitch.title')}
-            </Text>
-            <NativeButton label={t('networkSwitch.close')} onPress={cancel} size="sm" variant="secondary" />
-          </View>
+      </AppModal>
+    );
+  }
+  return (
+    <BottomSheet visible title={t('networkSwitch.title')} closeLabel={t('common.close')} onClose={cancel} avoidAndroidKeyboard>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.sheet}>
           <ScrollView
             contentContainerStyle={styles.content}
             keyboardShouldPersistTaps="handled"
@@ -202,23 +211,19 @@ export function NetworkSwitchModal({
             {networks.map(({ id, endpoint }) => {
               const current = preferences.networkId === id;
               const expandedHere = expanded === id || networks.length === 1;
-              const choose = () => {
+              const expand = () => {
                 setExpanded(id);
                 setEndpointInput('');
                 setError(undefined);
-                if (!current) open({ kind: 'select', id, endpoint });
               };
               const nodes = [NETWORKS[id].horizonUrl, ...preferences.customNodes[id]];
               return (
-                <View key={id}>
-                  {id === 'stellar-testnet' ? (
-                    <Text style={styles.group}>{t('networkSwitch.testNetworks')}</Text>
-                  ) : null}
+                <View key={id} style={styles.networkCard}>
                   <View style={[styles.network, expandedHere ? styles.expanded : undefined]}>
                     <View style={[styles.dot, id === 'stellar-mainnet' ? styles.mainnet : styles.testnet]} />
                     <Pressable
                       disabled={busy}
-                      onPress={choose}
+                      onPress={expand}
                       accessibilityRole="button"
                       accessibilityLabel={t(`networkManage.name.${id}`)}
                       accessibilityState={{ disabled: busy, expanded: expandedHere }}
@@ -229,110 +234,113 @@ export function NetworkSwitchModal({
                     </Pressable>
                     <Pressable
                       disabled={busy}
-                      onPress={choose}
+                      onPress={() => {
+                        expand();
+                        if (!current) open({ kind: 'select', id, endpoint });
+                      }}
                       accessibilityRole="radio"
                       style={styles.action}
                       accessibilityLabel={`${t('networkSwitch.useNetwork')}: ${t(`networkManage.name.${id}`)}`}
                       accessibilityState={{ checked: current, disabled: busy }}
                     >
-                      <Radio checked={current} />
+                      <NetworkRadio checked={current} />
                     </Pressable>
                   </View>
                   {expandedHere ? (
                     <View style={styles.endpoints}>
-                      <Text style={styles.section}>
-                        {t('networkSwitch.endpoints', { network: t(`networkManage.name.${id}`) })}
-                      </Text>
-                      {nodes.map(node => {
+                      <View style={styles.endpointHeader}>
+                        <Text style={styles.section}>
+                          {t('networkSwitch.endpoints', { network: t(`networkManage.name.${id}`) })}
+                        </Text>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={t('networkSwitch.addEndpoint')}
+                          accessibilityState={{ disabled: busy }}
+                          disabled={busy}
+                          onPress={() => {
+                            setEndpointInput('');
+                            open({ kind: 'add', id });
+                          }}
+                          style={styles.action}
+                        >
+                          <AppIcon name="plus" size={18} color={styles.glyph.color} />
+                        </Pressable>
+                      </View>
+                      {nodes.map((node, index) => {
                         const selected = node === endpoint;
                         const active = current && selected;
+                        const builtin = node === NETWORKS[id].horizonUrl;
                         const result = tests[JSON.stringify([id, node])];
                         const select = () => {
                           if (!active) open({ kind: 'select', id, endpoint: node });
                         };
                         return (
-                          <View key={node} style={styles.node}>
-                            <View style={styles.nodeTop}>
+                          <View key={node} style={[styles.node, index === nodes.length - 1 && styles.lastNode]}>
+                            <View style={styles.nodeText}>
                               <Pressable
-                                disabled={busy}
+                                disabled={busy || active}
                                 onPress={select}
                                 accessibilityRole="button"
                                 accessibilityLabel={node}
-                                accessibilityState={{ disabled: busy }}
+                                accessibilityState={{ disabled: busy || active }}
                                 style={styles.nodeLabel}
                               >
-                                <Text style={styles.endpoint}>{node}</Text>
-                                {selected ? (
-                                  <Text style={styles.defaultBadge}>{t('networkManage.defaultNode')}</Text>
-                                ) : null}
+                                <Text style={styles.nodeEndpoint}>{node}</Text>
+                                <Text style={styles.status}>
+                                  {t(builtin ? 'networkManage.defaultNode' : 'networkManage.customNode')}
+                                  {active ? ` · ${t('networkHealth.currentNode')}` : ''}
+                                </Text>
                               </Pressable>
-                              <View style={styles.actions}>
+                              {active && monitor ? <CurrentNodeStatus monitor={monitor} /> : null}
+                              {result ? (
+                                <Text
+                                  accessibilityLiveRegion="polite"
+                                  style={[styles.status, result.status === 'reachable' ? styles.healthy : styles.failed]}
+                                >
+                                  {t(`networkManage.test.${result.status}`)} ·{' '}
+                                  {new Date(result.checkedAt).toLocaleTimeString()}
+                                </Text>
+                              ) : !active || !monitor ? (
+                                <Text style={styles.status}>{t('networkSwitch.notTested')}</Text>
+                              ) : null}
+                            </View>
+                            <View style={styles.actions}>
+                              <Pressable
+                                disabled={busy}
+                                onPress={() => run(() => settings.testNode(id, node))}
+                                accessibilityRole="button"
+                                accessibilityLabel={`${t('networkManage.test')}: ${node}`}
+                                accessibilityState={{ disabled: busy }}
+                                style={styles.action}
+                              >
+                                <AppIcon name="refresh" size={18} color={styles.glyph.color} />
+                              </Pressable>
+                              {!builtin ? (
                                 <Pressable
                                   disabled={busy}
-                                  onPress={() => run(() => settings.testNode(id, node))}
+                                  onPress={() => open({ kind: 'remove', id, endpoint: node })}
                                   accessibilityRole="button"
-                                  accessibilityLabel={`${t('networkManage.test')}: ${node}`}
+                                  accessibilityLabel={`${t('networkManage.remove')}: ${node}`}
                                   accessibilityState={{ disabled: busy }}
                                   style={styles.action}
                                 >
-                                  <Text style={styles.glyph}>↻</Text>
+                                  <AppIcon name="trash" size={18} color={styles.glyph.color} />
                                 </Pressable>
-                                {node !== NETWORKS[id].horizonUrl ? (
-                                  <Pressable
-                                    disabled={busy}
-                                    onPress={() => open({ kind: 'remove', id, endpoint: node })}
-                                    accessibilityRole="button"
-                                    accessibilityLabel={`${t('networkManage.remove')}: ${node}`}
-                                    accessibilityState={{ disabled: busy }}
-                                    style={styles.action}
-                                  >
-                                    <Text style={styles.glyph}>×</Text>
-                                  </Pressable>
-                                ) : null}
-                                <Pressable
-                                  disabled={busy}
-                                  onPress={select}
-                                  accessibilityRole="radio"
-                                  accessibilityLabel={`${t('networkManage.select')}: ${node}`}
-                                  accessibilityState={{ checked: selected, disabled: busy }}
-                                  style={styles.action}
-                                >
-                                  <Radio checked={selected} />
-                                </Pressable>
-                              </View>
-                            </View>
-                            {active && monitor ? <CurrentNodeStatus monitor={monitor} /> : null}
-                            {result ? (
-                              <Text
-                                accessibilityLiveRegion="polite"
-                                style={[styles.status, result.status === 'reachable' ? styles.healthy : styles.failed]}
+                              ) : null}
+                              <Pressable
+                                disabled={busy}
+                                onPress={select}
+                                accessibilityRole="radio"
+                                accessibilityLabel={`${t('networkManage.select')}: ${node}`}
+                                accessibilityState={{ checked: selected, disabled: busy }}
+                                style={styles.action}
                               >
-                                {t(`networkManage.test.${result.status}`)} ·{' '}
-                                {new Date(result.checkedAt).toLocaleTimeString()}
-                              </Text>
-                            ) : !active || !monitor ? (
-                              <Text style={styles.status}>{t('networkSwitch.notTested')}</Text>
-                            ) : null}
+                                <NetworkRadio checked={selected} />
+                              </Pressable>
+                            </View>
                           </View>
                         );
                       })}
-                      <Field
-                        label={t('networkSwitch.addEndpoint')}
-                        placeholder="https://"
-                        value={endpointInput}
-                        onChangeText={setEndpointInput}
-                        keyboardType="url"
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                        maxLength={2048}
-                        editable={!busy}
-                      />
-                      <NativeButton
-                        label={`${t('networkManage.add')} (${t(`networkManage.name.${id}`)})`}
-                        disabled={busy || !endpointInput.trim()}
-                        onPress={() => add(id)}
-                        size="sm"
-                      />
                     </View>
                   ) : null}
                 </View>
@@ -344,20 +352,11 @@ export function NetworkSwitchModal({
               </Text>
             ) : null}
           </ScrollView>
-        </KeyboardAvoidingView>
-      )}
-    </AppModal>
+      </KeyboardAvoidingView>
+    </BottomSheet>
   );
 }
 
-function Radio({ checked }: Readonly<{ checked: boolean }>) {
-  const styles = useThemedStyles(createStyles);
-  return (
-    <View style={[styles.radio, checked ? styles.checked : undefined]}>
-      {checked ? <View style={styles.radioDot} /> : null}
-    </View>
-  );
-}
 function CurrentNodeStatus({ monitor }: Readonly<{ monitor: NodeHealthMonitor }>) {
   const snapshot = useSyncExternalStore(monitor.subscribe, monitor.getSnapshot);
   const { t } = useLocalization();
@@ -367,7 +366,7 @@ function CurrentNodeStatus({ monitor }: Readonly<{ monitor: NodeHealthMonitor }>
   return (
     <View>
       <Text accessibilityLiveRegion="polite" style={[styles.status, tone]}>
-        {`${t('networkHealth.currentNode')} · ${t(`networkHealth.phase.${snapshot.phase}`)}`}
+        {t(`networkHealth.phase.${snapshot.phase}`)}
       </Text>
       {snapshot.phase === 'healthy' ? <Text style={styles.status}>{t('networkHealth.readScope')}</Text> : null}
       {failed ? (

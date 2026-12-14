@@ -3,6 +3,7 @@ import React from 'react';
 import {Pressable, ScrollView, Text, View} from 'react-native';
 
 import {Screen} from '@ui/components';
+import {AppIcon} from '@ui/components/AppIcon';
 import {CenteredPageHeader} from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 
 import {useLocalization} from '../../locale';
@@ -28,30 +29,28 @@ export function LanguageSettingsScreen({onBack}: Props) {
         {locales.find(option => option.code === locale)?.translated === false ? (
           <Text style={styles.note}>{t('language.fallbackNote')}</Text>
         ) : null}
-        {sortedLocales.map(option => {
-          const selected = option.code === locale;
-          return (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{selected}}
-              key={option.code}
-              onPress={() => setLocale(option.code)}
-              style={({pressed}) => [styles.row, pressed ? styles.pressed : undefined]}>
-              <View style={styles.labelColumn}>
-                <Text style={styles.localName}>{option.localName}</Text>
-                <Text style={styles.englishName}>
-                  {option.englishName} · {option.code}
-                </Text>
-              </View>
-              <View style={styles.statusColumn}>
-                {selected ? <Text style={styles.current}>{t('language.current')}</Text> : null}
-                <Text style={option.translated ? styles.translated : styles.fallback}>
-                  {t(option.translated ? 'language.translated' : 'language.fallback')}
-                </Text>
-              </View>
-            </Pressable>
-          );
-        })}
+        <View style={styles.card}>
+          {sortedLocales.map((option, index) => {
+            const selected = option.code === locale;
+            return (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{selected}}
+                accessibilityHint={option.translated ? undefined : t('language.fallback')}
+                key={option.code}
+                onPress={() => setLocale(option.code)}
+                style={({pressed}) => [styles.row, index === sortedLocales.length - 1 ? styles.last : undefined, pressed ? styles.pressed : undefined]}>
+                <View style={styles.labelColumn}>
+                  <Text style={[styles.localName, selected ? styles.current : undefined]}>{option.localName}</Text>
+                  <Text style={styles.englishName}>
+                    {option.englishName} · {option.code}
+                  </Text>
+                </View>
+                {selected ? <AppIcon name="check" size={18} color={styles.current.color} /> : null}
+              </Pressable>
+            );
+          })}
+        </View>
       </ScrollView>
     </Screen>
   );

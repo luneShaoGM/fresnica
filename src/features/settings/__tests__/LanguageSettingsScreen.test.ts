@@ -4,6 +4,7 @@ import { Pressable, ScrollView } from 'react-native';
 import { Screen } from '@ui/components';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 
+import { AppIcon } from '@ui/components/AppIcon';
 import { createLocalization } from '../../../locale/localization';
 import { LanguageSettingsScreen } from '../LanguageSettingsScreen';
 
@@ -32,6 +33,8 @@ jest.mock('../../../locale', () => {
 type NodeProps = Readonly<{
   children?: React.ReactNode;
   label?: string;
+  name?: string;
+  accessibilityHint?: string;
   accessibilityLabel?: string;
   variant?: string;
   size?: string;
@@ -95,6 +98,10 @@ describe('Language Settings native Back control', () => {
     const sortedLocales = [...locales].sort((left, right) => left.englishName.localeCompare(right.englishName));
 
     expect(rows).toHaveLength(locales.length);
+    const checks = (row: React.ReactNode) => findAll(row, n => n.type === AppIcon && n.props.name === 'check');
+    expect(rows.filter(row => checks(row).length > 0)).toEqual(rows.filter(row => row.props.accessibilityState?.selected));
+    expect(rows[sortedLocales.findIndex(option => !option.translated)].props.accessibilityHint)
+      .toBe(createLocalization('en').t('language.fallback'));
     expect(rows.every(row => row.props.accessibilityRole === 'button')).toBe(true);
     expect(rows.filter(row => row.props.accessibilityState?.selected)).toHaveLength(1);
     expect(rows[sortedLocales.findIndex(option => option.code === 'en')]?.props.accessibilityState?.selected).toBe(

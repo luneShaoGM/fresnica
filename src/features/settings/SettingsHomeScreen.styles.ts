@@ -5,23 +5,19 @@ import type { AppTheme } from '@ui/theme';
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
     content: {
-      paddingHorizontal: theme.spacing.lg,
-      paddingTop: theme.spacing.sm,
+      paddingHorizontal: theme.spacing.md,
+      paddingTop: 5,
       paddingBottom: theme.spacing.sm,
     },
-    title: {
-      ...theme.typography.title,
-      color: theme.colors.textPrimary,
-      marginBottom: theme.spacing.md,
+    group: { marginBottom: theme.spacing.md },
+    icon: {
+      width: 39,
+      height: 39,
+      borderRadius: 12,
+      backgroundColor: theme.colors.background,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
-    group: {
-      marginBottom: theme.spacing.lg,
-    },
-    footer: {
-      ...theme.typography.caption,
-      color: theme.colors.textTertiary,
-      textAlign: 'center',
-      marginTop: theme.spacing.xs,
-    },
+    iconColor: { color: theme.colors.textSecondary },
   });
 }

@@ -34,35 +34,15 @@ export function NetworkSettingsScreen({ onBack, network, monitor, settings, show
         keyboardShouldPersistTaps="handled"
       >
         {!settings ? (
-          <>
-            <Text style={styles.sectionLabel}>{t('settings.currentNetwork')}</Text>
-            <View style={styles.networkCard}>
-              <View style={styles.networkIdentity}>
-                <View style={styles.networkIcon}>
-                  <View style={styles.networkDot} />
-                </View>
-                <View style={styles.flex}>
-                  <Text style={styles.networkTitle}>
-                    {t(network.isMainnet ? 'networkManage.name.stellar-mainnet' : 'networkManage.name.stellar-testnet')}
-                  </Text>
-                  <Text style={styles.networkSubtitle}>{t('settings.activeNetwork')}</Text>
-                </View>
-                <View style={styles.selectedMark}>
-                  <Text allowFontScaling={false} accessible={false} style={styles.selectedGlyph}>
-                    ✓
-                  </Text>
-                </View>
-              </View>
-            </View>
-
-            <Text style={styles.sectionLabel}>{t('settings.connection')}</Text>
-            <View style={styles.rows}>
+          <View style={styles.nodeList}>
+            <Text accessibilityRole="header" style={styles.sectionLabel}>{t('settings.currentNetwork')}</Text>
+            <View style={styles.nodeCard}>
+              <InfoRow label={t('settings.network')} value={t(network.isMainnet ? 'networkManage.name.stellar-mainnet' : 'networkManage.name.stellar-testnet')} />
               <InfoRow label={t('settings.networkId')} value={network.id} />
-              <InfoRow label="Horizon" value={network.horizonUrl} multiline />
+              <InfoRow label={t('networkHealth.currentNode')} value={network.horizonUrl} endpoint />
             </View>
-
-            <NetworkNodeHealth monitor={monitor} />
-          </>
+            <NetworkNodeHealth monitor={monitor} compact />
+          </View>
         ) : null}
         {settings ? (
           <NetworkManagement settings={settings} monitor={monitor} section={showBack ? 'nodes' : 'all'} />
@@ -77,13 +57,13 @@ export function NetworkSettingsScreen({ onBack, network, monitor, settings, show
   );
 }
 
-function InfoRow({ label, value, multiline = false }: Readonly<{ label: string; value: string; multiline?: boolean }>) {
+function InfoRow({ label, value, endpoint = false }: Readonly<{ label: string; value: string; endpoint?: boolean }>) {
   const styles = useThemedStyles(createStyles);
 
   return (
-    <View style={styles.infoRow}>
+    <View style={[styles.infoRow, endpoint && styles.lastRow]}>
       <Text style={styles.infoLabel}>{label}</Text>
-      <Text numberOfLines={multiline ? 3 : 1} selectable style={styles.infoValue}>
+      <Text selectable style={[styles.infoValue, endpoint && styles.mono]}>
         {value}
       </Text>
     </View>
