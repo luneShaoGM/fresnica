@@ -24,10 +24,13 @@ import type { DappNetworkNavigation } from './dappNetworkResume';
 import {MainTabsNavigator} from './MainTabsNavigator';
 import {selectPersistedAccountAndDefault} from './accountSelection';
 import type {RootStackParamList} from './navigationTypes';
+import { captureForegroundDestination, foregroundInitialState, type ForegroundResume } from './foregroundResume';
+import { canMountDappWebView } from '../../platform/dapp-browser/browserAvailability';
 
 const RootStack = createNativeStackNavigator<RootStackParamList>();
 
 type Props = Readonly<{
+  foregroundResume?: ForegroundResume;
   onLockSurface?: (source?: LockFrostSurfaceId) => void;
   runtime: AppRuntimeState;
   onRefreshBootstrap: () => void;
@@ -41,6 +44,7 @@ type Props = Readonly<{
 export function AppNavigator({
   runtime,
   onLockSurface,
+  foregroundResume,
   onRefreshBootstrap,
   deepLink,
   onDismissDeepLink,
@@ -67,9 +71,31 @@ export function AppNavigator({
   // Do not reconcile a new network through the native stack that is being detached.
   if (runtime.kind !== 'ready') return <BootstrapScreen runtime={runtime} />;
 
+  const canResume = runtime.bootstrap.kind === 'ready' &&
+    runtime.services.networkSettings?.getSnapshot().preferences.selectionConfirmed !== false &&
+    deepLink === undefined && !dappNetworkNavigation?.resume;
+  const destination = canResume ? foregroundResume?.destination : undefined;
+  const initialState = destination && (destination.kind !== 'fex' || canMountDappWebView())
+    ? foregroundInitialState(destination)
+    : undefined;
+
   return (
     <AccountAvatarContext.Provider value={runtime.services.accountAvatars}>
-      <NavigationContainer ref={navigation} theme={navigationTheme} onReady={updateLockSurface} onStateChange={updateLockSurface}>
+      <NavigationContainer
+        ref={navigation}
+        theme={navigationTheme}
+        initialState={initialState}
+        onReady={() => {
+          updateLockSurface();
+          // A higher-priority route or unavailable WebView can replace a saved
+          // destination without an initial state-change event.
+          if (!initialState) foregroundResume?.capture(undefined);
+        }}
+        onStateChange={state => {
+          updateLockSurface();
+          foregroundResume?.capture(canResume ? captureForegroundDestination(state) : undefined);
+        }}
+      >
         <RootStack.Navigator screenOptions={{headerShown: false, animation: 'none'}}>
           {renderRootScreen(
             runtime,

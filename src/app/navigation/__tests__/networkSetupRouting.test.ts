@@ -1,4 +1,7 @@
 import React from 'react';
+import type { InitialState } from '@react-navigation/native';
+import { canMountDappWebView } from '../../../platform/dapp-browser/browserAvailability';
+import { settingsResumeInitialState } from '../foregroundResume';
 import { AppNavigator } from '../AppNavigator';
 import type { AppRuntimeState } from '../../runtimeState';
 import { selectPersistedAccountAndDefault } from '../accountSelection';
@@ -7,6 +10,7 @@ import type { RequestPayer } from '../../../capabilities/request/requestPayers';
 import type { AccountRecord } from '../../../capabilities/account/types';
 import { NETWORKS } from '@capabilities/network/networkPreferences';
 
+jest.mock('../../../platform/dapp-browser/browserAvailability', () => ({ canMountDappWebView: jest.fn() }));
 jest.mock('@platform/system/RequestQrScannerView', () => ({ ReactNativeRequestQrScannerView: () => null }));
 jest.mock('@platform/system/requestIngress', () => ({
   reactNativeRequestIngress: {
@@ -47,6 +51,9 @@ type Props = {
   name?: string;
   onComplete?: () => void;
   showBack?: boolean;
+  initialState?: InitialState;
+  onReady?: () => void;
+  onStateChange?: (state: InitialState) => void;
 };
 function elements(root: React.ReactNode): React.ReactElement<Props>[] {
   if (!React.isValidElement<Props>(root)) return [];
@@ -241,4 +248,59 @@ it('exposes only the active ordinary surface to the lock and clears it for prote
   route = 'home';
   onStateChange();
   expect(onLockSurface).toHaveBeenLastCalledWith('fresnica-frost-home');
+});
+
+test('the application container hydrates the safe Settings stack without resuming another tab', () => {
+  const capture = jest.fn();
+  const path = ['settings-home', 'general-settings'] as const;
+  const destination = { kind: 'settings', path } as const;
+  const fields = { onRefreshBootstrap: jest.fn(), onDismissDeepLink: jest.fn(), foregroundResume: { destination, capture } };
+  const navigation = elements(AppNavigator({ runtime: state(true), ...fields })).find(node => node.type === 'navigation');
+  expect(navigation?.props.initialState).toEqual(settingsResumeInitialState(path));
+  navigation?.props.onStateChange?.(settingsResumeInitialState(path));
+  expect(capture).toHaveBeenLastCalledWith(destination);
+  navigation?.props.onStateChange?.({ routes: [{ name: 'main', state: { routes: [{ name: 'home' }] } }] });
+  expect(capture).toHaveBeenLastCalledWith(undefined);
+  const setup = elements(AppNavigator({ runtime: state(false), ...fields })).find(node => node.type === 'navigation');
+  expect(setup?.props.initialState).toBeUndefined();
+});
+
+test('a deep link or dedicated dApp network handoff takes precedence over an ordinary destination', () => {
+  const capture = jest.fn();
+  const destination = { kind: 'settings', path: ['settings-home', 'general-settings'] } as const;
+  const fields = {
+    runtime: state(true), onRefreshBootstrap: jest.fn(), onDismissDeepLink: jest.fn(),
+    foregroundResume: { destination, capture },
+  };
+  for (const override of [
+    { deepLink: { kind: 'blocked', reason: 'account-ineligible' } as const },
+    { dappNetworkNavigation: {
+      resume: { origin: 'https://example.org', networkId: 'stellar-mainnet' } as const,
+      consume: jest.fn(), select: jest.fn(),
+    } },
+  ]) {
+    const container = elements(AppNavigator({ ...fields, ...override })).find(node => node.type === 'navigation')!;
+    expect(container.props.initialState).toBeUndefined();
+    container.props.onStateChange?.(settingsResumeInitialState(destination.path));
+    expect(capture).toHaveBeenLastCalledWith(undefined);
+  }
+});
+
+it('drops the FEX destination rather than mounting an unavailable browser', () => {
+  const capture = jest.fn();
+  const fields = {
+    runtime: state(true), onRefreshBootstrap: jest.fn(), onDismissDeepLink: jest.fn(),
+    foregroundResume: { destination: { kind: 'fex', returnTab: 'home' } as const, capture },
+  };
+  const container = () => elements(AppNavigator(fields)).find(node => node.type === 'navigation')!;
+  jest.mocked(canMountDappWebView).mockReturnValueOnce(true);
+  const available = container();
+  expect(available.props.initialState?.routes[0].state?.routes[0].name).toBe('dapps');
+  available.props.onReady?.();
+  expect(capture).not.toHaveBeenCalled();
+  jest.mocked(canMountDappWebView).mockReturnValueOnce(false);
+  const unavailable = container();
+  expect(unavailable.props.initialState).toBeUndefined();
+  unavailable.props.onReady?.();
+  expect(capture).toHaveBeenCalledWith(undefined);
 });

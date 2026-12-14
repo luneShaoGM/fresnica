@@ -26,6 +26,7 @@ import type { DappCatalogEntry, DappCatalogPort } from '@capabilities/dapp-catal
 import type { createCuratedSessionLaunch } from '../../capabilities/dapp-interaction/curatedSessionLaunch';
 import { DAppsScreen } from '@features/dapps/screens/DAppsScreen';
 
+import { fexBrowserUrl, fexOrigin as FEX_WEBSITE, isFexReturnTab } from './foregroundResume';
 import type { DappBrowserReturnTarget, DappNetworkNavigation } from './dappNetworkResume';
 import type { DAppsStackParamList, FexReturnTab, MainTabParamList } from './navigationTypes';
 
@@ -35,7 +36,6 @@ type CatalogDisplayLaunch = { revision: number; entry: DappCatalogEntry };
 type CatalogDisplayRef = React.RefObject<CatalogDisplayLaunch | undefined>;
 
 const Stack = createNativeStackNavigator<DAppsStackParamList>();
-const FEX_WEBSITE = 'https://fex.fresnica.com';
 
 export function DAppsStackNavigator({
   catalog,
@@ -222,7 +222,7 @@ function DAppsRoute({
               // proof here. Identical manual/Recent URLs remain untrusted.
               const fixedShortcut = fromShortcut === true &&
                 shortcutUrl === FEX_WEBSITE &&
-                url === FEX_WEBSITE + '/' &&
+                url === fexBrowserUrl &&
                 !resumed;
               trustedLaunch.prepare(url, selected, fixedShortcut && focused && foreground && online);
               catalogDisplay.current = undefined;
@@ -309,8 +309,9 @@ function DappBrowserRoute({
   online: boolean;
 }>) {
   const focused = useIsFocused();
-  const returnTab = fromFexShortcut === true && url === FEX_WEBSITE + '/' && !resumed &&
-    (fexReturnTab === 'home' || fexReturnTab === 'activity' || fexReturnTab === 'settings') ? fexReturnTab : undefined;
+  const isFexRoute = url === fexBrowserUrl;
+  const returnTab = isFexRoute && (fromFexShortcut || resumed) && isFexReturnTab(fexReturnTab)
+    ? fexReturnTab : undefined;
   // Both the toolbar close and native Back remove this route. Only a Back
   // from the fixed shortcut should also restore its source tab; resets and
   // the external-only transport fallback must keep their requested destination.
@@ -394,7 +395,9 @@ function DappBrowserRoute({
         shareWebsite={async origin => {
           const share = { origin, interrupted: false };
           if (Platform.OS === 'ios') iosShare.current = share;
-          const cancel = dappNetworkNavigation?.stageShareReturn?.(origin);
+          // The fixed FEX root already has its own fresh-session destination.
+          // Keep the in-place iOS interruption handling in either case.
+          const cancel = isFexRoute ? undefined : dappNetworkNavigation?.stageShareReturn?.(origin);
           cancelShareReturn.current = cancel;
           try {
             await Share.share({ message: origin });

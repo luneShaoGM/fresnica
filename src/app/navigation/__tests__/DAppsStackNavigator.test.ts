@@ -3,7 +3,7 @@ import {
   createDappRecentHistory,
   type DappRecentHistory,
 } from '../../../capabilities/dapp-interaction/dappRecentHistory';
-import { NativeModules, Platform } from 'react-native';
+import { NativeModules, Platform, Share } from 'react-native';
 
 import type { NetworkSettings } from '@capabilities/network/createNetworkSettings';
 import type { DappNetworkNavigation } from '../dappNetworkResume';
@@ -148,6 +148,7 @@ function catalogRoute(
     trustedCatalogOrigin?: string;
     catalogEntry?: DappCatalogEntry;
     requireFreshConnection?: boolean;
+    shareWebsite?: (origin: string) => Promise<unknown>;
     onVisit?: (url: string) => void;
     onClose: () => void;
     onTransportUnavailable?: () => void;
@@ -320,6 +321,33 @@ describe('dApps navigation availability by platform', () => {
     browser.props.onTransportUnavailable?.();
     expect(popTo).toHaveBeenCalledWith('dapps', { confirmFex: true }, { merge: true });
     expect(navigateParent).not.toHaveBeenCalled();
+  });
+
+  it('restores a fresh FEX browser without staging another generic URL or losing the return tab', async () => {
+    Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
+    const url = 'https://fex.fresnica.com/';
+    const origin = 'https://fex.fresnica.com';
+    const stageShareReturn = jest.fn();
+    const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction', activityType: undefined });
+    try {
+      const { browserSurface, navigateParent } = catalogRoute(
+        false, undefined, undefined, undefined,
+        { settings: {} as NetworkSettings, navigation: { consume: jest.fn(), select: jest.fn(), stageShareReturn } },
+        { url, resumed: true, fexReturnTab: 'home' },
+      );
+      const browser = browserSurface();
+      expect(browser.props.trustedCatalogOrigin).toBeUndefined();
+      expect(browser.props.requireFreshConnection).toBe(true);
+      await browser.props.shareWebsite?.(origin);
+      expect(share).toHaveBeenCalledWith({ message: origin });
+      expect(stageShareReturn).not.toHaveBeenCalled();
+      const [enabled, onRemove] = mockPreventRemove.mock.calls.at(-1) ?? [];
+      expect(enabled).toBe(true);
+      onRemove({ data: { action: { type: 'GO_BACK' } } });
+      expect(navigateParent).toHaveBeenCalledWith('home');
+    } finally {
+      share.mockRestore();
+    }
   });
 
   it('regular directory and manual browser routes still close inside dApps', () => {

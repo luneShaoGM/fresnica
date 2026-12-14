@@ -7,6 +7,7 @@ import type { AppRuntimeState } from './runtimeState';
 import { SessionUnlockScreen } from '../features/security/SessionUnlockScreen/SessionUnlockScreen';
 import { SessionControlsContext } from '../features/security/sessionControls';
 import { readNativePrivacyState, revealForegroundSurface } from '../platform/system/privacyShield';
+import type { ForegroundResume } from './navigation/foregroundResume';
 import type { ApplicationSessionSnapshot } from './applicationSession';
 
 const unguarded: ApplicationSessionSnapshot = {
@@ -25,12 +26,22 @@ export function SessionGate({
 }: Readonly<{
   runtime: AppRuntimeState;
   refresh: () => void;
-  children: React.ReactElement<{ runtime: AppRuntimeState; onLockSurface?: (source?: LockFrostSurfaceId) => void }>;
+  children: React.ReactElement<{
+    runtime: AppRuntimeState;
+    onLockSurface?: (source?: LockFrostSurfaceId) => void;
+    foregroundResume?: ForegroundResume;
+  }>;
 }>) {
   const acknowledged = useRef({ native: 0, js: 0 });
   const session = runtime.kind === 'ready' ? runtime.services.applicationSession : undefined;
   const snapshot = useSyncExternalStore(session?.subscribe ?? subscribeNothing, session?.getSnapshot ?? readUnguarded);
-  // Remember only a surface identifier. Background and lock still retire the navigator.
+  // Retire the entire navigator on background. Remember only a safe destination
+  // in the same unlocked session; never keep the old navigation state.
+  const foregroundDestination = useMemo(
+    () => !session || snapshot.locked ? undefined : { current: undefined as ForegroundResume['destination'] },
+    [session, snapshot.locked],
+  );
+  // Frost has a separate lifetime: only the surface identifier survives lock.
   const frost = useMemo(() => ({ session, source: undefined as LockFrostSurfaceId | undefined }), [session]);
   const claimAutomaticUnlock = useMemo(() => {
     let available = !!session && snapshot.locked;
@@ -113,7 +124,16 @@ export function SessionGate({
   return (
     <SessionControlsContext.Provider value={session ? { canLock: snapshot.canLock, lock } : undefined}>
       <React.Fragment key={snapshot.revision}>
-        {React.cloneElement(children, { runtime: leasedRuntime, onLockSurface })}
+        {React.cloneElement(children, {
+          runtime: leasedRuntime,
+          onLockSurface,
+          foregroundResume: foregroundDestination ? {
+            destination: foregroundDestination.current,
+            capture: destination => {
+              if (isCurrent()) foregroundDestination.current = destination;
+            },
+          } : undefined,
+        })}
       </React.Fragment>
     </SessionControlsContext.Provider>
   );
