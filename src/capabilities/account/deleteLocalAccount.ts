@@ -4,6 +4,7 @@ import type { ClaimableCacheStore } from '../claimable/createClaimableProduct';
 import type { DappPermissionStore } from '../dapp-interaction/dappPermissionStore';
 import type { HistoryCacheRepository } from '../history/HistoryCacheRepository';
 import type { PendingSubmissionRepository } from '../transaction/pendingSubmission';
+import { isDeferredMnemonicSigner } from './pendingMnemonicDraft';
 import type { AccountSignerRepository } from './AccountSignerRepository';
 
 export type DeleteLocalAccountDependencies = Readonly<{
@@ -23,6 +24,9 @@ export function deleteLocalAccount(dependencies: DeleteLocalAccountDependencies,
   if (!account) {
     throw new Error('account-not-found');
   }
+
+  if (dependencies.repository.listSignersForAccount(accountId).some(isDeferredMnemonicSigner))
+    throw new Error('account-delete-requires-verified-backup');
 
   const hasUnresolvedSubmission = dependencies.pendingSubmissions
     .listUnresolved()

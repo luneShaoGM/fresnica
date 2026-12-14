@@ -52,6 +52,8 @@ type Props = Readonly<{
   favoriteAssetKeys?: readonly string[];
   account: AccountRecord;
   selectableAccounts: readonly AccountRecord[];
+  pendingBackupAccount?: AccountRecord;
+  deferredBackupAccountIds?: readonly string[];
   isWatchOnlyAccount: (accountId: string) => boolean;
   balanceDependencies: BalanceProductDependencies;
   friendbotDependencies: FriendbotDependencies;
@@ -84,6 +86,8 @@ export function HomeScreen({
   favoriteAssetKeys = [],
   account,
   selectableAccounts,
+  pendingBackupAccount,
+  deferredBackupAccountIds,
   isWatchOnlyAccount,
   balanceDependencies,
   friendbotDependencies,
@@ -322,6 +326,7 @@ export function HomeScreen({
           <AccountSummary
             address={account.address}
             active={active}
+            backupUnverified={deferredBackupAccountIds?.includes(account.id)}
             isReadOnly={viewModel.isReadOnly}
             label={discreet ? discreetAccountLabel(account) ?? t('home.privacy.accountHidden') : viewModel.accountLabel}
             maskedAddress={discreet ? undefined : viewModel.maskedAddress}
@@ -458,6 +463,8 @@ export function HomeScreen({
         active={active}
         hideAddresses={discreet}
         accounts={selectableAccounts}
+        pendingBackupAccount={pendingBackupAccount}
+        deferredBackupAccountIds={deferredBackupAccountIds}
         isWatchOnlyAccount={isWatchOnlyAccount}
         onAddAccount={onAddAccount}
         onRequestClose={() => setAccountPickerVisible(false)}

@@ -3,6 +3,8 @@ import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, View } from
 
 import type { AccountRecord } from '@capabilities/account/types';
 import { AppIcon } from '@ui/components/AppIcon';
+import { AccountAvatarImage } from '@ui/components/AccountAvatarImage';
+import { PendingBackupBadge } from '../PendingBackupBadge';
 import { BottomSheet } from '@ui/components/BottomSheet';
 import { createStyles as sheetStyles } from '@ui/components/BottomSheet/styles';
 import { NativeButton } from '@ui/components/NativeButton';
@@ -53,6 +55,8 @@ function account(id: string, sortOrder: number): AccountRecord {
 
 type TestElementProps = Readonly<{
   accessibilityLabel?: string;
+  accessibilityRole?: string;
+  accessibilityHint?: string;
   accessibilityState?: Readonly<{ disabled?: boolean; selected?: boolean }>;
   children?: React.ReactNode;
   onPress?: unknown;
@@ -137,6 +141,50 @@ describe('AccountPickerSheet', () => {
 
     expect(onSelectAccount).toHaveBeenCalledWith('two');
     expect(onRequestClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the same ordered pending account and selects it through the regular picker callback', async () => {
+    const pending = account('pending', 1);
+    const isWatchOnlyAccount = jest.fn(() => false);
+    const { root, onRequestClose, onSelectAccount } = renderPicker({
+      accounts: [account('one', 0), account('two', 2)],
+      pendingBackupAccount: pending,
+      isWatchOnlyAccount,
+    });
+    const row = findByLabel(root, 'pending, Recovery backup not verified, Gpending');
+    const rows: (string | undefined)[] = [];
+    visit(root, node => { if (node.type === Pressable) rows.push(node.props.accessibilityLabel); });
+    expect(rows).toEqual(['one, Gone', 'pending, Recovery backup not verified, Gpending', 'two, Gtwo']);
+    expect(row.props.accessibilityRole).toBe('radio');
+    expect(row.props.accessibilityState).toEqual({ disabled: false, selected: false });
+    const children: unknown[] = [];
+    visit(row, node => children.push(node.type));
+    expect(children).toContain(PendingBackupBadge);
+    expect(children).toContain(AccountAvatarImage);
+    expect(children).not.toContain(AccountAvatar);
+    expect(isWatchOnlyAccount).not.toHaveBeenCalledWith(pending.id);
+    expect(onRequestClose).not.toHaveBeenCalled();
+    expect(onSelectAccount).not.toHaveBeenCalled();
+    expect(findByLabel(root, 'one, Gone').props.accessibilityState?.selected).toBe(true);
+    const select = row.props.onPress as () => Promise<void>;
+    await Promise.all([select(), select()]);
+    expect(onSelectAccount).toHaveBeenCalledTimes(1);
+    expect(onSelectAccount).toHaveBeenCalledWith(pending.id);
+    expect(onRequestClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not duplicate a pending account and masks its address in discreet mode', () => {
+    const pending = { ...account('pending', 1), label: 'Gpending account' };
+    const { root } = renderPicker({ accounts: [account('one', 0), pending], pendingBackupAccount: pending, hideAddresses: true });
+    const row = findByLabel(root, 'Account 2, Recovery backup not verified');
+    expect(row.props.onPress).toEqual(expect.any(Function));
+    let badges = 0;
+    visit(root, node => {
+      if (node.type === PendingBackupBadge) badges += 1;
+      expect(node.props.accessibilityLabel ?? '').not.toContain(pending.address);
+      if (node.type === Text) expect(React.Children.toArray(node.props.children).join('')).not.toContain(pending.address);
+    });
+    expect(badges).toBe(1);
   });
 
   it('uses only a trailing selection check and keeps the read-only label visible', () => {
@@ -242,6 +290,16 @@ describe('AccountPickerSheet', () => {
     expect(sizes).toEqual([32, 32]);
     expect(failure.props.children).toBe(selectionError);
     expect(StyleSheet.flatten(failure.props.style)).toMatchObject({ borderWidth: 1, borderRadius: 11 });
+  });
+
+  it('marks an explicitly deferred account without disabling selection', async () => {
+    const { root, onSelectAccount } = renderPicker({
+      deferredBackupAccountIds: ['two'], isWatchOnlyAccount: () => false,
+    });
+    const row = findByLabel(root, 'two, Recovery backup not verified, Gtwo');
+    expect(row.props.accessibilityState).toEqual({ disabled: false, selected: false });
+    await (row.props.onPress as () => Promise<void>)();
+    expect(onSelectAccount).toHaveBeenCalledWith('two');
   });
 
   it('omits Add where unavailable and never exposes an extra row or footer action', () => {

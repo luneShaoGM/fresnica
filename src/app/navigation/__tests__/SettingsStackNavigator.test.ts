@@ -2,11 +2,15 @@ import React from 'react';
 import { defaultTheme } from '@ui/theme';
 import type { AppServices } from '../../createAppServices';
 import { SettingsStackNavigator } from '../SettingsStackNavigator';
+import { CompleteAccountBackupRoute } from '../CompleteAccountBackupRoute';
+import { PendingMnemonicBackupScreen } from '@features/onboarding/PendingMnemonicBackupScreen';
 import { SettingsHomeScreen } from '@features/settings/SettingsHomeScreen';
 import { PrivacySettingsScreen } from '@features/settings/PrivacySettingsScreen';
 import { AdvancedSettingsScreen } from '@features/settings/AdvancedSettingsScreen';
 import { NetworkSettingsScreen } from '@features/settings/NetworkSettingsScreen';
 import { reactNativeRequestIngress } from '@platform/system/requestIngress';
+
+jest.mock('../../../locale', () => ({ useLocalization: () => ({ t: (key: string) => key }) }));
 
 jest.mock('@react-navigation/native-stack', () => ({
   createNativeStackNavigator: () => ({ Navigator: 'Navigator', Screen: 'Screen' }),
@@ -174,3 +178,88 @@ it.each(['native-back', 'background-gate'] as const)(
     selection.close();
   },
 );
+
+it.each([
+  ['signable', 'stellar-mainnet', false, false, true, true],
+  ['watch-only', 'stellar-mainnet', false, true, false, true],
+  ['other network', 'stellar-testnet', false, false, false, false],
+  ['hidden', 'stellar-mainnet', true, false, false, false],
+] as const)('scopes account-detail entry points for %s', (_label, networkId, hidden, watchOnly, send, assets) => {
+  const account = { id: 'fixture', address: 'GTEST', identityKind: 'classic' as const, networkId, hidden,
+    label: 'Fixture', sortOrder: 0, createdAt: new Date(0), updatedAt: new Date(0) };
+  const network = { id: 'stellar-mainnet' };
+  const services = {
+    send: { network },
+    trustline: { network },
+    onboarding: { repository: { isWatchOnly: () => watchOnly } },
+  } as unknown as AppServices;
+  const onSend = jest.fn();
+  const onManageAssets = jest.fn();
+  const onAccountsChanged = jest.fn();
+  const root = SettingsStackNavigator({
+    accounts: [account], services, onAccountsChanged, onCreatedAccountReady: jest.fn(), onSend, onManageAssets,
+  });
+  type Context = { navigation: { goBack: () => void }; route: { params: { accountId: string } } };
+  type DetailProps = { onSend?: () => void; onManageAssets?: () => void; copyPublicText?: unknown };
+  type Route = { name: string; children: (context: Context) => React.ReactElement<DetailProps> };
+  const route = React.Children.toArray(root.props.children).find((child): child is React.ReactElement<Route> =>
+    React.isValidElement<Route>(child) && child.props.name === 'account-details');
+  if (!route) throw new Error('missing account details');
+  const details = route.props.children({ navigation: { goBack: jest.fn() }, route: { params: { accountId: account.id } } });
+  expect(typeof details.props.onSend === 'function').toBe(send);
+  expect(typeof details.props.onManageAssets === 'function').toBe(assets);
+  details.props.onSend?.();
+  details.props.onManageAssets?.();
+  expect(onSend.mock.calls).toEqual(send ? [[account.id]] : []);
+  expect(onManageAssets.mock.calls).toEqual(assets ? [[account.id]] : []);
+});
+
+it('uses the shared Settings backup route and rejects stale or different-account recovery links', () => {
+  const account = { id: 'pending', label: 'Fixture', address: 'GFIXTURE', identityKind: 'classic' };
+  const draft = { accountId: account.id, signerId: 'fixture-signer', signerPublicKey: 'GFIXTURE' };
+  const signer = {
+    id: draft.signerId, publicKey: draft.signerPublicKey, kind: 'protected-software',
+    recoveryKind: 'mnemonic', backupState: 'pending',
+  };
+  const repository = {
+    getAccount: jest.fn(() => account),
+    listAccounts: jest.fn(() => [account]),
+    listSigners: jest.fn(() => [signer]),
+    listSignersForAccount: jest.fn(() => [signer]),
+  };
+  const services = { onboarding: { repository } } as unknown as AppServices;
+  const onAccountsChanged = jest.fn();
+  const navigation = { goBack: jest.fn(), isFocused: () => true };
+  const root = SettingsStackNavigator({
+    accounts: [], pendingDraft: draft, services, onAccountsChanged, onCreatedAccountReady: jest.fn(),
+  });
+  type BackupRouteProps = React.ComponentProps<typeof CompleteAccountBackupRoute>;
+  type RouteProps = {
+    name: string;
+    children: (input: {
+      navigation: typeof navigation;
+      route: { params: { accountId: string } };
+    }) => React.ReactElement<BackupRouteProps>;
+  };
+  const route = React.Children.toArray(root.props.children)
+    .find((child): child is React.ReactElement<RouteProps> =>
+      React.isValidElement<RouteProps>(child) && child.props.name === 'complete-account-backup');
+  if (!route) throw new Error('missing backup route');
+  const open = (accountId: string) => {
+    const entry = route.props.children({ navigation, route: { params: { accountId } } });
+    expect(entry.type).toBe(CompleteAccountBackupRoute);
+    expect(entry.props.accountId).toBe(accountId);
+    return CompleteAccountBackupRoute(entry.props);
+  };
+  const backup = open(draft.accountId);
+  expect(backup.type).toBe(PendingMnemonicBackupScreen);
+  expect(backup.props.draft).toEqual(draft);
+  expect(backup.props.dependencies).toBe(services.onboarding);
+  expect(open('already-verified').type).not.toBe(PendingMnemonicBackupScreen);
+
+  repository.listSigners.mockReturnValue([{ ...signer, backupState: 'confirmed' }]);
+  expect(open(draft.accountId).type).not.toBe(PendingMnemonicBackupScreen);
+  backup.props.onComplete();
+  expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  expect(onAccountsChanged).toHaveBeenCalledTimes(1);
+});

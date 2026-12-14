@@ -131,9 +131,12 @@ function renderRootScreen(
     );
   }
 
-  const {bootstrap} = runtime;
   const settings = runtime.services.networkSettings;
-  if (bootstrap.kind !== 'pending-mnemonic-backup' && settings?.getSnapshot().preferences.selectionConfirmed === false) {
+  const needsNetworkSetup = settings?.getSnapshot().preferences.selectionConfirmed === false;
+  const bootstrap = needsNetworkSetup && runtime.bootstrap.kind === 'ready' && runtime.bootstrap.pendingDraft
+    ? { kind: 'pending-mnemonic-backup' as const, ...runtime.bootstrap.pendingDraft }
+    : runtime.bootstrap;
+  if (bootstrap.kind !== 'pending-mnemonic-backup' && needsNetworkSetup && settings) {
     return (
       <RootStack.Screen name="network-setup">
         {() => <NetworkSettingsScreen network={runtime.services.networkProfile} monitor={runtime.services.nodeReadSession} settings={settings} showBack={false} onBack={() => undefined} />}
@@ -212,6 +215,8 @@ function renderRootScreen(
             dependencies={runtime.services.onboarding}
             securityDependencies={runtime.services.security}
             signerId={bootstrap.signerId}
+            draft={bootstrap}
+            onDiscarded={onRefreshBootstrap}
             onComplete={() => {
               try {
                 selectPersistedAccountAndDefault(
@@ -244,6 +249,8 @@ function renderRootScreen(
       {() => (
         <MainTabsNavigator
           accounts={bootstrap.accounts}
+          pendingDraft={bootstrap.pendingDraft}
+          deferredBackupAccountIds={bootstrap.deferredBackupAccountIds}
           dappNetworkNavigation={dappNetworkNavigation}
           services={runtime.services}
           onAccountsChanged={onRefreshBootstrap}

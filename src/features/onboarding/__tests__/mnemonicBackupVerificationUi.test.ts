@@ -1,5 +1,12 @@
+import React from 'react';
+import { AppIcon } from '@ui/components/AppIcon';
+import { NativeButton } from '@ui/components/NativeButton';
+import { StyleSheet, TextInput, type StyleProp, type ViewStyle } from 'react-native';
+
+import { MnemonicBackupVerification, type MnemonicBackupVerificationHandle } from '../MnemonicBackupVerification';
+import { SensitiveTextInput } from '../SensitiveTextInput';
 import { mnemonicBackupHarness } from './mnemonicBackupHarness';
-import { nodes } from './sensitiveFlowHarness';
+import { nativeField, nodes, renderForwardRef, SensitiveFlowHarness } from './sensitiveFlowHarness';
 
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
@@ -31,6 +38,118 @@ it('displays the numbered word grid only through native properties, with no plai
   expect(h.outputs().every(output => output.read() === '')).toBe(true);
   h.render();
   expect(h.outputs()).toHaveLength(0);
+  h.close();
+});
+
+it('uses new native word cells when changing 24 → 12 → 24 and ignores a delayed detach from the old cells', () => {
+  const h = new SensitiveFlowHarness();
+  const handle = { current: null as MnemonicBackupVerificationHandle | null };
+  const render = () => h.render(() => renderForwardRef(MnemonicBackupVerification, { onVerified: jest.fn() }, handle));
+  const mount = (words: string) => {
+    handle.current!.load(words);
+    const all = nodes(render());
+    const keys = all.filter(node => node.key?.startsWith('word-')).map(node => node.key);
+    const refs = all.filter(node => node.type === TextInput).map(node =>
+      node.props.ref as React.RefCallback<ReturnType<typeof nativeField>>);
+    const inputs = refs.map(ref => { const value = nativeField(); ref(value); return value; });
+    return { keys, refs, inputs };
+  };
+
+  render();
+  const phrase24 = mnemonic + ' ' + mnemonic;
+  const first = mount(phrase24);
+  const shorter = mount(mnemonic);
+  const again = mount(phrase24);
+  expect(first.keys).toHaveLength(24);
+  expect(shorter.keys).toHaveLength(12);
+  expect(again.keys).toHaveLength(24);
+  expect(new Set([...first.keys, ...shorter.keys, ...again.keys]).size).toBe(60);
+  shorter.refs.forEach(ref => ref(null));
+  first.refs.forEach(ref => ref(null));
+  shorter.refs.forEach(ref => ref(nativeField())); // Late attachments cannot replace current field ownership.
+  expect(again.inputs.map(input => input.read())).toEqual(phrase24.split(' '));
+  expect([...shorter.inputs, ...first.inputs].every(input => input.read() === '')).toBe(true);
+  handle.current!.clear();
+  expect(again.inputs.every(input => input.read() === '')).toBe(true);
+  h.unmount();
+});
+
+it('warns before displaying recovery words, but not while the words are hidden for verification', () => {
+  const h = mnemonicBackupHarness(jest.fn());
+  const warning = (tree: ReturnType<typeof h.render>) =>
+    nodes(tree).findIndex(node => node.props.children === 'backup.verify.captureWarning');
+  expect(warning(h.render())).toBe(-1);
+  h.handle.current!.load(mnemonic);
+  const phrase = h.render();
+  expect(warning(phrase)).toBeGreaterThanOrEqual(0);
+  expect(warning(phrase)).toBeLessThan(nodes(phrase).findIndex(node => node.type === TextInput));
+  h.press('backup.verify.start');
+  expect(warning(h.render())).toBe(-1);
+  h.press('backup.verify.showPhrase');
+  expect(warning(h.render())).toBeGreaterThanOrEqual(0);
+  h.close();
+});
+
+it('groups the two safety notes and uses equally sized actions only on the phrase screen', () => {
+  const later = jest.fn();
+  const h = mnemonicBackupHarness(jest.fn(), undefined, 'account', { onVerifyLater: later });
+  h.handle.current!.load(mnemonic);
+  const root = h.render();
+  const card = nodes(root).find(node => {
+    const labels = nodes(node).map(child => child.props.children);
+    return labels.includes('backup.verify.captureWarning') && labels.includes('backup.verify.presentationHint') &&
+      nodes(node).some(child => child.type === AppIcon && child.props.name === 'cameraOff') &&
+      nodes(node).every(child => child.type !== TextInput);
+  });
+  expect(card).toBeDefined();
+  const actions = nodes(root).filter(node => node.type === NativeButton);
+  expect(actions.map(node => [node.props.label, node.props.appearance, node.props.size, node.props.variant])).toEqual([
+    ['backup.verify.start', 'interface-flow', 'lg', 'primary'],
+    ['accounts.backup.later', 'interface-flow', 'lg', 'secondary'],
+  ]);
+  h.press('accounts.backup.later');
+  expect(later).toHaveBeenCalledTimes(1);
+  h.press('backup.verify.start');
+  expect(nodes(h.render()).some(node => node.props.label === 'accounts.backup.later')).toBe(false);
+  h.close();
+});
+
+it('uses a bordered account phrase grid and one form card without changing the protected word fields', () => {
+  const h = mnemonicBackupHarness(jest.fn(), undefined, 'account');
+  h.handle.current!.load(mnemonic);
+  const phrase = h.render();
+  const grid = nodes(phrase).find(node => {
+    const style = StyleSheet.flatten(node.props.style as StyleProp<ViewStyle>);
+    return style?.marginHorizontal === 16 && style?.flexWrap === 'wrap';
+  });
+  expect(grid).toBeDefined();
+  expect(StyleSheet.flatten(grid?.props.style as StyleProp<ViewStyle>)).toMatchObject({ borderWidth: StyleSheet.hairlineWidth });
+  const fields = nodes(grid!).filter(node => node.type === TextInput);
+  expect(fields.map(field => field.props.accessibilityLabel)).toEqual(
+    Array.from({ length: 12 }, (_, index) => `backup.verify.wordAccessibilityLabel:${index + 1}`),
+  );
+  expect(fields.every(field => field.props.autoComplete === 'off' && field.props.importantForAutofill === 'no')).toBe(true);
+  expect(JSON.stringify(phrase)).not.toContain('alpha');
+  expect(nodes(phrase).filter(node => node.type === AppIcon && node.props.name === 'cameraOff')).toHaveLength(1);
+
+  h.press('backup.verify.start');
+  const challenge = h.render();
+  expect(nodes(challenge).some(node => node.type === AppIcon && node.props.name === 'cameraOff')).toBe(false);
+  const form = nodes(challenge).find(node => {
+    const style = StyleSheet.flatten(node.props.style as StyleProp<ViewStyle>);
+    return style?.marginHorizontal === 16 && style?.borderWidth === StyleSheet.hairlineWidth;
+  });
+  expect(form).toBeDefined();
+  const formNodes = nodes(form!);
+  expect(formNodes.some(node => node.props.children === 'backup.verify.title')).toBe(true);
+  expect(formNodes.some(node => node.props.children === 'backup.verify.body')).toBe(true);
+  const inputs = formNodes.filter(node => node.type === SensitiveTextInput);
+  expect(inputs.map(node => node.props.accessibilityLabel)).toEqual(
+    [1, 2, 3].map(position => `backup.verify.wordAccessibilityLabel:${position}`),
+  );
+  expect(inputs.every(node => node.props.autoComplete === 'off' && node.props.value === undefined)).toBe(true);
+  expect(formNodes.some(node => node.props.children === 'backup.verify.showPhrase')).toBe(false);
+  expect(nodes(challenge).some(node => node.props.label === 'backup.verify.submit')).toBe(true);
   h.close();
 });
 

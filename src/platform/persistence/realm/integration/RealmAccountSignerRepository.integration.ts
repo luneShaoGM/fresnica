@@ -2,6 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Realm from 'realm';
+import { createNetworkAccountRepository } from '../../../../capabilities/account/createNetworkAccountRepository';
+import { findDeferredMnemonicBackup } from '../../../../capabilities/account/pendingMnemonicDraft';
 import type { AccountRecord } from '../../../../capabilities/account/types';
 import type { SignerRecord } from '../../../../capabilities/signer/types';
 import type { PendingSubmissionRecord } from '../../../../capabilities/transaction/pendingSubmission';
@@ -105,6 +107,34 @@ describe('RealmAccountSignerRepository contract', () => {
     expect(list).toHaveBeenCalledTimes(3);
   });
 
+  it('atomically discards only a pending draft and leaves other accounts and orphan signers untouched', () => {
+    if (!repository || !realm) throw new Error('realm-repository-not-open');
+    const pending = account('draft');
+    const pendingSigner: SignerRecord = { ...signer('draft'), backupState: 'pending' };
+    repository.createAccountWithSigner({ account: pending, signer: pendingSigner, attachedAt: now });
+    repository.createAccountWithSigner({ account: account('original'), signer: signer('original'), attachedAt: now });
+    repository.createSigner(signer('unrelated-orphan'));
+    expect(() => repository!.discardPendingMnemonicDraft(pending.id, pendingSigner.id, 'wrong-envelope'))
+      .toThrow('pending-draft-not-discardable');
+
+    const submissions = new RealmPendingSubmissionRepository(realm);
+    submissions.create({
+      id: 'stellar-testnet:pending-hash', networkId: 'stellar-testnet', accountId: pending.id,
+      sourceAddress: pending.address, transactionHash: 'pending-hash', intentKind: 'payment',
+      intentKey: 'draft-test', state: 'uncertain', createdAt: now, updatedAt: now,
+    });
+    expect(() => repository!.discardPendingMnemonicDraft(pending.id, pendingSigner.id, pendingSigner.envelopeJson!))
+      .toThrow('account-delete-blocked-by-pending-submission');
+    expect(repository.getSigner(pendingSigner.id)).toEqual(pendingSigner);
+    submissions.markRejected('stellar-testnet', 'pending-hash', now);
+    repository.discardPendingMnemonicDraft(pending.id, pendingSigner.id, pendingSigner.envelopeJson!);
+    expect(repository.getAccount(pending.id)).toBeUndefined();
+    expect(repository.getSigner(pendingSigner.id)).toBeUndefined();
+    expect(repository.getAccount('original')).toEqual(account('original'));
+    expect(repository.getSigner('original')).toEqual(signer('original'));
+    expect(repository.getSigner('unrelated-orphan')).toEqual(signer('unrelated-orphan'));
+  });
+
   runAccountSignerRepositoryContract(() => {
     if (!repository) {
       throw new Error('realm-repository-not-open');
@@ -114,6 +144,48 @@ describe('RealmAccountSignerRepository contract', () => {
 });
 
 describe('RealmAccountSignerRepository restart integration', () => {
+  it('round-trips the deferred state without permitting unfinished draft discard', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'fresnica-realm-deferred-backup-'));
+    const path = join(directory, 'wallet.realm');
+    let realm: Awaited<ReturnType<typeof openWalletRealm>> | undefined;
+    const record = account('deferred');
+    const saved = { ...signer(record.id), backupState: 'deferred' as const };
+    try {
+      realm = await openWalletRealm({ path });
+      new RealmAccountSignerRepository(realm).createAccountWithSigner({ account: record, signer: saved, attachedAt: now });
+      realm.close();
+      realm = undefined;
+      realm = await openWalletRealm({ path });
+      const reopened = new RealmAccountSignerRepository(realm);
+      expect(reopened.getSigner(saved.id)).toEqual(saved);
+      expect(reopened.isWatchOnly(record.id)).toBe(false);
+      expect(() => reopened.discardPendingMnemonicDraft(record.id, saved.id, saved.envelopeJson!))
+        .toThrow('pending-draft-not-discardable');
+      expect(reopened.getAccount(record.id)).toEqual(record);
+      const selectable = createNetworkAccountRepository(reopened, record.networkId, true);
+      expect(selectable.listAccounts()).toEqual([record]);
+      expect(selectable.listSignersForAccount(record.id)).toEqual([saved]);
+      expect(findDeferredMnemonicBackup(selectable, record)).toEqual({
+        accountId: record.id, signerId: saved.id, signerPublicKey: saved.publicKey,
+      });
+
+      // Completing verification only changes the backup marker, not the key or its account link.
+      const verifiedAt = new Date(now.getTime() + 1000);
+      reopened.setSignerBackupState(saved.id, 'confirmed', verifiedAt);
+      realm.close();
+      realm = undefined;
+      realm = await openWalletRealm({ path });
+      const verified = new RealmAccountSignerRepository(realm);
+      expect(verified.getAccount(record.id)).toEqual(record);
+      expect(verified.listSignersForAccount(record.id)).toEqual([
+        { ...saved, backupState: 'confirmed', updatedAt: verifiedAt },
+      ]);
+      expect(findDeferredMnemonicBackup(verified, record)).toBeUndefined();
+    } finally {
+      realm?.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
   it('persists relationships across close/reopen and preserves shared signer cleanup semantics', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'fresnica-realm-restart-'));
     const path = join(directory, 'wallet.realm');

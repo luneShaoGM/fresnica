@@ -1,7 +1,19 @@
+import type { NewMnemonicOption } from '@capabilities/account/newMnemonicLength';
+import { DraftMnemonicBackup } from './DraftMnemonicBackup';
+import { useMnemonicDraftChoices } from './useMnemonicDraftChoices';
+import { findPendingMnemonicDraft } from '@capabilities/account/pendingMnemonicDraft';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { NewPassphraseGuidance } from '../security/NewPassphraseGuidance/NewPassphraseGuidance';
+import { AppIcon, type AppIconName } from '@ui/components/AppIcon';
+import {
+  checkMnemonicWordFormat,
+  checkStellarSecretFormat,
+  isSupportedMnemonicImportLanguage,
+  parseAccountImportIndex,
+  type ImportFormatStatus,
+} from '@capabilities/account/accountImportFormat';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Screen } from '@ui/components';
 import { AppBrandMark } from '@ui/components/AppBrandMark';
@@ -14,15 +26,18 @@ import {
 } from '../../capabilities/application-security/newPassphrasePolicy';
 import { useAppTheme, useThemedStyles, type AppTheme } from '../../ui/theme';
 import { completeMnemonicBackup, resolveOnboardingBootstrap } from './onboardingBootstrap';
-import { MnemonicBackupVerification, type MnemonicBackupVerificationHandle } from './MnemonicBackupVerification';
 import { PendingMnemonicBackupScreen } from './PendingMnemonicBackupScreen';
 import { SensitiveTextInput, type SensitiveTextInputHandle, type SensitiveTextInputProps } from './SensitiveTextInput';
 import { useSensitiveFlowLifetime, type SensitiveFlowRequest } from './useSensitiveFlowLifetime';
 import { projectFeatureError } from '../featureError';
-import { AccountProvisioningInProgressError, subscribeProtectedAccountProvisioning } from '../../capabilities/account/provisionAccount';
+import {
+  AccountProvisioningInProgressError,
+  commitGeneratedMnemonicDraft,
+  prepareGeneratedMnemonicDrafts,
+  subscribeProtectedAccountProvisioning,
+} from '../../capabilities/account/provisionAccount';
 import type { OnboardingMethod } from './onboardingState';
 import {
-  runGeneratedMnemonicOnboarding,
   runMnemonicImportOnboarding,
   runSecretImportOnboarding,
   runWatchOnlyOnboarding,
@@ -35,10 +50,7 @@ type Props = Readonly<{
   onCancel?: () => void;
 }>;
 
-type GeneratedBackupState = {
-  signerId: string;
-  visible: boolean;
-};
+type GeneratedBackupState = { signerId: string };
 
 export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) {
   const theme = useAppTheme();
@@ -46,9 +58,14 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
   const styles = useThemedStyles(createStyles);
   const [method, setMethod] = useState<OnboardingMethod>();
   const [label, setLabel] = useState('');
+  const [generationOpen, setGenerationOpen] = useState(false);
+  const [generatingMnemonic, setGeneratingMnemonic] = useState(false);
+  const choices = useMnemonicDraftChoices();
   const [address, setAddress] = useState('');
   const [mnemonicIndex, setMnemonicIndex] = useState('0');
   const [mnemonicLanguage, setMnemonicLanguage] = useState('');
+  const [secretFormat, setSecretFormat] = useState<ImportFormatStatus>('empty');
+  const [mnemonicFormat, setMnemonicFormat] = useState<ImportFormatStatus>('empty');
   const [mnemonicReview, setMnemonicReview] = useState<Readonly<{ address: string }>>();
   const pendingMnemonicReview = useRef<
     { review: Readonly<{ address: string }>; owner: SensitiveFlowRequest; resolve?: (approved: boolean) => void } | undefined
@@ -58,32 +75,29 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
   const mnemonicPassphraseInput = useRef<SensitiveTextInputHandle>(null);
   const passphraseInput = useRef<SensitiveTextInputHandle>(null);
   const confirmationInput = useRef<SensitiveTextInputHandle>(null);
-  const verifier = useRef<MnemonicBackupVerificationHandle>(null);
-  const pendingPhrase = useRef<{ mnemonic: string; owner: SensitiveFlowRequest } | undefined>(undefined);
   const [generatedBackup, setGeneratedBackup] = useState<GeneratedBackupState>();
   const [error, setError] = useState<string>();
   const [shortRiskAccepted, setShortRiskAccepted] = useState(false);
   const [passphraseAssessment, setPassphraseAssessment] = useState(() => assessNewProtectionPassphrase(''));
   const [passphraseConfirmationMatches, setPassphraseConfirmationMatches] = useState(false);
   const lifetime = useSensitiveFlowLifetime(clearOwnedMaterial, resumePersistedBackup, dependencies);
-  const { busy, owns, resumeWhenIdle } = lifetime;
+  const { busy, retire, resumeWhenIdle, active: isFlowActive } = lifetime;
   useEffect(() => subscribeProtectedAccountProvisioning(dependencies.repository, resumeWhenIdle), [dependencies.repository, resumeWhenIdle]);
-  const attachVerifier = useCallback((input: MnemonicBackupVerificationHandle | null) => {
-    verifier.current = input;
-    if (!input) return;
-    const pending = pendingPhrase.current;
-    pendingPhrase.current = undefined;
-    if (pending && owns(pending.owner)) input.load(pending.mnemonic);
-  }, [owns]);
   const passphraseReady =
     !passphraseAssessment.rejection &&
     (passphraseAssessment.meetsMinimum || shortRiskAccepted) &&
     passphraseConfirmationMatches;
+  const indexValid = parseAccountImportIndex(mnemonicIndex) !== undefined;
+  const languageValid = isSupportedMnemonicImportLanguage(mnemonicLanguage);
+  const importFormatReady =
+    (method !== 'import-secret' || secretFormat === 'valid') &&
+    (method !== 'import-mnemonic' || (mnemonicFormat === 'valid' && indexValid && languageValid));
 
   function chooseMethod(nextMethod: OnboardingMethod) {
     lifetime.retire();
     setGeneratedBackup(undefined);
     setError(undefined);
+    setGenerationOpen(false);
     setMnemonicIndex('0');
     setMnemonicLanguage('');
     setMethod(nextMethod);
@@ -96,6 +110,20 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
     setMethod(undefined);
   }
 
+  const backToCreateLabel = useCallback(() => {
+    retire();
+    setGenerationOpen(false);
+  }, [retire]);
+  useEffect(() => {
+    if (method !== 'generate-mnemonic' || !generationOpen || generatedBackup) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!isFlowActive()) return false;
+      backToCreateLabel();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [backToCreateLabel, generatedBackup, generationOpen, isFlowActive, method]);
+
   function clearOwnedMaterial(updateUi: boolean) {
     for (const input of [secretInput, mnemonicInput, mnemonicPassphraseInput, passphraseInput, confirmationInput]) {
       input.current?.clear(false);
@@ -103,14 +131,15 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
     const pendingReview = pendingMnemonicReview.current;
     pendingMnemonicReview.current = undefined;
     pendingReview?.resolve?.(false);
-    pendingPhrase.current = undefined;
-    verifier.current?.clear(updateUi);
+    choices.clear(updateUi);
     if (updateUi) {
+      setGeneratingMnemonic(false);
       setMnemonicReview(undefined);
+      setSecretFormat('empty');
+      setMnemonicFormat('empty');
       setPassphraseAssessment(assessNewProtectionPassphrase(''));
       setPassphraseConfirmationMatches(false);
       setShortRiskAccepted(false);
-      setGeneratedBackup(current => current ? { ...current, visible: false } : current);
       setError(undefined);
     }
   }
@@ -121,7 +150,7 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
       if (bootstrap.kind === 'pending-mnemonic-backup') {
         setError(undefined);
         setGeneratedBackup(current => current?.signerId === bootstrap.signerId
-          ? current : { signerId: bootstrap.signerId, visible: false });
+          ? current : { signerId: bootstrap.signerId });
       } else {
         setGeneratedBackup(undefined);
         if (bootstrap.kind === 'ready') {
@@ -162,7 +191,10 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
   }
 
   async function submit() {
-    if (!method) return;
+    if (!method || !importFormatReady || (method === 'generate-mnemonic' && !generationOpen)) return;
+    if (method === 'import-secret' &&
+      checkStellarSecretFormat(secretInput.current?.read() ?? '', dependencies.validateStellarSecretChecksum) !== 'valid') return;
+    if (method === 'import-mnemonic' && checkMnemonicWordFormat(mnemonicInput.current?.read() ?? '') !== 'valid') return;
     const owner = lifetime.begin();
     if (!owner) return;
     const riskAccepted = shortRiskAccepted;
@@ -214,20 +246,14 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
         return;
       }
 
-      const result = await runGeneratedMnemonicOnboarding(dependencies, {
-        language: 'english',
-        strength: 128,
-        mnemonicPassphrase: '',
-        index: 0,
-        appPassphrase,
+      setGeneratingMnemonic(true);
+      const prepared = await prepareGeneratedMnemonicDrafts(dependencies, {
+        networkId: dependencies.networkId, label, appPassphrase, confirmAppPassphrase: confirmPassphrase,
         shortPassphraseRiskAccepted: riskAccepted,
-        label,
+      }, () => {
+        if (!lifetime.isCurrent(owner)) throw new Error('user-cancel');
       });
-
-      if (lifetime.isCurrent(owner)) {
-        pendingPhrase.current = { mnemonic: result.backup.mnemonic, owner };
-        setGeneratedBackup({ signerId: result.account.signer.id, visible: true });
-      }
+      if (lifetime.isCurrent(owner)) choices.load(prepared);
     } catch (caught) {
       reconcileProvisioning = caught instanceof AccountProvisioningInProgressError;
       if (lifetime.isCurrent(owner)) {
@@ -237,58 +263,69 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
       }
     } finally {
       const retired = !lifetime.isCurrent(owner);
+      if (!retired && method === 'generate-mnemonic') setGeneratingMnemonic(false);
       if (pendingMnemonicReview.current?.owner === owner) pendingMnemonicReview.current = undefined;
       lifetime.finish(owner);
-      if (retired || method === 'generate-mnemonic' || reconcileProvisioning) {
+      if (retired || reconcileProvisioning) {
         lifetime.resume(reconcileProvisioning ? 'provisioning' : undefined);
       }
     }
   }
 
-  async function confirmGeneratedBackup() {
-    if (!generatedBackup) return;
+  async function saveNewBackup(option: NewMnemonicOption): Promise<boolean> {
+    const draft = choices.read(option);
+    if (!draft) return false;
     const owner = lifetime.begin();
-    if (!owner) return;
-    pendingPhrase.current = undefined;
-    verifier.current?.clear();
-    setGeneratedBackup(current => current ? { ...current, visible: false } : current);
+    if (!owner) return false;
     setError(undefined);
+    let signerId: string | undefined;
     try {
-      await completeMnemonicBackup(dependencies, generatedBackup.signerId, onComplete);
-      if (lifetime.isCurrent(owner)) {
-        pendingPhrase.current = undefined;
-        verifier.current?.clear();
-        setGeneratedBackup(undefined);
-      }
+      const saved = await commitGeneratedMnemonicDraft(dependencies, draft, dependencies.networkId, () => {
+        if (!lifetime.isCurrent(owner) || choices.read(option) !== draft) throw new Error('user-cancel');
+      });
+      signerId = saved.signer.id;
+      if (!lifetime.isCurrent(owner)) return true;
+      choices.clear(true);
+      await completeMnemonicBackup(dependencies, signerId, onComplete);
+      return true;
     } catch (caught) {
-      if (lifetime.isCurrent(owner)) setError(readableError(caught));
+      if (lifetime.isCurrent(owner)) {
+        if (signerId) setGeneratedBackup({ signerId });
+        setError(readableError(caught));
+      }
+      return signerId !== undefined;
     } finally {
+      const retired = !lifetime.isCurrent(owner);
       lifetime.finish(owner);
+      if (retired && signerId) lifetime.resume('provisioning');
     }
   }
 
-  if (generatedBackup && !generatedBackup.visible) {
-    return <PendingMnemonicBackupScreen dependencies={dependencies} signerId={generatedBackup.signerId} disabled={busy}
-      completionError={error} onComplete={onComplete} />;
+  function discardCompleted() {
+    lifetime.retire();
+    setGeneratedBackup(undefined);
+    setMethod(undefined);
+    onComplete();
   }
 
   if (generatedBackup) {
+    const pending = findPendingMnemonicDraft(dependencies.repository);
+    return <PendingMnemonicBackupScreen dependencies={dependencies} signerId={generatedBackup.signerId} disabled={busy}
+      draft={pending?.signerId === generatedBackup.signerId ? pending : undefined} onDiscarded={discardCompleted}
+      completionError={error} onComplete={onComplete} />;
+  }
+
+  if (choices.ready || generatingMnemonic) {
     return (
-      <FlowShell title={t('accounts.add.import.mnemonic')}>
-        <View style={styles.backupHero}>
-          <View style={styles.shieldMark}>
-            <Text allowFontScaling={false} accessible={false} style={styles.shieldGlyph}>
-              ✓
-            </Text>
-          </View>
-          <Text style={styles.heroTitle}>{t('accounts.add.backup.title')}</Text>
-          <Text style={styles.heroBody}>
-            {t('accounts.add.backup.body')}
-          </Text>
-        </View>
-        <MnemonicBackupVerification ref={attachVerifier} disabled={busy} onVerified={confirmGeneratedBackup} />
-        {error ? <ErrorText message={error} /> : null}
-      </FlowShell>
+      <DraftMnemonicBackup
+        loading={!choices.ready}
+        disabled={busy}
+        onBack={backToCreateLabel}
+        footer={error ? <ErrorText message={error} /> : null}
+        readPhrase={choices.readPhrase}
+        onRefresh={(option, credential) => choices.refresh(dependencies, lifetime, option, credential)}
+        onSave={saveNewBackup}
+      />
     );
   }
 
@@ -326,8 +363,6 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
         </View>
         <ScrollView contentContainerStyle={styles.methodScreen} showsVerticalScrollIndicator={false}>
           <View style={styles.introPanel}>
-            <View style={styles.decorCircleLarge} />
-            <View style={styles.decorCircleSmall} />
             <Text style={styles.introEyebrow}>{t('onboarding.stellarWallet')}</Text>
             <Text style={styles.introTitle}>{t('onboarding.setupTitle')}</Text>
             <Text style={styles.introBody}>{t('onboarding.chooseMethod')}</Text>
@@ -335,26 +370,26 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
 
           <View style={styles.methodSection}>
             <ChoiceButton
-              glyph="+"
+              icon="plus"
               title={t('accounts.add.create.title')}
               subtitle={t('accounts.add.create.subtitle')}
               primary
               onPress={() => chooseMethod('generate-mnemonic')}
             />
             <ChoiceButton
-              glyph="↘"
+              icon="fileText"
               title={t('accounts.add.importMnemonic.title')}
               subtitle={t('accounts.add.importMnemonic.subtitle')}
               onPress={() => chooseMethod('import-mnemonic')}
             />
             <ChoiceButton
-              glyph="K"
+              icon="keyRound"
               title={t('accounts.add.importSecret.title')}
               subtitle={t('accounts.add.importSecret.subtitle')}
               onPress={() => chooseMethod('import-secret')}
             />
             <ChoiceButton
-              glyph="◎"
+              icon="eye"
               title={t('accounts.add.watchOnly.title')}
               subtitle={t('accounts.add.watchOnly.subtitle')}
               onPress={() => chooseMethod('watch-only')}
@@ -365,11 +400,29 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
     );
   }
 
+  const creating = method === 'generate-mnemonic';
+  const labelField = (
+    <Field label={t('accounts.add.label')} value={label} onChangeText={setLabel} placeholder={t('onboarding.primaryAccount')} />
+  );
+  if (creating && !generationOpen) {
+    return (
+      <FlowShell title={methodTitle(method, t)} onBack={returnToMethodSelection}>
+        <View style={styles.formContent}>{labelField}</View>
+        <View style={styles.footer}>
+          <PrimaryButton label={t('accounts.add.create.next')} onPress={() => setGenerationOpen(true)} disabled={busy} />
+        </View>
+      </FlowShell>
+    );
+  }
+
   return (
-    <FlowShell title={methodTitle(method, t)} onBack={returnToMethodSelection}>
+    <FlowShell
+      title={creating ? t('accounts.add.newPassphrase') : methodTitle(method, t)}
+      onBack={creating ? backToCreateLabel : returnToMethodSelection}
+    >
       <View style={styles.formContent}>
         <Text style={styles.formIntro}>{methodDescription(method, t)}</Text>
-        <Field label={t('accounts.add.label')} value={label} onChangeText={setLabel} placeholder={t('onboarding.primaryAccount')} />
+        {creating ? null : labelField}
 
         {method === 'watch-only' ? (
           <Field
@@ -385,6 +438,8 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
           <SensitiveField
             label={t('accounts.add.import.secret')}
             inputRef={secretInput}
+            onTextChange={value => setSecretFormat(checkStellarSecretFormat(value, dependencies.validateStellarSecretChecksum))}
+            fieldError={secretFormat === 'invalid' ? t('accounts.add.import.invalidSecretFormat') : undefined}
             editable={!busy}
             placeholder={t('accounts.add.import.secretPlaceholder')}
             secureTextEntry
@@ -397,6 +452,8 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
             <SensitiveField
               label={t('accounts.add.import.mnemonic')}
               inputRef={mnemonicInput}
+              onTextChange={value => setMnemonicFormat(checkMnemonicWordFormat(value))}
+              fieldError={mnemonicFormat === 'invalid' ? t('accounts.add.import.invalidMnemonicFormat') : undefined}
               editable={!busy}
               placeholder={t('accounts.add.import.mnemonicPlaceholder')}
               multiline
@@ -414,6 +471,7 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
             />
             <Field
               label={t('accounts.add.import.mnemonicIndex')}
+              fieldError={!indexValid ? t('accounts.add.import.invalidIndex') : undefined}
               value={mnemonicIndex}
               onChangeText={setMnemonicIndex}
               editable={!busy}
@@ -422,6 +480,7 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
             />
             <Field
               label={t('accounts.add.import.mnemonicLanguage')}
+              fieldError={!languageValid ? t('accounts.add.import.invalidMnemonicLanguage') : undefined}
               value={mnemonicLanguage}
               onChangeText={setMnemonicLanguage}
               editable={!busy}
@@ -474,9 +533,9 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
       </View>
       <View style={styles.footer}>
         <PrimaryButton
-          label={submitLabel(method)}
+          label={creating ? t('accounts.add.create.next') : submitLabel(method)}
           onPress={() => void submit()}
-          disabled={busy || (method !== 'watch-only' && !passphraseReady)}
+          disabled={busy || !importFormatReady || (method !== 'watch-only' && !passphraseReady)}
         />
         {busy ? <ActivityIndicator color={theme.colors.actionPrimary} style={styles.busy} /> : null}
       </View>
@@ -487,14 +546,16 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
 function FlowShell({
   title,
   onBack,
+  compact,
+  backDisabled,
   children,
-}: React.PropsWithChildren<Readonly<{ title: string; onBack?: () => void }>>) {
+}: React.PropsWithChildren<Readonly<{ title: string; onBack?: () => void; compact?: boolean; backDisabled?: boolean }>>) {
   const styles = useThemedStyles(createStyles);
   const { t } = useLocalization();
 
   return (
     <Screen scrollable={false} contentInset="none">
-      <CenteredPageHeader title={title} backLabel={t('common.back')} onBack={onBack} />
+      <CenteredPageHeader title={title} backLabel={t('common.back')} onBack={onBack} compact={compact} backDisabled={backDisabled} />
       <ScrollView
         contentContainerStyle={styles.flowScroll}
         keyboardShouldPersistTaps="handled"
@@ -507,10 +568,10 @@ function FlowShell({
   );
 }
 
-function Field(props: React.ComponentProps<typeof TextInput> & { label: string }) {
+function Field(props: React.ComponentProps<typeof TextInput> & { label: string; fieldError?: string }) {
   const theme = useAppTheme();
   const styles = useThemedStyles(createStyles);
-  const { label, multiline, ...inputProps } = props;
+  const { label, multiline, fieldError, ...inputProps } = props;
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
@@ -521,12 +582,14 @@ function Field(props: React.ComponentProps<typeof TextInput> & { label: string }
         selectionColor={theme.colors.actionPrimary}
         style={[styles.input, multiline ? styles.multiline : undefined]}
       />
+      {fieldError ? <Text accessibilityLiveRegion="polite" style={styles.inlineError}>{fieldError}</Text> : null}
     </View>
   );
 }
 
-function SensitiveField({ label, inputRef, multiline, ...props }: SensitiveTextInputProps & {
+function SensitiveField({ label, inputRef, multiline, fieldError, ...props }: SensitiveTextInputProps & {
   label: string;
+  fieldError?: string;
   inputRef: React.RefObject<SensitiveTextInputHandle | null>;
 }) {
   const theme = useAppTheme();
@@ -543,6 +606,7 @@ function SensitiveField({ label, inputRef, multiline, ...props }: SensitiveTextI
         selectionColor={theme.colors.actionPrimary}
         style={[styles.input, multiline ? styles.multiline : undefined]}
       />
+      {fieldError ? <Text accessibilityLiveRegion="polite" style={styles.inlineError}>{fieldError}</Text> : null}
     </View>
   );
 }
@@ -584,7 +648,7 @@ function PassphraseRequirements({
 }
 
 function ChoiceButton(props: {
-  glyph: string;
+  icon: AppIconName;
   title: string;
   subtitle: string;
   onPress: () => void;
@@ -598,25 +662,20 @@ function ChoiceButton(props: {
       onPress={props.onPress}
       style={({ pressed }) => [
         styles.choice,
-        props.primary ? styles.choicePrimary : undefined,
+        props.primary ? undefined : styles.choiceDivider,
         pressed ? styles.pressed : undefined,
       ]}
     >
-      <View style={[styles.choiceIcon, props.primary ? styles.choiceIconPrimary : undefined]}>
-        <Text
-          allowFontScaling={false}
-          style={[styles.choiceGlyph, props.primary ? styles.choiceGlyphPrimary : undefined]}
-        >
-          {props.glyph}
-        </Text>
+      <View style={styles.choiceIcon}>
+        <AppIcon name={props.icon} size={18} color={styles.choiceGlyph.color} />
       </View>
       <View style={styles.choiceText}>
-        <Text style={[styles.choiceTitle, props.primary ? styles.choiceTitlePrimary : undefined]}>{props.title}</Text>
-        <Text style={[styles.choiceSubtitle, props.primary ? styles.choiceSubtitlePrimary : undefined]}>
+        <Text style={styles.choiceTitle}>{props.title}</Text>
+        <Text style={styles.choiceSubtitle}>
           {props.subtitle}
         </Text>
       </View>
-      <Text style={[styles.choiceChevron, props.primary ? styles.choiceChevronPrimary : undefined]}>›</Text>
+      <AppIcon name="chevronRight" size={16} color={styles.choiceSubtitle.color} />
     </Pressable>
   );
 }
@@ -677,12 +736,8 @@ function methodDescription(method: OnboardingMethod, t: ReturnType<typeof useLoc
 }
 
 function parseMnemonicIndex(value: string): number {
-  const normalized = value.trim();
-  const index = Number(normalized);
-  // SEP-5 uses the non-hardened integer range as input to its hardened path.
-  if (!/^\d+$/u.test(normalized) || !Number.isSafeInteger(index) || index > 0x7fff_ffff) {
-    throw new Error('invalid-derivation-index');
-  }
+  const index = parseAccountImportIndex(value);
+  if (index === undefined) throw new Error('invalid-derivation-index');
   return index;
 }
 
@@ -697,6 +752,7 @@ function readableError(error: unknown): string {
 function createStyles(theme: AppTheme) {
   return StyleSheet.create({
     safeArea: { flex: 1, backgroundColor: theme.colors.background },
+    inlineError: { color: theme.colors.negativeStrong, fontSize: 12, lineHeight: 17 },
     brandHeader: {
       minHeight: 62,
       paddingVertical: theme.spacing.sm,
@@ -717,80 +773,39 @@ function createStyles(theme: AppTheme) {
     cancelButton: { paddingHorizontal: 4, paddingVertical: 8 },
     cancelText: { color: theme.colors.textSecondary, fontSize: 14, fontWeight: '700' },
     methodScreen: { flexGrow: 1, paddingBottom: 24 },
-    introPanel: {
-      minHeight: 235,
-      overflow: 'hidden',
-      justifyContent: 'flex-end',
-      marginHorizontal: 16,
-      borderRadius: 14,
-      backgroundColor: theme.colors.surfaceStrong,
-      padding: 22,
-    },
-    decorCircleLarge: {
-      position: 'absolute',
-      width: 220,
-      height: 220,
-      borderRadius: 110,
-      right: -70,
-      top: -75,
-      borderWidth: 38,
-      borderColor: theme.colors.actionPrimaryOutline,
-    },
-    decorCircleSmall: {
-      position: 'absolute',
-      width: 105,
-      height: 105,
-      borderRadius: 53,
-      left: -22,
-      top: 26,
-      backgroundColor: theme.colors.actionPrimaryDecoration,
-    },
+    introPanel: { marginHorizontal: 16, paddingTop: 16, paddingHorizontal: 4, paddingBottom: 4 },
     introEyebrow: {
-      color: theme.colors.onSurfaceStrong,
+      color: theme.colors.textSecondary,
       fontSize: 11,
-      lineHeight: 14,
-      fontWeight: '800',
-      letterSpacing: 1,
+      lineHeight: 16,
+      fontWeight: '600',
+      letterSpacing: 1.32,
+      marginBottom: 8,
     },
-    introTitle: {
-      color: theme.colors.onSurfaceStrong,
-      fontSize: 30,
-      lineHeight: 36,
-      fontWeight: '800',
-      letterSpacing: -0.6,
-      marginTop: 8,
-    },
-    introBody: { color: theme.colors.onSurfaceStrongMuted, fontSize: 15, lineHeight: 22, marginTop: 8, maxWidth: 320 },
-    methodSection: { paddingHorizontal: 16, paddingTop: 16, gap: 10 },
+    introTitle: { color: theme.colors.textPrimary, fontSize: 24, lineHeight: 32, fontWeight: '700', letterSpacing: -0.5 },
+    introBody: { color: theme.colors.textSecondary, fontSize: 13, lineHeight: 19, marginTop: 8 },
+    methodSection: { marginHorizontal: 16, marginTop: 12, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 16, backgroundColor: theme.colors.surface },
     choice: {
-      minHeight: 70,
+      minHeight: 76,
       flexDirection: 'row',
       alignItems: 'center',
-      borderRadius: 11,
-      backgroundColor: theme.colors.surfaceMuted,
+      gap: 11,
       paddingHorizontal: 13,
-      paddingVertical: 10,
+      paddingVertical: 12,
     },
-    choicePrimary: { backgroundColor: theme.colors.actionPrimary },
+    choiceDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.border },
     choiceIcon: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
+      width: 34,
+      height: 34,
+      borderRadius: 11,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: theme.colors.surface,
-      marginRight: 12,
+      backgroundColor: theme.colors.background,
     },
-    choiceIconPrimary: { backgroundColor: theme.colors.onActionPrimarySubtle },
-    choiceGlyph: { color: theme.colors.secondary, fontSize: 20, lineHeight: 23, fontWeight: '800' },
-    choiceGlyphPrimary: { color: theme.colors.onActionPrimary },
-    choiceText: { flex: 1, paddingRight: 8 },
-    choiceTitle: { color: theme.colors.textPrimary, fontSize: 15, lineHeight: 19, fontWeight: '800' },
-    choiceTitlePrimary: { color: theme.colors.onActionPrimary },
-    choiceSubtitle: { color: theme.colors.textSecondary, fontSize: 11, lineHeight: 15, marginTop: 3 },
-    choiceSubtitlePrimary: { color: theme.colors.onActionPrimary },
-    choiceChevron: { color: theme.colors.textTertiary, fontSize: 25, lineHeight: 28 },
-    choiceChevronPrimary: { color: theme.colors.onActionPrimary },
+    choiceGlyph: { color: theme.colors.textSecondary },
+    choiceText: { flex: 1, minWidth: 0 },
+    choiceTitle: { color: theme.colors.textPrimary, fontSize: 14, lineHeight: 20, fontWeight: '600' },
+    choiceSubtitle: { color: theme.colors.textSecondary, fontSize: 12, lineHeight: 18, marginTop: 4 },
     flowHeader: {
       minHeight: 58,
       flexDirection: 'row',
@@ -816,15 +831,15 @@ function createStyles(theme: AppTheme) {
     field: { gap: 7 },
     label: { color: theme.colors.textPrimary, fontSize: 13, lineHeight: 17, fontWeight: '700' },
     input: {
-      minHeight: 48,
-      borderRadius: 10,
-      backgroundColor: theme.colors.surfaceMuted,
-      paddingHorizontal: 14,
-      paddingVertical: 11,
+      minHeight: 44,
+      borderRadius: 11,
+      backgroundColor: theme.colors.background,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
       color: theme.colors.textPrimary,
-      fontSize: 15,
+      fontSize: 12,
       borderWidth: 1,
-      borderColor: 'transparent',
+      borderColor: theme.colors.border,
     },
     multiline: { minHeight: 116, textAlignVertical: 'top' },
     passphraseGuide: {
@@ -845,8 +860,8 @@ function createStyles(theme: AppTheme) {
     },
     footer: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 6 },
     primaryButton: {
-      minHeight: 50,
-      borderRadius: 9,
+      minHeight: 48,
+      borderRadius: 12,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: theme.colors.actionPrimary,
@@ -863,25 +878,6 @@ function createStyles(theme: AppTheme) {
     },
     disabled: { opacity: 0.45 },
     busy: { marginTop: 10 },
-    backupHero: { alignItems: 'center', paddingHorizontal: 24, paddingTop: 34, paddingBottom: 22 },
-    shieldMark: {
-      width: 64,
-      height: 64,
-      borderRadius: 32,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: theme.colors.actionPrimaryDecoration,
-      marginBottom: 18,
-    },
-    shieldGlyph: { color: theme.colors.actionPrimaryPressed, fontSize: 30, lineHeight: 34, fontWeight: '800' },
-    heroTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 24,
-      lineHeight: 30,
-      fontWeight: '800',
-      textAlign: 'center',
-    },
-    heroBody: { color: theme.colors.textSecondary, fontSize: 14, lineHeight: 21, textAlign: 'center', marginTop: 8 },
     errorBox: {
       marginHorizontal: 20,
       marginTop: 14,

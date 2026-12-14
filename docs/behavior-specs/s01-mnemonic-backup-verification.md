@@ -28,7 +28,7 @@ Core operation arguments and imperative native load/clear calls are transient
 delivery boundaries, not render data. React state carries public identity,
 presence, policy results, challenge positions and flow status only.
 
-A process restart must continue to persist only the protected signer envelope plus public backup metadata. The existing fresh-App-Passphrase Fresnica Core `reveal` path is the only way to recover plaintext for an interrupted pending backup.
+Unsaved 24/12-word choices are temporary and disappear on process restart. Initial generation shows a disabled word-grid skeleton. The length label sits above the selector, and the shared header's refresh action requires the wallet passphrase before regenerating only the current length. The two safety instructions share a block; Verify backup and Verify later share sizing. Replacing a displayed phrase gives its native fields a fresh generation identity so old field cleanup cannot erase a newly rendered word. Only successful backup verification or explicit eligible Verify later writes the selected protected signer envelope and public backup metadata. The existing fresh-App-Passphrase Fresnica Core `reveal` path is the only way to recover plaintext for an interrupted pending or explicitly deferred backup. Verify later is offered only on the new recovery-phrase backup screen of an eligible existing wallet. It saves and selects the new account, with an unverified backup marker. Password-entry and existing backup-recovery screens do not offer early skipping.
 
 Challenge indices, answer-presence flags and mismatch state are ephemeral
 public UI state. Entered answers remain in native uncontrolled fields and
@@ -80,8 +80,10 @@ All requested answers must match in the same verification attempt before complet
 A failed attempt keeps the same requested positions so the user can correct only the wrong input. Editing any answer clears the stale mismatch message. A subsequent correct attempt must succeed; a prior mismatch must never permanently poison verification state.
 
 A mismatch keeps the local/native answers for correction. A successful
-challenge clears all answers and the full phrase before asynchronous
-completion. If final completion fails and rolls back to pending, show that
+challenge clears the verifier’s answers and display before asynchronous
+completion. If writing the new account fails, the same still-live temporary
+draft may be shown for an explicit retry. Once a record is written, release
+both draft choices. If final completion fails and rolls back to pending, show that
 product error separately from mismatch and return to the existing
 fresh-passphrase reveal flow. Retry requires a new reveal and challenge;
 never restore the consumed phrase or answers from the prior completion.
@@ -126,11 +128,12 @@ Tests must prove:
   and the complete phrase are cleared before asynchronous completion;
 - duplicate submission, blur/re-entry, mode change, background, replacement
   and unmount cannot revive old plaintext or start a second unsettled Create;
-- a retired Create which later persists a pending signer exposes only the
-  public recovery identity and requires fresh-passphrase reveal;
-- actual unmount/remount shares one unsettled generation gate and produces at
-  most one pending signer; the replacement screen observes late persistence
-  without inheriting secrets, and failure permits explicit retry;
+- leaving, backgrounding or retiring an unsaved Create cannot persist a
+  pending signer or revive the phrase; only a selected record already saved
+  can be recovered with a fresh passphrase;
+- actual unmount/remount shares one unsettled generation gate; an idle
+  replacement cannot race the old writer or inherit its phrases, and
+  failure permits explicit retry;
 - all three backup entry points preserve completion-failure rollback/retry.
 
 Host component/native-port tests are automated behavior evidence, not native

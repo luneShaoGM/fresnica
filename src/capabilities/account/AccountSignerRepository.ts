@@ -27,6 +27,7 @@ export interface AccountSignerRepository {
   attachSigner(accountId: string, signerId: string, createdAt: Date): void;
   detachSigner(accountId: string, signerId: string): void;
   deleteAccount(accountId: string): void;
+  discardPendingMnemonicDraft(accountId: string, signerId: string, expectedEnvelope: string): void;
   getAccount(accountId: string): AccountRecord | undefined;
   getSigner(signerId: string): SignerRecord | undefined;
   listAccounts(): AccountRecord[];

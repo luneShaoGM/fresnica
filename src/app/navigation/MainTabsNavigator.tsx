@@ -1,3 +1,4 @@
+import { deferSavedMnemonicAccountForSelection, type PendingMnemonicDraft } from '@capabilities/account/pendingMnemonicDraft';
 import { createDappContractTracking } from './createDappContractTracking';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createBottomTabNavigator, type BottomTabBarProps } from '@react-navigation/bottom-tabs';
@@ -43,6 +44,8 @@ const Tab = createBottomTabNavigator<MainTabParamList>();
 
 type Props = Readonly<{
   accounts: readonly AccountRecord[];
+  pendingDraft?: PendingMnemonicDraft;
+  deferredBackupAccountIds?: readonly string[];
   services: AppServices;
   onAccountsChanged: () => void;
   dappNetworkNavigation?: DappNetworkNavigation;
@@ -60,7 +63,7 @@ export function getActionAccountState(
   return balanceState.snapshot.status === 'active' ? undefined : 'unavailable';
 }
 
-export function MainTabsNavigator({ accounts, services, onAccountsChanged, dappNetworkNavigation }: Props) {
+export function MainTabsNavigator({ accounts, pendingDraft, deferredBackupAccountIds, services, onAccountsChanged, dappNetworkNavigation }: Props) {
   const networkId = services.onboarding.networkId;
   const networkAccounts = useMemo(
     () => accounts.filter(account => account.networkId === networkId),
@@ -72,6 +75,8 @@ export function MainTabsNavigator({ accounts, services, onAccountsChanged, dappN
     return (
       <EmptyNetworkTabs
         accounts={networkAccounts}
+        pendingDraft={pendingDraft}
+        deferredBackupAccountIds={deferredBackupAccountIds}
         services={services}
         onAccountsChanged={onAccountsChanged}
         dappNetworkNavigation={dappNetworkNavigation}
@@ -83,6 +88,8 @@ export function MainTabsNavigator({ accounts, services, onAccountsChanged, dappN
     <TokenIconContext.Provider value={services.tokenIcons}>
       <MainTabsWithSelection
         accounts={accounts}
+        pendingDraft={pendingDraft}
+        deferredBackupAccountIds={deferredBackupAccountIds}
         dappNetworkNavigation={dappNetworkNavigation}
         networkId={networkId}
         onAccountsChanged={onAccountsChanged}
@@ -97,13 +104,13 @@ function renderEmptyTabBar(props: BottomTabBarProps) {
   return <MainTabBar {...props} actionAvailability={{ send: false, swap: false, request: false }} />;
 }
 
-function EmptyNetworkTabs({ accounts, services, onAccountsChanged, dappNetworkNavigation }: Props) {
+function EmptyNetworkTabs({ accounts, pendingDraft, deferredBackupAccountIds, services, onAccountsChanged, dappNetworkNavigation }: Props) {
   const { t } = useLocalization();
   const networkId = services.onboarding.networkId;
   const accountCreated = async (accountId: string) => {
     try {
       selectPersistedAccountAndDefault(
-        services.onboarding.repository,
+        services.send.repository,
         accountId,
         networkId,
         services.accountSelectionPreferences,
@@ -154,7 +161,7 @@ function EmptyNetworkTabs({ accounts, services, onAccountsChanged, dappNetworkNa
               sdk: services.send.sdk,
               loadMemoAccount: address => services.send.gateway.loadAccountState(address),
               loadLedgerParameters: () => services.send.gateway.loadLedgerParameters(),
-              repository: services.onboarding.repository,
+              repository: services.send.repository,
             })}
             permissions={services.dappPermissions}
             catalog={services.dappCatalog}
@@ -168,11 +175,11 @@ function EmptyNetworkTabs({ accounts, services, onAccountsChanged, dappNetworkNa
         {() => (
           <SettingsStackNavigator
             accounts={accounts}
+            pendingDraft={pendingDraft}
+            deferredBackupAccountIds={deferredBackupAccountIds}
             services={services}
             onAccountsChanged={onAccountsChanged}
             onCreatedAccountReady={accountCreated}
-            onSend={() => undefined}
-            onManageAssets={() => undefined}
           />
         )}
       </Tab.Screen>
@@ -189,6 +196,8 @@ type MainTabsWithSelectionProps = Props &
 function MainTabsWithSelection({
   dappNetworkNavigation,
   accounts,
+  pendingDraft,
+  deferredBackupAccountIds,
   networkId,
   onAccountsChanged,
   selectableAccounts,
@@ -251,9 +260,17 @@ function MainTabsWithSelection({
 
   const selectAccount = useCallback(
     async (accountId: string) => {
+      let deferred = false;
       try {
+        let nextAccounts = accounts;
+        if (pendingDraft?.accountId === accountId) {
+          const { repository, now } = services.onboarding;
+          deferSavedMnemonicAccountForSelection(repository, pendingDraft, networkId, now());
+          deferred = true;
+          nextAccounts = services.send.repository.listAccounts();
+        }
         const persistedAccountId = selectAndPersistDefaultAccountId(
-          accounts,
+          nextAccounts,
           accountId,
           networkId,
           services.accountSelectionPreferences,
@@ -263,7 +280,7 @@ function MainTabsWithSelection({
           // rendered the new route props yet (A→B→A in one tick).
           swapSelectionStore.update({
             selectedAccountId: persistedAccountId,
-            accounts,
+            accounts: nextAccounts,
             network: services.send.network,
           });
           setSelectedAccountId(persistedAccountId);
@@ -273,16 +290,18 @@ function MainTabsWithSelection({
           details: { networkId, accountId, error },
         });
         throw new Error('default-account-persistence-failed');
+      } finally {
+        if (deferred) onAccountsChanged();
       }
     },
-    [accounts, networkId, services, swapSelectionStore],
+    [accounts, networkId, onAccountsChanged, pendingDraft, services, swapSelectionStore],
   );
 
   const completeCreatedAccount = useCallback(
     async (accountId: string) => {
       try {
         const persistedAccountId = selectPersistedAccountAndDefault(
-          services.onboarding.repository,
+          services.send.repository,
           accountId,
           networkId,
           services.accountSelectionPreferences,
@@ -315,18 +334,18 @@ function MainTabsWithSelection({
         loadCancellationSnapshot: services.dappCancellationSnapshot,
         loadClaimable: services.claimables?.current,
         loadLiquidityPool: id => services.trustline.gateway.loadLiquidityPool(id),
-        repository: services.onboarding.repository,
+        repository: services.send.repository,
       }),
-    [services.send, services.markets, services.dappCancellationSnapshot, services.onboarding.repository, services.claimables, services.trustline.gateway, services.securitySettings],
+    [services.send, services.markets, services.dappCancellationSnapshot, services.claimables, services.trustline.gateway, services.securitySettings],
   );
   const dappAuthorizationSigner = useMemo(
-    () => createDappAuthorizationSigner(services.send.sdk, services.onboarding.repository, undefined,
+    () => createDappAuthorizationSigner(services.send.sdk, services.send.repository, undefined,
       () => services.securitySettings?.getSnapshot().biometricUnlock === true),
-    [services.send.sdk, services.onboarding.repository, services.securitySettings],
+    [services.send.sdk, services.send.repository, services.securitySettings],
   );
   const dappMessageSigner = useMemo(
-    () => createDappMessageSigner(services.send.sdk, services.onboarding.repository),
-    [services.send.sdk, services.onboarding.repository],
+    () => createDappMessageSigner(services.send.sdk, services.send.repository),
+    [services.send.sdk, services.send.repository],
   );
   const currentDappSelection = useCallback((): DappPublicSelection | undefined => {
     const current = swapSelectionStore.getCurrentSelection();
@@ -348,8 +367,8 @@ function MainTabsWithSelection({
   const addDappAsset = useMemo(() => createDappAssetRequest(services.trustline), [services.trustline]);
   const trackDappContract = useMemo(
     () =>
-      services.contractAssets && createDappContractTracking(services.contractAssets, services.onboarding.repository),
-    [services.contractAssets, services.onboarding.repository],
+      services.contractAssets && createDappContractTracking(services.contractAssets, services.send.repository),
+    [services.contractAssets, services.send.repository],
   );
   const catalogLaunch = useMemo(() => createCatalogBrowserLaunch(services.dappCatalog), [services.dappCatalog]);
   const prepareFeaturedLaunch = useCallback((entry: DappCatalogEntry, fresh: boolean) => {
@@ -375,7 +394,7 @@ function MainTabsWithSelection({
         trackContract={trackDappContract}
         permissions={services.dappPermissions}
         browserAccounts={selectableAccounts}
-        isWatchOnlyAccount={services.onboarding.repository.isWatchOnly}
+        isWatchOnlyAccount={services.send.repository.isWatchOnly}
         chooseBrowserAccount={selectAccount}
         browserNetworks={services.networkSettings}
       />
@@ -395,7 +414,7 @@ function MainTabsWithSelection({
       addDappAsset,
       trackDappContract,
       services.dappPermissions,
-      services.onboarding.repository,
+      services.send.repository,
       selectableAccounts,
       selectAccount,
       services.networkSettings,
@@ -413,7 +432,7 @@ function MainTabsWithSelection({
     services.nodeReadSession.getSnapshot,
     services.nodeReadSession.getSnapshot,
   );
-  const canSign = !services.onboarding.repository.isWatchOnly(selectedAccount.id);
+  const canSign = !services.send.repository.isWatchOnly(selectedAccount.id);
   const signerActionAvailable = selectedAccount.identityKind === 'classic' && canSign;
   const readRuntime = useSyncExternalStore(
     services.ledgerReadRuntime.subscribe,
@@ -488,6 +507,8 @@ function MainTabsWithSelection({
             onCreatedAccountReady={completeCreatedAccount}
             onSelectAccount={selectAccount}
             selectableAccounts={selectableAccounts}
+            pendingDraft={pendingDraft}
+            deferredBackupAccountIds={deferredBackupAccountIds}
             selectedAccountId={effectiveSelectedAccountId}
             swapEnabled={signerActionAvailable}
             onBalanceReload={refreshActionBalanceIfCurrent}
@@ -511,6 +532,8 @@ function MainTabsWithSelection({
         {({ navigation }) => (
           <SettingsStackNavigator
             accounts={accounts}
+            pendingDraft={pendingDraft}
+            deferredBackupAccountIds={deferredBackupAccountIds}
             services={services}
             onAccountsChanged={onAccountsChanged}
             onCreatedAccountReady={completeCreatedAccount}

@@ -8,6 +8,8 @@ import React, { useMemo, useSyncExternalStore } from 'react';
 import { useIsFocused } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
+import type { PendingMnemonicDraft } from '@capabilities/account/pendingMnemonicDraft';
+import { isAccountReadOnly } from '@capabilities/account/isAccountReadOnly';
 import { moveAccount, orderAccounts } from '@capabilities/account/accountOrder';
 import { recoverySigners } from '@capabilities/application-security/recoveryManagement';
 import { setAccountHidden } from '@capabilities/account/accountVisibility';
@@ -31,6 +33,8 @@ import { PrivacySettingsScreen } from '@features/settings/PrivacySettingsScreen'
 import { AdvancedSettingsScreen } from '@features/settings/AdvancedSettingsScreen';
 import { ConnectedDappsScreen } from '@features/dapps/screens/ConnectedDappsScreen';
 
+
+import { CompleteAccountBackupRoute } from './CompleteAccountBackupRoute';
 import { APP_CONFIG } from '../config/appConfig';
 import type { AppServices } from '../createAppServices';
 import type { SettingsStackParamList } from './navigationTypes';
@@ -39,15 +43,19 @@ const Stack = createNativeStackNavigator<SettingsStackParamList>();
 
 type Props = Readonly<{
   accounts: readonly AccountRecord[];
+  pendingDraft?: PendingMnemonicDraft;
+  deferredBackupAccountIds?: readonly string[];
   services: AppServices;
   onAccountsChanged: () => void;
   onCreatedAccountReady: (accountId: string) => void | Promise<void>;
-  onSend: (accountId: string) => void;
-  onManageAssets: (accountId: string) => void;
+  onSend?: (accountId: string) => void;
+  onManageAssets?: (accountId: string) => void;
 }>;
 
 export function SettingsStackNavigator({
   accounts,
+  pendingDraft,
+  deferredBackupAccountIds,
   services,
   onAccountsChanged,
   onCreatedAccountReady,
@@ -55,7 +63,10 @@ export function SettingsStackNavigator({
   onManageAssets,
 }: Props) {
   const visibleAccountCount = accounts.filter(account => !account.hidden).length;
-  const orderedAccountList = orderAccounts(accounts);
+  const draftAccount = pendingDraft ? services.onboarding.repository.getAccount(pendingDraft.accountId) : undefined;
+  const orderedAccountList = orderAccounts(draftAccount
+    ? [...accounts.filter(account => account.id !== draftAccount.id), draftAccount]
+    : accounts);
 
   return (
     <Stack.Navigator initialRouteName="settings-home" screenOptions={{ headerShown: false }}>
@@ -128,8 +139,12 @@ export function SettingsStackNavigator({
         {({ navigation }) => (
           <AccountsRoute
             accounts={orderedAccountList}
+            deferredBackupAccountIds={deferredBackupAccountIds}
+            pendingBackup={draftAccount ? {
+              accountId: draftAccount.id,
+              onOpen: () => navigation.navigate('complete-account-backup', { accountId: draftAccount.id }),
+            } : undefined}
             isWatchOnlyAccount={services.onboarding.repository.isWatchOnly}
-            copyPublicText={services.copyPublicText}
             onBack={() => navigation.goBack()}
             onOpenAccount={accountId => navigation.navigate('account-details', { accountId })}
             onAddAccount={() => navigation.navigate('add-account')}
@@ -143,11 +158,16 @@ export function SettingsStackNavigator({
       <Stack.Screen name="account-details">
         {({ navigation, route }) => {
           const account = requireAccount(accounts, route.params.accountId);
+          const canOpenSend = () => !account.hidden && account.networkId === services.send.network.id &&
+            !isAccountReadOnly(account.identityKind, !services.onboarding.repository.isWatchOnly(account.id));
+          const canOpenAssets = () => !account.hidden && account.networkId === services.trustline.network.id;
           return (
             <AccountDetailsRoute
               account={account}
               copyPublicText={services.copyPublicText}
               canHide={account.hidden || visibleAccountCount > 1}
+              onCompleteBackup={deferredBackupAccountIds?.includes(account.id)
+                ? () => navigation.navigate('complete-account-backup', { accountId: account.id }) : undefined}
               onOpenRecovery={services.recoveryManagement && recoverySigners(services.recoveryManagement.repository, account.id).length > 0 ? () => navigation.navigate('recovery-material', { accountId: account.id }) : undefined}
               onBack={() => navigation.goBack()}
               onRename={label => {
@@ -163,13 +183,28 @@ export function SettingsStackNavigator({
                 navigation.popToTop();
                 onAccountsChanged();
               }}
-              onSend={() => onSend(account.id)}
-              onManageAssets={() => onManageAssets(account.id)}
+              onSend={onSend && canOpenSend() ? () => {
+                if (canOpenSend()) onSend(account.id);
+              } : undefined}
+              onManageAssets={onManageAssets && canOpenAssets() ? () => {
+                if (canOpenAssets()) onManageAssets(account.id);
+              } : undefined}
             />
           );
         }}
       </Stack.Screen>
-      <Stack.Screen name="add-account">
+      <Stack.Screen name="complete-account-backup" options={{ gestureEnabled: false }}>
+        {({ navigation, route }) => (
+          <CompleteAccountBackupRoute
+            accountId={route.params.accountId}
+            expectedLegacy={pendingDraft}
+            dependencies={services.onboarding}
+            navigation={navigation}
+            onAccountsChanged={onAccountsChanged}
+          />
+        )}
+      </Stack.Screen>
+      <Stack.Screen name="add-account" options={{ gestureEnabled: false }}>
         {({ navigation }) => (
           <AddAccountScreen
             dependencies={services.onboarding}

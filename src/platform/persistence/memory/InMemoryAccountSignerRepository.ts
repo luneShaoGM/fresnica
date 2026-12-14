@@ -1,3 +1,4 @@
+import { matchesDiscardableMnemonicDraft } from '../../../capabilities/account/pendingMnemonicDraft';
 import { signerInventory, type ProtectionUpdate } from '../../../capabilities/application-security/recoveryManagement';
 import type {
   AccountSignerRegistration,
@@ -112,6 +113,19 @@ export class InMemoryAccountSignerRepository implements AccountSignerRepository 
     }
 
     this.deleteOrphanSigners();
+  }
+
+  discardPendingMnemonicDraft(accountId: string, signerId: string, expectedEnvelope: string): void {
+    const account = this.accounts.get(accountId);
+    const primary = this.signers.get(signerId);
+    const references = [...this.references.values()];
+    const reference = this.referenceId(accountId, signerId);
+    if (!matchesDiscardableMnemonicDraft(account, primary, expectedEnvelope) || !this.references.has(reference) ||
+        references.filter(ref => ref.accountId === accountId || ref.signerId === signerId).length !== 1)
+      throw new Error('pending-draft-not-discardable');
+    this.accounts.delete(accountId);
+    this.references.delete(reference);
+    this.signers.delete(signerId);
   }
 
   getAccount(accountId: string): AccountRecord | undefined {

@@ -40,6 +40,7 @@ export type SettingsStackParamList = {
   'advanced-settings': ProductRouteParams['advanced-settings'];
   'accounts-settings': ProductRouteParams['accounts-settings'];
   'account-details': ProductRouteParams['account-details'];
+  'complete-account-backup': { accountId: string };
   'add-account': ProductRouteParams['add-account'];
   'security-settings': ProductRouteParams['security-settings'];
   'recovery-material': { accountId: string };

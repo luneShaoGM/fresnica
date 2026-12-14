@@ -8,14 +8,17 @@ import {
   type ImportMnemonicAccountInput,
   type ImportSecretAccountInput,
   type MnemonicImportAddressReview,
-  type ProvisionAccountDependencies,
   type ProvisionedAccount,
   type WatchOnlyAccountInput,
 } from '../../capabilities/account/provisionAccount';
 import type { AccountRecord } from '../../capabilities/account/types';
+import type { PendingBackupFlowDependencies } from './onboardingBootstrap';
 import { completeOnboarding, markGeneratedMnemonicBackupRequired, type OnboardingState } from './onboardingState';
 
-export type OnboardingProvisioningDependencies = ProvisionAccountDependencies & Readonly<{ networkId: string }>;
+export type OnboardingProvisioningDependencies = PendingBackupFlowDependencies & Readonly<{
+  networkId: string;
+  validateStellarSecretChecksum?: (secret: string) => boolean;
+}>;
 
 export type GeneratedMnemonicBackup = Readonly<{
   mnemonic: string;

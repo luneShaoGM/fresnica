@@ -1,8 +1,11 @@
 import { AccountAvatar } from '../contacts/AccountAvatar';
 import React, {useState} from 'react';
-import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {ScrollView, StyleSheet, Text, View} from 'react-native';
 
-import {AppModal, Button, Field, Screen} from '@ui/components';
+import { BottomSheet } from '@ui/components/BottomSheet';
+import {Button, Field, Screen} from '@ui/components';
+import { AccountIdentity } from '@ui/components/AccountIdentityCard';
+import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 
 import type {AccountRecord} from '../../capabilities/account/types';
@@ -15,13 +18,14 @@ type Props = Readonly<{
   account: AccountRecord;
   canHide: boolean;
   active?: boolean;
-  onSend: () => void;
-  onManageAssets: () => void;
+  onSend?: () => void;
+  onManageAssets?: () => void;
   onRename: (label: string) => void | Promise<void>;
   onToggleHidden: () => void | Promise<void>;
   onDelete: () => void | Promise<void>;
   copyPublicText: (text: string) => Promise<void>;
   onOpenRecovery?: () => void;
+  onCompleteBackup?: () => void;
   onBack: () => void;
 }>;
 
@@ -39,6 +43,7 @@ export function AccountDetailsScreen({
   onBack,
   copyPublicText,
   onOpenRecovery,
+  onCompleteBackup,
 }: Props) {
   const {t} = useLocalization();
   const styles = useThemedStyles(createStyles);
@@ -111,41 +116,52 @@ export function AccountDetailsScreen({
 
   return (
     <Screen scrollable={false} contentInset="none">
-      <CenteredPageHeader title={t('accounts.details.title')} backLabel={t('common.back')} onBack={onBack} />
+      <CenteredPageHeader compact title={t('accounts.details.title')} backLabel={t('common.back')} onBack={onBack} />
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.identityBlock}>
-          <AccountAvatar address={account.address} active={active} size={68} />
-          <Text style={styles.accountLabel}>{account.label || t('accounts.defaultLabel')}</Text>
+          <AccountIdentity
+            address={account.address}
+            avatar={<AccountAvatar address={account.address} active={active && !account.hidden} size={49} />}
+            name={account.label || t('accounts.defaultLabel')}
+            stacked
+            showAddress={false}
+          />
           <Button label={t('accounts.rename.open')} onPress={openRename} variant="ghost" />
-          <CopyAddressButton key={account.address} address={account.address} copyPublicText={copyPublicText} numberOfLines={0} addressStyle={styles.address} />
         </View>
 
         <View style={styles.section}>
           <DetailRow label={t('accounts.details.identity')} value={t(`accounts.select.kind.${account.identityKind}`)} styles={styles} />
-          <DetailRow label={t('accounts.details.network')} value={account.networkId} styles={styles} />
+          <DetailRow label={t('accounts.details.network')} value={account.networkId === 'stellar-mainnet' || account.networkId === 'stellar-testnet' ? t(`networkManage.name.${account.networkId}`) : account.networkId} styles={styles} />
           <DetailRow label={t('accounts.details.visibility')} value={t(account.hidden ? 'accounts.hidden' : 'accounts.visible')} styles={styles} />
+          <View style={styles.addressRow}>
+            <CopyAddressButton key={account.address} address={account.address} copyPublicText={copyPublicText} numberOfLines={0} addressStyle={styles.address} appearance="interface-flow" />
+          </View>
         </View>
 
-        {!account.hidden ? (
+        {!account.hidden && (onSend || onManageAssets) ? (
           <>
             <Text style={styles.sectionLabel}>{t('accounts.details.walletActions')}</Text>
-            <View style={styles.actionRow}>
-              <Pressable accessibilityRole="button" onPress={onSend} style={({pressed}) => [styles.primaryAction, pressed ? styles.pressed : undefined]}>
-                <Text style={styles.primaryActionText}>{t('nav.send')}</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" onPress={onManageAssets} style={({pressed}) => [styles.secondaryAction, pressed ? styles.pressed : undefined]}>
-                <Text style={styles.secondaryActionText}>{t('accounts.details.manageAssets')}</Text>
-              </Pressable>
+            <View style={styles.walletActions}>
+              {onSend ? (
+                <View style={styles.walletAction}><NativeButton appearance="interface-flow" label={t('nav.send')} variant="primary" onPress={onSend} /></View>
+              ) : null}
+              {onManageAssets ? (
+                <View style={styles.walletAction}><NativeButton appearance="interface-flow" label={t('accounts.details.manageAssets')} variant="secondary" onPress={onManageAssets} /></View>
+              ) : null}
             </View>
           </>
         ) : null}
 
-        {onOpenRecovery ? (
+        {onOpenRecovery || onCompleteBackup ? (
           <>
             <Text style={styles.sectionLabel}>{t('settings.security')}</Text>
             <View style={styles.actionRow}>
-              <Button label={t('recovery.title')} onPress={onOpenRecovery} variant="secondary" />
+              {onCompleteBackup ? (
+                <Button label={t('accounts.backup.complete')} onPress={onCompleteBackup} variant="secondary" />
+              ) : onOpenRecovery ? (
+                <Button label={t('recovery.title')} onPress={onOpenRecovery} variant="secondary" />
+              ) : null}
             </View>
           </>
         ) : null}
@@ -175,20 +191,24 @@ export function AccountDetailsScreen({
             appearance="interface-flow"
             size="lg"
             label={t('accounts.delete.open')}
+            disabled={!!onCompleteBackup}
             onPress={openDelete}
             variant="danger-outline"
           />
+          {onCompleteBackup ? <Text style={styles.lifecycleNote}>{t('accounts.backup.beforeDelete')}</Text> : null}
         </View>
 
       </ScrollView>
 
-      <AppModal
-        description={t('accounts.rename.description')}
-        onRequestClose={closeRename}
+      <BottomSheet
+        variant="content"
+        onClose={closeRename}
+        closeDisabled={renameState === 'saving'}
         title={t('accounts.rename.title')}
         visible={renameVisible}
-        scrollable>
-        <View style={styles.renameContent}>
+        avoidAndroidKeyboard>
+        <ScrollView contentContainerStyle={styles.renameContent} keyboardShouldPersistTaps="handled">
+          <Text style={styles.sheetNote}>{t('accounts.rename.description')}</Text>
           <Field
             accessibilityLabel={t('accounts.rename.field')}
             autoCapitalize="sentences"
@@ -203,46 +223,47 @@ export function AccountDetailsScreen({
             </Text>
           ) : null}
           <View style={styles.renameActions}>
-            <Button
+            <View style={styles.walletAction}><Button
               disabled={renameState === 'saving'}
               label={t('accounts.rename.cancel')}
               onPress={closeRename}
               variant="secondary"
-            />
-            <Button
+            /></View>
+            <View style={styles.walletAction}><Button
               disabled={renameState === 'saving'}
               label={renameState === 'saving' ? t('accounts.rename.saving') : t('accounts.rename.save')}
               onPress={saveRename}
-            />
+            /></View>
           </View>
-        </View>
-      </AppModal>
+        </ScrollView>
+      </BottomSheet>
 
-      <AppModal
-        description={t('accounts.delete.description')}
-        onRequestClose={closeDelete}
+      <BottomSheet
+        variant="content"
+        onClose={closeDelete}
+        closeDisabled={deleteState === 'deleting'}
         title={t('accounts.delete.title')}
-        visible={deleteVisible}
-        scrollable>
-        <View style={styles.renameContent}>
+        visible={deleteVisible}>
+        <ScrollView contentContainerStyle={styles.renameContent} keyboardShouldPersistTaps="handled">
+          <Text style={styles.sheetNote}>{t('accounts.delete.description')}</Text>
           {deleteError ? (
             <Text accessibilityLiveRegion="polite" style={styles.lifecycleError}>
               {t(deleteErrorKey(deleteError))}
             </Text>
           ) : null}
           <View style={styles.renameActions}>
-            <Button disabled={deleteState === 'deleting'} label={t('accounts.delete.cancel')} onPress={closeDelete} variant="secondary" />
-            <NativeButton
+            <View style={styles.walletAction}><Button disabled={deleteState === 'deleting'} label={t('accounts.delete.cancel')} onPress={closeDelete} variant="secondary" /></View>
+            <View style={styles.walletAction}><NativeButton
               appearance="interface-flow"
               label={t('accounts.delete.confirm')}
               loading={deleteState === 'deleting'}
               loadingLabel={t('accounts.delete.deleting')}
               onPress={confirmDelete}
               variant="danger"
-            />
+            /></View>
           </View>
-        </View>
-      </AppModal>
+        </ScrollView>
+      </BottomSheet>
     </Screen>
   );
 }
@@ -286,31 +307,38 @@ function createStyles(theme: AppTheme) {
   title: {flex: 1, textAlign: 'center', paddingVertical: theme.spacing.sm, fontSize: 18, lineHeight: 22, fontWeight: '800', color: theme.colors.textPrimary},
   headerSpacer: {width: 42},
   content: {paddingBottom: 34},
-  identityBlock: {alignItems: 'center', paddingHorizontal: 24, paddingTop: 28, paddingBottom: 24, gap: 8},
-  accountLabel: {fontSize: 20, lineHeight: 25, fontWeight: '800', color: theme.colors.textPrimary},
-  address: {fontSize: 10, lineHeight: 15, color: theme.colors.textSecondary, textAlign: 'center', fontVariant: ['tabular-nums']},
-  section: {borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.border},
+  identityBlock: {
+    ...surfaceGroupChrome(theme).card,
+    alignItems: 'center',
+    margin: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 20,
+    gap: theme.spacing.sm,
+  },
+  addressRow: {paddingHorizontal: 13, paddingVertical: 5, minHeight: 55, justifyContent: 'center'},
+  address: {fontSize: 11, lineHeight: 17, color: theme.colors.textPrimary, fontVariant: ['tabular-nums']},
+  section: {...surfaceGroupChrome(theme).card, marginHorizontal: 16},
   detailRow: {
-    minHeight: 55,
+    minHeight: 47,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 18,
+    paddingHorizontal: 13,
+    paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: theme.colors.border,
-    gap: 20,
+    gap: 12,
   },
-  detailLabel: {maxWidth: '45%', flexShrink: 1, fontSize: 13, lineHeight: 17, color: theme.colors.textPrimary, fontWeight: '600'},
-  detailValue: {flex: 1, fontSize: 12, lineHeight: 16, color: theme.colors.textSecondary, textAlign: 'right'},
-  sectionLabel: {paddingHorizontal: 18, paddingTop: 24, paddingBottom: 8, fontSize: 11, color: theme.colors.textTertiary, fontWeight: '700'},
-  actionRow: {paddingHorizontal: 18, gap: 10},
-  primaryAction: {minHeight: 52, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.actionPrimary},
-  primaryActionText: {fontSize: 15, color: theme.colors.onActionPrimary, fontWeight: '800'},
-  secondaryAction: {minHeight: 52, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.surfaceMuted},
-  secondaryActionText: {fontSize: 15, color: theme.colors.surfaceStrong, fontWeight: '800'},
+  detailLabel: {maxWidth: '45%', flexShrink: 1, fontSize: 11, lineHeight: 16, color: theme.colors.textSecondary},
+  detailValue: {flex: 1, fontSize: 11, lineHeight: 16, color: theme.colors.textPrimary, fontWeight: '600', textAlign: 'right'},
+  sectionLabel: {paddingHorizontal: 17, paddingTop: 19, paddingBottom: 9, fontSize: 12, color: theme.colors.textSecondary, fontWeight: '700'},
+  actionRow: {paddingHorizontal: 16, gap: 10},
+  walletActions: {paddingHorizontal: 16, flexDirection: 'row', flexWrap: 'wrap', gap: 9},
+  walletAction: {flexGrow: 1, flexBasis: 125, minWidth: 0},
   lifecycleNote: {...theme.typography.caption, color: theme.colors.textTertiary},
   lifecycleError: {...theme.typography.body, color: theme.colors.negative},
-  renameContent: {gap: theme.spacing.md},
-  renameActions: {gap: theme.spacing.sm},
+  renameContent: {gap: 13, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 10},
+  renameActions: {flexDirection: 'row', flexWrap: 'wrap', gap: 9},
+  sheetNote: {fontSize: 13, lineHeight: 20, color: theme.colors.textSecondary},
   renameError: {...theme.typography.body, color: theme.colors.negative},
   pressed: {opacity: 0.68},
   });

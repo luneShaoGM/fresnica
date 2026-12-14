@@ -149,6 +149,7 @@ function renderHome(
     | 'canSign'
     | 'onSwap'
     | 'onReceive'
+    | 'pendingBackupAccount'
   >> = {},
   refs: { current: unknown }[] = [],
   filterState: { filters: HomeAssetFilters; open: boolean } = { filters: defaultHomeAssetFilters, open: false },
@@ -368,6 +369,17 @@ describe('Home native balance-state presentation', () => {
     const props = summary?.props as React.ComponentProps<typeof AccountSummary>;
     props.onOpenAccountPicker();
     expect(setAccountPickerVisible).toHaveBeenCalledWith(true);
+  });
+
+  it('passes the pending account only to the account sheet’s display path', () => {
+    const pending = { ...account, id: 'pending-backup', address: 'GPENDING', label: 'Backup pending' };
+    const { root } = renderHome({ kind: 'loading' }, account, { pendingBackupAccount: pending });
+    const summary = findElement(root, node => node.type === AccountSummary);
+    expect(summary?.props).toMatchObject({ address: account.address });
+    const sheet = findElement(root, node => node.type === AccountPickerSheet);
+    expect(sheet?.props).toMatchObject({
+      accounts: [account], pendingBackupAccount: pending, selectedAccountId: account.id,
+    });
   });
 
   it('does not pass public address copy or fallback strings to Home display in discreet mode', () => {

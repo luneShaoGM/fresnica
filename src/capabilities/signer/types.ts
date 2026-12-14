@@ -1,6 +1,6 @@
 export type SignerKind = 'protected-software' | 'hardware' | 'external';
 export type RecoveryKind = 'mnemonic' | 'secret';
-export type BackupState = 'pending' | 'confirmed' | 'not-required';
+export type BackupState = 'pending' | 'deferred' | 'confirmed' | 'not-required';
 
 export type SignerRecord = {
   id: string;

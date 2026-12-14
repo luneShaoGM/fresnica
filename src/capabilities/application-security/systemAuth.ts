@@ -1,4 +1,5 @@
 import type { AccountSignerRepository } from '../account/AccountSignerRepository';
+import { isPendingMnemonicSigner } from '../account/pendingMnemonicDraft';
 import type { SignerRecord } from '../signer/types';
 import type { FresnicaSdkPort } from '../ports/FresnicaSdkPort';
 import type { WalletProtectionUpdateGate } from './wholeTransactionProtectionGate';
@@ -117,5 +118,7 @@ export function disableSystemAuth(dependencies: ApplicationSecurityDependencies)
 }
 
 function protectedSoftwareSigners(signers: readonly SignerRecord[]): SignerRecord[] {
-  return signers.filter(signer => signer.kind === 'protected-software' && Boolean(signer.envelopeJson));
+  return signers.filter(signer =>
+    signer.kind === 'protected-software' && Boolean(signer.envelopeJson) && !isPendingMnemonicSigner(signer),
+  );
 }

@@ -1,3 +1,4 @@
+import { isPendingMnemonicSigner } from '@capabilities/account/pendingMnemonicDraft';
 import { orderAccounts } from '@capabilities/account/accountOrder';
 import type { AccountSignerRepository } from '@capabilities/account/AccountSignerRepository';
 import type { AccountRecord } from '@capabilities/account/types';
@@ -57,6 +58,8 @@ export function selectPersistedAccountAndDefault(
   networkId: string,
   preferences: AccountSelectionPreferenceStore,
 ): string {
+  if (repository.listSignersForAccount(accountId).some(isPendingMnemonicSigner))
+    throw new Error('account-not-selectable');
   return selectAndPersistDefaultAccountId(repository.listAccounts(), accountId, networkId, preferences);
 }
 

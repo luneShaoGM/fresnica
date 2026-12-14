@@ -97,6 +97,15 @@ describe('application System Auth', () => {
     expect(result.status.enrolledSignerCount).toBe(2);
   });
 
+  it('does not enroll pending recovery drafts in the native domain', async () => {
+    const { repository, sdk, dependencies } = createDependencies();
+    repository.createSigner(protectedSigner('usable'));
+    repository.createSigner({ ...protectedSigner('draft'), recoveryKind: 'mnemonic', backupState: 'pending' });
+    await enableSystemAuth(dependencies, { appPassphrase: 'current App Passphrase', reason: 'Settings' });
+    expect(sdk.registerSignerSystemAuth).toHaveBeenCalledTimes(1);
+    expect(sdk.registerSignerSystemAuth).toHaveBeenCalledWith(expect.objectContaining({ expectedSignerPublicKey: 'Gusable' }));
+  });
+
   it('removes a newly initialized empty domain and surfaces the registration error', async () => {
     const { repository, sdk, dependencies } = createDependencies({
       registrationFailures: ['Gsigner-a', 'Gsigner-b'],

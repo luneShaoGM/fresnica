@@ -11,6 +11,7 @@ import { Screen, StateView } from '@ui/components';
 import { useAppTheme } from '@ui/theme';
 import { useLocalization } from '../../locale';
 import type { AccountRecord } from '@capabilities/account/types';
+import type { PendingMnemonicDraft } from '@capabilities/account/pendingMnemonicDraft';
 import { isRequestPayerSupported, recheckRequestPayer, resolveRequestPayers } from '../../capabilities/request/requestPayers';
 import { createRequestRouteFocusLifetime, resolveRequestIfCurrent } from './requestContinueRouting';
 import { createRequestScanLifetime } from './requestScanLifetime';
@@ -58,6 +59,8 @@ type Props = Readonly<{
   accounts: readonly AccountRecord[];
   selectedAccountId: string;
   selectableAccounts: readonly AccountRecord[];
+  pendingDraft?: PendingMnemonicDraft;
+  deferredBackupAccountIds?: readonly string[];
   swapEnabled: boolean;
   onBalanceReload?: () => void;
   services: AppServices;
@@ -72,6 +75,8 @@ export function HomeStackNavigator({
   accounts,
   selectedAccountId,
   selectableAccounts,
+  pendingDraft,
+  deferredBackupAccountIds,
   swapEnabled,
   onBalanceReload,
   services,
@@ -85,6 +90,13 @@ export function HomeStackNavigator({
   const [networkSwitchVisible, setNetworkSwitchVisible] = useState(false);
   const closeNetworkSwitch = useCallback(() => setNetworkSwitchVisible(false), []);
   const selectedAccount = resolveVisibleAccount(accounts, selectedAccountId);
+  const pendingCandidate = pendingDraft
+    ? services.onboarding.repository.getAccount(pendingDraft.accountId)
+    : undefined;
+  const pendingBackupAccount = pendingCandidate && !pendingCandidate.hidden &&
+    pendingCandidate.networkId === selectedAccount.networkId && pendingCandidate.address === pendingDraft?.signerPublicKey
+    ? pendingCandidate
+    : undefined;
   const canSign = !services.onboarding.repository.isWatchOnly(selectedAccount.id);
   const readOrderFavoriteAssetKeys = useCallback(
     () => favoriteAssetKeysForAccount(
@@ -169,11 +181,17 @@ export function HomeStackNavigator({
               foreground={readRuntime.foreground}
               account={selectedAccount}
               selectableAccounts={selectableAccounts}
+              pendingBackupAccount={pendingBackupAccount}
+              deferredBackupAccountIds={deferredBackupAccountIds}
               isWatchOnlyAccount={accountId => services.onboarding.repository.isWatchOnly(accountId)}
               balanceDependencies={services.balance}
               friendbotDependencies={services.friendbot}
               canSign={canSign}
-              onSelectAccount={onSelectAccount}
+              onSelectAccount={accountId => {
+                if (!navigation.isFocused() || !services.ledgerReadRuntime.getSnapshot().foreground)
+                  throw new Error('account-not-selectable');
+                return onSelectAccount(accountId);
+              }}
               onSwitchNetwork={services.networkSettings ? () => setNetworkSwitchVisible(true) : undefined}
               onAddAccount={() => navigation.navigate('add-account')}
               onOrders={
@@ -279,7 +297,7 @@ export function HomeStackNavigator({
           );
         }}
       </Stack.Screen>
-      <Stack.Screen name="add-account">
+      <Stack.Screen name="add-account" options={{ gestureEnabled: false }}>
         {({ navigation }) => (
           <AddAccountScreen
             dependencies={services.onboarding}

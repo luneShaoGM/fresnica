@@ -82,13 +82,18 @@ function renderHomeEntry(
   otherAccounts: readonly AccountRecord[] = [],
   requestCanPay: (id: string) => boolean = () => false,
   generalPreferences?: AppServices['generalPreferences'],
+  pendingBackupAccount?: AccountRecord,
 ) {
   const navigate = jest.fn();
+  const onSelectAccount = jest.fn();
   const accounts = [...(selectedAccount === account ? [account] : [account, selectedAccount]), ...otherAccounts];
   const services = {
     generalPreferences,
     markets: markets ? { networkId: selectedAccount.networkId } : undefined,
-    onboarding: { repository: { isWatchOnly: () => watchOnly } },
+    onboarding: { repository: {
+      isWatchOnly: () => watchOnly,
+      getAccount: (id: string) => id === pendingBackupAccount?.id ? pendingBackupAccount : undefined,
+    } },
     ledgerReadRuntime: { subscribe: jest.fn(), getSnapshot: () => ({ foreground: true }) },
     ledgerReadInvalidation: { subscribe: jest.fn(), getRevision: () => 0 },
     request: {
@@ -133,10 +138,13 @@ function renderHomeEntry(
     selectedAccountId: selectedAccount.id,
     selectableAccounts: selectedAccount === account ? [account] : [account, selectedAccount],
     swapEnabled,
+    pendingDraft: pendingBackupAccount ? {
+      accountId: pendingBackupAccount.id, signerId: 'pending-signer', signerPublicKey: pendingBackupAccount.address,
+    } : undefined,
     services,
     onAccountsChanged: jest.fn(),
     onCreatedAccountReady: jest.fn(),
-    onSelectAccount: jest.fn(),
+    onSelectAccount,
     getCurrentSwapSelection: () => ({
       selectedAccountId: selectedAccount.id,
       selectionRevision: 1,
@@ -148,19 +156,44 @@ function renderHomeEntry(
   type HomeEntry = Readonly<{
     name: string;
     children: (props: {
-      navigation: { navigate: typeof navigate };
+      navigation: { navigate: typeof navigate; isFocused: () => boolean };
     }) => React.ReactElement<{ children?: React.ReactNode; onSwap?: () => void; onOrders?: () => void }>;
   }>;
   const home = React.Children.toArray(root.props.children)
     .filter((child): child is React.ReactElement<HomeEntry> => React.isValidElement<HomeEntry>(child))
     .find(child => child.props.name === 'home');
   expect(home).toBeDefined();
-  const screen = home?.props.children({ navigation: { navigate } });
+  const screen = home?.props.children({ navigation: { navigate, isFocused: () => true } });
   const homeScreen = React.Children.toArray(screen?.props.children).find(
-    (child): child is React.ReactElement<{ onSwap?: () => void; onOrders?: () => void }> => React.isValidElement(child),
+    (child): child is React.ReactElement<{
+      onSwap?: () => void;
+      onOrders?: () => void;
+      pendingBackupAccount?: AccountRecord;
+      onSelectAccount?: (accountId: string) => void;
+      selectableAccounts?: readonly AccountRecord[];
+    }> => React.isValidElement(child),
   );
-  return { navigate, onSwap: homeScreen?.props.onSwap, onOrders: homeScreen?.props.onOrders, root };
+  return { navigate, onSelectAccount, onSwap: homeScreen?.props.onSwap, onOrders: homeScreen?.props.onOrders, root, homeScreen };
 }
+
+it.each([
+  { networkId: 'stellar-testnet', hidden: false, expected: true },
+  { networkId: 'stellar-mainnet', hidden: false, expected: false },
+  { networkId: 'stellar-testnet', hidden: true, expected: false },
+])('exposes only the current-network visible pending account on Home: %j', ({ networkId, hidden, expected }) => {
+  const pending = { ...account, id: 'pending', address: 'GPENDING', hidden, networkId };
+  const entry = renderHomeEntry(false, false, account, false, [], undefined, undefined, pending);
+  expect(entry.homeScreen?.props.pendingBackupAccount).toBe(expected ? pending : undefined);
+  expect(entry.homeScreen?.props.selectableAccounts).toEqual([account]);
+  if (expected) {
+    entry.homeScreen?.props.onSelectAccount?.(pending.id);
+    expect(entry.onSelectAccount).toHaveBeenCalledWith(pending.id);
+  }
+  expect(entry.navigate).not.toHaveBeenCalled();
+  expect(React.Children.toArray(entry.root.props.children).some(child =>
+    React.isValidElement<{ name: string }>(child) && child.props.name === 'complete-account-backup',
+  )).toBe(false);
+});
 
 describe('Manage Assets route account', () => {
   const other = { ...account, id: 'other-account', address: 'GOTHER' };

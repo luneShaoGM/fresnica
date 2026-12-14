@@ -7,6 +7,8 @@ import { assignRef, nativeField, nodes, renderForwardRef, sensitiveField, Sensit
 export function mnemonicBackupHarness(
   onVerified: () => void | Promise<void>,
   ref?: React.Ref<MnemonicBackupVerificationHandle>,
+  appearance?: React.ComponentProps<typeof MnemonicBackupVerification>['appearance'],
+  options?: Pick<React.ComponentProps<typeof MnemonicBackupVerification>, 'beforePhrase' | 'disabled' | 'loadingWordCount' | 'onVerifyLater' | 'onPhrasePhaseChange'>,
 ) {
   const h = new SensitiveFlowHarness();
   const handle = { current: null as MnemonicBackupVerificationHandle | null };
@@ -14,7 +16,7 @@ export function mnemonicBackupHarness(
   let fields: ReturnType<typeof sensitiveField>[] = [];
   let outputs: ReturnType<typeof nativeField>[] = [];
   const render = () => {
-    root = h.render(() => renderForwardRef(MnemonicBackupVerification, { onVerified }, handle));
+    root = h.render(() => renderForwardRef(MnemonicBackupVerification, { ...options, onVerified, appearance }, handle));
     assignRef(ref, handle.current);
     const all = nodes(root);
     const inputs = all.filter(node => node.type === SensitiveTextInput);

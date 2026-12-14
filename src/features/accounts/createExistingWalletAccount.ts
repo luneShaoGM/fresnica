@@ -1,3 +1,5 @@
+import { mnemonicGenerationStrength, type NewMnemonicWordCount } from '@capabilities/account/newMnemonicLength';
+
 import type {
   GeneratedMnemonicBackup,
   OnboardingProvisioningDependencies,
@@ -13,6 +15,7 @@ export type ExistingWalletCreateInput = Readonly<{
   confirmAppPassphrase?: string;
   shortPassphraseRiskAccepted?: boolean;
   label?: string;
+  wordCount?: NewMnemonicWordCount;
 }>;
 
 export type ExistingWalletCreateResult = Readonly<{
@@ -28,7 +31,7 @@ export async function createExistingWalletAccount(
   const generated = await generateMnemonicAccount(dependencies, {
     networkId: dependencies.networkId,
     language: 'english',
-    strength: 128,
+    strength: mnemonicGenerationStrength(input.wordCount),
     mnemonicPassphrase: '',
     index: 0,
     appPassphrase: input.appPassphrase,

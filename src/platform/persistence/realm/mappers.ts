@@ -27,6 +27,7 @@ const SIGNER_KINDS = new Set<SignerKind>([
 const RECOVERY_KINDS = new Set<RecoveryKind>(['mnemonic', 'secret']);
 const BACKUP_STATES = new Set<BackupState>([
   'pending',
+  'deferred',
   'confirmed',
   'not-required',
 ]);

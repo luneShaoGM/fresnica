@@ -1,3 +1,9 @@
+import CameraOff from 'lucide-react-native/icons/camera-off';
+import Eye from 'lucide-react-native/icons/eye';
+import KeyRound from 'lucide-react-native/icons/key-round';
+import GitFork from 'lucide-react-native/icons/git-fork';
+import Hash from 'lucide-react-native/icons/hash';
+import Languages from 'lucide-react-native/icons/languages';
 import Copy from 'lucide-react-native/icons/copy';
 import ChevronRight from 'lucide-react-native/icons/chevron-right';
 import ChevronLeft from 'lucide-react-native/icons/chevron-left';
@@ -27,7 +33,8 @@ import Star from 'lucide-react-native/icons/star';
 import X from 'lucide-react-native/icons/x';
 import { useAppTheme } from '@ui/theme';
 
-const icons = { copy: Copy, chevronRight: ChevronRight, chevronLeft: ChevronLeft, ellipsis: Ellipsis,
+const icons = { eye: Eye, keyRound: KeyRound, gitFork: GitFork, cameraOff: CameraOff, hash: Hash, languages: Languages,
+  copy: Copy, chevronRight: ChevronRight, chevronLeft: ChevronLeft, ellipsis: Ellipsis,
   arrowDownLeft: ArrowDownLeft, arrowRightLeft: ArrowRightLeft, arrowUpRight: ArrowUpRight, fileText: FileText, history: History, plus: Plus, refresh: RefreshCw, settings: SlidersHorizontal, switchAssets: ArrowDownUp,
   check: Check, chevronDown: ChevronDown, arrowLeft: ArrowLeft, chevronUp: ChevronUp, wallet: Wallet, close: X, contact: ContactRound,
   search: Search, scan: ScanLine, warning: CircleAlert, clock: Clock, listFilter: ListFilter, star: Star, starFilled: Star } as const;

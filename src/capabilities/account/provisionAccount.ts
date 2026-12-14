@@ -1,9 +1,22 @@
 import type { FresnicaSdkPort } from '../ports/FresnicaSdkPort';
+import type { ProtectedSigner } from '../ports/fresnicaTypes';
+import { authorizeAccountProtection } from '../application-security/authorizeAccountProtection';
+import {
+  protectedSignerVerificationIdentity,
+  requiresExistingAppPassphrase,
+  verifyExistingAppPassphrase,
+} from '../application-security/verifyExistingAppPassphrase';
+import { canDeferMnemonicDraft } from './pendingMnemonicDraft';
 import type { AccountSignerRepository } from './AccountSignerRepository';
 import { nextAccountSortOrder } from './accountOrder';
+import {
+  mnemonicGenerationStrength,
+  type NewMnemonicLanguage,
+  type NewMnemonicOption,
+  type NewMnemonicWordCount,
+} from './newMnemonicLength';
 import type { AccountRecord } from './types';
 import type { BackupState, RecoveryKind, SignerRecord } from '../signer/types';
-import { protectedSignerVerificationIdentity } from '../application-security/verifyExistingAppPassphrase';
 
 export type ProvisionRecordIdFactory = (kind: 'account' | 'signer') => string;
 
@@ -61,6 +74,40 @@ export type GeneratedProvisionedAccount = ProvisionedAccount & {
   language: string;
   index: number;
 };
+
+export type GeneratedMnemonicDraft = Readonly<{ mnemonic: string }>;
+type LanguageDrafts = Readonly<Record<NewMnemonicWordCount, GeneratedMnemonicDraft>>;
+export type GeneratedMnemonicDrafts = Readonly<Record<NewMnemonicLanguage, LanguageDrafts>>;
+
+type PrepareGeneratedMnemonicDraftsInput = Readonly<{
+  networkId: string;
+  label?: string;
+  appPassphrase: string;
+  confirmAppPassphrase?: string;
+  shortPassphraseRiskAccepted?: boolean;
+}>;
+
+type MnemonicDraftOwner = {
+  sdk: FresnicaSdkPort;
+  repository: AccountSignerRepository;
+  networkId: string;
+  label?: string;
+  recordsIdentity: string;
+  existingCredential: boolean;
+  choices: Map<string, { token: symbol; publicKey: string }>;
+};
+
+type MnemonicDraftState = Readonly<{
+  owner: MnemonicDraftOwner;
+  option: NewMnemonicOption;
+  token: symbol;
+  signer: ProtectedSigner;
+}>;
+
+// Opaque draft identity: copying a display object cannot authorize a write.
+// Neither a mnemonic nor a passphrase is kept in these values.
+const mnemonicDrafts = new WeakMap<GeneratedMnemonicDraft, MnemonicDraftState>();
+const currentMnemonicDraftOwner = new WeakMap<AccountSignerRepository, MnemonicDraftOwner>();
 
 // One repository owner spans credential authorization and protected writes.
 // A remounted route shares only settlement, never credentials or results.
@@ -198,6 +245,186 @@ export async function generateMnemonicAccount(
   });
 }
 
+export async function prepareGeneratedMnemonicDrafts(
+  dependencies: ProvisionAccountDependencies,
+  input: PrepareGeneratedMnemonicDraftsInput,
+  assertCurrent: () => void,
+): Promise<GeneratedMnemonicDrafts> {
+  const { sdk, repository } = dependencies;
+  const networkId = requireNonEmpty(input.networkId, 'networkId');
+  return runProtectedProvisioning(repository, undefined, async assertProtectionCurrent => {
+    const owner: MnemonicDraftOwner = {
+      sdk,
+      repository,
+      networkId,
+      label: input.label?.trim(),
+      recordsIdentity: mnemonicDraftRecordsIdentity(repository),
+      existingCredential: requiresExistingAppPassphrase(repository),
+      choices: new Map(),
+    };
+    const assertSafe = () => assertMnemonicDraftContext(owner, assertCurrent, assertProtectionCurrent);
+    assertSafe();
+    await authorizeAccountProtection(
+      dependencies, input.appPassphrase, input.confirmAppPassphrase, input.shortPassphraseRiskAccepted,
+    );
+    assertSafe();
+    async function prepareLanguage(language: NewMnemonicLanguage): Promise<LanguageDrafts> {
+      const words24 = await generateTransientMnemonic(owner, { language, count: '24' }, input.appPassphrase, assertSafe);
+      const words12 = await generateTransientMnemonic(owner, { language, count: '12' }, input.appPassphrase, assertSafe);
+      return Object.freeze({ '24': words24, '12': words12 });
+    }
+    // Generate sequentially under the same foreground authorization. No
+    // password survives this preparation just to support a later switch.
+    const drafts = Object.freeze({
+      english: await prepareLanguage('english'),
+      chinese_simplified: await prepareLanguage('chinese_simplified'),
+      chinese_traditional: await prepareLanguage('chinese_traditional'),
+    });
+    assertSafe();
+    currentMnemonicDraftOwner.set(repository, owner);
+    return drafts;
+  });
+}
+
+export async function refreshGeneratedMnemonicDraft(
+  dependencies: ProvisionAccountDependencies,
+  draft: GeneratedMnemonicDraft,
+  appPassphrase: string,
+  assertCurrent: () => void,
+): Promise<GeneratedMnemonicDraft> {
+  const { sdk, repository } = dependencies;
+  return runProtectedProvisioning(repository, undefined, async assertProtectionCurrent => {
+    const state = requireActiveMnemonicDraft(dependencies, draft);
+    const { owner, option, signer } = state;
+    const assertSafe = () => {
+      assertMnemonicDraftContext(owner, assertCurrent, assertProtectionCurrent);
+      requireActiveMnemonicDraft(dependencies, draft);
+    };
+    assertSafe();
+    if (owner.existingCredential) {
+      await verifyExistingAppPassphrase(dependencies, appPassphrase);
+    } else if (!(await sdk.verifyProtectedSignerPassphrase({
+      envelopeJson: signer.envelopeJson,
+      expectedSignerPublicKey: signer.signerPublicKey,
+      appPassphrase,
+    }))) {
+      throw new Error('invalid-passcode');
+    }
+    assertSafe();
+    return generateTransientMnemonic(owner, option, appPassphrase, assertSafe);
+  });
+}
+
+export async function commitGeneratedMnemonicDraft(
+  dependencies: ProvisionAccountDependencies,
+  draft: GeneratedMnemonicDraft,
+  networkId: string,
+  assertCurrent: () => void,
+  backupState: 'pending' | 'confirmed' | 'deferred' = 'pending',
+): Promise<ProvisionedAccount> {
+  const { repository } = dependencies;
+  return runProtectedProvisioning(repository, undefined, async assertProtectionCurrent => {
+    const { owner, signer } = requireActiveMnemonicDraft(dependencies, draft);
+    if (networkId !== owner.networkId) throw new Error('mnemonic-draft-network-changed');
+    const assertSafe = () => {
+      assertMnemonicDraftContext(owner, assertCurrent, assertProtectionCurrent);
+      requireActiveMnemonicDraft(dependencies, draft);
+      if (backupState === 'deferred' && !canDeferMnemonicDraft(repository))
+        throw new Error('pending-mnemonic-backup-not-deferrable');
+    };
+    assertSafe();
+
+    // The chosen backup outcome is stored atomically with the exact protected signer.
+    const result = await persistProtectedSigner(dependencies, signer, {
+      networkId: owner.networkId,
+      label: owner.label,
+      recoveryKind: 'mnemonic',
+      backupState,
+      requireExactAddress: true,
+      assertProtectionCurrent: assertSafe,
+    });
+    currentMnemonicDraftOwner.delete(repository);
+    owner.choices.clear();
+    return result;
+  });
+}
+
+async function generateTransientMnemonic(
+  owner: MnemonicDraftOwner,
+  option: NewMnemonicOption,
+  appPassphrase: string,
+  assertSafe: () => void,
+): Promise<GeneratedMnemonicDraft> {
+  const { language, count } = option;
+  assertSafe();
+  const generated = await owner.sdk.generateMnemonic({
+    language,
+    index: 0,
+    mnemonicPassphrase: '',
+    strength: mnemonicGenerationStrength(count),
+    appPassphrase,
+  });
+  assertSafe();
+  const { signerPublicKey, envelopeJson } = generated.signer;
+  if (generated.language !== language || generated.index !== 0 ||
+      generated.mnemonic.trim().split(/\s+/u).length !== Number(count) ||
+      !signerPublicKey.trim() || !envelopeJson.trim()) {
+    throw new Error('mnemonic-draft-invalid-sdk-result');
+  }
+  if ([...owner.choices.values()].some(choice => choice.publicKey === signerPublicKey)) {
+    throw new Error('mnemonic-draft-duplicate-signer');
+  }
+
+  const draft = Object.freeze({ mnemonic: generated.mnemonic });
+  const token = Symbol();
+  mnemonicDrafts.set(draft, { owner, option, token, signer: { signerPublicKey, envelopeJson } });
+  // Retire only the previous draft of this language and length after success.
+  owner.choices.set(mnemonicDraftKey(option), { token, publicKey: signerPublicKey });
+  return draft;
+}
+
+function mnemonicDraftKey({ language, count }: NewMnemonicOption): string {
+  return language + ':' + count;
+}
+
+function requireActiveMnemonicDraft(
+  { sdk, repository }: ProvisionAccountDependencies,
+  draft: GeneratedMnemonicDraft,
+): MnemonicDraftState {
+  const state = mnemonicDrafts.get(draft);
+  if (!state || sdk !== state.owner.sdk || repository !== state.owner.repository ||
+      currentMnemonicDraftOwner.get(repository) !== state.owner ||
+      state.owner.choices.get(mnemonicDraftKey(state.option))?.token !== state.token) {
+    throw new Error('mnemonic-draft-no-longer-current');
+  }
+  return state;
+}
+
+function assertMnemonicDraftContext(
+  owner: MnemonicDraftOwner,
+  assertCurrent: () => void,
+  assertProtectionCurrent: () => void,
+): void {
+  assertCurrent();
+  if (!canDeferMnemonicDraft(owner.repository)) assertNoPendingMnemonicBackup(owner.repository);
+  assertProtectionCurrent();
+  if (mnemonicDraftRecordsIdentity(owner.repository) !== owner.recordsIdentity) {
+    throw new Error('mnemonic-draft-wallet-records-changed');
+  }
+}
+
+function mnemonicDraftRecordsIdentity(repository: AccountSignerRepository): string {
+  const accounts = [...repository.listAccounts()].sort((left, right) => left.id.localeCompare(right.id));
+  const signers = [...repository.listSigners()].sort((left, right) => left.id.localeCompare(right.id));
+  return JSON.stringify([
+    accounts.map(account => [
+      account,
+      repository.listSignersForAccount(account.id).map(signer => signer.id).sort(),
+    ]),
+    signers,
+  ]);
+}
+
 export async function deriveMnemonicAccount(
   dependencies: ProvisionAccountDependencies,
   input: DeriveMnemonicAccountInput,
@@ -268,6 +495,7 @@ type PersistProtectedSignerOptions = {
   backupState?: BackupState;
   duplicatePolicy?: 'reject' | 'upgrade-watch-only';
   reviewAddress?: MnemonicImportAddressReview;
+  requireExactAddress?: boolean;
   assertProtectionCurrent: () => void;
 };
 
@@ -282,6 +510,9 @@ async function persistProtectedSigner(
 
   if (identity.kind !== 'classic') {
     throw new Error('unsupported-account-kind');
+  }
+  if (options.requireExactAddress && identity.address !== signerPublicKey) {
+    throw new Error('mnemonic-address-mismatch');
   }
 
   // Use the same parsed public identity and protected SDK result for both the
@@ -338,6 +569,10 @@ async function persistProtectedSigner(
     // Recheck after the asynchronous SDK parse, immediately before the
     // synchronous write, including changes made through another repo handle.
     assertNoPendingMnemonicBackup(dependencies.repository);
+  }
+  if (options.requireExactAddress &&
+      (dependencies.repository.getAccount(account.id) || dependencies.repository.getSigner(signer.id))) {
+    throw new Error('mnemonic-draft-record-id-conflict');
   }
   options.assertProtectionCurrent();
   assertReviewCurrent?.();

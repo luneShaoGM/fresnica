@@ -1,19 +1,29 @@
+import { AppIcon } from '@ui/components/AppIcon';
+import { BottomSheet } from '@ui/components/BottomSheet/BottomSheet';
+import { NativeButton } from '@ui/components/NativeButton';
+import { SkeletonBlock } from '@ui/components/SkeletonBlock/SkeletonBlock';
 import React from 'react';
+import { BackHandler } from 'react-native';
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
+import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
+import { PendingMnemonicDraftExit } from '../PendingMnemonicDraftExit';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { InMemoryAccountSignerRepository } from '../../../platform/persistence/memory/InMemoryAccountSignerRepository';
 import type { AccountRecord } from '../../../capabilities/account/types';
 import type { SignerRecord } from '../../../capabilities/signer/types';
 import type { FresnicaSdkPort } from '../../../capabilities/ports/FresnicaSdkPort';
 import { AddAccountScreen } from '../../accounts/AddAccountScreen';
-import { createExistingWalletAccount } from '../../accounts/createExistingWalletAccount';
 import { importExistingWalletAccount } from '../../accounts/importExistingWalletAccount';
 import { OnboardingScreen } from '../OnboardingScreen';
+import { resolveOnboardingBootstrap } from '../onboardingBootstrap';
+import { MnemonicLanguageField, MnemonicWordCountField } from '../MnemonicWordCountField';
+import { DraftMnemonicBackup } from '../DraftMnemonicBackup';
+import type { GenerateMnemonicInput } from '../../../capabilities/ports/fresnicaTypes';
 import { PendingMnemonicBackupScreen } from '../PendingMnemonicBackupScreen';
 import { MnemonicBackupVerification, type MnemonicBackupVerificationHandle } from '../MnemonicBackupVerification';
 import { SensitiveTextInput, type SensitiveTextInputHandle, type SensitiveTextInputProps } from '../SensitiveTextInput';
-import { runGeneratedMnemonicOnboarding, runSecretImportOnboarding, type OnboardingProvisioningDependencies } from '../runOnboardingProvisioning';
-import { resolveOnboardingBootstrap } from '../onboardingBootstrap';
-import { appStatePort, nodes, sensitiveField, SensitiveFlowHarness } from './sensitiveFlowHarness';
+import { runSecretImportOnboarding, type OnboardingProvisioningDependencies } from '../runOnboardingProvisioning';
+import { SYNTHETIC_STELLAR_SECRET, appStatePort, nodes, sensitiveField, SensitiveFlowHarness } from './sensitiveFlowHarness';
 import { mnemonicBackupHarness } from './mnemonicBackupHarness';
 
 jest.mock('react', () => ({
@@ -43,12 +53,13 @@ jest.mock('../../../locale', () => ({ useLocalization: () => ({
 }) }));
 jest.mock('../runOnboardingProvisioning', () => ({
   ...jest.requireActual('../runOnboardingProvisioning'),
-  runGeneratedMnemonicOnboarding: jest.fn(), runSecretImportOnboarding: jest.fn(),
+  runSecretImportOnboarding: jest.fn(),
 }));
-jest.mock('../../accounts/createExistingWalletAccount', () => ({ createExistingWalletAccount: jest.fn() }));
 jest.mock('../../accounts/importExistingWalletAccount', () => ({ importExistingWalletAccount: jest.fn() }));
 
 const mnemonic = 'alpha beta gamma delta epsilon zeta golf hotel india juliet kilo lima';
+const simplifiedMnemonic = '甲 乙 丙 丁 戊 己 庚 辛 壬 癸 子 丑';
+const traditionalMnemonic = '臺 灣 學 習 廣 開 萬 國 鄉 雲 電 風';
 const passphrase = 'amber river below silver clouds';
 const now = new Date('2026-11-24T00:00:00Z');
 const account: AccountRecord = {
@@ -82,12 +93,24 @@ function deferred<T>() {
 
 function realCreateFixture(kind: 'first-run' | 'existing-wallet') {
   const f = fixture();
-  const generated: Awaited<ReturnType<FresnicaSdkPort['generateMnemonic']>> = {
-    signer: { signerPublicKey: signer.publicKey, envelopeJson: signer.envelopeJson! },
-    mnemonic, language: 'english', index: 0,
-  };
+  function phraseFor(strength: number, ordinal: number, language = 'english') {
+    const original = language === 'chinese_simplified' ? simplifiedMnemonic
+      : language === 'chinese_traditional' ? traditionalMnemonic : mnemonic;
+    const base = ordinal > 6 ? original.split(' ').reverse().join(' ') : original;
+    return {
+      signer: { signerPublicKey: 'GDRAFT' + ordinal, envelopeJson: '{opaque-' + ordinal + '}' },
+      mnemonic: strength === 256 ? base + ' ' + base : base,
+      language,
+      index: 0,
+    };
+  }
+  const generated = phraseFor(256, 1);
   const generation = deferred<typeof generated>();
-  const generate = jest.fn(() => generation.promise);
+  let ordinal = 0;
+  const generate = jest.fn((input: GenerateMnemonicInput) => {
+    ordinal += 1;
+    return ordinal === 1 ? generation.promise : Promise.resolve(phraseFor(input.strength, ordinal, input.language));
+  });
   const verify = jest.fn().mockResolvedValue(true);
   f.dependencies.sdk = {
     ...f.dependencies.sdk,
@@ -102,14 +125,6 @@ function realCreateFixture(kind: 'first-run' | 'existing-wallet') {
     signer: { ...signer, id: 'existing-signer', publicKey: 'GEXISTING', backupState: 'confirmed' },
     attachedAt: now,
   });
-  // Exercise the actual feature -> capability -> repository path. Only the
-  // native SDK ports and React lifecycle are controlled by this host test.
-  const existing = jest.requireActual<typeof import('../../accounts/createExistingWalletAccount')>(
-    '../../accounts/createExistingWalletAccount',
-  );
-  const onboarding = jest.requireActual<typeof import('../runOnboardingProvisioning')>('../runOnboardingProvisioning');
-  jest.mocked(createExistingWalletAccount).mockImplementation(existing.createExistingWalletAccount);
-  jest.mocked(runGeneratedMnemonicOnboarding).mockImplementation(onboarding.runGeneratedMnemonicOnboarding);
   return { ...f, generated, generation, generate, verify };
 }
 
@@ -168,15 +183,20 @@ function screenHarness(renderScreen: () => React.ReactElement) {
     if (!prompt?.props.visible) throw new Error('missing-wallet-passphrase-prompt');
     return prompt.props as React.ComponentProps<typeof PassphrasePrompt>;
   };
-  const authorize = (credential: string) => {
+  const enterPassphrase = (credential: string) => {
+    let value = credential;
     const prompt = authorization();
-    prompt.inputRef.current = { clear: jest.fn(), consume: jest.fn(() => credential) };
-    prompt.onPresenceChange(true);
-    authorization().onConfirm();
+    prompt.inputRef.current = {
+      clear: jest.fn(() => { value = ''; }),
+      consume: jest.fn(() => { const result = value; value = ''; return result || undefined; }),
+    };
+    prompt.onPresenceChange(Boolean(credential));
+    return { read: () => value, verify: authorization().onConfirm };
   };
+  const authorize = (credential: string) => enterPassphrase(credential).verify();
   render();
   return {
-    h, render, press, callback, authorization, authorize, root: () => root,
+    h, render, press, callback, authorization, authorize, enterPassphrase, root: () => root,
     field: (label: string) => {
       const actualLabel = ({ 'accounts.add.import.secret': 'Stellar secret', 'accounts.add.import.mnemonic': 'Recovery phrase', 'accounts.add.confirmPassphrase': 'Confirm app passphrase', 'accounts.add.label': 'Account label' } as Record<string, string>)[label] ?? label;
       const found = fields.get(actualLabel);
@@ -189,7 +209,14 @@ function screenHarness(renderScreen: () => React.ReactElement) {
       expect(node).toBeDefined();
       expect(node.props).not.toHaveProperty('mnemonic');
       const v = mnemonicBackupHarness(node.props.onVerified as () => Promise<void>,
-        node.props.ref as React.Ref<MnemonicBackupVerificationHandle>);
+        node.props.ref as React.Ref<MnemonicBackupVerificationHandle>,
+        node.props.appearance as React.ComponentProps<typeof MnemonicBackupVerification>['appearance'], {
+          beforePhrase: node.props.beforePhrase as React.ReactNode,
+          disabled: node.props.disabled as boolean | undefined,
+          loadingWordCount: node.props.loadingWordCount as number | undefined,
+          onVerifyLater: node.props.onVerifyLater as (() => void) | undefined,
+          onPhrasePhaseChange: node.props.onPhrasePhaseChange as ((showPhrase: boolean) => void) | undefined,
+        });
       v.render();
       return v;
     },
@@ -197,7 +224,7 @@ function screenHarness(renderScreen: () => React.ReactElement) {
   };
 }
 
-async function settle() { for (let i = 0; i < 24; i += 1) await Promise.resolve(); }
+async function settle() { for (let i = 0; i < 64; i += 1) await Promise.resolve(); }
 
 let lifecycle: ReturnType<typeof appStatePort>;
 beforeEach(() => {
@@ -209,6 +236,13 @@ afterEach(() => { lifecycle.close(); jest.restoreAllMocks(); });
 
 type EntryKind = 'first-run' | 'existing-wallet';
 type ProtectedMethod = 'create' | 'secret' | 'mnemonic';
+
+const createContinue = 'accounts.add.create.next';
+function openGeneration(h: ReturnType<typeof screenHarness>) {
+  h.render();
+  h.press('accounts.add.create.next');
+  h.render();
+}
 
 function mountProtectedEntry(
   kind: EntryKind,
@@ -222,19 +256,183 @@ function mountProtectedEntry(
       onWatchOnlyComplete: jest.fn(), onCancel: jest.fn() }));
 }
 
+function startWalletBackedCreate(h: ReturnType<typeof screenHarness>, kind: EntryKind) {
+  h.press(kind === 'first-run' ? 'Create new wallet' : 'accounts.add.create.title');
+  openGeneration(h);
+  if (kind === 'existing-wallet') {
+    h.authorize(passphrase);
+  } else {
+    h.field('App passphrase').type(passphrase);
+    h.field('Confirm app passphrase').type(passphrase);
+    h.render();
+    h.press(createContinue);
+  }
+}
+
+function mountDraft(h: ReturnType<typeof screenHarness>) {
+  const child = () => {
+    const element = nodes(h.render()).find(node => node.type === DraftMnemonicBackup);
+    if (!element) throw new Error('missing-live-draft');
+    return DraftMnemonicBackup(element.props as React.ComponentProps<typeof DraftMnemonicBackup>);
+  };
+  return screenHarness(child);
+}
+
+it.each(['first-run', 'existing-wallet'] as const)('switches language and size in %s and saves only the chosen verified draft', async kind => {
+  const f = realCreateFixture(kind);
+  const completion = jest.fn();
+  const h = mountProtectedEntry(kind, f.dependencies, completion);
+  const initialCount = f.repository.listAccounts().length;
+  startWalletBackedCreate(h, kind);
+  await settle();
+  expect(f.generate).toHaveBeenCalledTimes(1);
+  expect(f.repository.listAccounts()).toHaveLength(initialCount);
+  const loadingDraft = mountDraft(h);
+  const placeholder = loadingDraft.verifier();
+  expect(nodes(placeholder.root()).filter(node => node.type === SkeletonBlock)).toHaveLength(24);
+  expect(placeholder.outputs()).toHaveLength(0);
+  expect(nodes(placeholder.root()).find(node => node.props.label === 'backup.verify.start')?.props.disabled).toBe(true);
+  placeholder.close(); loadingDraft.close();
+  f.generation.resolve(f.generated); await settle();
+  expect(f.generate.mock.calls.map(([data]) => data.strength)).toEqual([256, 128, 256, 128, 256, 128]);
+  expect(f.repository.listAccounts()).toHaveLength(initialCount);
+  expect(JSON.stringify(h.h.states)).not.toContain(mnemonic);
+  expect(JSON.stringify(h.render())).not.toContain(mnemonic);
+  const d = mountDraft(h);
+  const backup = d.verifier();
+  const selector = () => {
+    const verifier = nodes(d.render()).find(node => node.type === MnemonicBackupVerification);
+    const fields = nodes(verifier?.props.beforePhrase as React.ReactNode);
+    return fields.find(node => node.type === MnemonicWordCountField)!.props as React.ComponentProps<typeof MnemonicWordCountField>;
+  };
+  const language = () => {
+    const verifier = nodes(d.render()).find(node => node.type === MnemonicBackupVerification);
+    return nodes(verifier?.props.beforePhrase as React.ReactNode)
+      .find(node => node.type === MnemonicLanguageField)!.props as React.ComponentProps<typeof MnemonicLanguageField>;
+  };
+  const pickLanguage = (value: 'english' | 'chinese_simplified' | 'chinese_traditional') => {
+    language().onValueChange(value); d.render(); backup.render();
+  };
+  expect(language().value).toBe('english');
+  expect(selector().value).toBe('24');
+  expect(backup.outputs().map(output => output.read())).toEqual((mnemonic + ' ' + mnemonic).split(' '));
+  selector().onValueChange('12'); d.render(); backup.render();
+  expect(backup.outputs().map(output => output.read())).toEqual(mnemonic.split(' '));
+  selector().onValueChange('24'); d.render(); backup.render();
+  expect(backup.outputs().map(output => output.read())).toEqual((mnemonic + ' ' + mnemonic).split(' '));
+  pickLanguage('chinese_traditional');
+  expect(backup.outputs().map(output => output.read())).toEqual((traditionalMnemonic + ' ' + traditionalMnemonic).split(' '));
+  selector().onValueChange('12'); d.render(); backup.render();
+  expect(backup.outputs().map(output => output.read())).toEqual(traditionalMnemonic.split(' '));
+  pickLanguage('chinese_simplified');
+  expect(backup.outputs().map(output => output.read())).toEqual(simplifiedMnemonic.split(' '));
+  pickLanguage('english');
+  expect(backup.outputs().map(output => output.read())).toEqual(mnemonic.split(' '));
+  pickLanguage('chinese_simplified');
+  expect(JSON.stringify(d.h.states)).not.toContain(simplifiedMnemonic);
+  expect(JSON.stringify(d.render())).not.toContain(simplifiedMnemonic);
+  backup.close();
+  const selected = d.verifier();
+  expect(selected.outputs().map(output => output.read())).toEqual(simplifiedMnemonic.split(' '));
+  await selected.verify(simplifiedMnemonic.split(' ').slice(0, 3)); await settle();
+  expect(f.generate).toHaveBeenCalledTimes(6);
+  expect(f.repository.listAccounts()).toHaveLength(initialCount + 1);
+  expect(f.repository.listSigners().find(value => value.publicKey === 'GDRAFT4')?.backupState).toBe('confirmed');
+  expect(f.repository.listSigners().some(value => value.publicKey === 'GDRAFT1')).toBe(false);
+  expect(completion).toHaveBeenCalledTimes(1);
+  selected.close(); d.close(); h.close();
+});
+
+it('regenerates only the displayed language and length with a fresh wallet password', async () => {
+  const f = realCreateFixture('existing-wallet');
+  const h = mountProtectedEntry('existing-wallet', f.dependencies, jest.fn());
+  startWalletBackedCreate(h, 'existing-wallet');
+  await settle(); f.generation.resolve(f.generated); await settle();
+  const d = mountDraft(h);
+  const v = d.verifier();
+  const controls = () => {
+    const verifier = nodes(d.render()).find(node => node.type === MnemonicBackupVerification);
+    return nodes(verifier?.props.beforePhrase as React.ReactNode);
+  };
+  const pick = (value: '24' | '12') => {
+    const row = controls().find(node => node.type === MnemonicWordCountField)!;
+    (row.props.onValueChange as (count: '24' | '12') => void)(value);
+    d.render(); v.render();
+  };
+  pick('12');
+  const language = controls().find(node => node.type === MnemonicLanguageField)!;
+  (language.props.onValueChange as (value: 'chinese_traditional') => void)('chinese_traditional');
+  d.render(); v.render();
+  const header = () => {
+    const node = nodes(d.render()).find(candidate => candidate.type === CenteredPageHeader);
+    return node?.props as React.ComponentProps<typeof CenteredPageHeader> | undefined;
+  };
+  const refresh = header()?.action;
+  expect(refresh).toMatchObject({ label: 'accounts.backup.refresh', disabled: false,
+    icon: { type: AppIcon, props: { name: 'refresh' } } });
+  expect(controls().some(node => node.props.label === 'accounts.backup.refresh')).toBe(false);
+  const selector = controls().find(node => node.type === MnemonicWordCountField)!;
+  const field = MnemonicWordCountField(selector.props as React.ComponentProps<typeof MnemonicWordCountField>);
+  expect(field.props).toMatchObject({ label: 'accounts.add.create.recoveryPhraseLength',
+    options: [{ value: '24' }, { value: '12' }] });
+  const pickerHarness = new SensitiveFlowHarness();
+  const renderPicker = () => nodes(pickerHarness.render(() =>
+    (field.type as (props: unknown) => React.ReactElement)(field.props),
+  ));
+  let picker = renderPicker();
+  expect(picker.find(node => node.type === BottomSheet)?.props.visible).toBe(false);
+  const trigger = picker.find(node => typeof node.props.accessibilityLabel === 'string' &&
+    node.props.accessibilityLabel.startsWith('accounts.add.create.recoveryPhraseLength: '));
+  expect(trigger?.props.accessibilityState).toMatchObject({ expanded: false, disabled: false });
+  (trigger?.props.onPress as () => void)();
+  picker = renderPicker();
+  expect(picker.find(node => node.type === BottomSheet)?.props).toMatchObject({
+    visible: true, title: 'accounts.add.create.recoveryPhraseLength',
+  });
+  const radio = picker.filter(node => node.props.accessibilityRole === 'radio');
+  expect(radio.map(node => node.props.accessibilityState)).toEqual([
+    { checked: false, disabled: false }, { checked: true, disabled: false },
+  ]);
+  (radio[0].props.onPress as () => void)();
+  expect(renderPicker().find(node => node.type === BottomSheet)?.props.visible).toBe(false);
+  d.render(); v.render();
+  expect(v.outputs().map(output => output.read())).toEqual((traditionalMnemonic + ' ' + traditionalMnemonic).split(' '));
+  pick('12');
+  pickerHarness.unmount();
+  v.press('backup.verify.start'); v.render();
+  expect(header()?.action).toBeUndefined();
+  refresh?.onPress(); // Late tap from the earlier screen must not open a credential prompt.
+  expect(nodes(d.render()).some(node => node.type === PassphrasePrompt && node.props.visible)).toBe(false);
+  v.press('backup.verify.showPhrase'); v.render();
+  header()?.action?.onPress();
+  d.authorize(passphrase);
+  await settle(); d.render(); v.render();
+  expect(f.generate.mock.calls.map(([data]) => data.strength)).toEqual([256, 128, 256, 128, 256, 128, 128]);
+  expect(f.generate).toHaveBeenLastCalledWith(expect.objectContaining({ language: 'chinese_traditional', strength: 128 }));
+  expect(v.outputs().map(output => output.read())).toEqual(traditionalMnemonic.split(' ').reverse());
+  pick('24');
+  expect(v.outputs().map(output => output.read())).toEqual((traditionalMnemonic + ' ' + traditionalMnemonic).split(' '));
+  (controls().find(node => node.type === MnemonicLanguageField)!.props.onValueChange as (value: 'english') => void)('english');
+  d.render(); v.render();
+  expect(v.outputs().map(output => output.read())).toEqual((mnemonic + ' ' + mnemonic).split(' '));
+  expect(f.repository.listAccounts()).toHaveLength(1);
+  v.close(); d.close(); h.close();
+});
+
 function startFirstProtection(
   h: ReturnType<typeof screenHarness>, kind: EntryKind, method: ProtectedMethod, credential: string,
 ) {
   const firstRunChoices = { create: 'Create new wallet', secret: 'Import Stellar secret', mnemonic: 'Import recovery phrase' };
   const existingChoices = { create: 'accounts.add.create.title', secret: 'accounts.add.importSecret.title', mnemonic: 'accounts.add.importMnemonic.title' };
   h.press((kind === 'first-run' ? firstRunChoices : existingChoices)[method]); h.render();
-  if (method === 'secret') h.field(kind === 'first-run' ? 'Stellar secret' : 'accounts.add.import.secret').type('S-PRIVATE-IMPORT');
+  if (method === 'create') openGeneration(h);
+  if (method === 'secret') h.field(kind === 'first-run' ? 'Stellar secret' : 'accounts.add.import.secret').type(SYNTHETIC_STELLAR_SECRET);
   if (method === 'mnemonic') h.field(kind === 'first-run' ? 'Recovery phrase' : 'accounts.add.import.mnemonic').type(mnemonic);
   h.field(kind === 'first-run' ? 'App passphrase' : 'accounts.add.newPassphrase').type(credential);
   h.field(kind === 'first-run' ? 'Confirm app passphrase' : 'accounts.add.confirmPassphrase').type(credential);
   h.render();
-  const existingActions = { create: 'accounts.add.create.action', secret: 'accounts.add.importSecret.action', mnemonic: 'accounts.add.importMnemonic.action' };
-  h.press(kind === 'first-run' ? 'Continue' : existingActions[method]);
+  const existingActions = { secret: 'accounts.add.importSecret.action', mnemonic: 'accounts.add.importMnemonic.action' };
+  h.press(method === 'create' ? createContinue : kind === 'first-run' ? 'Continue' : existingActions[method]);
 }
 
 it.each([
@@ -255,18 +453,16 @@ it.each([
   expect(f.verify).not.toHaveBeenCalled();
 
   f.generation.resolve(f.generated); await settle();
-  const pending = next.render();
-  expect(pending.type).toBe(PendingMnemonicBackupScreen);
-  expect((pending.props as React.ComponentProps<typeof PendingMnemonicBackupScreen>).completionError).toBeUndefined();
-  expect(f.repository.listSigners()).toHaveLength(1);
-  expect(f.repository.listSigners()[0].backupState).toBe('pending');
+  const retiredTree = next.render();
+  expect(nodes(retiredTree).some(node => node.type === PendingMnemonicBackupScreen || node.type === DraftMnemonicBackup)).toBe(false);
+  expect(f.repository.listSigners()).toHaveLength(0);
   expect(JSON.stringify(next.h.states)).not.toContain('violet ocean above amber hills');
-  expect(JSON.stringify(next.h.states)).not.toContain('S-PRIVATE-IMPORT');
+  expect(JSON.stringify(next.h.states)).not.toContain(SYNTHETIC_STELLAR_SECRET);
   expect(JSON.stringify(next.h.states)).not.toContain(mnemonic);
   expect(JSON.stringify(first.h.states)).toBe(retiredState);
   expect(oldComplete).not.toHaveBeenCalled();
   expect(nextComplete).not.toHaveBeenCalled();
-  expect(nextRefresh).not.toHaveBeenCalled();
+  expect(nextRefresh).toHaveBeenCalledTimes(kind === 'existing-wallet' ? 1 : 0);
   expect(f.protectSecret).not.toHaveBeenCalled();
   expect(f.protectMnemonic).not.toHaveBeenCalled();
   next.close();
@@ -314,229 +510,143 @@ it.each([
   else first.close();
 });
 
-it.each([
-  ['first-run', false], ['first-run', true],
-  ['existing-wallet', false], ['existing-wallet', true],
-] as const)('reconciles %s Create after a true unmount and fresh instance, replacement retry=%s', async (kind, retry) => {
+it.each(['first-run', 'existing-wallet'] as const)('discards an unmounted %s generation before any record is saved', async kind => {
   const f = realCreateFixture(kind);
-  const oldComplete = jest.fn();
-  const nextComplete = jest.fn();
-  const mount = (complete: () => void) => screenHarness(() => kind === 'first-run'
-    ? OnboardingScreen({ dependencies: f.dependencies, onComplete: complete })
-    : AddAccountScreen({ dependencies: f.dependencies, onCreatedAccountReady: complete,
-      onAccountPersisted: jest.fn(), onWatchOnlyComplete: jest.fn(), onCancel: jest.fn() }));
-  const start = (h: ReturnType<typeof screenHarness>) => {
-    h.press(kind === 'first-run' ? 'Create new wallet' : 'accounts.add.create.title'); h.render();
-    if (kind === 'first-run') {
-      h.field('App passphrase').type(passphrase);
-      h.field('Confirm app passphrase').type(passphrase);
-    }
-    h.render();
-    h.press(kind === 'first-run' ? 'Continue' : 'accounts.add.create.action');
-    if (kind === 'existing-wallet') h.authorize(passphrase);
-  };
-  const first = mount(oldComplete);
-  start(first); await settle();
-  expect(f.generate).toHaveBeenCalledTimes(1);
-  first.close();
-  const retiredState = JSON.stringify(first.h.states);
-  const next = mount(nextComplete);
-  if (retry) start(next);
+  const complete = jest.fn();
+  const h = mountProtectedEntry(kind, f.dependencies, complete);
+  startWalletBackedCreate(h, kind);
   await settle();
   expect(f.generate).toHaveBeenCalledTimes(1);
-  expect(f.repository.listSigners().filter(value => value.backupState === 'pending')).toHaveLength(0);
+  h.close();
+  const retiredState = JSON.stringify(h.h.states);
+  const replacement = mountProtectedEntry(kind, f.dependencies, complete);
   f.generation.resolve(f.generated); await settle();
-
-  expect(f.generate).toHaveBeenCalledTimes(1);
-  expect(f.repository.listAccounts()).toHaveLength(kind === 'first-run' ? 1 : 2);
-  expect(f.repository.listSigners().filter(value => value.backupState === 'pending')).toHaveLength(1);
-  const bootstrap = resolveOnboardingBootstrap(f.dependencies);
-  expect(bootstrap.kind).toBe('pending-mnemonic-backup');
-  const pending = next.render();
-  expect(pending.type).toBe(PendingMnemonicBackupScreen);
-  if (bootstrap.kind !== 'pending-mnemonic-backup') throw new Error('missing-pending-backup');
-  const pendingProps = pending.props as React.ComponentProps<typeof PendingMnemonicBackupScreen>;
-  expect(pendingProps).toMatchObject({ signerId: bootstrap.signerId, disabled: false });
-  expect(pendingProps.completionError).toBeUndefined();
-  expect(JSON.stringify(pending)).not.toContain(mnemonic);
-  expect(JSON.stringify(next.h.states)).not.toContain(mnemonic);
-  expect(JSON.stringify(first.h.states)).toBe(retiredState);
-  expect(oldComplete).not.toHaveBeenCalled();
-  expect(nextComplete).not.toHaveBeenCalled();
-  expect(f.reveal).not.toHaveBeenCalled();
-
-  const recovery = screenHarness(() => PendingMnemonicBackupScreen(pendingProps));
-  recovery.field('App passphrase').type('fresh replacement passphrase'); recovery.render();
-  await recovery.press('Reveal recovery phrase'); recovery.render();
-  expect(f.reveal).toHaveBeenCalledWith(expect.objectContaining({ freshAppPassphrase: 'fresh replacement passphrase' }));
-  const challenge = recovery.verifier();
-  expect(challenge.outputs().map(output => output.read())).toEqual(mnemonic.split(' '));
-  await challenge.verify();
-  expect(f.repository.getSigner(bootstrap.signerId)?.backupState).toBe('confirmed');
-  expect(nextComplete).toHaveBeenCalledTimes(1);
-  expect(oldComplete).not.toHaveBeenCalled();
-  challenge.close(); recovery.close(); next.close();
-});
-
-it.each(['first-run', 'existing-wallet'] as const)('releases a retired %s Create on failure and permits only an explicit replacement retry', async kind => {
-  const f = realCreateFixture(kind);
-  const oldComplete = jest.fn();
-  const nextComplete = jest.fn();
-  const mount = (complete: () => void) => screenHarness(() => kind === 'first-run'
-    ? OnboardingScreen({ dependencies: f.dependencies, onComplete: complete })
-    : AddAccountScreen({ dependencies: f.dependencies, onCreatedAccountReady: complete,
-      onAccountPersisted: jest.fn(), onWatchOnlyComplete: jest.fn(), onCancel: jest.fn() }));
-  const fill = (h: ReturnType<typeof screenHarness>) => {
-    if (kind === 'first-run') {
-      h.field('App passphrase').type(passphrase);
-      h.field('Confirm app passphrase').type(passphrase);
-    }
-    h.render();
-  };
-  const submit = kind === 'first-run' ? 'Continue' : 'accounts.add.create.action';
-  const choice = kind === 'first-run' ? 'Create new wallet' : 'accounts.add.create.title';
-  const send = (entry: ReturnType<typeof screenHarness>) => {
-    entry.press(submit);
-    if (kind === 'existing-wallet') entry.authorize(passphrase);
-  };
-  const first = mount(oldComplete);
-  first.press(choice); first.render(); fill(first); send(first); await settle();
-  first.close();
-  const retiredState = JSON.stringify(first.h.states);
-  const next = mount(nextComplete);
-  next.press(choice); next.render(); fill(next); send(next); await settle();
-  expect(f.generate).toHaveBeenCalledTimes(1);
-  f.generation.reject(new Error('native-generation-failed')); await settle(); next.render();
+  expect(JSON.stringify(h.h.states)).toBe(retiredState);
   expect(f.generate).toHaveBeenCalledTimes(1);
   expect(f.repository.listSigners().filter(value => value.backupState === 'pending')).toHaveLength(0);
-  expect(JSON.stringify(first.h.states)).toBe(retiredState);
-  expect(oldComplete).not.toHaveBeenCalled();
-  expect(nextComplete).not.toHaveBeenCalled();
-
-  f.generate.mockResolvedValueOnce(f.generated);
-  fill(next); send(next); await settle(); next.render();
-  expect(f.generate).toHaveBeenCalledTimes(2);
-  expect(f.repository.listSigners().filter(value => value.backupState === 'pending')).toHaveLength(1);
-  // Settlement observers preserve the successful current owner's one-time
-  // phrase. Only a retired owner's phrase requires a new reveal.
-  const challenge = next.verifier();
-  expect(challenge.outputs().map(output => output.read())).toEqual(mnemonic.split(' '));
-  expect(f.reveal).not.toHaveBeenCalled();
-  expect(oldComplete).not.toHaveBeenCalled();
-  expect(nextComplete).not.toHaveBeenCalled();
-  challenge.close(); next.close();
+  expect(nodes(replacement.render()).some(node => node.type === DraftMnemonicBackup || node.type === PendingMnemonicBackupScreen)).toBe(false);
+  expect(complete).not.toHaveBeenCalled();
+  replacement.close();
 });
 
-it.each(['first-run', 'existing-wallet'] as const)('gates %s create behind actual three-word verification, consumes inputs before provisioning and rolls completion back on failure', async kind => {
-  const f = fixture();
-  const complete = jest.fn().mockRejectedValueOnce(new Error('default-persistence-failed')).mockResolvedValue(undefined);
-  // First-run completion is synchronous by contract; use a synchronous failure.
-  const firstComplete = jest.fn().mockImplementationOnce(() => { throw new Error('completion-failed'); });
-  const h = screenHarness(() => kind === 'first-run'
-    ? OnboardingScreen({ dependencies: f.dependencies, onComplete: firstComplete })
-    : AddAccountScreen({ dependencies: f.dependencies, onCreatedAccountReady: complete,
-      onAccountPersisted: jest.fn(), onWatchOnlyComplete: jest.fn(), onCancel: jest.fn() }));
-  const currentLabel = kind === 'first-run' ? 'App passphrase' : 'accounts.add.newPassphrase';
-  const confirmLabel = kind === 'first-run' ? 'Confirm app passphrase' : 'accounts.add.confirmPassphrase';
-  const create = async () => {
-    expect(h.field(currentLabel).native.read()).toBe('');
-    expect(h.field(confirmLabel).native.read()).toBe('');
-    expect(h.field(currentLabel).handle.current!.read()).toBe('');
-    f.persist();
-    return f.created;
-  };
-  jest.mocked(createExistingWalletAccount).mockImplementation(create);
-  jest.mocked(runGeneratedMnemonicOnboarding).mockImplementation(async () => ({
-    ...await create(), state: { step: 'backup-generated-mnemonic', method: 'generate-mnemonic' },
-  }));
-  h.press(kind === 'first-run' ? 'Create new wallet' : 'accounts.add.create.title'); h.render();
-  h.field(currentLabel).type(passphrase); h.field(confirmLabel).type(passphrase); h.render();
-  const submit = kind === 'first-run' ? 'Continue' : 'accounts.add.create.action';
-  h.press(submit); h.press(submit); await settle(); h.render();
-  expect(kind === 'first-run' ? runGeneratedMnemonicOnboarding : createExistingWalletAccount).toHaveBeenCalledTimes(1);
-  expect(JSON.stringify(h.h.states)).not.toContain(mnemonic);
-  expect(JSON.stringify(h.root())).not.toContain(mnemonic);
-  const v = h.verifier();
-  expect(v.outputs().map(output => output.read())).toEqual(mnemonic.split(' '));
-  expect(f.repository.getSigner(signer.id)?.backupState).toBe('pending');
-  await v.verify();
-  expect(f.repository.getSigner(signer.id)?.backupState).toBe('pending');
-  expect(v.h.refs.some(ref => ref.current === mnemonic)).toBe(false);
-  v.close();
-  const pending = h.render();
-  expect(pending.type).toBe(PendingMnemonicBackupScreen);
-  const recovery = screenHarness(() => PendingMnemonicBackupScreen(pending.props as React.ComponentProps<typeof PendingMnemonicBackupScreen>));
-  recovery.field('App passphrase').type(passphrase); recovery.render();
-  await recovery.press('Reveal recovery phrase'); recovery.render();
-  const fresh = recovery.verifier(); await fresh.verify();
-  expect(f.repository.getSigner(signer.id)?.backupState).toBe('confirmed');
-  expect(kind === 'first-run' ? firstComplete : complete).toHaveBeenCalledTimes(2);
-  expect(f.reveal).toHaveBeenCalledTimes(1);
-  fresh.close(); recovery.close(); h.close();
+it.each(['first-run', 'existing-wallet'] as const)('allows an explicit %s generation retry after a retired failure', async kind => {
+  const f = realCreateFixture(kind);
+  const done = jest.fn();
+  const old = mountProtectedEntry(kind, f.dependencies, done);
+  startWalletBackedCreate(old, kind); await settle();
+  old.close();
+  f.generation.reject(new Error('native-generation-failed')); await settle();
+  const current = mountProtectedEntry(kind, f.dependencies, done);
+  startWalletBackedCreate(current, kind); await settle();
+  expect(f.generate.mock.calls.map(([data]) => data.strength)).toEqual([256, 256, 128, 256, 128, 256, 128]);
+  expect(nodes(current.render()).some(node => node.type === DraftMnemonicBackup)).toBe(true);
+  expect(f.repository.listSigners().some(value => value.backupState === 'pending')).toBe(false);
+  expect(done).not.toHaveBeenCalled();
+  current.close();
 });
 
-it.each(['back', 'blur', 'background', 'unmount'] as const)('retires a delayed create on %s, never releases its duplicate gate early and preserves only persisted pending identity', async exit => {
-  const f = fixture();
-  let finish!: () => void;
-  jest.mocked(runGeneratedMnemonicOnboarding).mockImplementation(() => new Promise(resolve => {
-    finish = () => { f.persist(); resolve({ ...f.created, state: { step: 'backup-generated-mnemonic' } }); };
-  }));
-  const onComplete = jest.fn();
-  const h = screenHarness(() => OnboardingScreen({ dependencies: f.dependencies, onComplete }));
-  h.press('Create new wallet'); h.render();
-  h.field('App passphrase').type(passphrase); h.field('Confirm app passphrase').type(passphrase); h.render();
-  h.press('Continue');
+it.each(['first-run', 'existing-wallet'] as const)('keeps the selected verified %s record recoverable if completion fails', async kind => {
+  const f = realCreateFixture(kind);
+  const done = jest.fn(() => { throw new Error('completion-failed'); });
+  const h = mountProtectedEntry(kind, f.dependencies, done);
+  startWalletBackedCreate(h, kind); await settle(); f.generation.resolve(f.generated); await settle();
+  const d = mountDraft(h);
+  const v = d.verifier();
+  expect(f.repository.listSigners().some(value => value.backupState === 'pending')).toBe(false);
+  await v.verify(); await settle();
+  expect(done).toHaveBeenCalledTimes(1);
+  const persisted = f.repository.listSigners().find(value => value.publicKey === 'GDRAFT1');
+  if (kind === 'first-run') {
+    expect(persisted?.backupState).toBe('pending');
+    expect(h.render().type).toBe(PendingMnemonicBackupScreen);
+  } else {
+    expect(persisted?.backupState).toBe('confirmed');
+    expect(h.render().type).not.toBe(PendingMnemonicBackupScreen);
+    expect(nodes(h.root()).find(node => node.props.label === 'common.retry')).toBeDefined();
+  }
+  v.close(); d.close(); h.close();
+});
+
+it.each(['back', 'blur', 'background'] as const)('clears an unconfirmed creation draft on %s without creating a pending record', async exit => {
+  const f = realCreateFixture('first-run');
+  const done = jest.fn();
+  const h = mountProtectedEntry('first-run', f.dependencies, done);
+  startWalletBackedCreate(h, 'first-run');
+  await settle(); f.generation.resolve(f.generated); await settle();
+  expect(nodes(h.render()).some(node => node.type === DraftMnemonicBackup)).toBe(true);
   if (exit === 'back') h.back();
   if (exit === 'blur') { h.h.blur(); h.h.focus(); }
   if (exit === 'background') { lifecycle.change('inactive'); lifecycle.change('active'); }
-  if (exit === 'unmount') h.close();
-  // Old captured button callbacks cannot start another create after retirement.
-  h.press('Continue');
-  expect(runGeneratedMnemonicOnboarding).toHaveBeenCalledTimes(1);
-  const before = JSON.stringify(h.h.states);
-  finish(); await settle();
-  expect(resolveOnboardingBootstrap(f.dependencies)).toMatchObject({ kind: 'pending-mnemonic-backup', signerId: signer.id });
-  expect(onComplete).not.toHaveBeenCalled();
-  if (exit === 'unmount') expect(JSON.stringify(h.h.states)).toBe(before);
-  else {
-    const root = h.render();
-    expect(root.type).toBe(PendingMnemonicBackupScreen);
-    expect(JSON.stringify(root)).not.toContain(mnemonic);
-    expect(JSON.stringify(h.h.states)).not.toContain(mnemonic);
-    h.close();
-  }
+  expect(nodes(h.render()).some(node => node.type === DraftMnemonicBackup || node.type === PendingMnemonicBackupScreen)).toBe(false);
+  expect(f.repository.listSigners()).toHaveLength(0);
+  expect(done).not.toHaveBeenCalled();
+  h.close();
 });
 
-it('clears a displayed phrase on blur and resumes the same persisted account through fresh-passphrase recovery', async () => {
+it('selects the new account on Verify later without altering an older draft', async () => {
+  const f = realCreateFixture('existing-wallet');
+  const oldAccount = { ...account, id: 'old-draft', address: 'GOLD' };
+  const oldSigner = { ...signer, id: 'old-draft-signer', publicKey: oldAccount.address };
+  f.repository.createAccountWithSigner({ account: oldAccount, signer: oldSigner, attachedAt: now });
+  const complete = jest.fn();
+  const h = mountProtectedEntry('existing-wallet', f.dependencies, complete);
+  expect(nodes(h.render()).some(node => node.props.children === 'accounts.add.intro')).toBe(false);
+  startWalletBackedCreate(h, 'existing-wallet');
+  await settle(); f.generation.resolve(f.generated); await settle();
+  const d = mountDraft(h);
+  const v = d.verifier();
+  const node = nodes(d.render()).find(element => element.type === MnemonicBackupVerification);
+  const select = nodes(node?.props.beforePhrase as React.ReactNode).find(element => element.type === MnemonicWordCountField);
+  (select?.props.onValueChange as (value: '12') => void)('12');
+  d.render();
+  v.close();
+  const chosen = d.verifier();
+  await chosen.press('accounts.backup.later');
+  expect(f.repository.listSigners().filter(value => value.backupState === 'deferred').map(record => record.publicKey)).toEqual(['GDRAFT2']);
+  const bootstrap = resolveOnboardingBootstrap(f.dependencies);
+  expect(bootstrap).toMatchObject({ kind: 'ready', accounts: expect.arrayContaining([expect.objectContaining({ address: 'GDRAFT2' })]) });
+  expect(complete).toHaveBeenCalledWith(f.repository.listAccounts().find(value => value.address === 'GDRAFT2')?.id);
+  expect(complete).toHaveBeenCalledTimes(1);
+  expect(f.repository.getSigner(oldSigner.id)).toEqual(oldSigner);
+  expect(f.repository.getAccount(oldAccount.id)).toEqual(oldAccount);
+  chosen.close(); d.close(); h.close();
+});
+
+it('reopens a saved unfinished account without offering to skip or delete its backup', async () => {
   const f = fixture();
-  jest.mocked(runGeneratedMnemonicOnboarding).mockImplementation(async () => {
-    f.persist(); return { ...f.created, state: { step: 'backup-generated-mnemonic' } };
-  });
-  const onComplete = jest.fn();
-  const h = screenHarness(() => OnboardingScreen({ dependencies: f.dependencies, onComplete }));
-  h.press('Create new wallet'); h.render();
-  h.field('App passphrase').type(passphrase); h.field('Confirm app passphrase').type(passphrase); h.render();
-  h.press('Continue'); await settle(); h.render();
-  const old = h.verifier();
-  h.h.blur();
-  expect(old.outputs().every(output => output.read() === '')).toBe(true);
-  h.h.focus();
-  const pending = h.render();
-  expect(pending.type).toBe(PendingMnemonicBackupScreen);
-  const recovery = screenHarness(() => PendingMnemonicBackupScreen(pending.props as React.ComponentProps<typeof PendingMnemonicBackupScreen>));
-  recovery.field('App passphrase').type('fresh-recovery-passphrase'); recovery.render();
-  f.reveal.mockImplementation(async input => {
-    expect(recovery.field('App passphrase').native.read()).toBe('');
-    expect(input.freshAppPassphrase).toBe('fresh-recovery-passphrase');
-    return { kind: 'mnemonic', mnemonic };
-  });
-  await recovery.press('Reveal recovery phrase'); recovery.render();
-  const fresh = recovery.verifier(); await fresh.verify();
-  expect(runGeneratedMnemonicOnboarding).toHaveBeenCalledTimes(1);
-  expect(f.reveal).toHaveBeenCalledTimes(1);
-  expect(f.repository.getSigner(signer.id)?.backupState).toBe('confirmed');
-  expect(onComplete).toHaveBeenCalledTimes(1);
-  fresh.close(); recovery.close(); old.close(); h.close();
+  f.persist();
+  const h = screenHarness(() => PendingMnemonicBackupScreen({
+    appearance: 'account', dependencies: f.dependencies, signerId: signer.id,
+    onBack: jest.fn(), onComplete: jest.fn(),
+  }));
+  expect(nodes(h.root()).some(node => ['accounts.backup.later', 'accounts.backup.abandon']
+    .includes(String(node.props.label)))).toBe(false);
+  h.press('Reveal recovery phrase');
+  await h.authorize(passphrase);
+  expect(nodes(h.render()).some(node => node.type === MnemonicBackupVerification)).toBe(true);
+  expect(nodes(h.root()).some(node => ['accounts.backup.later', 'accounts.backup.abandon']
+    .includes(String(node.props.label)))).toBe(false);
+  expect(f.repository.getSigner(signer.id)?.backupState).toBe('pending');
+  h.close();
+});
+
+it('can retry selecting an already saved Verify later account without generating, revealing or saving again', async () => {
+  const f = realCreateFixture('existing-wallet');
+  const complete = jest.fn().mockRejectedValueOnce(new Error('default-write-failed')).mockResolvedValue(undefined);
+  const h = mountProtectedEntry('existing-wallet', f.dependencies, complete);
+  startWalletBackedCreate(h, 'existing-wallet');
+  await settle(); f.generation.resolve(f.generated); await settle();
+  const d = mountDraft(h);
+  const v = d.verifier();
+  await v.press('accounts.backup.later');
+  h.render();
+  expect(complete).toHaveBeenCalledTimes(1);
+  expect(nodes(h.root()).some(node => node.type === PendingMnemonicBackupScreen)).toBe(false);
+  await h.press('common.retry');
+  expect(complete).toHaveBeenCalledTimes(2);
+  expect(complete.mock.calls[1]).toEqual(complete.mock.calls[0]);
+  expect(f.repository.listSigners().filter(record => record.backupState === 'deferred')).toHaveLength(1);
+  v.close(); d.close(); h.close();
 });
 
 it('clears failed reveal input, accepts a fresh retry, and ignores a late result after signer replacement', async () => {
@@ -545,13 +655,14 @@ it('clears failed reveal input, accepts a fresh retry, and ignores a late result
   const onComplete = jest.fn();
   const h = screenHarness(() => PendingMnemonicBackupScreen({ dependencies: f.dependencies, signerId: target, onComplete }));
   f.reveal.mockRejectedValueOnce(new Error('wrong-passphrase'));
-  h.field('App passphrase').type('wrong-passphrase'); h.render();
-  await h.press('Reveal recovery phrase'); h.render();
-  expect(h.field('App passphrase').native.read()).toBe('');
+  h.press('Reveal recovery phrase');
+  const firstInput = h.enterPassphrase('wrong-passphrase');
+  await firstInput.verify(); h.render();
+  expect(firstInput.read()).toBe('');
+  expect(h.authorization().error).toBeTruthy();
   let finish!: (value: unknown) => void;
   f.reveal.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-  h.field('App passphrase').type(passphrase); h.render();
-  const pending = h.press('Reveal recovery phrase');
+  const pending = h.authorize(passphrase);
   target = 'replacement-signer'; h.render();
   finish({ kind: 'mnemonic', mnemonic }); await pending; h.render();
   expect(nodes(h.root()).some(node => node.type === MnemonicBackupVerification)).toBe(false);
@@ -566,10 +677,10 @@ it('consumes imported private keys and mnemonic/passphrase inputs before the fea
   const onComplete = jest.fn();
   const first = screenHarness(() => OnboardingScreen({ dependencies: f.dependencies, onComplete }));
   first.press('Import Stellar secret'); first.render();
-  first.field('Stellar secret').type('S-PRIVATE-IMPORT');
+  first.field('Stellar secret').type(SYNTHETIC_STELLAR_SECRET);
   first.field('App passphrase').type(passphrase); first.field('Confirm app passphrase').type(passphrase); first.render();
   jest.mocked(runSecretImportOnboarding).mockImplementation(async (_deps, input) => {
-    expect(input.secret).toBe('S-PRIVATE-IMPORT');
+    expect(input.secret).toBe(SYNTHETIC_STELLAR_SECRET);
     expect(first.field('Stellar secret').native.read()).toBe('');
     expect(first.field('App passphrase').native.read()).toBe('');
     return { account: { account, signer }, state: { step: 'complete' } };
@@ -669,7 +780,7 @@ it.each(['first-run', 'existing-wallet'] as const)('reconciles a retired %s impo
     : AddAccountScreen({ dependencies: f.dependencies, onCreatedAccountReady: selected,
       onAccountPersisted: refreshed, onWatchOnlyComplete: jest.fn(), onCancel: jest.fn() }));
   h.press(kind === 'first-run' ? 'Import Stellar secret' : 'accounts.add.importSecret.title'); h.render();
-  h.field(kind === 'first-run' ? 'Stellar secret' : 'accounts.add.import.secret').type('S-RETIRED-IMPORT');
+  h.field(kind === 'first-run' ? 'Stellar secret' : 'accounts.add.import.secret').type(SYNTHETIC_STELLAR_SECRET);
   h.field(kind === 'first-run' ? 'App passphrase' : 'accounts.add.newPassphrase').type(passphrase);
   h.field(kind === 'first-run' ? 'Confirm app passphrase' : 'accounts.add.confirmPassphrase').type(passphrase);
   h.render();
@@ -679,42 +790,149 @@ it.each(['first-run', 'existing-wallet'] as const)('reconciles a retired %s impo
   expect(resolveOnboardingBootstrap(f.dependencies).kind).toBe('ready');
   expect(refreshed).toHaveBeenCalledTimes(1);
   expect(selected).not.toHaveBeenCalled();
-  expect(JSON.stringify(h.h.states)).not.toContain('S-RETIRED-IMPORT');
+  expect(JSON.stringify(h.h.states)).not.toContain(SYNTHETIC_STELLAR_SECRET);
   h.close();
 });
 
-it.each(['mode-change', 'blur-return'] as const)('rejects an old Continue after %s and request settlement while a freshly rendered callback still works', async change => {
-  const f = fixture();
-  let rejectFirst!: (reason: Error) => void;
-  jest.mocked(runGeneratedMnemonicOnboarding).mockReset()
-    .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectFirst = reject; }))
-    .mockRejectedValueOnce(new Error('fresh-create-rejected'));
+it.each(['mode-change', 'blur-return'] as const)('rejects a stale preparation continue after %s', async change => {
+  const f = realCreateFixture('first-run');
   jest.mocked(runSecretImportOnboarding).mockResolvedValue({
     account: { account, signer }, state: { step: 'complete' },
   });
   const h = screenHarness(() => OnboardingScreen({ dependencies: f.dependencies, onComplete: jest.fn() }));
-  h.press('Create new wallet'); h.render();
+  h.press('Create new wallet'); openGeneration(h);
   h.field('App passphrase').type(passphrase); h.field('Confirm app passphrase').type(passphrase); h.render();
-  const oldContinue = h.callback('Continue');
-  oldContinue();
+  const oldContinue = h.callback(createContinue);
+  oldContinue(); await settle();
   if (change === 'mode-change') {
+    h.back(); h.render();
     h.back(); h.render();
     h.press('Import Stellar secret'); h.render();
   } else {
     h.h.blur(); h.h.focus();
   }
-  rejectFirst(new Error('retired-create-rejected')); await settle(); h.render();
-  if (change === 'mode-change') h.field('Stellar secret').type('S-FRESH-IMPORT');
+  f.generation.reject(new Error('retired-create-rejected')); await settle(); h.render();
+  if (change === 'mode-change') h.field('Stellar secret').type(SYNTHETIC_STELLAR_SECRET);
   h.field('App passphrase').type(passphrase); h.field('Confirm app passphrase').type(passphrase); h.render();
-  const freshContinue = h.callback('Continue');
+  const freshContinue = h.callback(change === 'mode-change' ? 'Continue' : createContinue);
   oldContinue(); await settle();
-  expect(runGeneratedMnemonicOnboarding).toHaveBeenCalledTimes(1);
+  expect(f.generate).toHaveBeenCalledTimes(1);
   expect(runSecretImportOnboarding).not.toHaveBeenCalled();
   expect(h.field('App passphrase').native.read()).toBe(passphrase);
   freshContinue(); await settle();
-  expect(change === 'mode-change' ? runSecretImportOnboarding : runGeneratedMnemonicOnboarding)
-    .toHaveBeenCalledTimes(change === 'mode-change' ? 1 : 2);
+  if (change === 'mode-change') expect(runSecretImportOnboarding).toHaveBeenCalledTimes(1);
+  else expect(f.generate).toHaveBeenCalledTimes(7);
   h.close();
+});
+
+it('keeps the account resume variant through a passphrase-protected reveal', async () => {
+  const f = fixture();
+  f.persist();
+  const onComplete = jest.fn();
+  const h = screenHarness(() => PendingMnemonicBackupScreen({
+    appearance: 'account', dependencies: f.dependencies, signerId: signer.id, onComplete,
+  }));
+  const all = nodes(h.root());
+  expect(all.some(node => node.type === CenteredPageHeader && node.props.title === 'onboarding.finishBackup')).toBe(true);
+  expect(all.some(node => node.type === SensitiveTextInput)).toBe(false);
+  expect(all.find(node => node.type === PassphrasePrompt)?.props.visible).toBe(false);
+  expect(all.find(node => node.type === NativeButton && node.props.label === 'Reveal recovery phrase')?.props.disabled).toBe(false);
+  h.press('Reveal recovery phrase');
+  await h.authorize(passphrase);
+  const reveal = h.render();
+  expect(f.reveal).toHaveBeenCalledWith(expect.objectContaining({ freshAppPassphrase: passphrase }));
+  expect(h.verifier().outputs().map(output => output.read())).toEqual(mnemonic.split(' '));
+  const verifier = nodes(reveal).find(node => node.type === MnemonicBackupVerification);
+  expect(verifier?.props.appearance).toBe('account');
+  expect(verifier?.props.beforePhrase).toBeUndefined();
+  expect(verifier?.props.onVerifyLater).toBeUndefined();
+  expect(nodes(reveal).find(node => node.type === CenteredPageHeader)?.props.action).toBeUndefined();
+  expect(JSON.stringify(reveal)).not.toContain(mnemonic);
+  expect(onComplete).not.toHaveBeenCalled();
+  h.close();
+});
+
+it('uses first-run Back to leave the unwritten draft with one screenshot and write-down warning', async () => {
+  const f = realCreateFixture('first-run');
+  const complete = jest.fn();
+  let hardwareBack: (() => boolean | null | undefined) | undefined;
+  jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
+    hardwareBack = () => handler({} as Parameters<typeof handler>[0]);
+    return { remove: jest.fn() };
+  });
+  const h = mountProtectedEntry('first-run', f.dependencies, complete);
+  startWalletBackedCreate(h, 'first-run');
+  await settle(); f.generation.resolve(f.generated); await settle();
+  const initialBackup = h.render();
+  const live = nodes(initialBackup).find(node => node.type === DraftMnemonicBackup);
+  expect(live?.props.canSaveForLater).toBeUndefined();
+  expect(nodes(initialBackup).some(node => node.type === PendingMnemonicDraftExit)).toBe(false);
+  const d = mountDraft(h), verifier = d.verifier();
+  expect(nodes(d.root()).find(node => node.type === CenteredPageHeader)?.props)
+    .toMatchObject({ title: 'accounts.add.backup.title', compact: true });
+  const phrase = verifier.render();
+  expect(nodes(phrase).filter(node => node.props.children === 'backup.verify.presentationHint')).toHaveLength(1);
+  expect(nodes(phrase).filter(node => node.type === AppIcon && node.props.name === 'cameraOff')).toHaveLength(1);
+  expect(hardwareBack?.()).toBe(true);
+  expect(nodes(h.render()).some(node => node.type === DraftMnemonicBackup)).toBe(false);
+  expect(f.repository.listSigners()).toHaveLength(0);
+  expect(complete).not.toHaveBeenCalled();
+  verifier.close(); d.close(); h.close();
+});
+
+it.each(['blur', 'background'] as const)('requires the shared passphrase and ignores duplicate or retired legacy discard on %s', async cause => {
+  const f = fixture();
+  f.persist();
+  f.repository.createAccountWithSigner({
+    account: { ...account, id: 'verified', address: 'GVERIFIED' },
+    signer: { ...signer, id: 'verified-signer', publicKey: 'GVERIFIED', backupState: 'confirmed' },
+    attachedAt: now,
+  });
+  const loading = deferred<boolean>();
+  const readInactive = jest.fn(() => loading.promise);
+  const verify = jest.fn().mockResolvedValue(true);
+  f.dependencies.sdk.verifyProtectedSignerPassphrase = verify;
+  f.dependencies.sdk.hasSystemAuthDomain = jest.fn().mockResolvedValue(false);
+  const onDiscarded = jest.fn();
+  const h = new SensitiveFlowHarness();
+  const render = () => h.render(() => PendingMnemonicDraftExit({
+    dependencies: stableDependencies,
+    draft: { accountId: account.id, signerId: signer.id, signerPublicKey: signer.publicKey },
+    disabled: false, optionsVisible: true, onCloseOptions: jest.fn(), onDiscarded,
+  }));
+  const stableDependencies = { ...f.dependencies, readInactivePendingMnemonicDraft: readInactive };
+  const action = (root: React.ReactNode, label: string) => nodes(root).find(node =>
+    node.props.label === label && typeof node.props.onPress === 'function',
+  );
+  const initial = render();
+  expect(action(initial, 'accounts.backup.later')).toBeUndefined();
+  expect(f.repository.getAccount(account.id)).toBeDefined();
+  expect(readInactive).not.toHaveBeenCalled();
+  (action(initial, 'accounts.backup.abandon')!.props.onPress as () => void)();
+  let confirmation = render();
+  const prompt = nodes(confirmation).find(node => node.type === PassphrasePrompt);
+  expect(prompt?.props).toMatchObject({ destructive: true, hasValue: false,
+    confirmLabel: 'accounts.backup.abandon', description: 'accounts.backup.abandonWarning' });
+  const clear = jest.fn();
+  (prompt!.props.inputRef as React.RefObject<PassphraseInputHandle | null>).current = {
+    clear, consume: () => passphrase,
+  };
+  (prompt!.props.onPresenceChange as (present: boolean) => void)(true);
+  confirmation = render();
+  const approve = nodes(confirmation).find(node => node.type === PassphrasePrompt)!.props.onConfirm as () => Promise<void>;
+  const waiting = approve();
+  await settle();
+  const another = approve();
+  expect(verify).toHaveBeenCalledTimes(1);
+  if (cause === 'blur') h.blur();
+  else lifecycle.change('background');
+  loading.resolve(true);
+  await waiting;
+  await another;
+  expect(clear).toHaveBeenCalled();
+  expect(f.repository.getAccount(account.id)).toBeDefined();
+  expect(onDiscarded).not.toHaveBeenCalled();
+  h.unmount();
 });
 
 it('retires an old reveal callback on owner replacement and schedules a usable public render for the new scope', async () => {
@@ -722,23 +940,21 @@ it('retires an old reveal callback on owner replacement and schedules a usable p
   first.persist(); next.persist();
   let dependencies = first.dependencies;
   const h = screenHarness(() => PendingMnemonicBackupScreen({ dependencies, signerId: signer.id, onComplete: jest.fn() }));
-  h.field('App passphrase').type(passphrase); h.render();
-  // The form is empty before replacement; epoch publication, rather than
-  // plaintext/presence changes, must make the next scope render usable.
-  h.field('App passphrase').type(''); h.render();
+  h.press('Reveal recovery phrase');
+  const oldReveal = h.enterPassphrase(passphrase).verify;
   h.h.blur(); h.h.focus(); h.render();
-  const oldReveal = h.callback('Reveal recovery phrase');
   const before = JSON.stringify(h.h.states);
   dependencies = next.dependencies;
   h.render();
   expect(JSON.stringify(h.h.states)).not.toBe(before);
   h.render();
-  h.field('App passphrase').type('fresh-replacement-passphrase'); h.render();
+  h.press('Reveal recovery phrase');
+  const fresh = h.enterPassphrase('fresh-replacement-passphrase');
   await oldReveal();
   expect(first.reveal).not.toHaveBeenCalled();
   expect(next.reveal).not.toHaveBeenCalled();
-  expect(h.field('App passphrase').native.read()).toBe('fresh-replacement-passphrase');
-  await h.press('Reveal recovery phrase');
+  expect(fresh.read()).toBe('fresh-replacement-passphrase');
+  await fresh.verify();
   expect(next.reveal).toHaveBeenCalledWith(expect.objectContaining({ freshAppPassphrase: 'fresh-replacement-passphrase' }));
   expect(next.reveal).toHaveBeenCalledTimes(1);
   h.close();
@@ -747,105 +963,54 @@ it('retires an old reveal callback on owner replacement and schedules a usable p
 it.each([
   ['first-run', 'pending'], ['first-run', 'empty'],
   ['existing-wallet', 'pending'], ['existing-wallet', 'empty'],
-] as const)('reconciles a late %s create against the current %s repository instead of its retired owner', async (kind, currentState) => {
-  const old = fixture(), next = fixture();
-  const currentAccount = { ...account, id: 'account-current', address: 'GCURRENT' };
-  const currentSigner = { ...signer, id: 'signer-current', publicKey: 'GCURRENT' };
-  if (currentState === 'pending') next.repository.createAccountWithSigner({
-    account: currentAccount, signer: currentSigner, attachedAt: now,
-  });
+] as const)('retains only the current %s repository’s %s state when old preparation settles', async (kind, currentState) => {
+  const old = realCreateFixture('first-run'), next = fixture();
+  if (currentState === 'pending') next.persist();
   let dependencies = old.dependencies;
-  const oldComplete = jest.fn(), currentComplete = jest.fn();
-  const oldRefresh = jest.fn(), currentRefresh = jest.fn();
-  let finish!: () => void;
-  const waitForOldCreate = () => new Promise<typeof old.created>(resolve => {
-    finish = () => { old.persist(); resolve(old.created); };
-  });
-  jest.mocked(createExistingWalletAccount).mockImplementation(waitForOldCreate);
-  jest.mocked(runGeneratedMnemonicOnboarding).mockImplementation(async () => ({
-    ...await waitForOldCreate(), state: { step: 'backup-generated-mnemonic' },
-  }));
+  const complete = jest.fn();
   const h = screenHarness(() => kind === 'first-run'
-    ? OnboardingScreen({ dependencies, onComplete: dependencies === old.dependencies ? oldComplete : currentComplete })
-    : AddAccountScreen({ dependencies,
-      onCreatedAccountReady: dependencies === old.dependencies ? oldComplete : currentComplete,
-      onAccountPersisted: dependencies === old.dependencies ? oldRefresh : currentRefresh,
+    ? OnboardingScreen({ dependencies, onComplete: complete })
+    : AddAccountScreen({ dependencies, onCreatedAccountReady: complete, onAccountPersisted: jest.fn(),
       onWatchOnlyComplete: jest.fn(), onCancel: jest.fn() }));
-  const passphraseLabel = kind === 'first-run' ? 'App passphrase' : 'accounts.add.newPassphrase';
-  const confirmationLabel = kind === 'first-run' ? 'Confirm app passphrase' : 'accounts.add.confirmPassphrase';
-  const submitLabel = kind === 'first-run' ? 'Continue' : 'accounts.add.create.action';
-  h.press(kind === 'first-run' ? 'Create new wallet' : 'accounts.add.create.title'); h.render();
-  h.field(passphraseLabel).type(passphrase); h.field(confirmationLabel).type(passphrase); h.render();
-  h.press(submitLabel);
-  dependencies = next.dependencies; h.render(); h.render();
-  finish(); await settle();
+  startFirstProtection(h, kind, 'create', passphrase);
+  await settle();
+  dependencies = next.dependencies; h.render();
+  old.generation.resolve(old.generated); await settle();
   const root = h.render();
-  expect(old.repository.getSigner(signer.id)?.backupState).toBe('pending');
-  expect(oldComplete).not.toHaveBeenCalled();
-  expect(oldRefresh).not.toHaveBeenCalled();
-  expect(currentComplete).not.toHaveBeenCalled();
-  if (currentState === 'pending') {
-    expect(root.type).toBe(PendingMnemonicBackupScreen);
-    expect((root.props as { signerId: string }).signerId).toBe(currentSigner.id);
-    expect((root.props as { disabled: boolean }).disabled).toBe(false);
-    expect(JSON.stringify(h.h.states)).not.toContain(signer.id);
-  } else {
-    expect(nodes(root).some(node => node.type === PendingMnemonicBackupScreen)).toBe(false);
-    expect(JSON.stringify(h.h.states)).not.toContain(signer.id);
-    h.field(passphraseLabel).type(passphrase); h.field(confirmationLabel).type(passphrase); h.render();
-    const rejectFreshCreate = async (deps: OnboardingProvisioningDependencies) => {
-      expect(deps).toBe(next.dependencies);
-      throw new Error('fresh-create-request');
-    };
-    jest.mocked(createExistingWalletAccount).mockImplementation(rejectFreshCreate);
-    jest.mocked(runGeneratedMnemonicOnboarding).mockImplementation(rejectFreshCreate);
-    h.press(submitLabel); await settle();
-    expect(kind === 'first-run' ? runGeneratedMnemonicOnboarding : createExistingWalletAccount).toHaveBeenCalledTimes(2);
-  }
+  expect(old.repository.listSigners()).toHaveLength(0);
+  expect(complete).not.toHaveBeenCalled();
+  expect(nodes(root).some(node => node.type === DraftMnemonicBackup)).toBe(false);
+  if (currentState === 'pending') expect(root.type).toBe(PendingMnemonicBackupScreen);
+  else expect(nodes(root).some(node => node.type === PendingMnemonicBackupScreen)).toBe(false);
   h.close();
 });
 
-it.each(['first-run', 'existing-wallet'] as const)('clears the former %s pending identity when an empty repository replaces it during recovery', async kind => {
+it.each(['first-run', 'existing-wallet'] as const)('clears a legacy %s pending identity when the repository is replaced', async kind => {
   const old = fixture(), next = fixture();
+  old.persist();
   let dependencies = old.dependencies;
-  const oldComplete = jest.fn(), currentComplete = jest.fn();
-  jest.mocked(createExistingWalletAccount).mockImplementation(async () => { old.persist(); return old.created; });
-  jest.mocked(runGeneratedMnemonicOnboarding).mockImplementation(async () => {
-    old.persist(); return { ...old.created, state: { step: 'backup-generated-mnemonic' } };
-  });
+  const complete = jest.fn();
   const h = screenHarness(() => kind === 'first-run'
-    ? OnboardingScreen({ dependencies, onComplete: dependencies === old.dependencies ? oldComplete : currentComplete })
-    : AddAccountScreen({ dependencies,
-      onCreatedAccountReady: dependencies === old.dependencies ? oldComplete : currentComplete,
-      onAccountPersisted: jest.fn(), onWatchOnlyComplete: jest.fn(), onCancel: jest.fn() }));
-  const passphraseLabel = kind === 'first-run' ? 'App passphrase' : 'accounts.add.newPassphrase';
-  const confirmationLabel = kind === 'first-run' ? 'Confirm app passphrase' : 'accounts.add.confirmPassphrase';
-  h.press(kind === 'first-run' ? 'Create new wallet' : 'accounts.add.create.title'); h.render();
-  h.field(passphraseLabel).type(passphrase); h.field(confirmationLabel).type(passphrase); h.render();
-  h.press(kind === 'first-run' ? 'Continue' : 'accounts.add.create.action'); await settle(); h.render();
-  const displayed = h.verifier();
-  h.h.blur(); h.h.focus();
+    ? OnboardingScreen({ dependencies, onComplete: complete })
+    : AddAccountScreen({ dependencies, onCreatedAccountReady: complete, onAccountPersisted: jest.fn(),
+      onWatchOnlyComplete: jest.fn(), onCancel: jest.fn() }));
+  h.h.focus();
   const pending = h.render();
   expect(pending.type).toBe(PendingMnemonicBackupScreen);
   const recovery = screenHarness(() => PendingMnemonicBackupScreen(pending.props as React.ComponentProps<typeof PendingMnemonicBackupScreen>));
   let finishReveal!: (value: unknown) => void;
   old.reveal.mockImplementationOnce(() => new Promise(resolve => { finishReveal = resolve; }));
-  recovery.field('App passphrase').type(passphrase); recovery.render();
-  const revealing = recovery.press('Reveal recovery phrase');
+  recovery.press('Reveal recovery phrase');
+  const revealing = recovery.authorize(passphrase);
   dependencies = next.dependencies; h.render();
   const current = h.render();
   expect(nodes(current).some(node => node.type === PendingMnemonicBackupScreen)).toBe(false);
-  expect(JSON.stringify(h.h.states)).not.toContain(signer.id);
-  expect(JSON.stringify(h.h.states)).not.toContain(account.id);
-  // React unmounts this old recovery child when the parent returns to its form.
   recovery.close();
   finishReveal({ kind: 'mnemonic', mnemonic }); await revealing;
-  expect(oldComplete).not.toHaveBeenCalled();
-  expect(currentComplete).not.toHaveBeenCalled();
+  expect(complete).not.toHaveBeenCalled();
   expect(old.repository.getSigner(signer.id)?.backupState).toBe('pending');
-  expect(nodes(h.render()).some(node => node.type === PendingMnemonicBackupScreen)).toBe(false);
-  expect((h.field(passphraseLabel).render().props as { editable: boolean }).editable).toBe(true);
-  displayed.close(); h.close();
+  expect(new Set(next.repository.listSigners()).size).toBe(0);
+  h.close();
 });
 
 it('drops a reveal from replaced dependencies and completes only the current repository pending identity', async () => {
@@ -863,14 +1028,14 @@ it('drops a reveal from replaced dependencies and completes only the current rep
   }));
   let finishReveal!: (value: unknown) => void;
   old.reveal.mockImplementationOnce(() => new Promise(resolve => { finishReveal = resolve; }));
-  h.field('App passphrase').type(passphrase); h.render();
-  const revealing = h.press('Reveal recovery phrase');
+  h.press('Reveal recovery phrase');
+  const revealing = h.authorize(passphrase);
   dependencies = next.dependencies; h.render(); h.render();
   finishReveal({ kind: 'mnemonic', mnemonic }); await revealing; h.render();
   expect(nodes(h.root()).some(node => node.type === MnemonicBackupVerification)).toBe(false);
   expect(oldComplete).not.toHaveBeenCalled();
-  h.field('App passphrase').type('fresh-current-passphrase'); h.render();
-  await h.press('Reveal recovery phrase'); h.render();
+  h.press('Reveal recovery phrase');
+  await h.authorize('fresh-current-passphrase'); h.render();
   const current = h.verifier();
   expect(current.outputs().map(output => output.read())).toEqual(currentWords);
   await current.verify(currentWords.slice(0, 3));
@@ -983,10 +1148,12 @@ it.each(['-1', '2.5', '2147483648', ''])('rejects invalid first-run mnemonic ind
     const field = nodes(h.root()).find(node => node.props.label === 'accounts.add.import.mnemonicIndex');
     (field?.props.onChangeText as (next: string) => void)(index);
     h.render();
+    const before = nodes(h.root());
+    expect(before.find(node => node.props.label === 'accounts.add.import.mnemonicIndex')?.props.fieldError)
+      .toBe('accounts.add.import.invalidIndex');
+    expect(before.find(node => node.props.label === 'Continue')?.props.disabled).toBe(true);
     h.press('Continue');
     await settle();
-    h.render();
-    expect(nodes(h.root()).some(node => node.props.message === 'accounts.add.import.invalidIndex')).toBe(true);
     expect(f.protectMnemonic).not.toHaveBeenCalled();
     expect(f.repository.listAccounts()).toHaveLength(0);
     h.close();
