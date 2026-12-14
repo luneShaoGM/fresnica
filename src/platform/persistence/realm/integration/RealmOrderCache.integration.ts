@@ -6,6 +6,9 @@ import { openWalletRealm } from '../openWalletRealm';
 import { ACCOUNT_ENTITY, ORDER_CACHE_ENTITY, WALLET_REALM_SCHEMAS } from '../schemas';
 import { RealmOrderCache } from '../RealmOrderCache';
 import { RealmAccountSignerRepository } from '../RealmAccountSignerRepository';
+import { createNetworkAccountRepository } from '../../../../capabilities/account/createNetworkAccountRepository';
+import { isDeferredMnemonicSigner } from '../../../../capabilities/account/pendingMnemonicDraft';
+import type { SignerRecord } from '../../../../capabilities/signer/types';
 import { orderCacheKey, type CachedOrders } from '../../../../capabilities/markets/orderCache';
 import { account, native, usd } from '../../../stellar/__tests__/marketFixtures';
 
@@ -57,6 +60,50 @@ describe('Realm v16 public SDEX display cache', () => {
       expect(reopened.read(partition)).toBeUndefined();
       expect(reopened.read(main)).toBeUndefined();
       expect(reopened.read(second)).toEqual({ ...snapshot, offers: [] });
+    } finally {
+      realm?.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps a v15 deferred backup account usable, not confirmed, through the v16 upgrade and restart', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'fresnica-deferred-v15-to-v16-'));
+    const path = join(directory, 'wallet.realm');
+    let realm: Realm | undefined;
+    const deferred: SignerRecord = {
+      id: 'fixture-deferred-signer',
+      publicKey: account.address,
+      kind: 'protected-software',
+      envelopeJson: '{opaque-v15-test-envelope}',
+      envelopeRevision: 'fixture-v15',
+      recoveryKind: 'mnemonic',
+      backupState: 'deferred',
+      createdAt: account.createdAt,
+      updatedAt: account.updatedAt,
+    };
+    try {
+      realm = await Realm.open({
+        path, schemaVersion: 15, schema: WALLET_REALM_SCHEMAS.filter(row => row.name !== ORDER_CACHE_ENTITY),
+      });
+      new RealmAccountSignerRepository(realm).createAccountWithSigner({
+        account, signer: deferred, attachedAt: account.createdAt,
+      });
+      realm.close();
+
+      realm = await openWalletRealm({ path });
+      expect(realm.schemaVersion).toBe(16);
+      const visible = createNetworkAccountRepository(new RealmAccountSignerRepository(realm), account.networkId, true);
+      expect(visible.getAccount(account.id)).toEqual(account);
+      expect(visible.isWatchOnly(account.id)).toBe(false);
+      expect(visible.listSignersForAccount(account.id)).toEqual([deferred]);
+      expect(isDeferredMnemonicSigner(visible.listSignersForAccount(account.id)[0]!)).toBe(true);
+      new RealmOrderCache(realm).replace(partition, snapshot);
+      realm.close();
+
+      realm = await openWalletRealm({ path });
+      const reopened = new RealmAccountSignerRepository(realm);
+      expect(reopened.getSigner(deferred.id)).toEqual(deferred);
+      expect(new RealmOrderCache(realm).read(partition)).toEqual(snapshot);
     } finally {
       realm?.close();
       rmSync(directory, { recursive: true, force: true });
