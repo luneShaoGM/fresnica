@@ -137,7 +137,6 @@ it('leaves only the new password fields inline and dismisses the verification wi
     expect(h.render().change.disabled).toBe(false);
     h.render().change.onPress!();
     expect(h.render().prompt.visible).toBe(true);
-    expect(h.render().prompt.label).toBe('recovery.current');
     const retiredConfirm = h.render().prompt.onConfirm;
     h.render().prompt.onCancel();
     expect(h.render().prompt.visible).toBe(false);

@@ -224,7 +224,7 @@ describe('AddAccountScreen Existing-wallet account choices', () => {
     expect(hidden.props.visible).toBe(false);
     (nodes(root).find(node => node.props.label === 'Derive account')!.props.onPress as () => void)();
     const shown = nodes(render()).find(node => node.type === PassphrasePrompt)!;
-    expect(shown.props).toMatchObject({ visible: true, title: 'Derive account', label: 'Current App Passphrase' });
+    expect(shown.props).toMatchObject({ visible: true, busy: false });
     (shown.props.onCancel as () => void)();
     expect(nodes(render()).find(node => node.type === PassphrasePrompt)!.props.visible).toBe(false);
     const labels: string[] = [];

@@ -185,11 +185,6 @@ export function ChangePassphraseScreen({
       <PassphrasePrompt
         visible={ticket !== undefined}
         active={active}
-        title={t('recovery.change')}
-        label={t('recovery.current')}
-        hint={t('recovery.fresh')}
-        confirmLabel={t('passphrase.prompt.confirm')}
-        cancelLabel={t('common.cancel')}
         inputRef={current}
         busy={status === 'busy'}
         hasValue={currentPresent}

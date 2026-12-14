@@ -401,11 +401,7 @@ export function ManageAssetsScreen({
           visible={ticket !== undefined}
           active={active}
           busy={submitting}
-          title={t('passphrase.prompt.title')}
-          label={t('trustlines.authorization.appPassphrase')}
-          hint={t('trustlines.authorization.passphraseHint')}
           confirmLabel={t('passphrase.prompt.sign')}
-          cancelLabel={t('common.cancel')}
           inputRef={passphraseInput}
           hasValue={hasPassphrase}
           error={error}

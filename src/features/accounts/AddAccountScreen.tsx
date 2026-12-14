@@ -747,11 +747,6 @@ export function AddAccountScreen({
       </View>
       <PassphrasePrompt
         visible={ticket !== undefined}
-        title={actionLabel}
-        label={t('accounts.add.currentPassphrase')}
-        hint={t('accounts.add.currentPassphrasePlaceholder')}
-        confirmLabel={t('passphrase.prompt.confirm')}
-        cancelLabel={t('common.cancel')}
         inputRef={currentPassphraseInput}
         busy={busy}
         hasValue={currentPassphrasePresent}

@@ -1435,7 +1435,7 @@
   "preferences.clear": "清空会话事件",
   "preferences.sessionId": "当前会话",
   "recovery.title": "恢复材料",
-  "recovery.warning": "获得这些材料的人可以控制你的资金。请离线保存；显示 60 秒、离开页面或切后台后隐藏。仅在可信设备上复制，其他应用可能读取剪贴板。",
+  "recovery.warning": "获得这些材料的人可以控制你的资金。请勿截图或录屏，并离线保存；显示 60 秒、离开页面或切后台后隐藏。仅在可信设备上复制，其他应用可能读取剪贴板。",
   "recovery.unavailable": "此账号没有可导出的本地恢复材料。请先完成待备份流程；硬件及只读账号无法在这里导出密钥。",
   "recovery.current": "当前 App Passphrase",
   "recovery.fresh": "为本次操作重新输入 App Passphrase。",
@@ -1668,7 +1668,7 @@
   "passphrase.review.submitting": "正在提交…",
   "passphrase.review.expired": "审查已过期，请返回并重新审查。",
   "passphrase.prompt.confirm": "确认",
-  "passphrase.prompt.title": "输入 App Passphrase",
+  "passphrase.prompt.title": "验证钱包口令",
   "passphrase.prompt.sign": "确认并签名",
   "accounts.copy.action": "复制地址",
   "send.form.from": "付款账户：{{account}}",
@@ -1752,5 +1752,6 @@
   "home.assetFilters.on": "开启",
   "home.assetFilters.off": "关闭",
   "home.assetFilters.noMatches": "没有其他资产符合筛选条件",
-  "home.assetFilters.clear": "清除筛选"
+  "home.assetFilters.clear": "清除筛选",
+  "passphrase.prompt.verify": "验证"
 }

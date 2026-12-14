@@ -1,7 +1,9 @@
 import React, { useEffect, useRef } from 'react';
-import { AppState, Text, View } from 'react-native';
-import { AppModal } from '../AppModal';
+import { AppState, ScrollView, Text, View } from 'react-native';
+import { useLocalization } from '../../../locale';
+import { BottomSheet } from '../BottomSheet';
 import { Button } from '../Button';
+import { NativeButton } from '../NativeButton';
 import { PassphraseInput, type PassphraseInputHandle } from '../PassphraseInput';
 import { useThemedStyles } from '../../theme';
 import { createStyles } from './styles';
@@ -11,12 +13,10 @@ export function PassphrasePrompt({
   active = true,
   embedded = false,
   busy,
-  title,
-  label,
-  hint,
+  description,
   confirmLabel,
-  busyLabel = confirmLabel,
-  cancelLabel,
+  busyLabel,
+  destructive = false,
   inputRef,
   hasValue,
   error,
@@ -30,12 +30,10 @@ export function PassphrasePrompt({
   active?: boolean;
   embedded?: boolean;
   busy: boolean;
-  title: string;
-  label: string;
-  hint: string;
-  confirmLabel: string;
+  description?: string;
+  confirmLabel?: string;
   busyLabel?: string;
-  cancelLabel: string;
+  destructive?: boolean;
   inputRef: React.RefObject<PassphraseInputHandle | null>;
   hasValue: boolean;
   error?: string;
@@ -45,7 +43,11 @@ export function PassphrasePrompt({
   onCancel(): void;
   onExpire(): void;
 }>) {
+  const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
+  const cancelLabel = t('common.cancel');
+  const verifyLabel = confirmLabel ?? t('passphrase.prompt.verify');
+  const actionLabel = busy ? busyLabel ?? verifyLabel : verifyLabel;
   const cancel = useRef(onCancel);
   cancel.current = onCancel;
   const expire = useRef(onExpire);
@@ -81,45 +83,65 @@ export function PassphrasePrompt({
     };
   }, [active, visible, inputRef, expiresAtUnixMs]);
   if (!visible || !active) return null;
+  function requestCancel() {
+    if (busy) return;
+    inputRef.current?.clear();
+    onCancel();
+  }
+  const label = t('accounts.add.currentPassphrase');
+  const hint = t('accounts.add.currentPassphrasePlaceholder');
   const content = (
     <View style={styles.content}>
-      {embedded ? (
-        <Text accessibilityRole="header" style={styles.title}>
-          {title}
-        </Text>
-      ) : null}
-      <PassphraseInput
-        ref={inputRef}
-        autoFocus
-        label={label}
-        hint={hint}
-        disabled={busy}
-        onPresenceChange={onPresenceChange}
-        style={styles.input}
-      />
+      {description ? <Text style={styles.description}>{description}</Text> : null}
+      <View style={styles.field}>
+        <Text style={styles.label}>{label}</Text>
+        <PassphraseInput
+          ref={inputRef}
+          autoFocus
+          label={label}
+          hint={hint}
+          placeholder={hint}
+          placeholderTextColor={styles.placeholder.color}
+          disabled={busy}
+          onPresenceChange={onPresenceChange}
+          style={styles.input}
+        />
+      </View>
       {error ? (
         <Text accessibilityRole="alert" style={styles.error}>
           {error}
         </Text>
       ) : null}
-      <Button label={busy ? busyLabel : confirmLabel} loading={busy} disabled={busy || !hasValue} onPress={onConfirm} />
-      <Button label={cancelLabel} disabled={busy} variant="secondary" onPress={onCancel} />
+      <View style={styles.actions}>
+        <View style={styles.action}>
+          <Button label={cancelLabel} disabled={busy} variant="secondary" onPress={requestCancel} />
+        </View>
+        <View style={styles.action}>
+          {destructive ? (
+            <NativeButton label={actionLabel} loading={busy} disabled={busy || !hasValue} variant="danger-outline" onPress={onConfirm} />
+          ) : (
+            <Button label={actionLabel} loading={busy} disabled={busy || !hasValue} onPress={onConfirm} />
+          )}
+        </View>
+      </View>
     </View>
   );
   // dApp review already owns a native sheet. Switch its contents rather
   // than opening a second native modal while the first is presented.
   if (embedded) return content;
   return (
-    <AppModal
+    <BottomSheet
       visible
-      scrollable
-      title={title}
+      variant="content"
+      avoidAndroidKeyboard
+      title={t('passphrase.prompt.title')}
       closeLabel={cancelLabel}
-      onRequestClose={() => {
-        if (!busy) onCancel();
-      }}
+      closeDisabled={busy}
+      onClose={requestCancel}
     >
-      {content}
-    </AppModal>
+      <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        {content}
+      </ScrollView>
+    </BottomSheet>
   );
 }

@@ -32,6 +32,8 @@ export type PassphraseInputHandle = Readonly<{
 type Props = Readonly<{
   label: string;
   hint: string;
+  placeholder?: string;
+  placeholderTextColor?: TextStyle['color'];
   disabled: boolean;
   autoFocus?: boolean;
   style: StyleProp<TextStyle>;
@@ -40,7 +42,7 @@ type Props = Readonly<{
 }>;
 
 export const PassphraseInput = forwardRef<PassphraseInputHandle, Props>(function SecurePassphraseField(
-  { label, hint, disabled, autoFocus, style, onPresenceChange, onTextChange },
+  { label, hint, placeholder, placeholderTextColor, disabled, autoFocus, style, onPresenceChange, onTextChange },
   ref,
 ) {
   const nativeInput = useRef<React.ElementRef<typeof TextInput>>(null);
@@ -84,6 +86,8 @@ export const PassphraseInput = forwardRef<PassphraseInputHandle, Props>(function
       ref={nativeInput}
       accessibilityLabel={label}
       accessibilityHint={hint}
+      placeholder={placeholder}
+      placeholderTextColor={placeholderTextColor}
       autoFocus={autoFocus}
       autoCapitalize="none"
       autoCorrect={false}

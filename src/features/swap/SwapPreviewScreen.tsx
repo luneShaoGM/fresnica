@@ -1538,12 +1538,8 @@ export function SwapPreviewScreen({
         visible={authorizing && view.kind === 'review'}
         active={foreground && active}
         busy={submitting}
-        title={t('passphrase.prompt.title')}
-        label={t('swap.execution.appPassphrase')}
-        hint={t('swap.execution.passphraseHint')}
         confirmLabel={t('passphrase.prompt.sign')}
         busyLabel={t('passphrase.review.submitting')}
-        cancelLabel={t('common.cancel')}
         inputRef={securePassphraseInput}
         hasValue={hasPassphrase}
         error={error}

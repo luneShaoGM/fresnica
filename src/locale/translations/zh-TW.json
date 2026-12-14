@@ -1435,7 +1435,7 @@
   "preferences.clear": "清空工作階段事件",
   "preferences.sessionId": "目前的工作階段",
   "recovery.title": "復原資料",
-  "recovery.warning": "取得這些資料的人可以控制你的資金。請離線保存；顯示 60 秒、離開頁面或切到背景後隱藏。僅在可信裝置上複製，其他應用程式可能讀取剪貼簿。",
+  "recovery.warning": "取得這些資料的人可以控制你的資金。請勿截圖或錄影，並離線保存；顯示 60 秒、離開頁面或切到背景後隱藏。僅在可信裝置上複製，其他應用程式可能讀取剪貼簿。",
   "recovery.unavailable": "此帳號沒有可匯出的本機復原資料。請先完成待備份流程；硬體及唯讀帳號無法在此匯出金鑰。",
   "recovery.current": "目前的 App Passphrase",
   "recovery.fresh": "為本次操作重新輸入 App Passphrase。",
@@ -1668,7 +1668,7 @@
   "passphrase.review.submitting": "正在提交…",
   "passphrase.review.expired": "檢視已過期，請返回並重新檢視。",
   "passphrase.prompt.confirm": "確認",
-  "passphrase.prompt.title": "輸入 App Passphrase",
+  "passphrase.prompt.title": "驗證錢包口令",
   "passphrase.prompt.sign": "確認並簽名",
   "accounts.copy.action": "複製地址",
   "send.form.from": "付款帳戶：{{account}}",
@@ -1752,5 +1752,6 @@
   "home.assetFilters.on": "開啟",
   "home.assetFilters.off": "關閉",
   "home.assetFilters.noMatches": "沒有其他資產符合篩選條件",
-  "home.assetFilters.clear": "清除篩選"
+  "home.assetFilters.clear": "清除篩選",
+  "passphrase.prompt.verify": "驗證"
 }

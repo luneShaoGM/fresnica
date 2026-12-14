@@ -1435,7 +1435,7 @@
   "preferences.clear": "Clear session events",
   "preferences.sessionId": "Current session",
   "recovery.title": "Recovery material",
-  "recovery.warning": "Anyone with this material can control your funds. Keep it offline. It hides after 60 seconds or when you leave. Copy only on a trusted device; other apps may read the clipboard.",
+  "recovery.warning": "Anyone with this material can control your funds. Do not take screenshots or record this screen. Keep the recovery material offline. It hides after 60 seconds or when you leave. Copy only on a trusted device; other apps may read the clipboard.",
   "recovery.unavailable": "No exportable local recovery material is available for this account. Finish any pending backup first. Hardware and watch-only accounts cannot export keys here.",
   "recovery.current": "Current App Passphrase",
   "recovery.fresh": "Enter the App Passphrase again for this operation.",
@@ -1668,7 +1668,7 @@
   "passphrase.review.submitting": "Submitting…",
   "passphrase.review.expired": "This review expired. Go back and create a new review.",
   "passphrase.prompt.confirm": "Confirm",
-  "passphrase.prompt.title": "Enter App Passphrase",
+  "passphrase.prompt.title": "Verify App Passphrase",
   "passphrase.prompt.sign": "Confirm and sign",
   "accounts.copy.action": "Copy address",
   "send.form.from": "From {{account}}",
@@ -1752,5 +1752,6 @@
   "home.assetFilters.on": "On",
   "home.assetFilters.off": "Off",
   "home.assetFilters.noMatches": "No other assets match these filters",
-  "home.assetFilters.clear": "Clear filters"
+  "home.assetFilters.clear": "Clear filters",
+  "passphrase.prompt.verify": "Verify"
 }

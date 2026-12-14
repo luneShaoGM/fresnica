@@ -1253,11 +1253,7 @@ export function MarketsScreen({
                 visible={ticket !== undefined}
                 active={active && canSign}
                 busy={busy}
-                title={t('passphrase.prompt.title')}
-                label={t('market.passphrase')}
-                hint={t('market.passphraseHint')}
                 confirmLabel={t('passphrase.prompt.sign')}
-                cancelLabel={t('common.cancel')}
                 inputRef={password}
                 hasValue={present}
                 error={error ? t(error) : undefined}

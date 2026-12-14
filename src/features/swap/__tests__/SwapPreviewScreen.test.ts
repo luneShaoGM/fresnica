@@ -499,7 +499,7 @@ describe('Swap Preview user-visible scope', () => {
     visit(render(), node => {
       if (node.type === PassphrasePrompt) slide = node;
     });
-    expect(slide?.props.label).toBe('swap.execution.appPassphrase');
+    expect(slide?.props).toMatchObject({ visible: true, confirmLabel: 'passphrase.prompt.sign' });
     await slide?.props.onConfirm?.();
     expect(submitSwapReview).toHaveBeenCalledTimes(2);
     expect(submitSwapReview).toHaveBeenNthCalledWith(
