@@ -97,7 +97,17 @@ export function DAppsScreen({
   const [retryCount, setRetryCount] = useState(0);
   const [refreshingCatalog, setRefreshingCatalog] = useState(false);
   const catalogLoadPending = useRef(false);
-  const [state, setState] = useState<CatalogState>({ kind: online ? 'loading' : 'offline' });
+  const manualCatalogRefresh = useRef<DappCatalogPort | undefined>(undefined);
+  const [loaded, setLoaded] = useState<Readonly<{ owner: DappCatalogPort; value: CatalogState }>>({
+    owner: catalog,
+    value: { kind: online ? 'loading' : 'offline' },
+  });
+  const ownsCatalog = loaded.owner === catalog;
+  // Never render an earlier network's rows before the new catalog effect runs.
+  const state = useMemo<CatalogState>(
+    () => ownsCatalog ? loaded.value : { kind: online ? 'loading' : 'offline' },
+    [loaded.value, online, ownsCatalog],
+  );
   const [resumeNotice, setResumeNotice] = useState<'notListed' | 'unavailable'>();
   const handledResume = useRef<string | undefined>(undefined);
   const [openingResume, setOpeningResume] = useState(false);
@@ -125,7 +135,6 @@ export function DAppsScreen({
   focusedRef.current = focused;
   const proposalRef = useRef<Readonly<{ value: UntrustedDappUrl; epoch: number }> | undefined>(undefined);
   const mountedRef = useRef(false);
-  const previousCatalog = useRef(catalog);
   const liveCatalogRows = useRef({ catalog, state, section, online });
   liveCatalogRows.current = { catalog, state, section, online };
   const interfaceSamples = useMemo<readonly DappCatalogEntry[]>(
@@ -149,52 +158,71 @@ export function DAppsScreen({
   );
 
   useEffect(() => {
-    const changedCatalog = previousCatalog.current !== catalog;
-    previousCatalog.current = catalog;
-    if (!active || !online) {
+    const update = (choose: (previous: CatalogState) => CatalogState) =>
+      setLoaded(previous => ({
+        owner: catalog,
+        value: choose(previous.owner === catalog ? previous.value : { kind: online ? 'loading' : 'offline' }),
+      }));
+    const manual = manualCatalogRefresh.current === catalog;
+    manualCatalogRefresh.current = undefined;
+    const resolvesResume = !!resumeCatalogId && handledResume.current !== resumeCatalogId;
+    const readCached = (): DappCatalogLoadResult | undefined => {
+      try {
+        return catalog.readCached?.();
+      } catch {
+        return undefined;
+      }
+    };
+    const finish = () => {
       catalogLoadPending.current = false;
       setRefreshingCatalog(false);
-      let cached: DappCatalogLoadResult | undefined;
-      if (!online) {
-        try {
-          cached = catalog.readCached?.();
-        } catch {
-          // A closed/corrupt public cache is unavailable, never an online request.
-        }
-      }
-      setState(previous => {
-        if (!changedCatalog && previous.kind === 'ready') return { ...previous, stale: true };
+    };
+    if (!active || !online) {
+      finish();
+      const cached = !online ? readCached() : undefined;
+      update(previous => {
+        if (previous.kind === 'ready') return { ...previous, stale: true };
         if (cached?.kind === 'ready') return { ...cached, stale: true };
-        if (!online) return { kind: 'offline' };
-        return changedCatalog ? { kind: 'loading' } : previous;
+        return online ? previous : { kind: 'offline' };
       });
       return;
     }
+    if (!manual && !resolvesResume) {
+      let cached: ReturnType<NonNullable<DappCatalogPort['readReusable']>>;
+      try {
+        cached = catalog.readReusable?.();
+      } catch {
+        // If the display cache cannot be read, use the ordinary load path.
+      }
+      if (cached) {
+        finish();
+        update(() => cached);
+        return;
+      }
+    }
     let current = true;
     catalogLoadPending.current = true;
-    setState(previous =>
-      !changedCatalog && previous.kind === 'ready' ? { ...previous, stale: true } : { kind: 'loading' },
-    );
+    const cached = resolvesResume ? undefined : readCached();
+    update(previous => {
+      if (!resolvesResume && previous.kind === 'ready') return { ...previous, stale: true };
+      return cached?.kind === 'ready' ? { ...cached, stale: true } : { kind: 'loading' };
+    });
     Promise.resolve()
       .then(() => (current ? catalog.load() : undefined))
       .then(result => {
         if (!current || result === undefined) return;
-        setState(result.kind === 'unavailable' ? { kind: 'unavailable' } : result);
+        finish();
+        update(() => result);
       })
       .catch(() => {
-        if (current)
-          setState(previous => (previous.kind === 'ready' ? { ...previous, stale: true } : { kind: 'error' }));
-      })
-      .finally(() => {
-        if (current) {
-          catalogLoadPending.current = false;
-          setRefreshingCatalog(false);
-        }
+        if (!current) return;
+        finish();
+        update(previous => (previous.kind === 'ready' ? { ...previous, stale: true } : { kind: 'error' }));
       });
     return () => {
       current = false;
     };
-  }, [catalog, retryCount, active, online]);
+  }, [catalog, retryCount, active, online, resumeCatalogId]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -429,7 +457,8 @@ export function DAppsScreen({
       handledResume.current = undefined;
       return;
     }
-    if (!active || !focused || (resumeCatalogId && state.kind === 'loading') || handledResume.current === resumeKey)
+    if (!active || !focused || (resumeCatalogId && (state.kind === 'loading' || catalogLoadPending.current)) ||
+      handledResume.current === resumeKey)
       return;
     handledResume.current = resumeKey;
     onResumeHandled?.();
@@ -484,6 +513,7 @@ export function DAppsScreen({
     )
       return;
     catalogLoadPending.current = true;
+    manualCatalogRefresh.current = catalog;
     setRefreshingCatalog(true);
     setRetryCount(value => value + 1);
   };
@@ -492,7 +522,7 @@ export function DAppsScreen({
     JSON.stringify([section, featuredEntries.map(entry => entry.id), visibleEntries.map(entry => entry.id)]),
   );
   const catalogIconsActive =
-    active && focused && section === 'home' && previousCatalog.current === catalog && !urlSheetOpen && !preparedWebsite;
+    active && focused && section === 'home' && ownsCatalog && !urlSheetOpen && !preparedWebsite;
   const recentTitles = useMemo(
     () => uniqueCatalogTitlesByOrigin(state.kind === 'ready' ? state.entries : []),
     [state],
@@ -656,7 +686,7 @@ export function DAppsScreen({
                           key={iconViewport.rowKey('featured:' + entry.id)}
                           entry={entry}
                           styles={styles}
-                          media={previousCatalog.current === catalog ? catalog.publicMedia : undefined}
+                          media={ownsCatalog ? catalog.publicMedia : undefined}
                           loadIcon={catalogIconsActive && iconViewport.visible('featured:' + entry.id)}
                           online={online}
                           onLayout={iconViewport.onRowLayout('featured:' + entry.id)}
@@ -675,7 +705,7 @@ export function DAppsScreen({
                         key={iconViewport.rowKey('all:' + entry.id)}
                         entry={entry}
                         styles={styles}
-                        media={previousCatalog.current === catalog ? catalog.publicMedia : undefined}
+                        media={ownsCatalog ? catalog.publicMedia : undefined}
                         loadIcon={catalogIconsActive && iconViewport.visible('all:' + entry.id)}
                         online={online}
                         onLayout={iconViewport.onRowLayout('all:' + entry.id)}

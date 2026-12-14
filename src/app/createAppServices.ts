@@ -589,6 +589,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
     const dappCatalog: DappCatalogPort = {
       load: directory.load,
       readCached: directory.readCached,
+      readReusable: directory.readReusable,
       isTrustedLiveEntry: entry => directory.isTrustedLiveEntry?.(entry) === true,
       publicMedia,
     };

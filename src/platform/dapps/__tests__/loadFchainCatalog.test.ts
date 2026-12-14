@@ -227,6 +227,62 @@ describe('S14 FChain public catalog', () => {
     expect(catalog.isTrustedLiveEntry?.(row)).toBe(true);
   });
 
+  it('reuses only same-session live directory results, without extending trust or crossing network boundaries', async () => {
+    let now = 1_000;
+    const cache = memoryCache();
+    const fetchImpl = jest.fn().mockImplementation(async () => new Response(JSON.stringify(payload)));
+    const networkId = 'stellar-testnet';
+    const opts = { cache, networkId, fetchImpl, now: () => now, trustLiveDirectory: true };
+    const catalog = createFchainCatalog(opts);
+    const entry = catalogEntriesFromFchain(payload, networkId)[0];
+    expect(catalog.readReusable()).toBeUndefined();
+    await catalog.load();
+
+    now += 299_999;
+    expect(catalog.readReusable()).toMatchObject({ kind: 'ready', entries: [entry] });
+    expect(catalog.readReusable()).not.toHaveProperty('stale');
+    expect(catalog.isTrustedLiveEntry?.(entry)).toBe(true);
+    const reopened = createFchainCatalog(opts);
+    expect(reopened.readReusable()).toBeUndefined();
+    expect(reopened.readCached()).toMatchObject({ kind: 'ready', entries: [entry], stale: true });
+    expect(reopened.isTrustedLiveEntry?.(entry)).toBe(false);
+    expect(createFchainCatalog({ ...opts, networkId: 'stellar-mainnet' }).readReusable()).toBeUndefined();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    now += 2;
+    expect(catalog.readReusable()).toBeUndefined();
+    expect(reopened.readReusable()).toBeUndefined();
+    expect(catalog.readCached()).toMatchObject({ kind: 'ready', entries: [entry], stale: true });
+    expect(catalog.isTrustedLiveEntry?.(entry)).toBe(false);
+
+    await catalog.load();
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(catalog.isTrustedLiveEntry?.(entry)).toBe(true);
+    catalog.close();
+    expect(catalog.readReusable()).toBeUndefined();
+  });
+
+  it('reuses a real empty response after a genuine 304 without promoting persisted rows', async () => {
+    let now = 1_000;
+    const cache = memoryCache();
+    const fetchImpl = jest.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ schemaVersion: 1, all: [] }), {
+        headers: { etag: '"verified-empty"' },
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 304 }));
+    const opts = { cache, networkId: 'stellar-testnet', fetchImpl, now: () => now, trustLiveDirectory: true };
+    const catalog = createFchainCatalog(opts);
+    await catalog.load();
+    now += 300_001;
+    expect(catalog.readReusable()).toBeUndefined();
+    await catalog.load();
+    expect(catalog.readReusable()).toEqual({ kind: 'ready', entries: [] });
+    const reopened = createFchainCatalog(opts);
+    expect(reopened.readReusable()).toBeUndefined();
+    expect(reopened.readCached()).toEqual({ kind: 'ready', entries: [], stale: true });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
   it('uses 304 as validated fresh cache, without stale warning', async () => {
     const cache = memoryCache();
     const fetchImpl = jest
