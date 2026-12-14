@@ -1,3 +1,4 @@
+import { createSelectRouteSignal, SelectRouteSignal } from '@ui/components/SelectField/SelectOverlay';
 import { AccountAvatarContext } from '@features/contacts/accountAvatarContext';
 import React, {useMemo, useRef, useState} from 'react';
 import {ActivityIndicator, Text, View} from 'react-native';
@@ -52,6 +53,7 @@ export function AppNavigator({
   captureDeepLinkSession,
   dappNetworkNavigation,
 }: Props) {
+  const selectRouteSignal = useMemo(createSelectRouteSignal, []);
   const navigation = useRef<NavigationContainerRef<RootStackParamList>>(null);
   const updateLockSurface = () => {
     const route = navigation.current?.getCurrentRoute()?.name;
@@ -79,7 +81,7 @@ export function AppNavigator({
     ? foregroundInitialState(destination)
     : undefined;
 
-  return (
+  const routes = (
     <AccountAvatarContext.Provider value={runtime.services.accountAvatars}>
       <NavigationContainer
         ref={navigation}
@@ -92,6 +94,7 @@ export function AppNavigator({
           if (!initialState) foregroundResume?.capture(undefined);
         }}
         onStateChange={state => {
+          selectRouteSignal.dismiss();
           updateLockSurface();
           foregroundResume?.capture(canResume ? captureForegroundDestination(state) : undefined);
         }}
@@ -121,6 +124,7 @@ export function AppNavigator({
       </NavigationContainer>
     </AccountAvatarContext.Provider>
   );
+  return <SelectRouteSignal.Provider value={selectRouteSignal}>{routes}</SelectRouteSignal.Provider>;
 }
 
 function createNavigationTheme(theme: AppTheme) {

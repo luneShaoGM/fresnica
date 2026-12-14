@@ -2,6 +2,8 @@ import { StyleSheet } from 'react-native';
 
 import type { AppTheme } from '@ui/theme';
 
+export const overlayFrame = StyleSheet.create({ fill: { flex: 1 } });
+
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
     field: { minWidth: 0, gap: theme.spacing.sm },
@@ -32,7 +34,15 @@ export function createStyles(theme: AppTheme) {
     value: { ...theme.typography.body, color: theme.colors.textPrimary },
     description: { ...theme.typography.caption, color: theme.colors.textSecondary },
     chevron: { ...theme.typography.sectionTitle, color: theme.colors.textSecondary },
-    options: { gap: theme.spacing.xs },
+    menuSurface: {
+      position: 'absolute', backgroundColor: theme.colors.surface, borderRadius: theme.radii.md,
+      borderWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.border,
+      shadowColor: theme.colors.secondary, shadowOpacity: theme.elevation.high.opacity,
+      shadowRadius: theme.elevation.high.radius, shadowOffset: { width: 0, height: theme.elevation.high.offsetY },
+      elevation: theme.elevation.high.androidElevation,
+    },
+    menuScroll: { flexGrow: 0, flexShrink: 1, borderRadius: theme.radii.md },
+    options: { gap: theme.spacing.xs, padding: theme.spacing.sm },
     option: {
       minHeight: 48,
       flexDirection: 'row',

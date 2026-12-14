@@ -26,7 +26,7 @@ describe('shared Screen safe area contract', () => {
     const surface = Screen({ scrollable: false, safeAreaTone: 'surface', safeAreaEdges: ['top', 'right', 'left'] });
     expect(StyleSheet.flatten(defaults.props.style).backgroundColor).toBe(mockTheme.colors.background);
     expect(StyleSheet.flatten(surface.props.style).backgroundColor).toBe(mockTheme.colors.surface);
-    expect(StyleSheet.flatten(surface.props.children.props.style).backgroundColor).toBe(mockTheme.colors.background);
+    expect(StyleSheet.flatten(surface.props.children.props.children.props.style).backgroundColor).toBe(mockTheme.colors.background);
     expect(surface.props.edges).toEqual(['top', 'right', 'left']);
   });
 

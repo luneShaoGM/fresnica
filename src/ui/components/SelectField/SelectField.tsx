@@ -1,10 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { AppState, Pressable, Text, View } from 'react-native';
 
 import { useThemedStyles } from '@ui/theme';
 
 import { AppIcon, type AppIconName } from '../AppIcon';
 import { ListSearchField } from '../ListQueryHeader';
+import { SelectPopup } from './SelectOverlay';
 import { createStyles } from './styles';
 
 export type SelectOption<Value extends string> = Readonly<{
@@ -31,7 +32,7 @@ export type SelectFieldProps<Value extends string> = Readonly<{
   search?: Readonly<{ label: string; emptyLabel: string }>;
 }>;
 
-/** Expands inside the existing page or sheet without opening another native modal. */
+/** The option menu floats in the nearest screen or native sheet, not in the form layout. */
 export function SelectField<Value extends string>({
   label,
   value,
@@ -47,6 +48,10 @@ export function SelectField<Value extends string>({
   const styles = useThemedStyles(createStyles);
   const [expanded, setExpanded] = useState(false);
   const [query, setQuery] = useState('');
+  const anchor = useRef<React.ComponentRef<typeof View>>(null);
+  const preferredOption = useRef<React.ComponentRef<typeof View>>(null);
+  const generation = useRef(0);
+  const session = generation.current;
   const open = useRef(false);
   const current = useRef({ value, options, onValueChange, disabled });
   current.current = { value, options, onValueChange, disabled };
@@ -58,7 +63,9 @@ export function SelectField<Value extends string>({
     option =>
       !search || [option.label, option.description, option.searchText].join(' ').toLowerCase().includes(normalizedQuery),
   );
+  const focusValue = matches.find(item => item.value === value)?.value ?? matches.find(item => !item.disabled)?.value;
   const close = () => {
+    ++generation.current;
     open.current = false;
     setExpanded(false);
     setQuery('');
@@ -68,7 +75,8 @@ export function SelectField<Value extends string>({
     close();
   }, [disabled, value]);
 
-  useEffect(
+  // A lock or route replacement must retire the menu before a delayed tap can run.
+  useLayoutEffect(
     () => () => {
       open.current = false;
     },
@@ -78,7 +86,8 @@ export function SelectField<Value extends string>({
   const select = (option: SelectOption<Value>) => {
     const latest = current.current;
     const available = latest.options.find(item => item.value === option.value);
-    if (!open.current || latest.disabled || !available || available.disabled) return;
+    if (!open.current || generation.current !== session || latest.value !== value || latest.disabled || !available || available.disabled ||
+      (AppState.currentState != null && AppState.currentState !== 'active')) return;
     close();
     if (option.value !== latest.value) latest.onValueChange(option.value);
   };
@@ -98,7 +107,7 @@ export function SelectField<Value extends string>({
     </>
   );
   const trigger = (
-    <Pressable
+    <Pressable ref={anchor} collapsable={false}
       accessibilityRole="button"
       accessibilityLabel={[
         label,
@@ -113,6 +122,7 @@ export function SelectField<Value extends string>({
         if (current.current.disabled) return;
         if (open.current) close();
         else {
+          ++generation.current;
           open.current = true;
           setExpanded(true);
         }
@@ -142,7 +152,8 @@ export function SelectField<Value extends string>({
         </>
       )}
       {visible ? (
-        <View style={styles.options}>
+        <SelectPopup anchor={anchor} preferredOption={preferredOption} compact={appearance === 'setting'}
+          desiredHeight={Math.max(1, matches.length) * 52 + (search ? 52 : 0) + 16} dismiss={close}>
           {search ? (
             <ListSearchField
               label={search.label}
@@ -155,6 +166,7 @@ export function SelectField<Value extends string>({
             return (
               <Pressable
                 key={option.value}
+                ref={option.value === focusValue ? preferredOption : undefined}
                 accessibilityRole="radio"
                 accessibilityLabel={
                   option.accessibilityLabel ?? [option.label, option.description].filter(Boolean).join(', ')
@@ -185,7 +197,7 @@ export function SelectField<Value extends string>({
             );
           })}
           {search && matches.length === 0 ? <Text style={styles.description}>{search.emptyLabel}</Text> : null}
-        </View>
+        </SelectPopup>
       ) : null}
     </View>
   );

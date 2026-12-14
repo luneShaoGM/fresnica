@@ -1,3 +1,4 @@
+import { SelectRouteSignal } from '@ui/components/SelectField/SelectOverlay';
 import React from 'react';
 import type { InitialState } from '@react-navigation/native';
 import { canMountDappWebView } from '../../../platform/dapp-browser/browserAvailability';
@@ -231,6 +232,10 @@ it('exposes only the active ordinary surface to the lock and clears it for prote
   const root = AppNavigator({
     runtime: state(true), onRefreshBootstrap: jest.fn(), onDismissDeepLink: jest.fn(), onLockSurface,
   });
+  const scope = elements(root).find(node => node.type === SelectRouteSignal.Provider) as
+    React.ReactElement<React.ComponentProps<typeof SelectRouteSignal.Provider>>;
+  const dismissSelect = jest.fn();
+  const unsubscribe = scope.props.value!.subscribe(dismissSelect);
   const container = elements(root).find(node => node.type === 'navigation')!;
   const { ref, onReady, onStateChange } = container.props as {
     ref: { current: { getCurrentRoute(): { name: string } | undefined } };
@@ -248,6 +253,8 @@ it('exposes only the active ordinary surface to the lock and clears it for prote
   route = 'home';
   onStateChange();
   expect(onLockSurface).toHaveBeenLastCalledWith('fresnica-frost-home');
+  expect(dismissSelect).toHaveBeenCalledTimes(7);
+  unsubscribe();
 });
 
 test('the application container hydrates the safe Settings stack without resuming another tab', () => {

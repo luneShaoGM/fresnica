@@ -16,6 +16,7 @@ import {
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppModal } from '../AppModal';
+import { SelectOverlayHost } from '../../SelectField/SelectOverlay';
 import { AndroidKeyboardViewport } from '../AndroidKeyboardViewport';
 import { createAppearanceTheme } from '../../../theme/appearanceTheme';
 
@@ -427,7 +428,8 @@ describe('explicit Android keyboard avoidance', () => {
     const scrollers = nodes.filter(node => node.type === ScrollView);
     expect(scrollers).toHaveLength(1);
     expect(scrollers[0].props).toEqual(body.props);
-    expect(root.props.onRequestClose).toBe(close);
+    root.props.onRequestClose();
+    expect(close).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -497,4 +499,19 @@ it.each(['ios', 'android'] as const)('keeps the entire picker above the %s keybo
   expect(beneath.find(node => node.type === ScrollView)?.props).toMatchObject({ keyboardShouldPersistTaps: 'handled' });
   expect(beneath.some(node => node.type === Pressable && node.props.onPress === choose)).toBe(true);
   expect(beneath.some(node => node.type === Pressable && node.props.children === footer.props.children)).toBe(true);
+});
+
+it('dispatches Android native back to an open inline picker before closing the parent Activity sheet', () => {
+  const close = jest.fn();
+  const native = AppModal({ visible: true, presentation: 'sheet', swipeToDismiss: true, onRequestClose: close });
+  const scope = elements(native).find(node => node.type === SelectOverlayHost) as
+    React.ReactElement<React.ComponentProps<typeof SelectOverlayHost>>;
+  expect(scope.props.modal).toBe(true);
+  const dismissMenu = jest.fn().mockReturnValueOnce(true).mockReturnValue(false);
+  scope.props.backRef!.current = dismissMenu;
+  native.props.onRequestClose();
+  expect(dismissMenu).toHaveBeenCalledTimes(1);
+  expect(close).not.toHaveBeenCalled();
+  native.props.onRequestClose();
+  expect(close).toHaveBeenCalledTimes(1);
 });

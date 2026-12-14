@@ -15,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useThemedStyles } from '@ui/theme';
 
+import { SelectOverlayHost } from '../SelectField/SelectOverlay';
 import { AndroidKeyboardViewport } from './AndroidKeyboardViewport';
 import { createStyles } from './styles';
 import type { SheetExitVisual } from './sheetExitVisual';
@@ -77,6 +78,7 @@ export function AppModal({
   dismissHandlePanelLabel,
 }: AppModalProps) {
   const styles = useThemedStyles(createStyles);
+  const closeSelect = useRef<(() => boolean) | undefined>(undefined);
   const offsetY = useRef(new Animated.Value(0)).current;
   const translation = exitMotion?.translation;
   const slideY = useMemo(
@@ -290,19 +292,24 @@ export function AppModal({
       </Animated.View>
     </Overlay>
   );
+  const hosted = (
+    <SelectOverlayHost modal enabled={visible} backRef={closeSelect}>
+      {overlay}
+    </SelectOverlayHost>
+  );
   return (
     <Modal
       animationType={animationType}
-      onRequestClose={requestDismiss}
+      onRequestClose={() => { if (!closeSelect.current?.()) requestDismiss(); }}
       onDismiss={onDismiss}
       statusBarTranslucent
       transparent
       visible={visible}
     >
       {presentation === 'sheet' && swipeToDismiss ? (
-        <GestureHandlerRootView>{overlay}</GestureHandlerRootView>
+        <GestureHandlerRootView>{hosted}</GestureHandlerRootView>
       ) : (
-        overlay
+        hosted
       )}
     </Modal>
   );
