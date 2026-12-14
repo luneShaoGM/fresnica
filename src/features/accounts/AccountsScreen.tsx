@@ -11,6 +11,7 @@ import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPa
 
 import type { AccountRecord } from '../../capabilities/account/types';
 import { useLocalization } from '../../locale';
+import { CopyAddressButton } from './CopyAddressButton';
 import { PendingBackupBadge } from './PendingBackupBadge';
 import { createStyles } from './styles';
 import { AccountAvatar } from '../contacts/AccountAvatar';
@@ -19,6 +20,7 @@ import { useThemedStyles } from '@ui/theme';
 
 type Props = Readonly<{
   accounts: readonly AccountRecord[];
+  copyPublicText: (text: string) => Promise<void>;
   pendingBackup?: Readonly<{ accountId: string; onOpen: () => void }>;
   deferredBackupAccountIds?: readonly string[];
   active?: boolean;
@@ -31,6 +33,7 @@ type Props = Readonly<{
 
 export function AccountsScreen({
   accounts,
+  copyPublicText,
   pendingBackup,
   deferredBackupAccountIds,
   active = true,
@@ -102,48 +105,61 @@ export function AccountsScreen({
           const label = account.label || t('accounts.defaultLabel');
           return (
             <View key={account.id} style={styles.accountGroup}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={[
-                  label, identity, kind && !backupAction ? access : undefined, hidden, account.address, testnet,
-                ].filter(Boolean).join(', ')}
-                accessibilityHint={backupAction ? t('accounts.backup.complete') : undefined}
-                disabled={!!backupAction && !active}
-                onPress={backupAction ?? (() => onOpenAccount(account.id))}
-                style={({ pressed }) => [styles.accountCard, account.hidden && styles.accountCardHidden, pressed && styles.pressed]}
-              >
-                <AccountIdentity
-                  address={account.address}
-                  avatar={backupAction
-                    ? <AccountAvatarImage seed={account.address} size={38} />
-                    : <AccountAvatar address={account.address} active={active && !account.hidden} size={38} />}
-                  fullAddress={fullAddress}
-                  name={label}
-                  nameAccessory={(
-                    <View style={styles.badges}>
-                      {backupAction || deferredBackup ? (
-                        <PendingBackupBadge />
-                      ) : (
-                        <View style={styles.accessBadge}>
-                          <Text style={styles.accessBadgeText}>{identity}</Text>
-                        </View>
-                      )}
-                      {!backupAction && kind && access ? (
-                        <View style={styles.accessBadge}>
-                          <Text style={styles.accessBadgeText}>{access}</Text>
-                        </View>
-                      ) : null}
-                      {hidden ? (
-                        <View style={styles.hiddenBadge}>
-                          <Text style={styles.hiddenBadgeText}>{hidden}</Text>
-                        </View>
-                      ) : null}
-                    </View>
-                  )}
-                  supportingText={testnet}
-                />
-                <AppIcon name="chevronRight" size={17} color={styles.accountChevron.color} />
-              </Pressable>
+              <View style={[styles.accountCard, account.hidden && styles.accountCardHidden]}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={[
+                    label, identity, kind && !backupAction ? access : undefined, hidden, account.address, testnet,
+                  ].filter(Boolean).join(', ')}
+                  accessibilityHint={backupAction ? t('accounts.backup.complete') : undefined}
+                  disabled={!!backupAction && !active}
+                  onPress={backupAction ?? (() => onOpenAccount(account.id))}
+                  style={({ pressed }) => [styles.accountHeading, pressed && styles.pressed]}
+                >
+                  <AccountIdentity
+                    address={account.address}
+                    avatar={backupAction
+                      ? <AccountAvatarImage seed={account.address} size={38} />
+                      : <AccountAvatar address={account.address} active={active && !account.hidden} size={38} />}
+                    showAddress={!!backupAction}
+                    fullAddress={fullAddress}
+                    name={label}
+                    nameAccessory={(
+                      <View style={styles.badges}>
+                        {backupAction || deferredBackup ? (
+                          <PendingBackupBadge />
+                        ) : (
+                          <View style={styles.accessBadge}>
+                            <Text style={styles.accessBadgeText}>{identity}</Text>
+                          </View>
+                        )}
+                        {!backupAction && kind && access ? (
+                          <View style={styles.accessBadge}>
+                            <Text style={styles.accessBadgeText}>{access}</Text>
+                          </View>
+                        ) : null}
+                        {hidden ? (
+                          <View style={styles.hiddenBadge}>
+                            <Text style={styles.hiddenBadgeText}>{hidden}</Text>
+                          </View>
+                        ) : null}
+                      </View>
+                    )}
+                    supportingText={testnet}
+                  />
+                  <AppIcon name="chevronRight" size={17} color={styles.accountChevron.color} />
+                </Pressable>
+                {!backupAction ? (
+                  <View style={styles.accountCopy}>
+                    <CopyAddressButton
+                      key={account.address}
+                      address={account.address}
+                      numberOfLines={fullAddress ? 0 : 1}
+                      copyPublicText={copyPublicText}
+                    />
+                  </View>
+                ) : null}
+              </View>
               {sorting && !backupAction ? (
                 <View style={styles.sortControls}>
                   <Pressable

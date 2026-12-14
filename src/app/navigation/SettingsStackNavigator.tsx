@@ -141,6 +141,7 @@ export function SettingsStackNavigator({
         {({ navigation }) => (
           <AccountsRoute
             accounts={orderedAccountList}
+            copyPublicText={services.copyPublicText}
             deferredBackupAccountIds={deferredBackupAccountIds}
             pendingBackup={draftAccount ? {
               accountId: draftAccount.id,
