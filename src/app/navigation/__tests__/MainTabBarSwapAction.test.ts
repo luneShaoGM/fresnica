@@ -113,11 +113,12 @@ function renderSwap(
   > = {},
   actionState?: MainTabBarProps['actionState'],
   open = true,
+  index = 0,
 ) {
   const navigate = jest.fn();
   const props = {
     state: {
-      index: 0,
+      index,
       routes: [
         { key: 'home', name: 'home' },
         { key: 'activity', name: 'activity' },
@@ -554,7 +555,7 @@ describe('Chinese FEX shortcut', () => {
     mockActiveOverlayId = undefined;
     mockDismissOverlay();
   });
-  it.each(['zh', 'zh-TW'])('opens the existing untrusted URL route instead of selecting Activity (%s)', locale => {
+  it.each(['zh', 'zh-TW'])('opens the built-in FEX entry and records Home as its return tab (%s)', locale => {
     mockLocale = locale;
     const { root, navigate } = renderSwap(true, undefined, {}, undefined, false);
     expect(findPressable(root, 'nav.activity')).toBeUndefined();
@@ -562,8 +563,18 @@ describe('Chinese FEX shortcut', () => {
     expect(navigate).toHaveBeenCalledTimes(1);
     expect(navigate).toHaveBeenCalledWith('dapps', {
       screen: 'dapps',
-      params: { openFex: true },
+      params: { openFex: true, fexReturnTab: 'home' },
     });
+  });
+  it('remembers Settings when opened there, but does not jump to another tab from dApps', () => {
+    for (const [index, fexReturnTab] of [[3, 'settings'], [2, undefined]] as const) {
+      const { root, navigate } = renderSwap(true, undefined, {}, undefined, false, index);
+      findPressable(root, 'nav.fex')?.props.onPress?.();
+      expect(navigate).toHaveBeenCalledWith('dapps', {
+        screen: 'dapps',
+        params: { openFex: true, fexReturnTab },
+      });
+    }
   });
   it('provides Activity even when Swap is unavailable, and retires the overlay callback on dismissal', () => {
     const { root, overlay, navigate } = renderSwap(false, undefined, {}, 'read-only');

@@ -1,6 +1,6 @@
 import type { NavigatorScreenParams } from '@react-navigation/native';
 
-import type { ProductRouteParams } from './productRoutes';
+import type { MainTab, ProductRouteParams } from './productRoutes';
 
 export type RootStackParamList = {
   bootstrap: undefined;
@@ -27,9 +27,11 @@ export type ActivityStackParamList = {
   'operation-details': ProductRouteParams['operation-details'];
 };
 
+export type FexReturnTab = Exclude<MainTab, 'dapps'>;
+
 export type DAppsStackParamList = {
-  dapps: { scannedUrl?: string; openFex?: true; confirmFex?: true } | undefined;
-  'dapp-browser': { url: string; fromFexShortcut?: true; resumed?: true };
+  dapps: { scannedUrl?: string; openFex?: true; confirmFex?: true; fexReturnTab?: FexReturnTab } | undefined;
+  'dapp-browser': { url: string; fromFexShortcut?: true; resumed?: true; fexReturnTab?: FexReturnTab };
 };
 
 export type SettingsStackParamList = {
