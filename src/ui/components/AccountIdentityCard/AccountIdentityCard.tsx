@@ -3,27 +3,33 @@ import { Pressable, Text, View } from 'react-native';
 import { useThemedStyles } from '@ui/theme';
 import { formatPublicAddress } from '../../formatPublicAddress';
 import { createStyles } from './styles';
+import { AppIcon } from '../AppIcon';
 import { AccountAvatarImage } from '../AccountAvatarImage';
+import { AccountIdentity } from './AccountIdentity';
 
 export function AccountIdentityCard({
   address,
   name,
   label,
   presentation = 'card',
+  appearance,
   secondary,
   avatar,
   trailing,
   memoText,
+  fullAddress,
   onPress,
 }: Readonly<{
   address: string;
   name: string;
   label: string;
   presentation?: 'card' | 'compact' | 'compact-card' | 'selectable';
+  appearance?: 'contacts';
   secondary?: string;
   avatar?: React.ReactNode;
   trailing?: React.ReactNode;
   memoText?: string;
+  fullAddress?: boolean;
   onPress?: () => void;
 }>) {
   const styles = useThemedStyles(createStyles);
@@ -65,13 +71,24 @@ export function AccountIdentityCard({
     );
   }
   if (presentation === 'selectable') {
-    const content = (
+    const contact = appearance === 'contacts';
+    const rowStyle = contact ? [styles.selectable, styles.contact] : styles.selectable;
+    const content = contact ? (
+      <>
+        <AccountIdentity
+          name={name.trim() || formatPublicAddress(address)}
+          address={address}
+          fullAddress={fullAddress}
+          avatar={avatar ?? <AccountAvatarImage seed={address} size={38} />}
+          nameAccessory={memoText ? <Text numberOfLines={1} style={styles.contactMemo}>{memoText}</Text> : undefined}
+        />
+        <AppIcon name="chevronRight" size={17} color={styles.address.color} />
+      </>
+    ) : (
       <>
         {avatar ?? <AccountAvatarImage seed={address} />}
         <View style={styles.identity}>
-          <Text numberOfLines={1} style={styles.name}>
-            {name.trim() || formatPublicAddress(address)}
-          </Text>
+          <Text numberOfLines={1} style={styles.name}>{name.trim() || formatPublicAddress(address)}</Text>
           {secondary ? (
             <Text numberOfLines={1} style={styles.label}>
               {secondary}
@@ -80,11 +97,7 @@ export function AccountIdentityCard({
           <Text selectable accessibilityLabel={address} numberOfLines={2} style={styles.address}>
             {address}
           </Text>
-          {memoText ? (
-            <Text numberOfLines={2} style={styles.label}>
-              {memoText}
-            </Text>
-          ) : null}
+          {memoText ? <Text numberOfLines={2} style={styles.label}>{memoText}</Text> : null}
         </View>
       </>
     );
@@ -92,15 +105,15 @@ export function AccountIdentityCard({
       return (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={[name.trim() || address, address, memoText].filter(Boolean).join(', ')}
+          accessibilityLabel={[name.trim() || address, address, memoText, contact ? secondary : undefined].filter(Boolean).join(', ')}
           onPress={onPress}
-          style={({ pressed }) => [styles.selectable, pressed ? styles.pressed : undefined]}
+          style={({ pressed }) => [rowStyle, pressed ? styles.pressed : undefined]}
         >
           {content}
         </Pressable>
       );
     }
-    return <View style={styles.selectable}>{content}</View>;
+    return <View style={rowStyle}>{content}</View>;
   }
   return (
     <View style={styles.card}>
