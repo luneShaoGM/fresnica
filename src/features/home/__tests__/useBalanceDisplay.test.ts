@@ -5,7 +5,7 @@ import { Button } from '@ui/components';
 import { RefreshAction } from '@ui/components/RefreshAction';
 import { HomeScreen } from '../HomeScreen';
 import { InactiveAccountPanel } from '../components/InactiveAccountPanel';
-import { PinnedNativeAssetRow } from '../components/AssetList';
+import { NativeAssetRow } from '../components/AssetList';
 import { NodeReadError } from '@capabilities/network/NodeReadError';
 import { BalanceFreshnessNotice } from '../components/BalanceFreshnessNotice';
 import type { AccountRecord } from '@capabilities/account/types';
@@ -362,8 +362,8 @@ function homeFrame(current: ReturnType<typeof setup>, revision = 0, onManualRefr
     state: mockSlots[0].value,
     buttons: elements(content).filter(node => node.type === Button),
     text: JSON.stringify(content),
-    notice: (elements(root).find(node => node.type === PinnedNativeAssetRow)?.props as
-      React.ComponentProps<typeof PinnedNativeAssetRow> | undefined)?.balanceStatus ??
+    notice: (elements(root).find(node => node.type === NativeAssetRow)?.props as
+      React.ComponentProps<typeof NativeAssetRow> | undefined)?.balanceStatus ??
       (JSON.stringify(content).includes('balance.cache.inactive') ? 'inactive' : undefined),
     sendEnabled: elements(root).find(node => node.props.label === 'nav.send')?.props.enabled,
     refreshing: controls.find(node => node.type === RefreshControl)?.props.refreshing,
