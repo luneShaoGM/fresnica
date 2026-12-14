@@ -1,3 +1,16 @@
+import LockKeyhole from 'lucide-react-native/icons/lock-keyhole';
+import Fingerprint from 'lucide-react-native/icons/fingerprint-pattern';
+import Share2 from 'lucide-react-native/icons/share-2';
+import Trash2 from 'lucide-react-native/icons/trash-2';
+import Globe from 'lucide-react-native/icons/globe';
+import Info from 'lucide-react-native/icons/info';
+import CircleHelp from 'lucide-react-native/icons/circle-help';
+import Link2 from 'lucide-react-native/icons/link-2';
+import EyeOff from 'lucide-react-native/icons/eye-off';
+import ShieldCheck from 'lucide-react-native/icons/shield-check';
+import Lock from 'lucide-react-native/icons/lock';
+import SlidersVertical from 'lucide-react-native/icons/sliders-vertical';
+import BookUser from 'lucide-react-native/icons/book-user';
 import CameraOff from 'lucide-react-native/icons/camera-off';
 import Eye from 'lucide-react-native/icons/eye';
 import KeyRound from 'lucide-react-native/icons/key-round';
@@ -36,6 +49,19 @@ import X from 'lucide-react-native/icons/x';
 import { useAppTheme } from '@ui/theme';
 
 const icons = { eye: Eye, keyRound: KeyRound, gitFork: GitFork, cameraOff: CameraOff, hash: Hash, languages: Languages,
+  bookUser: BookUser,
+  slidersVertical: SlidersVertical,
+  lock: Lock,
+  shieldCheck: ShieldCheck,
+  eyeOff: EyeOff,
+  link: Link2,
+  circleHelp: CircleHelp,
+  info: Info,
+  globe: Globe,
+  trash: Trash2,
+  share: Share2,
+  fingerprint: Fingerprint,
+  lockKeyhole: LockKeyhole,
   copy: Copy, chevronRight: ChevronRight, chevronLeft: ChevronLeft, ellipsis: Ellipsis,
   arrowDownLeft: ArrowDownLeft, arrowRightLeft: ArrowRightLeft, arrowUpRight: ArrowUpRight, fileText: FileText, history: History, plus: Plus, refresh: RefreshCw, settings: SlidersHorizontal, switchAssets: ArrowDownUp,
   check: Check, chevronDown: ChevronDown, arrowLeft: ArrowLeft, chevronUp: ChevronUp, wallet: Wallet, close: X, contact: ContactRound,

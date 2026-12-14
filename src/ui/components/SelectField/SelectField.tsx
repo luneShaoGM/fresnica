@@ -11,6 +11,8 @@ export type SelectOption<Value extends string> = Readonly<{
   value: Value;
   label: string;
   description?: string;
+  descriptionNumberOfLines?: number;
+  searchText?: string;
   accessibilityLabel?: string;
   disabled?: boolean;
 }>;
@@ -24,7 +26,8 @@ export type SelectFieldProps<Value extends string> = Readonly<{
   placeholder?: string;
   leadingIcon?: AppIconName;
   iconStyle?: 'lucide';
-  appearance?: 'form';
+  leading?: React.ReactNode;
+  appearance?: 'asset' | 'form' | 'setting';
   search?: Readonly<{ label: string; emptyLabel: string }>;
 }>;
 
@@ -37,7 +40,7 @@ export function SelectField<Value extends string>({
   disabled = false,
   placeholder = '',
   leadingIcon,
-  iconStyle,
+  leading,
   appearance,
   search,
 }: SelectFieldProps<Value>): React.JSX.Element {
@@ -47,13 +50,13 @@ export function SelectField<Value extends string>({
   const open = useRef(false);
   const current = useRef({ value, options, onValueChange, disabled });
   current.current = { value, options, onValueChange, disabled };
-  const lucide = !!leadingIcon || iconStyle === 'lucide';
   const selected = options.find(option => option.value === value);
   const visible = expanded && !disabled;
   // Identifier searches must not depend on the device's locale-specific casing rules.
   const normalizedQuery = query.trim().toLowerCase();
   const matches = options.filter(
-    option => !search || `${option.label} ${option.description ?? ''}`.toLowerCase().includes(normalizedQuery),
+    option =>
+      !search || [option.label, option.description, option.searchText].join(' ').toLowerCase().includes(normalizedQuery),
   );
   const close = () => {
     open.current = false;
@@ -80,48 +83,64 @@ export function SelectField<Value extends string>({
     if (option.value !== latest.value) latest.onValueChange(option.value);
   };
 
+  const triggerContent = (
+    <>
+      {appearance !== 'setting' ? leading ?? (leadingIcon ? <AppIcon name={leadingIcon} /> : null) : null}
+      <View style={appearance === 'setting' ? styles.settingValue : styles.copy}>
+        <Text style={[styles.value, appearance === 'asset' ? styles.assetName : appearance === 'setting' ? styles.settingText : undefined]}>{selected?.label ?? placeholder}</Text>
+        {selected?.description ? (
+          <Text numberOfLines={selected.descriptionNumberOfLines} style={styles.description}>
+            {selected.description}
+          </Text>
+        ) : null}
+      </View>
+      <AppIcon name={visible ? 'chevronUp' : 'chevronDown'} size={appearance === 'asset' || appearance === 'setting' ? 16 : 18} />
+    </>
+  );
+  const trigger = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={[
+        label,
+        selected?.accessibilityLabel ??
+          [selected?.label ?? placeholder, selected?.description].filter(Boolean).join(', '),
+      ]
+        .filter(Boolean)
+        .join(': ')}
+      accessibilityState={{ expanded: visible, disabled }}
+      disabled={disabled}
+      onPress={() => {
+        if (current.current.disabled) return;
+        if (open.current) close();
+        else {
+          open.current = true;
+          setExpanded(true);
+        }
+      }}
+      style={({ pressed }) => [
+        appearance === 'setting' ? styles.settingHit : styles.trigger,
+        appearance === 'asset' ? styles.assetTrigger : appearance === 'form' ? styles.formTrigger : undefined,
+        disabled ? styles.disabled : undefined,
+        pressed ? styles.pressed : undefined,
+      ]}
+    >
+      {appearance === 'setting' ? <View style={styles.settingTrigger}>{triggerContent}</View> : triggerContent}
+    </Pressable>
+  );
   return (
     <View style={styles.field} onAccessibilityEscape={visible ? close : undefined}>
-      <Text style={appearance === 'form' ? [styles.label, styles.formLabel] : styles.label}>{label}</Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={[
-          label,
-          selected?.accessibilityLabel ??
-            [selected?.label ?? placeholder, selected?.description].filter(Boolean).join(', '),
-        ]
-          .filter(Boolean)
-          .join(': ')}
-        accessibilityState={{ expanded: visible, disabled }}
-        disabled={disabled}
-        onPress={() => {
-          if (current.current.disabled) return;
-          if (open.current) close();
-          else {
-            open.current = true;
-            setExpanded(true);
-          }
-        }}
-        style={({ pressed }) => [
-          styles.trigger,
-          appearance === 'form' ? styles.formTrigger : undefined,
-          disabled ? styles.disabled : undefined,
-          pressed ? styles.pressed : undefined,
-        ]}
-      >
-        {leadingIcon ? <AppIcon name={leadingIcon} /> : null}
-        <View style={styles.copy}>
-          <Text style={styles.value}>{selected?.label ?? placeholder}</Text>
-          {selected?.description ? <Text style={styles.description}>{selected.description}</Text> : null}
+      {appearance === 'setting' ? (
+        <View style={styles.settingRow}>
+          {leading ?? (leadingIcon ? <AppIcon name={leadingIcon} /> : null)}
+          <Text style={styles.settingLabel}>{label}</Text>
+          {trigger}
         </View>
-        {lucide ? (
-          <AppIcon name={visible ? 'chevronUp' : 'chevronDown'} size={18} />
-        ) : (
-          <Text accessible={false} allowFontScaling={false} style={styles.chevron}>
-            {visible ? '⌃' : '⌄'}
-          </Text>
-        )}
-      </Pressable>
+      ) : (
+        <>
+          <Text style={appearance === 'form' ? [styles.label, styles.formLabel] : styles.label}>{label}</Text>
+          {trigger}
+        </>
+      )}
       {visible ? (
         <View style={styles.options}>
           {search ? (
@@ -153,18 +172,15 @@ export function SelectField<Value extends string>({
                 <View style={styles.copy}>
                   <Text style={[styles.value, isSelected ? styles.selectedText : undefined]}>{option.label}</Text>
                   {option.description ? (
-                    <Text style={[styles.description, isSelected ? styles.selectedText : undefined]}>
+                    <Text
+                      numberOfLines={option.descriptionNumberOfLines}
+                      style={[styles.description, isSelected ? styles.selectedText : undefined]}
+                    >
                       {option.description}
                     </Text>
                   ) : null}
                 </View>
-                {isSelected ? lucide ? (
-                  <AppIcon name="check" size={18} color={styles.selectedText.color} />
-                ) : (
-                  <Text accessible={false} style={styles.selectedText}>
-                    ✓
-                  </Text>
-                ) : null}
+                {isSelected ? <AppIcon name="check" size={18} color={styles.selectedText.color} /> : null}
               </Pressable>
             );
           })}

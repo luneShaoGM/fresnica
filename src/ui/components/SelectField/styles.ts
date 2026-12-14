@@ -4,8 +4,6 @@ import type { AppTheme } from '@ui/theme';
 
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
-    formLabel: { color: theme.colors.textSecondary, fontSize: 12, lineHeight: 16 },
-    formTrigger: { minHeight: 48, borderRadius: 11, paddingHorizontal: 12, backgroundColor: theme.colors.background },
     field: { minWidth: 0, gap: theme.spacing.sm },
     label: { ...theme.typography.label, color: theme.colors.textPrimary },
     trigger: {
@@ -20,6 +18,16 @@ export function createStyles(theme: AppTheme) {
       paddingVertical: theme.spacing.sm,
       backgroundColor: theme.colors.surface,
     },
+    settingRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10 },
+    settingLabel: { flex: 1, minWidth: 0, fontSize: 14, lineHeight: 20, fontWeight: '600', color: theme.colors.textPrimary },
+    settingHit: { maxWidth: '50%', minHeight: 44, minWidth: 44, justifyContent: 'center' },
+    settingTrigger: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: theme.colors.background },
+    settingText: { fontSize: 13, lineHeight: 18 },
+    settingValue: { minWidth: 0, flexShrink: 1 },
+    formLabel: { color: theme.colors.textSecondary, fontSize: 12, lineHeight: 16 },
+    formTrigger: { minHeight: 48, borderRadius: 11, paddingHorizontal: 12, backgroundColor: theme.colors.background },
+    assetTrigger: { minHeight: 58, gap: 10, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
+    assetName: { fontSize: 14, lineHeight: 18, fontWeight: '600' },
     copy: { flex: 1, minWidth: 0, gap: theme.spacing.xs },
     value: { ...theme.typography.body, color: theme.colors.textPrimary },
     description: { ...theme.typography.caption, color: theme.colors.textSecondary },

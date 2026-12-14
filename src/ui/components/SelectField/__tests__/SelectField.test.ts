@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { AppIcon } from '../../AppIcon';
 import { ListSearchField } from '../../ListQueryHeader';
@@ -122,6 +122,22 @@ it('searches full issuer and selects the exact same-code asset once', () => {
   expect(buttons(root).filter(button => button.props.accessibilityRole === 'radio')).toHaveLength(3);
 });
 
+it('searches hidden identity text and keeps a normal subtitle to one line', () => {
+  const h = harness();
+  const options = [
+    { value: 'one', label: 'USD', description: 'one.example', searchText: 'GISSUERONE', descriptionNumberOfLines: 1 },
+    { value: 'two', label: 'USD', description: 'two.example', searchText: 'GISSUERTWO', descriptionNumberOfLines: 1 },
+  ];
+  buttons(h.draw({ options }))[0].props.onPress?.({} as never);
+  const search = elements(h.draw()).find(node => node.type === ListSearchField) as React.ReactElement<
+    React.ComponentProps<typeof ListSearchField>
+  >;
+  search.props.onChangeText?.('issuertwo');
+  const root = h.draw();
+  expect(buttons(root).filter(button => button.props.accessibilityRole === 'radio')).toHaveLength(1);
+  expect(elements(root).find(node => node.type === Text && node.props.children === 'two.example')?.props.numberOfLines).toBe(1);
+});
+
 it('reselecting the current option only closes and does not clear a consumer input', () => {
   const h = harness();
   buttons(h.draw())[0].props.onPress?.({} as never);
@@ -188,4 +204,25 @@ it('shows shared wallet, chevron and selected Lucide icons for a payer trigger',
   root = h.draw();
   expect(icons(root)).toEqual(['wallet', 'chevronUp', 'check']);
   expect(buttons(root)[0].props.accessibilityState?.expanded).toBe(true);
+});
+
+it('keeps Settings label and compact trigger in one row, with full-width options outside it', () => {
+  const h = harness();
+  let root = h.draw({ appearance: 'setting', label: 'Currency', search: undefined });
+  const row = React.Children.toArray(root.props.children)[0];
+  expect(elements(row).some(node => node.type === Text && node.props.children === 'Currency')).toBe(true);
+  expect(buttons(row)).toHaveLength(1);
+  const hit = buttons(row)[0];
+  const hitStyle = hit.props.style;
+  expect(StyleSheet.flatten(typeof hitStyle === 'function' ? hitStyle({ pressed: false }) : hitStyle)?.minHeight).toBe(44);
+  const surface = React.Children.toArray(hit.props.children as React.ReactNode)[0];
+  expect(React.isValidElement<{style: StyleProp<ViewStyle>}>(surface) && StyleSheet.flatten(surface.props.style)?.minHeight).toBe(36);
+  expect(buttons(row)[0].props.accessibilityLabel).toBe('Currency: USD, GISSUERONE');
+  buttons(row)[0].props.onPress?.({} as never);
+  root = h.draw();
+  expect(buttons(React.Children.toArray(root.props.children)[0])).toHaveLength(1);
+  const options = buttons(root).filter(button => button.props.accessibilityRole === 'radio');
+  expect(options).toHaveLength(3);
+  options[1].props.onPress?.({} as never);
+  expect(h.onValueChange).toHaveBeenCalledWith('two');
 });
