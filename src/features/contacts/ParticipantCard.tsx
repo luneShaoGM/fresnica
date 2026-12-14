@@ -114,11 +114,17 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
         />
       </Pressable>
       {active && sheet ? (
-        <BottomSheet visible onClose={close} closeLabel={t('common.cancel')}>
+        <BottomSheet
+          visible
+          title={sheet === 'editor' ? t(contact ? 'contacts.edit' : 'contacts.add') : displayName || label}
+          onClose={close}
+          closeLabel={t('common.cancel')}
+        >
           <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
             {sheet === 'editor' ? (
               <ContactEditor
                 book={book}
+                hideTitle
                 scanner={scanner}
                 initial={contact ?? { name: '', address, memo }}
                 id={contact?.id}
@@ -127,9 +133,6 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
               />
             ) : (
               <>
-                <Text accessibilityRole="header" style={styles.title}>
-                  {displayName || label}
-                </Text>
                 <Text selectable style={styles.address}>
                   {address}
                 </Text>

@@ -133,3 +133,14 @@ it('keeps shared picker Close and Cancel outside the caller body and wires both 
   expect(cancel.props.onPress).toBe(onClose);
   expect(find(root, AppModal)?.props.avoidAndroidKeyboard).toBe(true);
 });
+
+it('keeps the new picker title in the shared header with one dismiss action underneath the body', () => {
+  const onClose = jest.fn();
+  const root = BottomSheet({ visible: true, variant: 'picker', title: 'Recipient', pickerFooterLabel: 'Cancel', onClose });
+  const header = find(root, AppModal)?.props.swipeHeader;
+  const footer = find(root, Pressable) as React.ReactElement<React.ComponentProps<typeof Pressable>>;
+  expect(find(header, Pressable)?.props).toMatchObject({ accessibilityLabel: 'Close', onPress: onClose });
+  expect(footer.props.accessibilityLabel).toBeUndefined();
+  footer.props.onPress?.({} as never);
+  expect(onClose).toHaveBeenCalledTimes(1);
+});

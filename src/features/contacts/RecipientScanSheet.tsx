@@ -101,9 +101,8 @@ export function RecipientScanSheet({ book, scanner, active, onSelect, onClose }:
 
   const ScannerView = scanner.ScannerView;
   return (
-    <BottomSheet visible onClose={close} closeLabel={t('common.cancel')}>
+    <BottomSheet visible title={t('contacts.scan.title')} onClose={close} closeLabel={t('common.cancel')}>
       <ScrollView contentContainerStyle={styles.scanContent}>
-        <Text accessibilityRole="header" style={styles.title}>{t('contacts.scan.title')}</Text>
         <Text style={styles.hint}>{t(addressOnly ? 'accounts.add.watchOnly.scanPurpose' : 'send.scan.purpose')}</Text>
         {permission === 'granted' ? (
           <View style={styles.scanFrame}>

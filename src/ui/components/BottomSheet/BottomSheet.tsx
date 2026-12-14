@@ -23,6 +23,7 @@ export type BottomSheetProps = React.PropsWithChildren<
     avoidAndroidKeyboard?: boolean;
     variant?: 'standard' | 'picker' | 'content';
     swipeHeader?: React.ReactNode;
+    pickerFooterLabel?: string;
     pickerChrome?: Readonly<{ title: string; cancelLabel: string }>;
   }>
 >;
@@ -39,6 +40,7 @@ export function BottomSheet({
   avoidAndroidKeyboard = false,
   variant = 'standard',
   swipeHeader,
+  pickerFooterLabel,
   pickerChrome,
   children,
 }: BottomSheetProps): React.JSX.Element {
@@ -86,21 +88,23 @@ export function BottomSheet({
         visible={visible}
       >
         <View style={variant === 'picker' ? styles.pickerPanel : variant === 'content' ? styles.contentPanel : styles.panel}>
-          {variant === 'picker' && pickerChrome ? (
+          {variant === 'picker' && (pickerChrome || pickerFooterLabel) ? (
             <View style={styles.pickerLayout}>
-              <View style={styles.pickerHeader}>
-                <Text accessibilityRole="header" style={styles.pickerTitle}>
-                  {pickerChrome.title}
-                </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={closeLabel}
-                  onPress={dismiss}
-                  style={({ pressed }) => [styles.pickerClose, pressed && styles.pickerPressed]}
-                >
-                  <AppIcon name="close" />
-                </Pressable>
-              </View>
+              {pickerChrome && !title ? (
+                <View style={styles.pickerHeader}>
+                  <Text accessibilityRole="header" style={styles.pickerTitle}>
+                    {pickerChrome.title}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={closeLabel}
+                    onPress={dismiss}
+                    style={({ pressed }) => [styles.pickerClose, pressed && styles.pickerPressed]}
+                  >
+                    <AppIcon name="close" />
+                  </Pressable>
+                </View>
+              ) : null}
               {children}
               <View style={styles.pickerFooter}>
                 <Pressable
@@ -108,7 +112,7 @@ export function BottomSheet({
                   onPress={dismiss}
                   style={({ pressed }) => [styles.pickerCancel, pressed && styles.pickerPressed]}
                 >
-                  <Text style={styles.pickerCancelText}>{pickerChrome.cancelLabel}</Text>
+                  <Text style={styles.pickerCancelText}>{pickerFooterLabel ?? pickerChrome?.cancelLabel}</Text>
                 </Pressable>
               </View>
             </View>
