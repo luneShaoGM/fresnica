@@ -75,7 +75,7 @@ export function createStyles(theme: AppTheme) {
     brandMark: { width: HOME_BRAND_SIZE, height: HOME_BRAND_SIZE, borderRadius: HOME_BRAND_SIZE / 2, overflow: 'hidden', flexShrink: 0 },
     networkButton: {
       minHeight: 44,
-      maxWidth: '58%',
+      maxWidth: '100%',
       flexShrink: 1,
       justifyContent: 'flex-end',
       flexDirection: 'row',

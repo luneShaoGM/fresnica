@@ -78,6 +78,7 @@ jest.mock('../../../capabilities/network/fundTestnetAccountWithFriendbot', () =>
 }));
 
 type NodeProps = Readonly<{
+  mark?: React.ReactNode;
   children?: React.ReactNode;
   title?: string;
   description?: string;

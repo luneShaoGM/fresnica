@@ -92,6 +92,8 @@ const balanceDependencies: BalanceProductDependencies = {
 };
 
 type NodeProps = {
+  action?: React.ComponentProps<typeof HeaderActionButton>['action'];
+  selectable?: boolean;
   children?: React.ReactNode;
   onPress?: () => void;
   nestedScrollEnabled?: boolean;
