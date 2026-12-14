@@ -1,3 +1,4 @@
+import { AppSwitch } from '@ui/components/AppSwitch';
 import { formatDisplayAmount, stripAmountPadding } from '@ui/formatDisplayAmount';
 import { formatPublicAddress } from '@ui/formatPublicAddress';
 import { isWalletBiometricCancellation } from '@capabilities/transaction/walletReviewAuthentication';
@@ -8,7 +9,7 @@ import { TokenAssetIcon } from '@features/assets/TokenAssetIcon';
 import { TokenAssetPair } from '@features/assets/TokenAssetPair';
 import { AppIcon } from '@ui/components/AppIcon';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Keyboard, Modal, Pressable, RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, AppState, Keyboard, Modal, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import type { AccountRecord } from '@capabilities/account/types';
 import { poolWithdrawalPresetAmount, poolWithdrawalPresets } from '@capabilities/liquidity-pool/exitPolicy';
@@ -1070,7 +1071,7 @@ export function MarketsScreen({
                       <Text style={styles.label}>{t('market.slippageHint')}</Text>
                       <View style={styles.row}>
                         <Text style={styles.text}>{t('market.closeLine')}</Text>
-                        <Switch
+                        <AppSwitch
                           accessibilityLabel={t('market.closeLine')}
                           disabled={!all || busy}
                           value={close}

@@ -22,6 +22,7 @@ export const defaultThemeColors = {
   actionPrimaryDecoration: 'rgba(0, 202, 138, 0.14)',
   actionPrimaryOutline: 'rgba(0, 202, 138, 0.24)',
   actionPrimaryTrack: 'rgba(0, 202, 138, 0.35)',
+  switchThumb: '#FFFFFF',
   onActionPrimary: '#FFFFFF',
   onActionPrimarySubtle: 'rgba(255, 255, 255, 0.22)',
   onActionPrimaryMuted: 'rgba(255, 255, 255, 0.82)',
