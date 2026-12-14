@@ -1,76 +1,122 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
-import { Screen, Button } from '@ui/components';
-import { useThemedStyles } from '@ui/theme';
+import { AppBrandMark } from '@ui/components/AppBrandMark';
+import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
+import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
+import { useAppTheme } from '@ui/theme';
+import { lockGlass } from '@ui/theme/lockGlass';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Pressable, ScrollView, StatusBar, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalization } from '../../../locale';
-import { createStyles } from './styles';
+import { createLockColors, lockStyles as styles } from './styles';
 
 type Props = Readonly<{
+  backdrop?: React.ReactElement;
+  claimAutomaticUnlock: () => boolean;
   unlock: (passphrase: string) => Promise<void>;
   cancel: () => void;
   canUseBiometrics: () => Promise<boolean>;
   unlockWithBiometrics: (reason: string, cancelLabel: string) => Promise<void>;
 }>;
-export function SessionUnlockScreen({ unlock, cancel, canUseBiometrics, unlockWithBiometrics }: Props) {
+
+export function SessionUnlockScreen({
+  backdrop,
+  claimAutomaticUnlock,
+  unlock,
+  cancel,
+  canUseBiometrics,
+  unlockWithBiometrics,
+}: Props) {
   const { t } = useLocalization();
-  const styles = useThemedStyles(createStyles);
-  const credential = useRef('');
-  const field = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const { statusBarContent } = useAppTheme();
+  const dark = statusBarContent === 'light';
+  const palette = dark ? lockGlass.dark : lockGlass.light;
+  const colors = useMemo(() => createLockColors(palette), [palette]);
+  const inputRef = useRef<PassphraseInputHandle>(null);
   const live = useRef(true);
   const flight = useRef(false);
-  const attempted = useRef(false);
-  const passwordSelected = useRef(false);
+  const biometricsLocked = useRef(false);
+  const passwordOpened = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const [hasValue, setHasValue] = useState(false);
   const [failed, setFailed] = useState(false);
+
   useEffect(() => {
     live.current = true;
-    const mountedField = field.current;
     return () => {
       live.current = false;
-      credential.current = '';
-      mountedField?.clear();
+      passwordOpened.current = false;
+      // The shared passphrase field clears its buffer on unmount.
       cancel();
     };
   }, [cancel]);
-  const submitBiometrics = useCallback(async () => {
-    if (!live.current || flight.current) return;
-    attempted.current = true;
+
+  const showPassphrase = useCallback(() => {
+    inputRef.current?.clear();
+    setHasValue(false);
+    setFailed(false);
+    passwordOpened.current = true;
+    setPasswordVisible(true);
+  }, []);
+
+  function closePassphrase() {
+    passwordOpened.current = false;
+    inputRef.current?.clear();
+    setHasValue(false);
+    setFailed(false);
+    setPasswordVisible(false);
+    if (flight.current) cancel();
+  }
+
+  const requestUnlock = useCallback(async () => {
+    if (!live.current || AppState.currentState !== 'active' || flight.current || passwordOpened.current)
+      return;
     flight.current = true;
     setBusy(true);
-    setFailed(false);
-    credential.current = '';
-    field.current?.clear();
     try {
+      const available = !biometricsLocked.current && await canUseBiometrics().catch(() => false);
+      if (!live.current || AppState.currentState !== 'active') return;
+      if (!available) {
+        showPassphrase();
+        return;
+      }
       await unlockWithBiometrics(t('session.biometricReason'), t('session.usePassphrase'));
     } catch {
-      // The native App-access contract does not distinguish cancellation
-      // from failure. Stay locked and leave the password available.
+      // This SDK reports a single false for cancellation and failure. Stay
+      // locked and let the next explicit Unlock open the existing password sheet.
+      biometricsLocked.current = true;
     } finally {
       flight.current = false;
       if (live.current) setBusy(false);
     }
-  }, [t, unlockWithBiometrics]);
+  }, [canUseBiometrics, showPassphrase, t, unlockWithBiometrics]);
+
   useEffect(() => {
-    let current = true;
-    void canUseBiometrics()
-      .then(available => {
-        if (!current) return;
-        if (available && !attempted.current && !passwordSelected.current) void submitBiometrics();
-      })
-      .catch(() => undefined);
-    return () => {
-      current = false;
+    let frame: number | undefined;
+    const schedule = () => {
+      if (AppState.currentState !== 'active' || frame !== undefined) return;
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        if (live.current && AppState.currentState === 'active' && claimAutomaticUnlock()) requestUnlock();
+      });
     };
-  }, [canUseBiometrics, submitBiometrics]);
-  async function submit() {
-    if (flight.current || !credential.current) return;
-    attempted.current = true;
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') schedule();
+    });
+    schedule();
+    return () => {
+      subscription.remove();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
+  }, [claimAutomaticUnlock, requestUnlock]);
+
+  async function submitPassphrase() {
+    if (!live.current || flight.current || !passwordOpened.current) return;
+    const value = inputRef.current?.consume();
+    if (!value) return;
     flight.current = true;
     setBusy(true);
     setFailed(false);
-    const value = credential.current;
-    credential.current = '';
-    field.current?.clear();
     try {
       await unlock(value);
     } catch {
@@ -80,43 +126,61 @@ export function SessionUnlockScreen({ unlock, cancel, canUseBiometrics, unlockWi
       if (live.current) setBusy(false);
     }
   }
+
   return (
-    <Screen>
-      <View style={styles.content}>
-        <Text accessibilityRole="header" style={styles.title}>
-          {t('session.locked')}
-        </Text>
-        <View style={styles.field}>
-          <Text style={styles.body}>{t('session.passphrase')}</Text>
-          <TextInput
-            ref={field}
-            style={styles.input}
-            accessibilityLabel={t('session.passphrase')}
-            secureTextEntry
-            autoCapitalize="none"
-            autoCorrect={false}
-            editable={!busy}
-            onFocus={() => {
-              passwordSelected.current = true;
-            }}
-            onChangeText={value => {
-              passwordSelected.current = true;
-              credential.current = value;
-            }}
-            onSubmitEditing={() => void submit()}
-          />
+    <View style={[styles.root, colors.background]}>
+      <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
+      {backdrop ? (
+        <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.backdrop}>
+          {backdrop}
+          <View style={[styles.backdrop, colors.veil]} />
         </View>
-        {failed ? (
-          <Text accessibilityRole="alert" style={styles.body}>
-            {t('session.failed')}
-          </Text>
-        ) : null}
-        <Button
-          label={t(busy ? 'session.unlocking' : 'session.unlock')}
-          disabled={busy}
-          onPress={() => void submit()}
-        />
-      </View>
-    </Screen>
+      ) : null}
+      <SafeAreaView
+        edges={{ top: 'maximum', bottom: 'maximum', left: 'additive', right: 'additive' }}
+        style={styles.rootContent}
+      >
+        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+          <View style={styles.hero}>
+            <AppBrandMark variant="lock" size={86} />
+            <Text accessibilityRole="header" style={[styles.title, colors.primary]}>Fresnica</Text>
+            <Text style={[styles.subtitle, colors.subtitle]}>{t('session.lockSubtitle')}</Text>
+          </View>
+          <View style={styles.actions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ busy, disabled: busy }}
+              disabled={busy}
+              onPress={() => {
+                if (AppState.currentState !== 'active') return;
+                claimAutomaticUnlock();
+                requestUnlock();
+              }}
+              style={({ pressed }) => [styles.action, (pressed || busy) && styles.actionFeedback]}
+            >
+              {busy && !passwordVisible ? <ActivityIndicator accessible={false} color={palette.text} /> : null}
+              <Text style={[styles.actionLabel, colors.primary]}>{t(busy && !passwordVisible ? 'session.unlocking' : 'session.unlock')}</Text>
+            </Pressable>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+      <PassphrasePrompt
+        title={t('session.usePassphrase')}
+        label={t('session.passphrase')}
+        hint={t('session.biometricReason')}
+        cancelLabel={t('common.cancel')}
+        visible={passwordVisible}
+        busy={busy}
+        confirmLabel={t('session.unlock')}
+        busyLabel={t('session.unlocking')}
+        inputRef={inputRef}
+        hasValue={hasValue}
+        error={failed ? t('session.failed') : undefined}
+        onPresenceChange={setHasValue}
+        onConfirm={submitPassphrase}
+        onCancel={closePassphrase}
+        onExpire={closePassphrase}
+      />
+    </View>
   );
 }

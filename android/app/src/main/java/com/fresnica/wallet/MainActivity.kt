@@ -24,6 +24,7 @@ class MainActivity : ReactActivity() {
 
   override fun onPause() {
     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    AppLockFrost.capture(window.decorView)
     super.onPause()
   }
 

@@ -1376,6 +1376,7 @@
   "activity.filters.revealDust": "Show dust activity",
   "settings.privacy.accountAvatars": "Account address avatars (StellarCN)",
   "settings.privacy.accountAvatarsInfo": "Off by default. When on, avatar requests send the complete public address of any displayed account to horizon.stellarcn.org. The provider can see the address, your IP address and request time. Downloaded avatars are cached on this device for up to seven days. Turning this off clears the cache and uses local identicons. Avatars do not verify identity. This choice is separate from Token images.",
+  "session.lockSubtitle": "Wallet locked. Unlock to continue.",
   "session.locked": "Wallet locked",
   "session.passphrase": "App Passphrase",
   "session.failed": "Unable to unlock. Retry biometrics or enter your App Passphrase.",

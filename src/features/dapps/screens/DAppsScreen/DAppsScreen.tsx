@@ -1,3 +1,4 @@
+import { lockFrostSurface } from '@ui/components/Screen/lockFrostSurface';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -498,7 +499,7 @@ export function DAppsScreen({
   );
   if ((focused && (resumeCatalogId ?? resumeOrigin) && !handledResume.current) || (openingResume && focused)) {
     return (
-      <Screen>
+      <Screen nativeID={lockFrostSurface.dapps}>
         <ActivityIndicator accessibilityLabel={t('dapps.catalog.loading')} />
       </Screen>
     );

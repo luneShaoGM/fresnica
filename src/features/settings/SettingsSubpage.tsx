@@ -7,12 +7,14 @@ import { useLocalization } from '../../locale';
 import { createStyles } from './SettingsSubpage.styles';
 
 export function SettingsSubpage({
+  nativeID,
   title,
   onBack,
   children,
   scrollable = true,
   action,
 }: Readonly<{
+  nativeID?: string;
   title: string;
   onBack: () => void;
   children: React.ReactNode;
@@ -22,7 +24,7 @@ export function SettingsSubpage({
   const styles = useThemedStyles(createStyles);
   const { t } = useLocalization();
   return (
-    <Screen scrollable={false} contentInset="none">
+    <Screen nativeID={nativeID} scrollable={false} contentInset="none">
       <CenteredPageHeader title={title} backLabel={t('common.back')} onBack={onBack} action={action} />
       {scrollable ? (
         <ScrollView

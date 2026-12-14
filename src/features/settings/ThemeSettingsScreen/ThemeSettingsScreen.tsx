@@ -1,3 +1,4 @@
+import { lockFrostSurface } from '@ui/components/Screen/lockFrostSurface';
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { Text } from 'react-native';
 import type { ThemeMode } from '@capabilities/preferences/generalPreferences';
@@ -47,7 +48,7 @@ export function ThemeSettingsScreen({
     }
   };
   return (
-    <SettingsSubpage
+    <SettingsSubpage nativeID={lockFrostSurface['theme-settings']}
       title={t('settings.theme')}
       onBack={() => {
         selection?.cancel();

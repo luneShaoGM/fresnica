@@ -7,5 +7,5 @@ import com.facebook.react.uimanager.ViewManager
 
 class SessionAuthenticationPackage : ReactPackage {
   override fun createNativeModules(context: ReactApplicationContext): List<NativeModule> = listOf(SessionAuthenticationModule(context), SensitiveClipboardModule(context), ScreenCaptureProtectionModule(context))
-  override fun createViewManagers(context: ReactApplicationContext): List<ViewManager<in Nothing, in Nothing>> = emptyList()
+  override fun createViewManagers(context: ReactApplicationContext): List<ViewManager<in Nothing, in Nothing>> = listOf(LockBlurViewManager())
 }

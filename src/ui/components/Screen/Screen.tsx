@@ -8,6 +8,7 @@ import { createStyles } from './styles';
 
 export type ScreenProps = React.PropsWithChildren<
   Readonly<{
+    nativeID?: string;
     eyebrow?: string;
     title?: string;
     description?: string;
@@ -23,6 +24,7 @@ export type ScreenProps = React.PropsWithChildren<
 
 export function Screen({
   children,
+  nativeID,
   eyebrow,
   title,
   description,
@@ -54,6 +56,8 @@ export function Screen({
 
   return (
     <SafeAreaView
+      nativeID={nativeID}
+      testID={nativeID}
       edges={safeAreaEdges}
       style={safeAreaTone === 'surface' ? [styles.safeArea, styles.safeAreaSurface] : styles.safeArea}
     >

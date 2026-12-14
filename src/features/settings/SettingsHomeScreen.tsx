@@ -1,3 +1,4 @@
+import { lockFrostSurface } from '@ui/components/Screen/lockFrostSurface';
 import { SessionControlsContext } from '../security/sessionControls';
 import React from 'react';
 import { Text, View } from 'react-native';
@@ -41,7 +42,7 @@ export function SettingsHomeScreen({
   const styles = useThemedStyles(createStyles);
 
   return (
-    <Screen scrollable={false} contentInset="none" safeAreaEdges={['top', 'right', 'left']}>
+    <Screen nativeID={lockFrostSurface['settings-home']} scrollable={false} contentInset="none" safeAreaEdges={['top', 'right', 'left']}>
       <NativeScreen padded={false} scroll>
         <View style={styles.content}>
           <Text style={styles.title}>{t('settings.title')}</Text>

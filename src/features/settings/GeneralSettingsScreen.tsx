@@ -1,3 +1,4 @@
+import { lockFrostSurface } from '@ui/components/Screen/lockFrostSurface';
 import type { XlmQuotePort } from '@capabilities/valuation/xlmQuote';
 import { NativeFiatEstimate } from '@features/valuation/NativeFiatEstimate';
 import React, { useState } from 'react';
@@ -42,7 +43,7 @@ export function GeneralSettingsScreen({
     }
   };
   return (
-    <SettingsSubpage title={t('settings.general')} onBack={onBack}>
+    <SettingsSubpage nativeID={lockFrostSurface['general-settings']} title={t('settings.general')} onBack={onBack}>
       <ListRow
         navigation
         title={t('settings.theme')}
