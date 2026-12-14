@@ -30,7 +30,7 @@ export function HomeAssetFiltersSheet({
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   return (
-    <BottomSheet variant="content" visible={visible} onClose={onClose} onDismiss={onDismiss} title={t('home.assetOptions.title')}>
+    <BottomSheet animateUserClose variant="content" visible={visible} onClose={onClose} onDismiss={onDismiss} title={t('home.assetOptions.title')}>
       <ScrollView style={styles.categoryScroll} contentContainerStyle={styles.assetFilterContent}>
         <AssetMenuButton
           icon={filters.starredOnly ? 'starFilled' : 'star'}

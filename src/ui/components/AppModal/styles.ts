@@ -39,6 +39,7 @@ export function createStyles(theme: AppTheme) {
       borderRadius: 2,
       backgroundColor: theme.colors.border,
     },
+    backdropHit: { flex: 1 },
     backdrop: {
       position: 'absolute',
       top: 0,
