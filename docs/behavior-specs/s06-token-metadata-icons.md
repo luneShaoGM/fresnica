@@ -427,3 +427,17 @@ For the native XLM avatar, the shared wallet frame now uses the
 with the theme foreground instead of the previously described square bitmap.
 The mark remains entirely local; this does not change token identity, consent,
 network lookup or the unknown-token fallback.
+
+## Add Asset viewport and cache
+
+When public icons are enabled, visible rows may request their exact icons.
+Mounted offscreen rows can read cached images only. After the list reports
+its viewport, a single worker may warm up to 32 **following** filtered rows,
+not the whole directory or skipped rows. It uses known screened candidates
+only, without new issuer metadata lookups, and feeds the existing bounded
+native cache. Visible downloads have priority and join any matching transfer.
+The display memory limit is 32 entries, replacing the earlier 24-entry limit.
+Changing the viewport, search, source, account or network, switching to Manual,
+closing the sheet, backgrounding or opting out cancels the old queue.
+This affects display bytes only; native limits, consent, asset identity and
+trustline authorization do not change.

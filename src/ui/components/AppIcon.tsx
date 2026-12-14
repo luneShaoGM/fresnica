@@ -28,6 +28,8 @@ import ContactRound from 'lucide-react-native/icons/contact-round';
 import ScanLine from 'lucide-react-native/icons/scan-line';
 import Search from 'lucide-react-native/icons/search';
 import Wallet from 'lucide-react-native/icons/wallet';
+import Keyboard from 'lucide-react-native/icons/keyboard';
+import List from 'lucide-react-native/icons/list';
 import ListFilter from 'lucide-react-native/icons/list-filter';
 import Star from 'lucide-react-native/icons/star';
 import X from 'lucide-react-native/icons/x';
@@ -37,7 +39,7 @@ const icons = { eye: Eye, keyRound: KeyRound, gitFork: GitFork, cameraOff: Camer
   copy: Copy, chevronRight: ChevronRight, chevronLeft: ChevronLeft, ellipsis: Ellipsis,
   arrowDownLeft: ArrowDownLeft, arrowRightLeft: ArrowRightLeft, arrowUpRight: ArrowUpRight, fileText: FileText, history: History, plus: Plus, refresh: RefreshCw, settings: SlidersHorizontal, switchAssets: ArrowDownUp,
   check: Check, chevronDown: ChevronDown, arrowLeft: ArrowLeft, chevronUp: ChevronUp, wallet: Wallet, close: X, contact: ContactRound,
-  search: Search, scan: ScanLine, warning: CircleAlert, clock: Clock, listFilter: ListFilter, star: Star, starFilled: Star } as const;
+  search: Search, scan: ScanLine, warning: CircleAlert, clock: Clock, keyboard: Keyboard, list: List, listFilter: ListFilter, star: Star, starFilled: Star } as const;
 
 export type AppIconName = keyof typeof icons;
 

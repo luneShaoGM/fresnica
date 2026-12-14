@@ -67,6 +67,25 @@ function fixture() {
   };
 }
 
+it('keeps 32 token icons in memory and rehydrates the least recently used icon offline', async () => {
+  const f = fixture();
+  const { service, diskCache, readIcon } = f.session();
+  service.setReadable(false);
+  const assets = Array.from({ length: 33 }, (_, i) => ({ ...asset, code: 'A' + i }));
+  for (const a of assets) f.stored.set(key('stellar-mainnet', a), { ...image, sourceUrl: primary, savedAtUnixMs: f.now() });
+  const signal = new AbortController().signal;
+  for (const a of assets.slice(0, 32)) await service.loadIcon(a, signal);
+  expect(service.readIcon(assets[0])).toBe(image.dataUri); // Touch oldest; the second is now least recently used.
+  await service.loadIcon(assets[32], signal);
+  expect(service.readIcon(assets[0])).toBe(image.dataUri);
+  expect(service.readIcon(assets[1])).toBeUndefined();
+  for (const a of assets.slice(2)) expect(service.readIcon(a)).toBe(image.dataUri);
+  expect(await service.loadIcon(assets[1], signal)).toBe(image.dataUri);
+  expect(diskCache.read).toHaveBeenCalledTimes(34);
+  expect(readIcon).not.toHaveBeenCalled();
+  service.close();
+});
+
 it('reuses persisted bytes after service restart offline, with exact network/code/issuer partitions', async () => {
   const f = fixture();
   const first = f.session();
@@ -243,5 +262,68 @@ it('rehydrates from disk before network slots occupied by unrelated slow assets'
   expect(await service.loadIcon(asset, new AbortController().signal)).toBe(image.dataUri);
   controllers.forEach(controller => controller.abort());
   expect(await Promise.all(slow)).toEqual([undefined, undefined]);
+  service.close();
+});
+
+it('shares an in-flight disk warm-up with a newly visible row without cancelling the download', async () => {
+  const f = fixture();
+  const { service, readIcon, diskCache } = f.session();
+  let finish!: () => void;
+  let finishWrite!: () => void;
+  readIcon.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(image); }));
+  jest.mocked(diskCache.write).mockImplementationOnce(() => new Promise(resolve => { finishWrite = resolve; }));
+  const warmScope = new AbortController();
+  const warm = service.prefetchIcon!(asset, warmScope.signal);
+  await flush();
+  finish();
+  await flush();
+  expect(service.readIcon(asset)).toBeUndefined();
+
+  const visible = service.loadIcon(asset, new AbortController().signal);
+  expect(service.readIcon(asset)).toBe(image.dataUri);
+  warmScope.abort();
+  finishWrite();
+  expect(await visible).toBe(image.dataUri);
+  expect(readIcon).toHaveBeenCalledTimes(1);
+  await warm;
+  service.close();
+});
+
+it('uses existing stale disk icons during warm-up and never enriches the full catalog', async () => {
+  const f = fixture();
+  f.stored.set(key(), { ...image, sourceUrl: primary, savedAtUnixMs: f.now() - TOKEN_ICON_FRESHNESS_MS });
+  const { service, readIcon, metadata } = f.session();
+  const signal = new AbortController().signal;
+  await service.prefetchIcon!(asset, signal);
+  expect(await service.readCachedIcon!(asset, signal)).toBe(image.dataUri);
+  expect(service.readIcon(asset)).toBeUndefined();
+  jest.mocked(metadata.peek).mockReturnValueOnce(undefined);
+  await service.prefetchIcon!({ ...asset, code: 'NoLogo' }, signal);
+  expect(readIcon).not.toHaveBeenCalled();
+  expect(metadata.resolve).not.toHaveBeenCalled();
+  service.close();
+});
+
+it('starts the newly visible icon before the queued catalog warmer', async () => {
+  const f = fixture();
+  const { service, readIcon, metadata } = f.session();
+  jest.mocked(metadata.peek).mockImplementation(a => ({
+    source: 'curated', icons: ['https://cdn.example.org/' + a.code + '.png'],
+  }));
+  const callbacks: Array<() => void> = [];
+  readIcon.mockImplementation(() => new Promise(resolve => { callbacks.push(() => resolve(image)); }));
+  const controller = new AbortController();
+  const a = { ...asset, code: 'A' }, b = { ...asset, code: 'B' };
+  const visible = { ...asset, code: 'Visible' }, background = { ...asset, code: 'Background' };
+  const pending = [service.loadIcon(a, controller.signal), service.loadIcon(b, controller.signal),
+    service.prefetchIcon!(background, controller.signal), service.loadIcon(visible, controller.signal)];
+  await flush();
+  expect(readIcon).toHaveBeenCalledTimes(2);
+  callbacks[0]();
+  await flush();
+  expect(jest.mocked(readIcon).mock.calls[2]?.[0]).toBe('https://cdn.example.org/Visible.png');
+  controller.abort();
+  callbacks.forEach(finish => finish());
+  await Promise.all(pending);
   service.close();
 });

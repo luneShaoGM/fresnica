@@ -1,7 +1,10 @@
+import { BottomSheet } from '@ui/components/BottomSheet';
+import { AppIcon } from '@ui/components/AppIcon';
 import { ListQueryHeader, ListSearchField } from '@ui/components/ListQueryHeader';
 import { SelectableChip } from '@ui/components/SelectableChip';
+import { defaultTheme } from '@ui/theme';
 import React from 'react';
-import { AppState, FlatList, Pressable, ScrollView, TextInput, type AppStateStatus } from 'react-native';
+import { AppState, FlatList, Pressable, ScrollView, StyleSheet, TextInput, type AppStateStatus, type ViewStyle, type StyleProp } from 'react-native';
 import type { AccountRecord } from '@capabilities/account/types';
 import type { BalanceProductDependencies } from '@capabilities/balance/BalanceCacheHydration';
 import { InMemoryBalanceCacheRepository } from '../../../platform/persistence/memory/InMemoryBalanceCacheRepository';
@@ -18,6 +21,11 @@ import {
 import type { TrustlineReview } from '@capabilities/trustline/buildTrustlineReview';
 import { AddAssetSheet } from '../AddAssetSheet';
 import { RefreshAction } from '@ui/components/RefreshAction';
+import { CatalogIconPreload } from '../CatalogIconPreload';
+import type { TokenIconPort } from '@capabilities/assets/TokenIcons';
+import { TokenAssetIcon } from '../../assets/TokenAssetIcon';
+import { createTokenIconPort } from '../../../platform/assets/TokenIconPort';
+import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import {
   createTransientPassphraseBuffer,
   type PassphraseInputHandle,
@@ -32,6 +40,23 @@ let mockCursor = 0;
 let mockEffects: Array<() => void> = [];
 let mockFocused = true;
 let mockBlur: (() => void) | undefined;
+let mockIconPort: TokenIconPort | undefined;
+const mockTokenMetadata = {
+  enabled: false,
+  readDomain: jest.fn<string | undefined, [{ issuer: string }]>(),
+};
+jest.mock('../../assets/tokenIconContext', () => ({
+  useTokenIconContext: () => ({
+    service: mockIconPort ?? { readDomain: mockTokenMetadata.readDomain },
+    snapshot: mockIconPort?.getSnapshot() ?? { enabled: mockTokenMetadata.enabled },
+  }),
+}));
+beforeEach(() => {
+  mockIconPort = undefined;
+  mockTokenMetadata.enabled = false;
+  mockTokenMetadata.readDomain.mockReset();
+});
+
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
   useCallback: (fn: unknown, deps: readonly unknown[]) => {
@@ -41,7 +66,13 @@ jest.mock('react', () => ({
     }
     return mockSlots[i].value;
   },
-  useMemo: (factory: () => unknown) => factory(),
+  useMemo: (factory: () => unknown, deps: readonly unknown[]) => {
+    const i = mockCursor++;
+    if (!mockSlots[i]?.deps?.every((value, index) => Object.is(value, deps[index]))) {
+      mockSlots[i] = { value: factory(), deps };
+    }
+    return mockSlots[i].value;
+  },
   useState: (initial: unknown) => {
     const i = mockCursor++;
     if (!mockSlots[i]) mockSlots[i] = { value: initial };
@@ -126,6 +157,12 @@ const ready = (balance = '0.0000000', stale = false): BalanceDisplayState => ({
 });
 type Props = {
   children?: React.ReactNode;
+  accessibilityLabel?: string;
+  accessibilityRole?: string;
+  accessibilityState?: { checked?: boolean; disabled?: boolean };
+  style?: StyleProp<ViewStyle>;
+  name?: string;
+  title?: string;
   onPress?: () => void;
   onChangeText?: (value: string) => void;
   label?: string;
@@ -134,13 +171,14 @@ type Props = {
   placeholder?: string;
   disabled?: boolean;
   canSend?: boolean;
-  accessibilityLabel?: string;
-  accessibilityRole?: string;
-  accessibilityState?: { checked?: boolean };
   canRemove?: boolean;
   spendable?: string;
   value?: string;
   canSign?: boolean;
+  active?: boolean;
+  cachedOnly?: boolean;
+  selected?: boolean;
+  onViewableItemsChanged?: (info: { viewableItems: { key: string; isViewable: boolean }[] }) => void;
   asset?: { code: string; issuer: string };
   state?: BalanceDisplayState;
   avoidAndroidKeyboard?: boolean;
@@ -155,6 +193,10 @@ type Props = {
 function children(root: React.ReactElement<Props>): React.ReactNode[] {
   if (root.type === SelectableChip) return [SelectableChip(root.props as React.ComponentProps<typeof SelectableChip>)];
   if (root.type === ListSearchField) return [ListSearchField(root.props as React.ComponentProps<typeof ListSearchField>)];
+  if (root.type === BottomSheet) {
+    const sheet = BottomSheet(root.props as React.ComponentProps<typeof BottomSheet>);
+    return [sheet.props.swipeHeader, ...React.Children.toArray(root.props.children)];
+  }
   if (root.type !== FlatList) return React.Children.toArray(root.props.children);
   const data = root.props.data ?? [];
   return [
@@ -183,7 +225,7 @@ function hasText(root: React.ReactNode, text: string): boolean {
   return children(root).some(child => hasText(child, text));
 }
 function button(root: React.ReactNode, text: string) {
-  const found = find(root, node => node.type === Pressable && hasText(node, text));
+  const found = find(root, node => node.type === Pressable && (node.props.accessibilityLabel === text || hasText(node, text)));
   if (!found) throw new Error(`missing-button:${text}`);
   return found;
 }
@@ -256,6 +298,75 @@ describe('asset sheet current balance integration', () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
+  it('renders curated source filters as compact labels with no check or reserved space', () => {
+    const mainnet = { ...account, networkId: 'stellar-mainnet' };
+    const props = {
+      account: mainnet, balanceDependencies: { ...dependencies, networkId: mainnet.networkId },
+      catalog: { read: jest.fn() }, active: true, visible: true, invalidationRevision: 0,
+      onClose: jest.fn(), onAddAndSign: jest.fn(),
+    };
+    const lobstr = (root: React.ReactNode) => find(root, node => node.type === Pressable && node.props.accessibilityRole === 'checkbox' && hasText(node, 'Lobstr'));
+    const selected = lobstr(render(() => AddAssetSheet(props)));
+    expect(selected?.props.accessibilityState?.checked).toBe(true);
+    const style = (selected?.props as React.ComponentProps<typeof Pressable>).style;
+    expect(StyleSheet.flatten(typeof style === 'function' ? style({ pressed: false }) : style)).toMatchObject({
+      borderColor: defaultTheme.colors.actionPrimary, backgroundColor: defaultTheme.colors.surface, borderRadius: 12,
+    });
+    expect(React.Children.count(selected?.props.children)).toBe(1);
+    expect(find(selected, node => node.type === AppIcon && node.props.name === 'check')).toBeUndefined();
+    selected?.props.onPress?.();
+    const unselected = lobstr(render(() => AddAssetSheet(props)));
+    expect(unselected?.props.accessibilityState?.checked).toBe(false);
+    expect(React.Children.count(unselected?.props.children)).toBe(1);
+    expect(find(unselected, node => node.type === AppIcon && node.props.name === 'check')).toBeUndefined();
+  });
+
+  it('keeps the last source selected under rapid taps and unlocks it when another is selected', async () => {
+    const mainnet = { ...account, networkId: 'stellar-mainnet' };
+    const loadSource = jest.fn(async (_network: string, id: string) => ({
+      assets: [{ code: id === 'stellarexpert' ? 'EXPERT' : 'OTHER', issuer }],
+      fromCache: false, stale: false, refreshFailed: false,
+    }));
+    const props = {
+      account: mainnet, balanceDependencies: { ...dependencies, networkId: mainnet.networkId },
+      catalog: { read: jest.fn(), loadSource }, active: true, visible: true, invalidationRevision: 0,
+      onClose: jest.fn(), onAddAndSign: jest.fn(),
+    };
+    const sheet = () => render(() => AddAssetSheet(props));
+    const source = (root: React.ReactNode, name: string) => find(root, node =>
+      node.type === Pressable && node.props.accessibilityRole === 'checkbox' && hasText(node, name),
+    )!;
+
+    sheet(); effects(); await settle();
+    const initial = sheet();
+    // Exercise queued callbacks from before the chips updated their disabled state.
+    source(initial, 'Lobstr').props.onPress!();
+    source(initial, 'Soroswap').props.onPress!();
+    source(initial, 'StellarExpert').props.onPress!();
+    sheet(); effects(); await settle();
+
+    const remaining = sheet();
+    expect(source(remaining, 'Lobstr').props.accessibilityState?.checked).toBe(false);
+    expect(source(remaining, 'Soroswap').props.accessibilityState?.checked).toBe(false);
+    const last = source(remaining, 'StellarExpert');
+    expect(last.props.accessibilityState).toEqual({ checked: true, disabled: true });
+    expect(last.props.disabled).toBe(true);
+    find(remaining, node => node.props.asset?.code === 'EXPERT')!.props.onPress!();
+    const reads = loadSource.mock.calls.length;
+    last.props.onPress!();
+    expect(button(sheet(), 'trustlines.add.addAndSign').props.disabled).toBe(false);
+    effects(); await settle();
+    expect(loadSource).toHaveBeenCalledTimes(reads);
+
+    source(sheet(), 'Lobstr').props.onPress!();
+    const unlocked = source(sheet(), 'StellarExpert');
+    expect(unlocked.props.accessibilityState).toEqual({ checked: true, disabled: false });
+    unlocked.props.onPress!();
+    const changed = sheet();
+    expect(source(changed, 'StellarExpert').props.accessibilityState?.checked).toBe(false);
+    expect(source(changed, 'Lobstr').props.accessibilityState).toEqual({ checked: true, disabled: true });
+  });
+
   it('intersects source selection and keyword, and clears only the keyword without fetching again', async () => {
     const mainnet = { ...account, networkId: 'stellar-mainnet' };
     const loadSource = jest.fn(async (_network: string, id: string) => ({
@@ -278,7 +389,7 @@ describe('asset sheet current balance integration', () => {
     const filtered = sheet();
     expect(hasText(filtered, 'trustlines.add.noMatch')).toBe(true);
     const reads = loadSource.mock.calls.length;
-    find(filtered, node => node.type === Pressable && node.props.accessibilityLabel === 'common.clearSearch')!.props.onPress!();
+    button(filtered, 'common.clearSearch').props.onPress!();
     const restored = sheet();
     expect(source(restored)!.props.accessibilityState?.checked).toBe(false);
     expect(find(restored, node => node.type === FlatList)?.props.data?.map(row => row.code)).toEqual(['OTHER']);
@@ -300,10 +411,10 @@ describe('asset sheet current balance integration', () => {
     let root = render(() => AddAssetSheet(props));
     let list = find(root, node => node.type === FlatList);
     expect(list).toBeDefined();
-    expect(hasText(root, 'trustlines.add.title')).toBe(true);
+    expect(find(root, node => node.type === BottomSheet)?.props.title).toBe('trustlines.add.title');
     const search = (node: React.ReactElement<Props>) => node.type === TextInput && node.props.placeholder === 'trustlines.add.search';
     const source = (node: React.ReactElement<Props>) => node.props.accessibilityRole === 'checkbox';
-    expect(hasText(root, 'trustlines.add.listDescription')).toBe(true);
+    expect(hasText(root, 'trustlines.add.listDescription')).toBe(false);
     const controls = find(list?.props.ListHeaderComponent, node => node.type === ListQueryHeader);
     const [searchRow, sourceRow] = React.Children.toArray(controls?.props.children);
     expect(find(searchRow, search)).toBeDefined();
@@ -314,11 +425,23 @@ describe('asset sheet current balance integration', () => {
     expect(find(root, node => node.type === ScrollView)).toBeUndefined();
     expect(hasText(list, 'trustlines.add.addAndSign')).toBe(false);
     expect(button(root, 'trustlines.add.addAndSign')).toBeDefined();
+    expect(find(list?.props.ListHeaderComponent, node => node.props.accessibilityLabel === 'trustlines.add.manual')).toBeUndefined();
+    expect(find(button(root, 'trustlines.add.manual'), node => node.type === AppIcon && node.props.name === 'keyboard'))
+      .toBeDefined();
 
     button(root, 'trustlines.add.manual').props.onPress?.();
     root = render(() => AddAssetSheet(props));
     list = find(root, node => node.type === FlatList);
-    expect(hasText(list?.props.ListHeaderComponent, 'trustlines.add.manualDescription')).toBe(true);
+    expect(find(root, search)).toBeUndefined();
+    expect(find(root, source)).toBeUndefined();
+    expect(hasText(list?.props.ListHeaderComponent, 'trustlines.add.manualDescription')).toBe(false);
+    const load = button(root, 'trustlines.add.load');
+    expect(load.props.disabled).toBe(true);
+    expect(StyleSheet.flatten(load.props.style)).toMatchObject({
+      minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: defaultTheme.colors.border,
+    });
+    expect(find(button(root, 'trustlines.add.list'), node => node.type === AppIcon && node.props.name === 'list'))
+      .toBeDefined();
     expect(find(list?.props.ListHeaderComponent, node => node.props.placeholder === 'https://example.com')).toBeDefined();
     expect(
       find(list?.props.ListFooterComponent, node => node.props.placeholder === 'trustlines.add.assetCodePlaceholder'),
@@ -398,6 +521,153 @@ describe('asset sheet current balance integration', () => {
     ).toBeDefined();
   });
 
+  it('uses a cold skeleton then retains catalog rows during a same-scope refresh without disk cache', async () => {
+    const item = { code: 'USDC', issuer };
+    const mainnet = { ...account, networkId: 'stellar-mainnet' };
+    const loadSource = jest.fn(async () => ({ assets: [item], fromCache: false, stale: false, refreshFailed: false }));
+    const props = {
+      account: mainnet,
+      balanceDependencies: { ...dependencies, networkId: mainnet.networkId },
+      catalog: { read: jest.fn(), loadSource },
+      active: true,
+      visible: true,
+      invalidationRevision: 0,
+      onClose: jest.fn(),
+      onAddAndSign: jest.fn(),
+    };
+    const sheet = () => render(() => AddAssetSheet(props));
+    const skeleton = (root: React.ReactNode) => find(root, node => node.type === ListLoadingPlaceholder);
+    const list = (root: React.ReactNode) => find(root, node => node.type === FlatList)?.props.data;
+    expect(skeleton(sheet())).toBeDefined();
+    effects();
+    await settle();
+    const readyList = sheet();
+    expect(skeleton(readyList)).toBeUndefined();
+    expect(list(readyList)).toEqual([expect.objectContaining(item)]);
+    loadSource.mockImplementation(async () => { throw new Error('offline'); });
+    find(readyList, node => node.props.accessibilityLabel === 'preferences.refresh')?.props.onPress?.();
+    sheet();
+    effects();
+    const pending = sheet();
+    expect(skeleton(pending)).toBeUndefined();
+    expect(list(pending)).toEqual([expect.objectContaining(item)]);
+    await settle();
+    const failed = sheet();
+    expect(list(failed)).toEqual([expect.objectContaining(item)]);
+    expect(hasText(failed, 'trustlines.add.refreshFailedNotice')).toBe(true);
+  });
+
+  it('warms a bounded forward window only after visibility, skips gaps on a jump and reuses the disk icon', async () => {
+    const assets = Array.from({ length: 80 }, (_, i) => ({ code: 'T' + i, issuer }));
+    const mainnet = { ...account, networkId: 'stellar-mainnet' };
+    const props = {
+      account: mainnet, balanceDependencies: dependencies, visible: true, active: true, invalidationRevision: 0,
+      onClose: jest.fn(), onAddAndSign: jest.fn(),
+      catalog: { read: jest.fn(), loadSource: jest.fn(async () => ({
+        assets, fromCache: false, stale: false, refreshFailed: false,
+      })) },
+    };
+    const uri = 'data:image/png;base64,aGVsbG8=';
+    const image = { mimeType: 'image/png' as const, dataUri: uri };
+    const stored = new Map<string, { mimeType: "image/png" | "image/jpeg"; dataUri: string; sourceUrl: string; savedAtUnixMs: number }>();
+    const readIcon = jest.fn(async () => image);
+    const resolveMetadata = jest.fn();
+    const icons = createTokenIconPort({
+      networkId: mainnet.networkId, initialEnabled: true, now: () => 1000,
+      diskCache: {
+        read: jest.fn(async key => stored.get(key)),
+        write: jest.fn(async (key, sourceUrl, bytes) => { stored.set(key, { ...bytes, sourceUrl, savedAtUnixMs: 1000 }); }),
+        remove: jest.fn(), close: jest.fn(), setEnabled: jest.fn(),
+      },
+      metadata: { peek: () => ({ source: 'curated', icons: ['https://example.org/art.png'] }), resolve: resolveMetadata, close: jest.fn() },
+      transport: { available: true, close: jest.fn(), readText: jest.fn(), readIcon },
+    });
+    mockIconPort = icons;
+    const sheet = () => render(() => {
+      const tree = AddAssetSheet(props);
+      const preload = find(tree, node => node.type === CatalogIconPreload)!;
+      CatalogIconPreload(preload.props as React.ComponentProps<typeof CatalogIconPreload>);
+      return tree;
+    });
+    sheet(); effects(); await settle();
+    sheet(); effects(); await new Promise<void>(resolve => setImmediate(resolve));
+    expect(readIcon).not.toHaveBeenCalled();
+    const view = async (index: number) => {
+      find(sheet(), node => node.type === FlatList)!.props.onViewableItemsChanged!({
+        viewableItems: [{ key: 'T' + index + ':' + issuer, isViewable: true }],
+      });
+      sheet(); effects(); await new Promise<void>(resolve => setImmediate(resolve));
+    };
+    await view(0);
+    expect(stored.size).toBe(32);
+    expect(await icons.readCachedIcon?.({ kind: 'credit', ...assets[32] }, new AbortController().signal)).toBe(uri);
+    await view(75);
+    expect(stored.size).toBe(36);
+    expect(await icons.readCachedIcon?.({ kind: 'credit', ...assets[74] }, new AbortController().signal)).toBeUndefined();
+    expect(resolveMetadata).not.toHaveBeenCalled();
+    expect(icons.readIcon({ kind: 'credit', ...assets[79] })).toBeUndefined();
+
+    const list = find(sheet(), node => node.type === FlatList)!.props;
+    const row = list.renderItem!({ item: assets[79], index: 79 }) as React.ReactElement<Props>;
+    const icon = find((row.type as React.FunctionComponent<Props>)(row.props) as React.ReactNode,
+      node => node.type === TokenAssetIcon)!;
+    expect(icon.props.cachedOnly).toBe(true);
+    const last = { kind: 'credit' as const, ...assets[79] };
+    expect(await icons.readCachedIcon?.(last, new AbortController().signal)).toBe(uri);
+    expect(await icons.loadIcon(last, new AbortController().signal)).toBe(uri);
+    expect(readIcon).toHaveBeenCalledTimes(36);
+    icons.close();
+  });
+
+  it.each(['close', 'background', 'manual', 'search', 'source', 'network', 'consent'] as const)(
+    'aborts the independent queue on %s and ignores a late completion',
+    async change => {
+      const assets = Array.from({ length: 24 }, (_, i) => ({ code: 'T' + i, issuer }));
+      const props = {
+        account: { ...account, networkId: 'stellar-mainnet' }, balanceDependencies: dependencies, visible: true, active: true,
+        invalidationRevision: 0, onClose: jest.fn(), onAddAndSign: jest.fn(),
+        catalog: { read: jest.fn(), loadSource: jest.fn(async () => ({ assets, fromCache: false, stale: false, refreshFailed: false })) },
+      };
+      let enabled = true;
+      let resolveFirst!: () => void;
+      const prefetchIcon = jest.fn<Promise<void>, Parameters<TokenIconPort['loadIcon']>>()
+        .mockImplementationOnce(() => new Promise(resolve => { resolveFirst = () => resolve(); }))
+        .mockResolvedValue(undefined);
+      mockIconPort = {
+        available: true, subscribe: () => () => {}, getSnapshot: () => ({ enabled, revision: 0, retryRevision: 0 }),
+        prefetchIcon, loadIcon: jest.fn(), readIcon: jest.fn(), readDomain: jest.fn(), rejectIcon: jest.fn(), close: jest.fn(),
+        setEnabled: jest.fn(), setReadable: jest.fn(),
+      };
+      const sheet = () => render(() => {
+        const tree = AddAssetSheet(props);
+        const preload = find(tree, node => node.type === CatalogIconPreload)!;
+        CatalogIconPreload(preload.props as React.ComponentProps<typeof CatalogIconPreload>);
+        return tree;
+      });
+      sheet(); effects(); await settle();
+      sheet(); effects(); await settle();
+      find(sheet(), node => node.type === FlatList)!.props.onViewableItemsChanged!({
+        viewableItems: [{ key: 'T0:' + issuer, isViewable: true }],
+      });
+      sheet(); effects(); await settle();
+      expect(prefetchIcon.mock.calls.map(([a]) => a.code)).toEqual(['T1']);
+      const firstSignal = prefetchIcon.mock.calls[0][1];
+      switch (change) {
+        case 'close': props.visible = false; break;
+        case 'background': props.active = false; break;
+        case 'manual': button(sheet(), 'trustlines.add.manual').props.onPress!(); break;
+        case 'search': find(sheet(), n => n.props.accessibilityLabel === 'trustlines.add.search')!.props.onChangeText!('T20'); break;
+        case 'source': find(sheet(), n => n.props.accessibilityRole === 'checkbox')!.props.onPress!(); break;
+        case 'network': props.account = { ...props.account, networkId: 'stellar-testnet' }; break;
+        case 'consent': enabled = false; break;
+      }
+      sheet(); effects(); await settle();
+      expect(firstSignal.aborted).toBe(true);
+      resolveFirst(); await settle();
+      if (change !== 'source') expect(prefetchIcon).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('hydrates a Mainnet source before a failing refresh, retains manual trustline authorization and retries explicitly', async () => {
     const selected = { code: 'Usd', issuer };
     const readCachedSource = jest.fn((_networkId: string, sourceId: string) =>
@@ -423,6 +693,8 @@ describe('asset sheet current balance integration', () => {
     effects();
     root = render(() => AddAssetSheet(props));
     expect(hasText(root, 'trustlines.add.cacheRefreshing')).toBe(false);
+    expect(find(root, node => node.props.asset?.code === 'Usd')?.props.selected).toBe(false);
+    expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(true);
     expect(readCachedSource).toHaveBeenCalledWith('stellar-mainnet', 'lobstr');
     await settle();
     root = render(() => AddAssetSheet(props));
@@ -433,11 +705,14 @@ describe('asset sheet current balance integration', () => {
         node => typeof node.type === 'function' && node.type.name === 'AssetRow' && node.props.asset?.code === 'Usd',
       ),
     ).toBeDefined();
+    expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(true);
+    find(root, node => node.props.asset?.code === 'Usd')!.props.onPress!();
+    root = render(() => AddAssetSheet(props));
     expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(false);
     button(root, 'trustlines.add.addAndSign').props.onPress?.();
     expect(onAddAndSign).toHaveBeenCalledWith(selected);
     expect(read).not.toHaveBeenCalled();
-    find(root, node => node.type === RefreshAction)?.props.onPress?.();
+    find(root, node => node.props.accessibilityLabel === 'preferences.refresh')?.props.onPress?.();
     render(() => AddAssetSheet(props));
     effects();
     expect(loadSource).toHaveBeenLastCalledWith('stellar-mainnet', 'stellarexpert', expect.any(AbortSignal), true);
@@ -466,7 +741,7 @@ describe('asset sheet current balance integration', () => {
     const root = render(() => AddAssetSheet(props));
     expect(hasText(root, 'trustlines.add.refreshFailedNotice')).toBe(true);
     expect(hasText(root, 'trustlines.add.cachedList')).toBe(false);
-    expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(false);
+    expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(true);
     expect(loadSource).toHaveBeenCalledTimes(3);
   });
 
@@ -786,7 +1061,7 @@ describe('sheet-to-Trustline review lifecycle', () => {
   });
 });
 
-it('loads the well-known TOML when a domain homepage fails', async () => {
+it('loads well-known TOML results without selecting one when a domain homepage fails', async () => {
   const read = jest
     .fn()
     .mockRejectedValueOnce(new Error('homepage-404'))
@@ -814,15 +1089,44 @@ it('loads the well-known TOML when a domain homepage fails', async () => {
     'https://example.com/.well-known/stellar.toml',
   ]);
   root = render(() => AddAssetSheet(props));
-  const code = find(
+  const code = () => find(
     root,
     node => node.type === TextInput && node.props.placeholder === 'trustlines.add.assetCodePlaceholder',
   );
-  expect(code?.props.value).toBe('EUR');
+  const eur = find(root, node => node.props.asset?.code === 'EUR');
+  expect(code()?.props.value).toBe('');
+  expect(eur?.props.selected).toBe(false);
+  expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(true);
+  eur!.props.onPress!();
+  root = render(() => AddAssetSheet(props));
+  expect(code()?.props.value).toBe('EUR');
   expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(false);
 });
 
-it('cannot submit an auto-selected catalog asset hidden by search', async () => {
+it('does not replace manually entered identity when URL results arrive', async () => {
+  const sheet = () => render(() => AddAssetSheet(props));
+  const otherIssuer = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+  const onAddAndSign = jest.fn();
+  const read = jest.fn(async () => JSON.stringify([{ code: 'USD', issuer: otherIssuer }, { code: 'GBP', issuer }]));
+  const props = {
+    account, balanceDependencies: dependencies, catalog: { read }, active: true, visible: true,
+    invalidationRevision: 0, onClose: jest.fn(), onAddAndSign,
+  };
+  const first = sheet();
+  effects();
+  find(first, n => n.props.accessibilityLabel === 'trustlines.add.assetCode')!.props.onChangeText!('USD');
+  find(first, n => n.props.accessibilityLabel === 'trustlines.add.issuer')!.props.onChangeText!(issuer);
+  find(first, n => n.props.accessibilityLabel === 'trustlines.add.domain')!.props.onChangeText!('example.com');
+  button(sheet(), 'trustlines.add.load').props.onPress!();
+  await settle();
+  const loaded = sheet();
+  expect(find(loaded, n => n.props.asset?.code === 'USD')?.props.selected).toBe(false);
+  expect(find(loaded, n => n.props.accessibilityLabel === 'trustlines.add.issuer')?.props.value).toBe(issuer);
+  button(loaded, 'trustlines.add.addAndSign').props.onPress!();
+  expect(onAddAndSign).toHaveBeenCalledWith({ code: 'USD', issuer });
+});
+
+it('requires explicit selection and cannot submit a selection hidden by search', async () => {
   const onAddAndSign = jest.fn();
   const read = jest.fn(async () =>
     JSON.stringify([
@@ -844,6 +1148,14 @@ it('cannot submit an auto-selected catalog asset hidden by search', async () => 
   effects();
   await settle();
   let root = render(() => AddAssetSheet(props));
+  expect(find(root, node => node.props.asset?.code === 'BTC')?.props.selected).toBe(false);
+  expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(true);
+  button(root, 'trustlines.add.addAndSign').props.onPress?.();
+  expect(onAddAndSign).not.toHaveBeenCalled();
+
+  find(root, node => node.props.asset?.code === 'BTC')!.props.onPress!();
+  root = render(() => AddAssetSheet(props));
+  expect(find(root, node => node.props.asset?.code === 'BTC')?.props.selected).toBe(true);
   expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(false);
   find(
     root,
@@ -864,4 +1176,39 @@ it('cannot submit an auto-selected catalog asset hidden by search', async () => 
   expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(false);
   button(root, 'trustlines.add.addAndSign').props.onPress?.();
   expect(onAddAndSign).toHaveBeenCalledWith({ code: 'ETH', issuer });
+});
+
+it('keeps only the exact tapped catalog asset through refresh and never selects a replacement', async () => {
+  let codes = ['BTC', 'ETH'];
+  const read = jest.fn(async () => JSON.stringify(codes.map(code => ({ code, issuer }))));
+  const onAddAndSign = jest.fn();
+  const props = {
+    account: { ...account, networkId: 'stellar-mainnet' },
+    balanceDependencies: { ...dependencies, networkId: 'stellar-mainnet' },
+    catalog: { read },
+    active: true,
+    visible: true,
+    invalidationRevision: 0,
+    onClose: jest.fn(),
+    onAddAndSign,
+  };
+  const sheet = () => render(() => AddAssetSheet(props));
+  const refresh = async () => {
+    find(sheet(), n => n.props.accessibilityLabel === 'preferences.refresh')!.props.onPress!();
+    sheet(); effects(); await settle();
+    return sheet();
+  };
+  sheet(); effects(); await settle();
+  find(sheet(), n => n.props.asset?.code === 'ETH')!.props.onPress!();
+  codes = ['ETH', 'BTC'];
+  let root = await refresh();
+  expect(find(root, n => n.props.asset?.code === 'ETH')?.props.selected).toBe(true);
+  expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(false);
+
+  codes = ['BTC'];
+  root = await refresh();
+  expect(find(root, n => n.props.asset?.code === 'BTC')?.props.selected).toBe(false);
+  expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(true);
+  button(root, 'trustlines.add.addAndSign').props.onPress?.();
+  expect(onAddAndSign).not.toHaveBeenCalled();
 });

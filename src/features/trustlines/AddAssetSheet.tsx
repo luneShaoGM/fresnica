@@ -1,12 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, Text, TextInput, View } from 'react-native';
+import { AppIcon } from '@ui/components/AppIcon';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FlatList, Pressable, Text, TextInput, View, type FlatListProps } from 'react-native';
 
 import { BottomSheet } from '@ui/components';
 import { ListQueryHeader, ListSearchField } from '@ui/components/ListQueryHeader';
 import { SelectableChip } from '@ui/components/SelectableChip';
-import { RefreshAction } from '@ui/components/RefreshAction';
-import { NativeButton } from '@ui/components/NativeButton';
+import { CatalogIconPreload } from './CatalogIconPreload';
 import { TokenAssetIcon } from '../assets/TokenAssetIcon';
+import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { useAppTheme, useThemedStyles } from '@ui/theme';
 
 import type { AccountRecord } from '../../capabilities/account/types';
@@ -48,6 +49,10 @@ type Props = Readonly<{
 }>;
 
 type ListedAsset = CuratedAsset & Readonly<{ added: boolean }>;
+type CatalogSelection = Readonly<{ catalog: AssetCatalogPort; scope: string; key: string }>;
+const ICON_LOOKAHEAD = 32;
+const ICON_VIEWABILITY = { itemVisiblePercentThreshold: 1 };
+type CatalogList = Readonly<{ catalog: AssetCatalogPort; scope: string; assets: readonly ListedAsset[] }>;
 
 export function AddAssetSheet({
   visible,
@@ -84,15 +89,38 @@ export function AddAssetSheet({
     !balanceState.stale &&
     !balanceState.refreshing;
   const urlRequest = useRef<AbortController | undefined>(undefined);
-  const [loading, setLoading] = useState(false);
+  const [pending, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const [refreshFailed, setRefreshFailed] = useState(false);
-  const [assets, setAssets] = useState<readonly ListedAsset[]>([]);
+  const [catalogList, setCatalogList] = useState<CatalogList | undefined>(undefined);
+  const lastCatalog = useRef<CatalogList | undefined>(undefined);
   const [sources, setSources] = useState<readonly CuratedAssetSourceId[]>(
     CURATED_ASSET_SOURCES.map(source => source.id),
   );
+  const selectedSources = useMemo(
+    () => networkSources.filter(source => sources.includes(source.id)),
+    [networkSources, sources],
+  );
+  const scope = JSON.stringify([account.networkId, account.id, selectedSources.map(source => source.id)]);
+  const currentList = catalogList?.catalog === catalog && catalogList.scope === scope ? catalogList : undefined;
+  const previous = lastCatalog.current;
+  const hasSettledData = previous?.catalog === catalog && previous.scope === scope;
+  const assets = currentList?.assets ?? [];
+  const loading = visible && active && (pending || !currentList);
+  // Mounted buffer rows may read disk; only visible rows can request a cold icon.
+  const [visibleIconKeys, setVisibleIconKeys] = useState<ReadonlySet<string>>(new Set());
+  const updateVisibleIcons = useCallback<NonNullable<FlatListProps<ListedAsset>['onViewableItemsChanged']>>(
+    ({ viewableItems }) => {
+      const keys = new Set(viewableItems.filter(item => item.isViewable).map(item => item.key));
+      setVisibleIconKeys(current =>
+        current.size === keys.size && [...keys].every(key => current.has(key)) ? current : keys,
+      );
+    },
+    [],
+  );
   const [query, setQuery] = useState('');
-  const [selectedKey, setSelectedKey] = useState<string>();
+  const [selection, setSelection] = useState<CatalogSelection>();
+  const selectedKey = selection?.catalog === catalog && selection.scope === scope ? selection.key : undefined;
   const [reloadKey, setReloadKey] = useState(0);
   const [manualCode, setManualCode] = useState('');
   const [manualIssuer, setManualIssuer] = useState('');
@@ -105,7 +133,6 @@ export function AddAssetSheet({
     if (!visible || !active || networkSources.length === 0) return undefined;
     const controller = new AbortController();
     let current = true;
-    const selectedSources = networkSources.filter(source => sources.includes(source.id));
     const saved = selectedSources.flatMap(source => {
       try {
         const snapshot = catalog.readCachedSource?.(account.networkId, source.id);
@@ -114,20 +141,27 @@ export function AddAssetSheet({
         return [];
       }
     });
-    const savedAssets = mergeSourceAssets(saved);
-    setAssets(savedAssets);
+    const prior = lastCatalog.current;
+    const retained = prior?.catalog === catalog && prior.scope === scope ? prior.assets : undefined;
+    const savedAssets = retained ?? mergeSourceAssets(saved);
+    setCatalogList({ catalog, scope, assets: savedAssets });
     setRefreshFailed(false);
-    setSelectedKey(savedAssets.length > 0 ? assetKey(savedAssets[0]) : undefined);
     setLoading(true);
     setFailed(false);
-    void loadListedAssets(catalog, account.networkId, selectedSources, controller.signal, reloadKey > 0)
+    loadListedAssets(catalog, account.networkId, selectedSources, controller.signal, reloadKey > 0)
       .then(result => {
         if (!current || controller.signal.aborted) return;
-        setAssets(result.assets);
+        const nextAssets = result.refreshFailed && result.assets.length === 0 ? savedAssets : result.assets;
+        if (!result.refreshFailed || nextAssets.length > 0) lastCatalog.current = { catalog, scope, assets: nextAssets };
+        setCatalogList({ catalog, scope, assets: nextAssets });
         setRefreshFailed(result.refreshFailed);
-        setFailed(result.refreshFailed && result.assets.length === 0);
-        const firstAvailable = result.assets.find(asset => !asset.added);
-        setSelectedKey(firstAvailable ? assetKey(firstAvailable) : undefined);
+        setFailed(result.refreshFailed && nextAssets.length === 0);
+        setSelection(currentSelection =>
+          currentSelection?.catalog === catalog && currentSelection.scope === scope &&
+            nextAssets.some(asset => assetKey(asset) === currentSelection.key)
+            ? currentSelection
+            : undefined,
+        );
         setLoading(false);
       })
       .catch(() => {
@@ -140,7 +174,7 @@ export function AddAssetSheet({
       current = false;
       controller.abort();
     };
-  }, [account, catalog, reloadKey, sources, visible, active, networkSources]);
+  }, [account, catalog, reloadKey, selectedSources, visible, active, networkSources, scope]);
 
   useEffect(() => {
     return () => {
@@ -175,59 +209,90 @@ export function AddAssetSheet({
     : networkSources.length > 0 && sources.length > 0
       ? visibleAssets
       : [];
+  const catalogAssets = currentList?.assets;
+  const iconsToCache = useMemo(() => {
+    if (!visible || !active || manual || !catalogAssets || !visibleIconKeys.size) return [];
+    const results = catalogAssets.filter(asset => matchesCuratedAssetQuery(asset, query));
+    // Jump with the viewport instead of draining the entire directory or filling skipped rows.
+    for (let index = results.length - 1; index >= 0; index -= 1) {
+      if (visibleIconKeys.has(assetKey(results[index]))) {
+        return results.slice(index + 1, index + 1 + ICON_LOOKAHEAD);
+      }
+    }
+    return [];
+  }, [visible, active, manual, catalogAssets, query, visibleIconKeys]);
+
+  const refreshAction = {
+    icon: 'refresh' as const,
+    label: t('preferences.refresh'),
+    onPress: () => setReloadKey(current => current + 1),
+    busy: !manual && loading && Boolean(currentList && (assets.length > 0 || hasSettledData)),
+    disabled: manual || loading || !visible || !active || signing || sources.length === 0,
+  };
 
   return (
-    <BottomSheet avoidAndroidKeyboard closeLabel={t('trustlines.add.cancel')} onClose={onClose} visible={visible}>
+    <BottomSheet
+      avoidAndroidKeyboard
+      closeLabel={t('trustlines.add.cancel')}
+      title={t('trustlines.add.title')}
+      onClose={onClose}
+      visible={visible}
+      headerActions={[
+        {
+          icon: manual ? 'list' : 'keyboard',
+          label: t(manual ? 'trustlines.add.list' : 'trustlines.add.manual'),
+          onPress: () => setManual(current => !current),
+          disabled: !visible || !active || signing,
+        },
+        ...(networkSources.length > 0 ? [refreshAction] : []),
+      ]}
+    >
       <View style={styles.sheet}>
-        <View style={styles.header}>
-          <Text style={styles.title}>{t('trustlines.add.title')}</Text>
-          <View style={styles.headerActions}>
-            {!manual && networkSources.length > 0 ? (
-              <RefreshAction
-                label={t('preferences.refresh')}
-                onPress={() => setReloadKey(current => current + 1)}
-                busy={loading}
-                disabled={!visible || !active || sources.length === 0}
-              />
-            ) : null}
-            <Pressable accessibilityRole="button" onPress={() => setManual(current => !current)} style={styles.chip}>
-              <Text style={styles.chipText}>{manual ? t('trustlines.add.list') : t('trustlines.add.manual')}</Text>
-            </Pressable>
-            <NativeButton label={t('trustlines.add.cancel')} onPress={onClose} size="sm" variant="secondary" />
-          </View>
-        </View>
+        <CatalogIconPreload assets={iconsToCache} />
         <FlatList
           key={manual ? 'manual' : 'catalog'}
+          windowSize={3}
           contentContainerStyle={styles.listContent}
           data={displayedAssets}
           keyboardShouldPersistTaps="handled"
           keyExtractor={assetKey}
+          extraData={visibleIconKeys}
+          viewabilityConfig={ICON_VIEWABILITY}
+          onViewableItemsChanged={updateVisibleIcons}
           ListHeaderComponent={
-            <View style={styles.listHeader}>
+            <View style={manual ? styles.manualHeader : undefined}>
               {!manual && networkSources.length > 0 ? (
-                <ListQueryHeader>
+                <ListQueryHeader style={styles.catalogControls}>
                   <ListSearchField label={t('trustlines.add.search')} value={query} onChangeText={setQuery} />
                   <View style={styles.filters}>
-                    {networkSources.map(source => (
-                      <SelectableChip
-                        key={source.id}
-                        appearance="filter"
-                        accessibilityRole="checkbox"
-                        label={source.shortName}
-                        selected={sources.includes(source.id)}
-                        onPress={() => setSources(current =>
-                          current.includes(source.id)
-                            ? current.filter(id => id !== source.id)
-                            : [...current, source.id],
-                        )}
-                      />
-                    ))}
+                    {networkSources.map(source => {
+                      const sourceSelected = sources.includes(source.id);
+                      const required = sourceSelected && selectedSources.length === 1;
+                      return (
+                        <SelectableChip
+                          key={source.id}
+                          appearance="filter"
+                          accessibilityRole="checkbox"
+                          label={source.shortName}
+                          selected={sourceSelected}
+                          disabled={required}
+                          onPress={() => {
+                            if (required) return;
+                            setSelection(undefined);
+                            setSources(current => {
+                              if (!current.includes(source.id)) return [...current, source.id];
+                              const hasAnother = networkSources.some(candidate =>
+                                candidate.id !== source.id && current.includes(candidate.id),
+                              );
+                              return hasAnother ? current.filter(id => id !== source.id) : current;
+                            });
+                          }}
+                        />
+                      );
+                    })}
                   </View>
                 </ListQueryHeader>
               ) : null}
-              <Text style={styles.description}>
-                {manual ? t('trustlines.add.manualDescription') : t('trustlines.add.listDescription')}
-              </Text>
               <BalanceFreshnessNotice state={balanceState} onRefresh={refresh} />
               {!balanceReady ? (
                 <Pressable accessibilityRole="button" onPress={() => refresh()}>
@@ -235,7 +300,7 @@ export function AddAssetSheet({
                 </Pressable>
               ) : null}
               {manual ? (
-                <>
+                <View style={styles.manualField}>
                   <Text style={styles.fieldLabel}>{t('trustlines.add.domain')}</Text>
                   <View style={styles.urlRow}>
                     <TextInput
@@ -252,7 +317,7 @@ export function AddAssetSheet({
                       }}
                       placeholder="https://example.com"
                       placeholderTextColor={theme.colors.textTertiary}
-                      style={[styles.search, styles.urlInput]}
+                      style={[styles.manualInput, styles.urlInput]}
                       value={manualUrl}
                     />
                     <Pressable
@@ -266,15 +331,10 @@ export function AddAssetSheet({
                         setUrlAssets([]);
                         setUrlLoading(true);
                         setUrlError(undefined);
-                        void loadManualUrl(manualUrl, catalog, controller.signal)
+                        loadManualUrl(manualUrl, catalog, controller.signal)
                           .then(found => {
                             if (controller.signal.aborted) return;
                             setUrlAssets(found);
-                            const first = found.find(asset => !asset.added);
-                            if (first) {
-                              setManualCode(first.code);
-                              setManualIssuer(first.issuer);
-                            }
                           })
                           .catch(() => {
                             if (!controller.signal.aborted) setUrlError(t('trustlines.add.manualUrlError'));
@@ -283,24 +343,20 @@ export function AddAssetSheet({
                             if (!controller.signal.aborted) setUrlLoading(false);
                           });
                       }}
-                      style={[styles.chip, !manualUrl.trim() || urlLoading ? styles.disabled : undefined]}
+                      style={[styles.choiceButton, styles.loadButton, !manualUrl.trim() || urlLoading ? styles.disabled : undefined]}
                     >
-                      <Text style={styles.chipText}>
+                      <Text style={styles.choiceLabel}>
                         {urlLoading ? t('trustlines.add.loading') : t('trustlines.add.load')}
                       </Text>
                     </Pressable>
                   </View>
                   {urlError ? <Text style={styles.errorText}>{urlError}</Text> : null}
-                </>
-              ) : (
-                <>
-                  {refreshFailed && assets.length > 0 ? (
-                    <View style={styles.inlineStatus}>
-                      <Text style={styles.statusText}>{t('trustlines.add.refreshFailedNotice')}</Text>
-                    </View>
-                  ) : null}
-                </>
-              )}
+                </View>
+              ) : refreshFailed && assets.length > 0 ? (
+                <View style={styles.inlineStatus}>
+                  <Text style={styles.statusText}>{t('trustlines.add.refreshFailedNotice')}</Text>
+                </View>
+              ) : null}
             </View>
           }
           ListEmptyComponent={
@@ -309,19 +365,16 @@ export function AddAssetSheet({
                 {networkSources.length === 0 ? (
                   <View style={styles.status}>
                     <Text style={styles.statusText}>{t('trustlines.add.networkListUnavailable')}</Text>
-                    <Pressable accessibilityRole="button" onPress={() => setManual(true)} style={styles.chip}>
-                      <Text style={styles.chipText}>{t('trustlines.add.manual')}</Text>
+                    <Pressable accessibilityRole="button" onPress={() => setManual(true)} style={styles.choiceButton}>
+                      <Text style={styles.choiceLabel}>{t('trustlines.add.manual')}</Text>
                     </Pressable>
                   </View>
                 ) : sources.length === 0 ? (
                   <View style={styles.status}>
                     <Text style={styles.statusText}>{t('trustlines.add.emptySources')}</Text>
                   </View>
-                ) : loading && assets.length === 0 ? (
-                  <View style={styles.status}>
-                    <ActivityIndicator color={theme.colors.actionPrimary} />
-                    <Text style={styles.statusText}>{t('trustlines.add.loading')}</Text>
-                  </View>
+                ) : loading && assets.length === 0 && !hasSettledData ? (
+                  <ListLoadingPlaceholder title={t('trustlines.add.loading')} />
                 ) : failed && assets.length === 0 ? (
                   <View style={styles.status}>
                     <Text style={styles.statusText}>{t('trustlines.add.loadError')}</Text>
@@ -337,43 +390,50 @@ export function AddAssetSheet({
           ListFooterComponent={
             manual ? (
               <View style={styles.manualFields}>
-                <Text style={styles.fieldLabel}>{t('trustlines.add.assetCode')}</Text>
-                <TextInput
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  accessibilityLabel={t('trustlines.add.assetCode')}
-                  editable={!urlLoading}
-                  onChangeText={setManualCode}
-                  placeholder={t('trustlines.add.assetCodePlaceholder')}
-                  placeholderTextColor={theme.colors.textTertiary}
-                  style={styles.search}
-                  value={manualCode}
-                />
-                <Text style={styles.fieldLabel}>{t('trustlines.add.issuer')}</Text>
-                <TextInput
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  accessibilityLabel={t('trustlines.add.issuer')}
-                  editable={!urlLoading}
-                  onChangeText={setManualIssuer}
-                  placeholder={t('trustlines.add.issuerPlaceholder')}
-                  placeholderTextColor={theme.colors.textTertiary}
-                  style={styles.search}
-                  value={manualIssuer}
-                />
+                <View style={styles.manualField}>
+                  <Text style={styles.fieldLabel}>{t('trustlines.add.assetCode')}</Text>
+                  <TextInput
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    accessibilityLabel={t('trustlines.add.assetCode')}
+                    editable={!urlLoading}
+                    onChangeText={setManualCode}
+                    placeholder={t('trustlines.add.assetCodePlaceholder')}
+                    placeholderTextColor={theme.colors.textTertiary}
+                    style={styles.manualInput}
+                    value={manualCode}
+                  />
+                </View>
+                <View style={styles.manualField}>
+                  <Text style={styles.fieldLabel}>{t('trustlines.add.issuer')}</Text>
+                  <TextInput
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    accessibilityLabel={t('trustlines.add.issuer')}
+                    editable={!urlLoading}
+                    onChangeText={setManualIssuer}
+                    placeholder={t('trustlines.add.issuerPlaceholder')}
+                    placeholderTextColor={theme.colors.textTertiary}
+                    style={styles.manualInput}
+                    value={manualIssuer}
+                  />
+                </View>
               </View>
             ) : undefined
           }
           renderItem={({ item: asset }) => (
             <AssetRow
               addedLabel={t('trustlines.add.added')}
+              iconActive={visible && active}
+              cachedOnly={!visibleIconKeys.has(assetKey(asset))}
               asset={asset}
               onPress={() => {
                 if (manual) {
                   setManualCode(asset.code);
                   setManualIssuer(asset.issuer);
+                  return;
                 }
-                setSelectedKey(assetKey(asset));
+                setSelection({ catalog, scope, key: assetKey(asset) });
               }}
               selected={
                 manual ? manualCode === asset.code && manualIssuer === asset.issuer : assetKey(asset) === selectedKey
@@ -409,12 +469,16 @@ function AssetRow({
   asset,
   selected,
   addedLabel,
+  iconActive,
+  cachedOnly,
   onPress,
   styles,
 }: Readonly<{
   asset: ListedAsset;
   selected: boolean;
   addedLabel: string;
+  iconActive: boolean;
+  cachedOnly: boolean;
   onPress: () => void;
   styles: ReturnType<typeof createAddAssetSheetStyles>;
 }>): React.JSX.Element {
@@ -426,7 +490,7 @@ function AssetRow({
       onPress={onPress}
       style={[styles.row, selected ? styles.rowSelected : undefined, asset.added ? styles.rowAdded : undefined]}
     >
-      <TokenAssetIcon asset={{ kind: 'credit', code: asset.code, issuer: asset.issuer }} size={36} />
+      <TokenAssetIcon active={iconActive} cachedOnly={cachedOnly} asset={{ kind: 'credit', code: asset.code, issuer: asset.issuer }} size={36} />
       <View style={styles.meta}>
         <Text numberOfLines={1} style={[styles.code, selected ? styles.codeSelected : undefined]}>
           {asset.code}
@@ -435,7 +499,11 @@ function AssetRow({
           {asset.domain || asset.name || asset.issuer}
         </Text>
       </View>
-      {asset.added ? <Text style={styles.addedMark}>{addedLabel}</Text> : null}
+      {asset.added ? (
+        <Text style={styles.addedMark}>{addedLabel}</Text>
+      ) : selected ? (
+        <AppIcon name="check" size={18} color={styles.selectionGlyph.color} />
+      ) : null}
     </Pressable>
   );
 }

@@ -100,6 +100,16 @@ describe('SelectableChip', () => {
     );
   });
 
+  it('keeps a required checked filter visibly selected while disabling interaction', () => {
+    const chip = SelectableChip({ label: 'Curated', selected: true, appearance: 'filter',
+      accessibilityRole: 'checkbox', disabled: true, onPress: jest.fn() });
+    expect(chip.props.disabled).toBe(true);
+    expect(chip.props.accessibilityState).toEqual({ checked: true, disabled: true });
+    const style = StyleSheet.flatten(chip.props.style({ pressed: false }));
+    expect(style?.borderColor).toBe(defaultTheme.colors.actionPrimary);
+    expect(style?.opacity).toBeUndefined();
+  });
+
   it('uses the compact size and disables interaction when requested', () => {
     const onPress = jest.fn();
     const chip = SelectableChip({ label: 'Exchange', selected: false, size: 'compact', disabled: true, onPress });

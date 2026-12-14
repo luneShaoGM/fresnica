@@ -42,7 +42,8 @@ export function SelectableChip({
         filter ? styles.filter : size === 'compact' ? styles.compact : styles.regular,
         selected ? (filter ? styles.filterSelected : styles.selected) : undefined,
         pressed && !disabled ? styles.pressed : undefined,
-        disabled ? styles.disabled : undefined,
+        // A checked source toggle can be locked on while remaining visibly selected.
+        disabled && !(filter && checkbox && selected) ? styles.disabled : undefined,
       ]}
     >
       <Text
