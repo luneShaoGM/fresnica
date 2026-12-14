@@ -1,3 +1,5 @@
+import { TransactionDetailSkeleton } from '../TransactionDetailSkeleton';
+import { TransactionDetailsSection } from '@ui/components/TransactionResult/TransactionDetailsSection';
 import { TransactionDetailAction } from '@ui/components/TransactionResult/TransactionDetailsSection';
 import { effectsRecord, effectsSource } from '../../../capabilities/history/__tests__/claimableEffects.fixtures';
 import { CONTRACT_HOST_FUNCTIONS } from '../../../capabilities/history/contractHistory';
@@ -86,7 +88,7 @@ const dependencies = {
 const transactionHash = 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789';
 const trustedUrl = `https://stellar.expert/explorer/testnet/tx/${transactionHash}`;
 
-function unsupported(reason: 'operation-type' | 'operation-shape' = 'operation-type'): HistoryEntry {
+function unsupported(reason: 'operation-type' | 'operation-shape' = 'operation-type'): Extract<HistoryEntry, { kind: 'unsupported' }> {
   return {
     id: 'operation-1',
     pagingToken: 'operation-1',
@@ -121,6 +123,7 @@ type NodeProps = Readonly<{
   onOpen?: () => void;
   opening?: boolean;
   title?: string;
+  testID?: string;
   visible?: boolean;
 }>;
 
@@ -150,6 +153,7 @@ function renderWithState(
   contacts?: ContactBook,
   accounts?: readonly AccountRecord[],
   scanner?: ContactScanner,
+  detailProps?: Pick<React.ComponentProps<typeof OperationDetailsScreen>, 'localSwap' | 'loadingLayout'>,
 ) {
   const loadSetter = jest.fn();
   const explorerSetter = jest.fn();
@@ -161,6 +165,7 @@ function renderWithState(
   });
 
   const root = OperationDetailsScreen({
+    ...detailProps,
     account,
     accounts: accounts ?? [account],
     contacts,
@@ -187,6 +192,46 @@ describe('OperationDetailsScreen product hardening', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it.each(['standard', 'swap'] as const)('shows the transaction header and %s hero/card skeleton on cold entry', layout => {
+    const { root } = renderWithState({ kind: 'loading' }, undefined, undefined, undefined, undefined, undefined, undefined, { loadingLayout: layout });
+    expect(findElement(root, e => e.props.title === 'Transaction details')).toBeDefined();
+    const skeleton = findElement(root, e => e.type === TransactionDetailSkeleton);
+    if (!React.isValidElement<React.ComponentProps<typeof TransactionDetailSkeleton>>(skeleton)) throw Error('missing detail skeleton');
+    expect(skeleton.props.layout).toBe(layout);
+    const shape = TransactionDetailSkeleton(skeleton.props);
+    expect(shape.props).toMatchObject({ accessible: true, accessibilityRole: 'progressbar', accessibilityLabel: 'Loading transaction details…', accessibilityState: { busy: true } });
+    expect(shape.props.children.props).toMatchObject({ accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' });
+    expect(Boolean(findElement(shape, e => e.props.testID === 'transaction-skeleton-swap-legs'))).toBe(layout === 'swap');
+    expect(findElement(shape, e => e.type === TransactionDetailsSection)).toBeDefined();
+    expect(findElement(root, e => e.type === StateView || e.props.label === 'Status')).toBeUndefined();
+  });
+
+  it.each([[true, 'Successful'], [false, 'Failed'], [undefined, 'Unknown']] as const)(
+    'displays ledger outcome %s without inferring it from a hash', (successful, value) => {
+      const { root } = renderWithState({
+        kind: 'loaded', source: 'cache', stale: true, refreshing: true, refreshFailed: false,
+        result: { status: 'ready', entry: { ...unsupported(), successful } },
+      });
+      expect(findElement(root, e => e.props.label === 'Status')?.props.value).toBe(value);
+      expect(findElement(root, e => e.type === TransactionDetailSkeleton)).toBeUndefined();
+    },
+  );
+
+  it.each([
+    ['confirmed', 'Successful'], ['rejected', 'Failed (rejected)'],
+    ['submitting', 'Pending confirmation'], ['uncertain', 'Unconfirmed'],
+  ] as const)('renders local Swap journal state %s without waiting for an indexed operation', (state, value) => {
+    const localSwap = {
+      entry: unsupported('operation-shape'), state,
+      ...(state === 'rejected' ? { resultCode: 'op_under_destmin' } : {}),
+    };
+    const { root } = renderWithState({ kind: 'loading' }, undefined, undefined, undefined, undefined, undefined, undefined, { localSwap });
+    expect(findElement(root, e => e.props.label === 'Status')?.props.value).toBe(value);
+    expect(findElement(root, e => e.props.label === 'Transaction hash')?.props.value).toBe(transactionHash);
+    expect(findElement(root, e => e.props.label === 'Network result code')?.props.value).toBe(localSwap.resultCode);
+    expect(findElement(root, e => e.type === AssetAmount || e.type === TransactionDetailSkeleton)).toBeUndefined();
   });
 
   it('projects the ready transaction hash and exposes the explorer action', () => {
@@ -864,9 +909,9 @@ it.each(['create', 'create-v2'] as const)('labels %s deployer explicitly and nev
   expect(labels).not.toContain('Contract identity');
 });
 
-it('shows failed intent limits without any completed monetary or direction rows', () => {
+it.each(['payment', 'path_payment_strict_send'])('shows a failed %s transaction without any executed amounts', type => {
   mockedUseState.mockReset();
-  const entry = mapHistoryEntry(controlRecord('payment', {}, { successful: false, amount: '999' }), controlSource);
+  const entry = mapHistoryEntry(controlRecord(type, {}, { successful: false, amount: '999', transactionHash }), controlSource);
   const { root } = renderWithState({ kind: 'loaded', result: { status: 'ready', entry }, source: 'online', stale: false, refreshing: false, refreshFailed: false });
   const labels: string[] = [];
   const messages: string[] = [];
@@ -876,7 +921,10 @@ it('shows failed intent limits without any completed monetary or direction rows'
     if (typeof props.children === 'string') messages.push(props.children);
   });
   expect(messages).toContain(createLocalization('en').t('activity.detail.failed'));
-  for (const label of ['Amount', 'Asset', 'Direction']) expect(labels).not.toContain(label);
+  expect(findElement(root, e => e.props.label === 'Status')?.props.value).toBe('Failed');
+  expect(findElement(root, e => e.props.label === 'Transaction hash')?.props.value).toBe(transactionHash);
+  expect(findElement(root, e => e.type === AssetAmount)).toBeUndefined();
+  for (const label of ['Amount', 'Asset', 'Direction', 'Sent', 'Received']) expect(labels).not.toContain(label);
 });
 it.each(['claim_claimable_balance', 'clawback_claimable_balance'])('shows verified %s historical quantity and preserves burn explanation', type => {
   mockedUseState.mockReset();

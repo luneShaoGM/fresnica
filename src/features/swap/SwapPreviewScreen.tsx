@@ -986,6 +986,7 @@ export function SwapPreviewScreen({
         operationId={selectedHistory.id}
         dependencies={historyReads}
         localSwap={selectedLocalSwap}
+        loadingLayout={selectedHistory.kind === 'path-payment' ? 'swap' : 'standard'}
         active={active && foreground && historyVisible}
         invalidationRevision={chainRevision}
         onBack={closeHistoryDetail}
@@ -1006,7 +1007,7 @@ export function SwapPreviewScreen({
         t,
         historyBack,
         !selectedHistory && historyOnly && reconciling,
-        t(selectedHistory ? 'activity.detail.title' : 'swap.history.title'),
+        t('swap.history.title'),
         !selectedHistory && historyReads ? headerRefreshAction({
           label: t('swap.history.refresh'),
           onPress: refreshHistory,

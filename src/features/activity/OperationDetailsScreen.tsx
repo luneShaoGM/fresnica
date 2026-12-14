@@ -1,3 +1,4 @@
+import { TransactionDetailSkeleton } from './TransactionDetailSkeleton';
 import type { ActivityLocalSwap } from './activityLocalSwap';
 import { claimPredicateSummary } from './claimPredicateSummary';
 import { AppIcon } from '@ui/components/AppIcon';
@@ -62,6 +63,7 @@ type Props = Readonly<{
   operationId: string;
   dependencies?: HistoryProductDependencies;
   localSwap?: ActivityLocalSwap;
+  loadingLayout?: 'standard' | 'swap';
   afterDetails?: React.ReactNode;
   active: boolean;
   invalidationRevision: number;
@@ -79,6 +81,7 @@ export function OperationDetailsScreen({
   operationId,
   dependencies,
   localSwap,
+  loadingLayout = 'standard',
   afterDetails,
   active,
   invalidationRevision,
@@ -250,7 +253,7 @@ export function OperationDetailsScreen({
       <CenteredPageHeader
         contentAligned
         iconStyle="lucide"
-        title={t('activity.detail.title')}
+        title={t('review.details')}
         backLabel={t('common.back')}
         onBack={onBack}
         action={localSwap ? undefined : headerRefreshAction({
@@ -272,7 +275,7 @@ export function OperationDetailsScreen({
           explorerUrl,
           explorerOpenState,
           openExplorer,
-          { viewedAddress: account.address, active, copyPublicText, localSwap },
+          { viewedAddress: account.address, active, copyPublicText, localSwap, loadingLayout },
           (address, label, displayMemo) =>
             address !== account.address && contacts && contacts.network.id === account.networkId && contacts.isClassicAccountAddress(address) ? (
               <View key={`${account.networkId}:${address}:${label}`} style={styles.participant}>
@@ -304,6 +307,7 @@ type FormatNumber = ReturnType<typeof useLocalization>['formatNumber'];
 type Styles = ReturnType<typeof createStyles>;
 type DetailPresentation = Readonly<{
   viewedAddress: string;
+  loadingLayout: 'standard' | 'swap';
   active: boolean;
   localSwap?: ActivityLocalSwap;
   copyPublicText: (value: string) => Promise<void>;
@@ -323,7 +327,7 @@ function renderContent(
 ) {
   if (state.kind === 'loading') {
     return (
-      <StateView kind="loading" title={t('activity.detail.title')} message={t('activity.detail.loadingMessage')} />
+      <TransactionDetailSkeleton layout={detailPresentation.loadingLayout} label={t('activity.detail.loadingMessage')} />
     );
   }
   if (state.kind === 'error') {
@@ -410,6 +414,20 @@ export function DetailCacheStatus({
   );
 }
 
+function transactionStatus(entry: HistoryEntry, local?: ActivityLocalSwap) {
+  if (local) {
+    switch (local.state) {
+      case 'confirmed': return 'successful';
+      case 'rejected': return 'rejected';
+      case 'submitting': return 'pending';
+      case 'uncertain': return 'unconfirmed';
+    }
+  }
+  if (entry.successful === true) return 'successful';
+  if (entry.successful === false) return 'failed';
+  return 'unknown';
+}
+
 function renderEntry(
   entry: HistoryEntry,
   dateFormatter: Intl.DateTimeFormat,
@@ -424,7 +442,7 @@ function renderEntry(
 ) {
   const local = detailPresentation.localSwap;
   const presentation = local ? {
-    title: t('activity.entry.swap'), primary: t('swap.history.state.' + local.state),
+    title: t('activity.entry.swap'), primary: '',
   } : activityEntryPresentation(entry, t, formatNumber);
   const transfer = entry.kind === 'payment' || entry.kind === 'path-payment' || entry.kind === 'create-account';
   const primary = transfer ? `${amountPrefix(entry.direction)}${presentation.primary}` : presentation.primary;
@@ -478,7 +496,7 @@ function renderEntry(
           />
         ) : swap ? (
           <View style={styles.swapAmounts}>{pathAmounts}</View>
-        ) : (
+        ) : local ? null : (
           <Text style={styles.heroPrimary}>{primary}</Text>
         )}
       </View>
@@ -495,6 +513,7 @@ function renderEntry(
 
       <View style={styles.detailsInset}>
         <TransactionDetailsSection rows={<>
+        <DetailRow label={t('activity.detail.status')} value={t(`activity.detail.status.${transactionStatus(entry, local)}`)} styles={styles} />
         {!local ? <DetailRow label={t('activity.detail.operationType')} value={entry.operationType} styles={styles} /> : null}
         {local?.ledger !== undefined ? <DetailRow label={t('swap.history.ledger')} value={String(local.ledger)} styles={styles} /> : null}
         {local?.resultCode ? <DetailRow label={t('swap.result.code')} value={local.resultCode} styles={styles} /> : null}
