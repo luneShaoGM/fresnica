@@ -1,5 +1,6 @@
 import { NetworkStatus } from '../components/NetworkStatus';
 import { InMemoryBalanceCacheRepository } from '../../../platform/persistence/memory/InMemoryBalanceCacheRepository';
+import { PrimaryTabHeader } from '@ui/components/Header';
 import React, { useEffect, useRef, useState } from 'react';
 import { StateView } from '@fresnica/ui-native';
 
@@ -408,12 +409,12 @@ describe('Home native balance-state presentation', () => {
 
   it('uses the measured Home brand, action tiles, and asset row sizes', () => {
     const { root } = renderHome({ kind: 'loading' });
-    const brand = findElement(root, node => node.type === AppBrandMark);
+    const header = findElement(root, node => node.type === PrimaryTabHeader);
+    const brand = findElement(header?.props.mark, node => node.type === AppBrandMark);
     expect(brand?.props).toMatchObject({ variant: 'actions', size: 28 });
     const { createStyles } = require('../styles');
     const styles = createStyles(require('../../../ui/theme').defaultTheme);
-    expect(styles.brand).toMatchObject({ fontSize: 16 });
-    expect(styles.header.backgroundColor).toBe(defaultTheme.colors.surface);
+    expect(findElement(root, node => node.type === PrimaryTabHeader)?.props.title).toBe('Fresnica');
     expect(styles.brandMark).toMatchObject({ width: 28, height: 28, borderRadius: 14, overflow: 'hidden' });
     expect(styles.networkText).toMatchObject({ fontSize: 13, lineHeight: 18 });
     expect(styles.action).toMatchObject({ minHeight: 64, borderRadius: 16, paddingHorizontal: 6 });
@@ -749,7 +750,8 @@ describe('Home native balance-state presentation', () => {
     for (const region of tokenRegions.slice(0, 3)) {
       expect(findElement(region, node => node.type === BalanceFreshnessNotice)).toBeUndefined();
     }
-    expect(findElement(tokenRegions[0], node => node.type === AppBrandMark)).toBeDefined();
+    const primaryHeader = findElement(tokenRegions[0], node => node.type === PrimaryTabHeader);
+    expect(findElement(primaryHeader?.props.mark, node => node.type === AppBrandMark)).toBeDefined();
     expect(findElement(tokens, node => node.type === ListLoadingPlaceholder)).toBeUndefined();
     expect(findElement(tokenRegions[1], node => node.type === PinnedNativeAssetRow)).toBeDefined();
     expect(findElement(tokenRegions[2], node => node.type === AssetList)?.props.hiddenLiquidityPoolShareCount).toBe(2);

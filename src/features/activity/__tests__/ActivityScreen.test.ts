@@ -1,3 +1,5 @@
+import { PrimaryTabHeader } from '@ui/components/Header';
+import { createPrimaryTabStyles } from '@ui/components/Header/styles';
 import React, { useEffect, useState } from 'react';
 import { Text, FlatList, StyleSheet, type ViewStyle } from 'react-native';
 import { AccountIdentityCard, Screen } from '@ui/components';
@@ -233,8 +235,8 @@ describe('ActivityScreen filter/search closure', () => {
   });
   it('keeps the top bar free of a wallet caption and spaces the action icons', () => {
     const { root } = renderScreen([]);
-    expect(findElement(root, element => element.props.accessibilityRole === 'header')).toBeDefined();
-    expect(createStyles(defaultTheme).headerActions).toMatchObject({ gap: defaultTheme.spacing.sm });
+    expect(findElement(root, element => element.type === PrimaryTabHeader)?.props.title).toBeDefined();
+    expect(createPrimaryTabStyles(defaultTheme).actions).toMatchObject({ gap: defaultTheme.spacing.sm });
     const trigger = findElement(root, element => element.props.accessibilityLabel === 'Filter activity');
     expect(trigger).toBeDefined();
     const style = trigger?.props.style as (state: { pressed: boolean }) => ViewStyle[];

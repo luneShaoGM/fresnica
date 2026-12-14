@@ -12,27 +12,6 @@ export function createStyles(theme: AppTheme) {
       flex: 1,
       backgroundColor: theme.colors.background,
     },
-    header: {
-      minHeight: 64,
-      paddingHorizontal: theme.spacing.md,
-      paddingTop: theme.spacing.xs,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-    },
-    headerIdentity: {
-      flex: 1,
-      paddingRight: theme.spacing.md,
-    },
-    title: {
-      ...theme.typography.title,
-      color: theme.colors.textPrimary,
-    },
-    headerActions: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: theme.spacing.sm,
-    },
     controls: {
       paddingBottom: theme.spacing.sm,
     },

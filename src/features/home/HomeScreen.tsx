@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 
 import { Screen } from '@ui/components';
+import { PrimaryTabHeader, primaryTabScreenProps } from '@ui/components/Header';
 import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { NativeStateView } from '@ui/components/NativeStateView';
 import { useAppTheme, useThemedStyles } from '@ui/theme';
@@ -304,23 +305,20 @@ export function HomeScreen({
     ) : null;
 
   return (
-    <Screen nativeID={lockFrostSurface.home} scrollable={false} contentInset="none" safeAreaEdges={['top', 'right', 'left']} safeAreaTone="surface">
+    <Screen nativeID={lockFrostSurface.home} {...primaryTabScreenProps}>
       <View style={styles.homeLayout}>
         <ScrollView
           style={styles.headerScroll}
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.header}>
-            <View style={styles.brandLockup}>
-              <View style={styles.brandMark}>
-                <AppBrandMark variant="actions" size={HOME_BRAND_SIZE} />
-              </View>
-              <Text numberOfLines={1} style={styles.brand}>
-                Fresnica
-              </Text>
-            </View>
-            <NetworkStatus networkLabel={viewModel.networkLabel} onPress={onSwitchNetwork} />
+          <View style={styles.primaryHeader}>
+            <PrimaryTabHeader
+              title="Fresnica"
+              mark={<View style={styles.brandMark}><AppBrandMark variant="actions" size={HOME_BRAND_SIZE} /></View>}
+            >
+              <NetworkStatus networkLabel={viewModel.networkLabel} onPress={onSwitchNetwork} />
+            </PrimaryTabHeader>
           </View>
 
           <AccountSummary

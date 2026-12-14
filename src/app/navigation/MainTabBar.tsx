@@ -433,23 +433,22 @@ export function MainTabBar({
       <SafeAreaView edges={['right', 'bottom', 'left']} style={styles.tabBar}>
         {renderTab(0)}
         {renderTab(1)}
-        <View style={styles.actionsSlot}>
-          <Pressable
-            accessibilityLabel={t('nav.actions')}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: activeOverlayId === ACTIONS_OVERLAY_ID, disabled: !selectedAccountId }}
-            disabled={!selectedAccountId}
-            onPress={openActions}
-            style={({ pressed }) => [
-              styles.actionsButton,
-              !selectedAccountId ? styles.actionItemDisabled : undefined,
-              pressed ? styles.pressed : undefined,
-            ]}
-          >
+        <Pressable
+          accessibilityLabel={t('nav.actions')}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: activeOverlayId === ACTIONS_OVERLAY_ID, disabled: !selectedAccountId }}
+          disabled={!selectedAccountId}
+          onPress={openActions}
+          style={({ pressed }) => [
+            styles.tab,
+            !selectedAccountId ? styles.actionItemDisabled : undefined,
+            pressed ? styles.pressed : undefined,
+          ]}
+        >
+          <View style={styles.actionsTile}>
             <AppBrandMark variant="actions" />
-            <Text style={styles.actionsLabel}>{t('nav.actions')}</Text>
-          </Pressable>
-        </View>
+          </View>
+        </Pressable>
         {renderTab(2)}
         {renderTab(3)}
       </SafeAreaView>

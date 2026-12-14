@@ -51,6 +51,6 @@ export function createPrimaryTabStyles(theme: AppTheme) {
     },
     identity: { flexDirection: 'row', alignItems: 'center', flex: 1, minWidth: 0, gap: theme.spacing.sm },
     title: { ...theme.typography.title, flexShrink: 1, minWidth: 0, color: theme.colors.textPrimary },
-    actions: { maxWidth: '58%', flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs },
+    actions: { maxWidth: '58%', flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm },
   });
 }
