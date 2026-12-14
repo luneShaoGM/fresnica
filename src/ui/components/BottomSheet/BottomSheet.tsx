@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../../locale';
@@ -15,7 +15,7 @@ export type BottomSheetProps = React.PropsWithChildren<
     onDismiss?: () => void;
     title?: string;
     closeDisabled?: boolean;
-    headerActions?: readonly Readonly<{ icon: AppIconName; label: string; onPress: () => void; disabled?: boolean }>[];
+    headerActions?: readonly Readonly<{ icon: AppIconName; label: string; onPress: () => void; disabled?: boolean; busy?: boolean }>[];
     closeLabel?: string;
     avoidAndroidKeyboard?: boolean;
     variant?: 'standard' | 'picker' | 'content';
@@ -45,18 +45,18 @@ export function BottomSheet({
       <Text accessibilityRole="header" style={styles.pickerTitle}>{title}</Text>
       {[
         ...headerActions,
-        { icon: 'close' as const, label: closeLabel, onPress: onClose, disabled: closeDisabled },
+        { icon: 'close' as const, label: closeLabel, onPress: onClose, disabled: closeDisabled, busy: false },
       ].map(action => (
         <Pressable
           key={action.label}
           accessibilityRole="button"
           accessibilityLabel={action.label}
-          accessibilityState={{ disabled: Boolean(action.disabled) }}
-          disabled={action.disabled}
+          accessibilityState={{ disabled: Boolean(action.disabled || action.busy), busy: Boolean(action.busy) }}
+          disabled={action.disabled || action.busy}
           onPress={action.onPress}
           style={({ pressed }) => [styles.pickerClose, pressed && styles.pickerPressed]}
         >
-          <AppIcon name={action.icon} />
+          {action.busy ? <ActivityIndicator size="small" /> : <AppIcon name={action.icon} />}
         </Pressable>
       ))}
     </View>

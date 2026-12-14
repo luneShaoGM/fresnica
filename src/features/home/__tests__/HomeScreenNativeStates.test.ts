@@ -809,7 +809,8 @@ describe('Home native balance-state presentation', () => {
     const claimableRegions = React.Children.toArray(claimableLayout.props.children) as React.ReactElement<NodeProps>[];
     expect(claimableRegions.map(region => region.type)).toEqual([ScrollView, ScrollView]);
     expect(findElement(claimableLayout, node => node.type === BalanceFreshnessNotice)).toBeUndefined();
-    expect(findElement(claimableRegions[0], node => node.type === AppBrandMark)).toBeDefined();
+    const claimableHeader = findElement(claimableRegions[0], node => node.type === PrimaryTabHeader);
+    expect(findElement(claimableHeader?.props.mark, node => node.type === AppBrandMark)).toBeDefined();
     expect(findElement(claimableRegions[1], node => node.type === AssetList)).toBeUndefined();
     expect(findElement(claimableRegions[1], node => node.type === NativeAssetRow)).toBeUndefined();
     expect(findElement(claimableRegions[1], node => node === content)).toBe(content);

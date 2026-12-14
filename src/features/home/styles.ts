@@ -1,6 +1,7 @@
 import { Platform, StyleSheet } from 'react-native';
 
 import type { AppTheme } from '@ui/theme';
+import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
 
 export const HOME_BRAND_SIZE = 28;
 
@@ -19,7 +20,7 @@ export function createStyles(theme: AppTheme) {
     tokenScroll: { flex: 1 },
     tokenContent: { paddingHorizontal: 16, paddingBottom: theme.spacing.sm },
     nativeAssetContent: { paddingHorizontal: 12, paddingBottom: theme.spacing.sm },
-    assetGroup: { borderRadius: 16, backgroundColor: theme.colors.surface },
+    assetGroup: surfaceGroupChrome(theme).card,
     issuedAssetRow: { paddingHorizontal: 12 },
     assetDivider: {
       borderTopWidth: StyleSheet.hairlineWidth,
