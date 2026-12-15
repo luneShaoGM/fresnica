@@ -98,6 +98,32 @@ describe('S15/S18 Freighter in-WebView read-only wallet bridge', () => {
     });
   });
 
+  it('keeps the document open without carrying a prior approval across disconnect', () => {
+    const { session } = harness();
+    expect(session.receive(request('REQUEST_ACCESS', 21), origin)).toMatchObject({ kind: 'permission' });
+    session.disconnectAccess();
+    expect(session.isLive()).toBe(true);
+    expect(session.resolvePermission(true)).toBeNull();
+    expect(session.isReadConnected()).toBe(false);
+    expect(session.receive(request('REQUEST_ACCESS', 22), origin)).toMatchObject({ kind: 'permission' });
+    expect(session.resolvePermission(true)).toMatchObject({ response: { publicKey: 'GABC', messagedId: 22 } });
+  });
+
+  it('retires a transaction review when its page disconnects', () => {
+    const { session } = harness();
+    session.receive(request('REQUEST_ACCESS', 23), origin);
+    session.resolvePermission(true);
+    expect(session.receive(request('SUBMIT_TRANSACTION', 24, { transactionXdr: 'AAAA' }), origin)).toMatchObject({
+      kind: 'sign-transaction',
+    });
+    session.disconnectAccess();
+    expect(session.isLive()).toBe(true);
+    expect(session.finishSign({ status: 'declined' })).toBeNull();
+    expect(session.receive(request('REQUEST_ALLOWED_STATUS', 25), origin)).toMatchObject({
+      response: { isAllowed: false },
+    });
+  });
+
   it('requires an explicit user decision for every origin/account/network session', () => {
     const { session } = harness();
     expect(session.receive(request('REQUEST_ACCESS'), origin)).toEqual({ kind: 'permission', messageId: 1, origin });

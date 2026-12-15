@@ -794,6 +794,7 @@
   "dapps.website.recentClearCancel": "保留记录",
   "dapps.website.unreviewed": "未经审核的网站",
   "dapps.website.trustBoundary": "请核对域名和完整的 HTTPS 地址，切勿在网页输入钱包口令或助记词。在设备浏览器中打开不会向网站开放 Fresnica 钱包。",
+  "dapps.website.trustBoundaryInApp": "请核对域名和完整的 HTTPS 地址，切勿在网页输入钱包口令或助记词。打开网站不会授权其访问钱包或签名。",
   "dapps.website.confirm": "在系统浏览器中打开",
   "dapps.website.openInApp": "在 Fresnica 内打开（连接钱包需要授权）",
   "dapps.website.cancel": "取消",

@@ -165,6 +165,7 @@ export function DappBrowserScreen({
   const [pendingPermission, setPendingPermission] = useState<PendingPermission>();
   const permissionRequest = useRef<PendingPermission | undefined>(undefined);
   const permissionDocumentActive = useRef(true);
+  const locallyRevoking = useRef(false);
   const permissionHistoryPending = useRef(false);
   const [showAbout, setShowAbout] = useState(false);
   const [showConnection, setShowConnection] = useState(false);
@@ -217,7 +218,7 @@ export function DappBrowserScreen({
   const [signError, setSignError] = useState(false);
   const [uncertainAssetHashes, setUncertainAssetHashes] = useState<string[]>([]);
   const [permissionStorageError, setPermissionStorageError] = useState<'grant' | 'revoke'>();
-  const currentSession = () => live.current && !stale && current?.session.isLive() === true;
+  const currentSession = () => live.current && !stale && !locallyRevoking.current && current?.session.isLive() === true;
 
   if (!initial.current) {
     try {
@@ -312,6 +313,7 @@ export function DappBrowserScreen({
         event.kind === 'closed' ||
         (event.kind === 'account-revoked' && event.accountId === current.selection.accountId) ||
         (event.kind === 'revoked' &&
+          !locallyRevoking.current &&
           event.scope.origin === documentOrigin.current &&
           event.scope.accountId === current.selection.accountId &&
           event.scope.networkId === current.selection.networkId)
@@ -336,7 +338,7 @@ export function DappBrowserScreen({
   }, [active, current]);
 
   const reply = (message: BridgeResponse | DappNotificationResponse, target?: DappMessageReplyTarget) => {
-    if (active && !stale) {
+    if (active && !stale && !locallyRevoking.current) {
       if (target) surface.current?.reply(message, target);
       else surface.current?.reply(message);
     }
@@ -437,7 +439,7 @@ export function DappBrowserScreen({
     replyExpiresAt?: number,
     firstCommittedDocumentUrl?: string,
   ) => {
-    if (!current || !active || stale || originChanging.current) return;
+    if (!current || !active || stale || originChanging.current || locallyRevoking.current) return;
     if (curatedDocument.current !== 'retired') {
       const verified = firstCommittedDocumentUrl && readPublicDappNavigation(firstCommittedDocumentUrl);
       const status = !verified ? 'unconfirmed' : verified.url === current.url ? 'confirmed' : 'retired';
@@ -1086,12 +1088,9 @@ export function DappBrowserScreen({
     return readPublicDappNavigation(candidate) !== undefined;
   };
 
-  const retireInvalidNavigation = () => {
+  const retireDocumentRequests = () => {
     abortClassicPreflight();
     clearContract();
-    // A navigation bypassing the normal URL gate must synchronously revoke
-    // the bridge. Do not keep showing the previous, trusted address.
-    current?.session.revoke();
     clearNotification();
     retirePermissionDocument();
     messageReplyTarget.current = undefined;
@@ -1101,6 +1100,14 @@ export function DappBrowserScreen({
     setPendingSign(undefined);
     setPendingMessage(undefined);
     setSignError(false);
+    setMessageExpired(false);
+  };
+
+  const retireInvalidNavigation = () => {
+    // A navigation bypassing the normal URL gate must synchronously revoke
+    // the bridge. Do not keep showing the previous, trusted address.
+    current?.session.revoke();
+    retireDocumentRequests();
     setStale(true);
   };
 
@@ -1248,15 +1255,24 @@ export function DappBrowserScreen({
       accountId: current.selection.accountId,
       networkId: current.selection.networkId,
     };
-    // Stop the native session synchronously before changing durable consent.
-    retireInvalidNavigation();
+    // Retire document approvals before publishing the durable revoke event.
+    // Keep the page mounted, but leave only the option to request fresh consent.
+    locallyRevoking.current = true;
+    curatedDocument.current = 'retired';
+    current.session.disconnectAccess();
+    retireDocumentRequests();
+    setShowConnection(false);
     try {
       permissions.revoke(scope);
     } catch {
+      retireInvalidNavigation();
       setPermissionStorageError('revoke');
       return;
+    } finally {
+      locallyRevoking.current = false;
     }
-    onClose();
+    permissionDocumentActive.current = current.session.isLive();
+    setConnectionRevision(revision => revision + 1);
   };
   const shareOrigin = async () => {
     if (!shareWebsite || !ownsPanel() || signing.current || contractAbort.current) return;

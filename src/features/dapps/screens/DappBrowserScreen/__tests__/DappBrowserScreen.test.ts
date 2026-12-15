@@ -2890,12 +2890,18 @@ describe('browser connection controls', () => {
     expect(find(tree, node => node.props.children === 'dapps.browser.connectedRead')).toBeDefined();
     expect(find(tree, node => node.props.children === selection.address)).toBeDefined();
     find(tree, node => node.props.label === 'dapps.browser.disconnect')?.props.onPress?.();
-    expect(navigateClose).toHaveBeenCalledTimes(1);
+    expect(navigateClose).not.toHaveBeenCalled();
     expect(permissions.has(scope)).toBe(false);
     expect(permissions.has(other)).toBe(true);
+    const disconnected = openControls();
+    expect(find(disconnected, node => node.props.children === 'dapps.browser.disconnected')).toBeDefined();
+    expect(find(disconnected, node => node.type === BrowserSurface)).toBeDefined();
     web?.props.onMessage?.(request('REQUEST_ACCESS', 91), origin);
     expect(replies).not.toHaveBeenCalled();
-    expect(find(render(), node => node.type === BrowserSurface)).toBeUndefined();
+    const freshConsent = find(render(), node => node.type === DappConnectSheet);
+    expect(freshConsent).toBeDefined();
+    freshConsent?.props.onAllowAlways?.();
+    expect(permissions.has(scope)).toBe(true);
   });
 
   it('stops the session but does not claim that a failed revocation was saved', () => {
