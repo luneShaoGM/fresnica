@@ -44,6 +44,7 @@ type Props = Readonly<{
   active: boolean;
   invalidationRevision: number;
   signing?: boolean;
+  submitError?: string;
   onClose: () => void;
   onAddAndSign: (asset: AddAssetSelection) => void;
 }>;
@@ -62,13 +63,15 @@ export function AddAssetSheet({
   active,
   invalidationRevision,
   signing = false,
+  submitError,
   onClose,
   onAddAndSign,
 }: Props): React.JSX.Element {
   const { t } = useLocalization();
   const theme = useAppTheme();
   const styles = useThemedStyles(createAddAssetSheetStyles);
-  const networkSources = curatedAssetSourcesForNetwork(account.networkId);
+  const { networkId } = account;
+  const networkSources = curatedAssetSourcesForNetwork(networkId);
   const [manual, setManual] = useState(networkSources.length === 0);
   const { state: balanceState, refresh } = useBalanceDisplay(
     account,
@@ -101,7 +104,9 @@ export function AddAssetSheet({
     () => networkSources.filter(source => sources.includes(source.id)),
     [networkSources, sources],
   );
-  const scope = JSON.stringify([account.networkId, account.id, selectedSources.map(source => source.id)]);
+  const scope = JSON.stringify([networkId, selectedSources.map(source => source.id)]);
+  const accountScope = JSON.stringify([networkId, account.id, account.address]);
+  const selectionScope = JSON.stringify([accountScope, scope]);
   const currentList = catalogList?.catalog === catalog && catalogList.scope === scope ? catalogList : undefined;
   const previous = lastCatalog.current;
   const hasSettledData = previous?.catalog === catalog && previous.scope === scope;
@@ -120,8 +125,10 @@ export function AddAssetSheet({
   );
   const [query, setQuery] = useState('');
   const [selection, setSelection] = useState<CatalogSelection>();
-  const selectedKey = selection?.catalog === catalog && selection.scope === scope ? selection.key : undefined;
+  const selectedKey = selection?.catalog === catalog && selection.scope === selectionScope ? selection.key : undefined;
   const [reloadKey, setReloadKey] = useState(0);
+  const refreshRequest = useRef<Readonly<{ catalog: AssetCatalogPort; scope: string }> | undefined>(undefined);
+  const [manualOwner, setManualOwner] = useState({ catalog, accountScope });
   const [manualCode, setManualCode] = useState('');
   const [manualIssuer, setManualIssuer] = useState('');
   const [manualUrl, setManualUrl] = useState('');
@@ -130,12 +137,15 @@ export function AddAssetSheet({
   const [urlAssets, setUrlAssets] = useState<readonly ListedAsset[]>([]);
 
   useEffect(() => {
+    const request = refreshRequest.current;
+    refreshRequest.current = undefined;
     if (!visible || !active || networkSources.length === 0) return undefined;
+    const forceRefresh = request?.catalog === catalog && request.scope === scope;
     const controller = new AbortController();
     let current = true;
     const saved = selectedSources.flatMap(source => {
       try {
-        const snapshot = catalog.readCachedSource?.(account.networkId, source.id);
+        const snapshot = catalog.readCachedSource?.(networkId, source.id);
         return snapshot ? [snapshot] : [];
       } catch {
         return [];
@@ -148,7 +158,7 @@ export function AddAssetSheet({
     setRefreshFailed(false);
     setLoading(true);
     setFailed(false);
-    loadListedAssets(catalog, account.networkId, selectedSources, controller.signal, reloadKey > 0)
+    loadListedAssets(catalog, networkId, selectedSources, controller.signal, forceRefresh)
       .then(result => {
         if (!current || controller.signal.aborted) return;
         const nextAssets = result.refreshFailed && result.assets.length === 0 ? savedAssets : result.assets;
@@ -157,7 +167,7 @@ export function AddAssetSheet({
         setRefreshFailed(result.refreshFailed);
         setFailed(result.refreshFailed && nextAssets.length === 0);
         setSelection(currentSelection =>
-          currentSelection?.catalog === catalog && currentSelection.scope === scope &&
+          currentSelection?.catalog === catalog &&
             nextAssets.some(asset => assetKey(asset) === currentSelection.key)
             ? currentSelection
             : undefined,
@@ -174,18 +184,34 @@ export function AddAssetSheet({
       current = false;
       controller.abort();
     };
-  }, [account, catalog, reloadKey, selectedSources, visible, active, networkSources, scope]);
+  }, [catalog, networkId, reloadKey, selectedSources, visible, active, networkSources, scope]);
+
+  useEffect(() => {
+    setSelection(undefined);
+    setManual(networkSources.length === 0);
+    setManualOwner({ catalog, accountScope });
+    setManualCode('');
+    setManualIssuer('');
+    setManualUrl('');
+    setUrlAssets([]);
+    setUrlLoading(false);
+    setUrlError(undefined);
+  }, [accountScope, catalog, networkSources]);
 
   useEffect(() => {
     return () => {
       urlRequest.current?.abort();
     };
-  }, [active, visible, account]);
+  }, [active, visible, accountScope, catalog]);
 
   const listed = assets.map(asset => ({ ...asset, added: held.has(assetKey(asset)) }));
   const visibleAssets = listed.filter(asset => matchesCuratedAssetQuery(asset, query));
   const selected = visibleAssets.find(asset => assetKey(asset) === selectedKey && !asset.added);
-  const manualReady = isCuratedAssetCode(manualCode.trim()) && isCuratedIssuer(manualIssuer.trim());
+  const manualReady =
+    manualOwner.catalog === catalog &&
+    manualOwner.accountScope === accountScope &&
+    isCuratedAssetCode(manualCode.trim()) &&
+    isCuratedIssuer(manualIssuer.trim());
   const canSubmit =
     visible &&
     active &&
@@ -225,7 +251,10 @@ export function AddAssetSheet({
   const refreshAction = {
     icon: 'refresh' as const,
     label: t('preferences.refresh'),
-    onPress: () => setReloadKey(current => current + 1),
+    onPress: () => {
+      refreshRequest.current = { catalog, scope };
+      setReloadKey(current => current + 1);
+    },
     busy: !manual && loading && Boolean(currentList && (assets.length > 0 || hasSettledData)),
     disabled: manual || loading || !visible || !active || signing || sources.length === 0,
   };
@@ -433,7 +462,7 @@ export function AddAssetSheet({
                   setManualIssuer(asset.issuer);
                   return;
                 }
-                setSelection({ catalog, scope, key: assetKey(asset) });
+                setSelection({ catalog, scope: selectionScope, key: assetKey(asset) });
               }}
               selected={
                 manual ? manualCode === asset.code && manualIssuer === asset.issuer : assetKey(asset) === selectedKey
@@ -444,6 +473,9 @@ export function AddAssetSheet({
           style={styles.list}
         />
         <View style={styles.footer}>
+          {submitError ? (
+            <Text accessibilityLiveRegion="polite" style={styles.errorText}>{submitError}</Text>
+          ) : null}
           <Pressable
             accessibilityRole="button"
             accessibilityState={{ disabled: !canSubmit }}

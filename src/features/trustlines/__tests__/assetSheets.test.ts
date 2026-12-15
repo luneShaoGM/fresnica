@@ -32,6 +32,7 @@ import {
 } from '@ui/components/PassphraseInput';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { NativeButton } from '@ui/components/NativeButton';
+import { loadBalanceSnapshot } from '@capabilities/balance/loadBalanceSnapshot';
 import { captureAccountRouteSession, type SwapCurrentSelection } from '../../../app/navigation/swapCurrentSession';
 
 type Slot = { value?: unknown; deps?: readonly unknown[]; cleanup?: () => void; setter?: (next: unknown) => void };
@@ -1005,6 +1006,65 @@ describe('sheet-to-Trustline review lifecycle', () => {
     confirm();
     expect(submitTrustlineProductReview).toHaveBeenCalledTimes(2);
   });
+  function openAddSheet(current: Omit<ReturnType<typeof props>, 'requestedAdd'>) {
+    const rendered = render(() => ManageAssetsScreen(current));
+    const create = find(rendered, node =>
+      node.type === NativeButton && node.props.label === 'trustlines.add.title');
+    create!.props.onPress?.();
+    return getAddSheet(current)!;
+  }
+
+  function getAddSheet(current: Omit<ReturnType<typeof props>, 'requestedAdd'>) {
+    return find(render(() => ManageAssetsScreen(current)), node => node.type === AddAssetSheet)
+      ?.props as unknown as React.ComponentProps<typeof AddAssetSheet> | undefined;
+  }
+
+  it('keeps the Add Asset sheet open on live preparation failure and retries the same asset', async () => {
+    const current = { ...props(), requestedAdd: undefined };
+    jest.mocked(loadBalanceSnapshot).mockResolvedValueOnce({
+      status: 'active', address: account.address, balances: [], hiddenLiquidityPoolShareCount: 0,
+    });
+    jest.mocked(prepareTrustlineProductReview)
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValueOnce(review);
+    render(() => ManageAssetsScreen(current));
+    effects();
+    await jest.mocked(loadBalanceSnapshot).mock.results.at(-1)?.value;
+    openAddSheet(current).onAddAndSign(requestedAdd);
+    expect(getAddSheet(current)?.signing).toBe(true);
+    await settle();
+    expect(getAddSheet(current)).toMatchObject({ signing: false, submitError: 'trustlines.error.timeout' });
+
+    getAddSheet(current)!.onAddAndSign(requestedAdd);
+    await settle();
+    expect(getAddSheet(current)).toBeUndefined();
+    expect(prepareTrustlineProductReview).toHaveBeenCalledTimes(2);
+    expect(prepareTrustlineProductReview).toHaveBeenLastCalledWith(current.dependencies, account, {
+      action: 'add',
+      asset: requestedAdd,
+    });
+  });
+
+  it('does not revive the Add Asset review if a live result arrives after dismissing the sheet', async () => {
+    const current = { ...props(), requestedAdd: undefined };
+    jest.mocked(loadBalanceSnapshot).mockResolvedValueOnce({
+      status: 'active', address: account.address, balances: [], hiddenLiquidityPoolShareCount: 0,
+    });
+    let finish!: (value: TrustlineReview) => void;
+    jest.mocked(prepareTrustlineProductReview).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    render(() => ManageAssetsScreen(current));
+    effects();
+    await jest.mocked(loadBalanceSnapshot).mock.results.at(-1)?.value;
+    openAddSheet(current).onAddAndSign(requestedAdd);
+    getAddSheet(current)!.onClose();
+    finish(review);
+    await settle();
+
+    const management = render(() => ManageAssetsScreen(current));
+    expect(find(management, node => node.type === PassphrasePrompt)).toBeUndefined();
+    expect(find(management, node => node.type === NativeButton && node.props.label === 'trustlines.add.title')).toBeDefined();
+  });
+
   it('does not revive a dismissed preparation when the review arrives late', async () => {
     let resolve!: (value: TrustlineReview) => void;
     jest.mocked(prepareTrustlineProductReview).mockReturnValueOnce(
@@ -1211,4 +1271,52 @@ it('keeps only the exact tapped catalog asset through refresh and never selects 
   expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(true);
   button(root, 'trustlines.add.addAndSign').props.onPress?.();
   expect(onAddAndSign).not.toHaveBeenCalled();
+});
+
+it('reuses the public catalog across accounts without retaining a selection or forcing later reads', async () => {
+  const loadSource = jest.fn(async (_network: string, _source: string, _signal: AbortSignal, _force: boolean) => ({
+    assets: [{ code: 'BTC', issuer }],
+    fromCache: false,
+    stale: false,
+    refreshFailed: false,
+  }));
+  const props = {
+    account: { ...account, networkId: 'stellar-mainnet' },
+    balanceDependencies: { ...dependencies, networkId: 'stellar-mainnet' },
+    catalog: { read: jest.fn(), loadSource },
+    active: true,
+    visible: true,
+    invalidationRevision: 0,
+    onClose: jest.fn(),
+    onAddAndSign: jest.fn(),
+  };
+  const original = props.account;
+  const sheet = () => render(() => AddAssetSheet(props));
+  const settleSheet = async () => { sheet(); effects(); await settle(); return sheet(); };
+  const flags = () => loadSource.mock.calls.map(call => call[3]);
+
+  let root = await settleSheet();
+  const initialCalls = loadSource.mock.calls.length;
+  expect(initialCalls).toBeGreaterThan(0);
+  expect(flags()).toEqual(Array(initialCalls).fill(false));
+  find(root, n => n.props.asset?.code === 'BTC')!.props.onPress!();
+  expect(button(sheet(), 'trustlines.add.addAndSign').props.disabled).toBe(false);
+
+  props.account = { ...original, id: 'second-account' };
+  expect(button(sheet(), 'trustlines.add.addAndSign').props.disabled).toBe(true);
+  await settleSheet();
+  props.account = original;
+  root = await settleSheet();
+  expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(true);
+  expect(loadSource).toHaveBeenCalledTimes(initialCalls);
+
+  find(root, n => n.props.accessibilityLabel === 'preferences.refresh')!.props.onPress!();
+  await settleSheet();
+  expect(flags().slice(initialCalls)).toEqual(Array(initialCalls).fill(true));
+
+  props.active = false;
+  await settleSheet();
+  props.active = true;
+  await settleSheet();
+  expect(flags().slice(initialCalls * 2)).toEqual(Array(initialCalls).fill(false));
 });

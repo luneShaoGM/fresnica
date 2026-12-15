@@ -216,13 +216,13 @@ export function ManageAssetsScreen({
   }, [loadTrustlines]);
 
   const prepare = useCallback(
-    async (action: TrustlineAction, code: string, issuer: string, limit?: string) => {
+    async (action: TrustlineAction, code: string, issuer: string, limit?: string, fromAddSheet = false) => {
       if (!currentActive.current || running.current) return;
       const version = ++prepareVersion.current;
       const isCurrent = captureSession(() => currentActive.current && version === prepareVersion.current);
       if (!isCurrent()) return;
       running.current = true;
-      if (action === 'add') setFlow({ kind: 'preparing' });
+      if (action === 'add' && !fromAddSheet) setFlow({ kind: 'preparing' });
       setBuilding(true);
       setError(undefined);
       try {
@@ -235,6 +235,7 @@ export function ManageAssetsScreen({
         clearAuthorization();
         dependencies.walletAuthentication?.prepare(review, account.id);
         setPassphraseRequired(!dependencies.walletAuthentication?.offered(review));
+        if (fromAddSheet) setAddSheetOpen(false);
         setFlow({ kind: 'review', review, isCurrent });
       } catch (caught) {
         if (!isCurrent()) return;
@@ -681,13 +682,17 @@ export function ManageAssetsScreen({
           )}
         </View>
 
-        {error ? <Text style={styles.error}>{error}</Text> : null}
+        {error && !addSheetOpen ? <Text style={styles.error}>{error}</Text> : null}
       </ScrollView>
       <View style={styles.manageFooter}>
         <NativeButton
           appearance="interface-flow"
           label={t('trustlines.add.title')}
-          onPress={() => setAddSheetOpen(true)}
+          disabled={building}
+          onPress={() => {
+            setError(undefined);
+            setAddSheetOpen(true);
+          }}
           variant="primary"
         />
       </View>
@@ -699,11 +704,19 @@ export function ManageAssetsScreen({
           active={active}
           invalidationRevision={invalidationRevision}
           onAddAndSign={asset => {
-            setAddSheetOpen(false);
-            void prepare('add', asset.code, asset.issuer);
+            // Prepare reads the signing account directly from Horizon. Keep the selection
+            // mounted so a transient read failure can be retried without rebuilding the draft.
+            void prepare('add', asset.code, asset.issuer, undefined, true);
           }}
-          onClose={() => setAddSheetOpen(false)}
+          onClose={() => {
+            prepareVersion.current += 1;
+            running.current = false;
+            setBuilding(false);
+            setError(undefined);
+            setAddSheetOpen(false);
+          }}
           signing={building}
+          submitError={error}
           visible
         />
       ) : null}
