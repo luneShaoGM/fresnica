@@ -11,7 +11,8 @@ Trace: S05-LC6 / S13-LC6, plus merged S09/S14/S15 LC5 consumers. Baseline: PR #1
 | 是 | 未激活账户首次资金到账 | Testnet 新增无初始账本账户，选中账户保持前台，由外部资助/激活 | 无缓存余额伪造；首次被可信节点查询为 active 后更新 Balance 和 Activity；不依赖本地 pending | NOT RUN | NOT RUN |
 | 是 | Events 握手与切账户竞态 | 切换 A→B→A、断流重连、握手前后注入 Effects 事件并缓慢返回第一页 | 旧事件/旧请求不污染当前账户，重连后补读当前账本，慢读 dirty follow-up 不丢事件 | NOT RUN | NOT RUN |
 | 是 | 前后台实时到账 | 在选中账户保持前台，切换 Home、Activity 和其他 Tab，外部向该账户发送 Testnet 资金 | Effects 仅提供 invalidation；可查询后的 Balance 与 Activity 按真实账本更新，并记录查询可用→UI 可见延迟（目标五秒；单次通过不等于 SLA） | NOT RUN | NOT RUN |
-| 是 | 断流与节点冷却 | 中断 Effects、模拟节点 429/5xx/超时或切换到错误网络节点，恢复可信端点 | 共享 cooldown/fallback，不越过 Retry-After；错误网络 fail-closed；恢复后再读真实状态，无自动重广播 | NOT RUN | NOT RUN |
+| 是 | 单项读取超时 | 延迟 Activity 历史超过 10 秒，其间稍后发起 Home 余额查询；重试历史后放行旧结果 | 仅历史查询超时，余额在自身期限内可更新；节点不进入冷却，旧结果不覆盖重试结果 | NOT RUN | NOT RUN |
+| 是 | 断流与节点冷却 | 中断 Effects、模拟节点 429/5xx/根验证超时或切换到错误网络节点，恢复可信端点 | 共享 cooldown/fallback，不越过 Retry-After；错误网络 fail-closed；恢复后再读真实状态，无自动重广播 | NOT RUN | NOT RUN |
 | 是 | 冷/热链接与网络恢复 | 冷启动/前台重复输入同一 Request URI，离线等待后恢复在线；中途切换账户或关闭 | 有效请求只进入一次当前审阅；取消/旧解析不能复活；不绕开 eligibility、signer 或 exact-XDR 管线 | NOT RUN | NOT RUN |
 | 是 | dApps 首次离线与系统浏览器 | 首次离线进入 dApps，再联网；在网站确认页后台、离开、返回 | 不无限 loading；未配置目录为 unavailable；旧提案不能被确认，已批准同一焦点交接按既有规则处理 Recent | NOT RUN | NOT RUN |
 | 是 | 交易提交后数据收敛 | 使用获授权 Testnet 交易触发 pending→confirmed/rejected/uncertain，节点短暂不可用后恢复 | 跟踪原始 hash；最多既定次数的只读收敛；恢复不得重新签名/广播，不伪造余额或历史 | NOT RUN | NOT RUN |

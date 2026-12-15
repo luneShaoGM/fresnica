@@ -116,7 +116,10 @@ export function createNodeReadSession(
       }
       return value;
     } catch (error) {
-      reportFailure(error, lease);
+      // A slow resource is not a failed root probe. Its own controller and deadline
+      // settle this request without retiring unrelated reads on the verified node.
+      const readTimeout = !checking && error instanceof NodeReadError && error.kind === 'timeout';
+      if (!readTimeout) reportFailure(error, lease);
       throw error;
     } finally {
       clearTimeout(timeout);
