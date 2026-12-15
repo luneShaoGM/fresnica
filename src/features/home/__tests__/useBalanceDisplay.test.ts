@@ -225,6 +225,32 @@ describe('Balance display product lifecycle', () => {
     expect(current.render(accountB).state).toMatchObject({ kind: 'ready', snapshot: { address: 'GB' } });
     expect(current.cache.getSnapshot(balancePartition)).toEqual(balanceSnapshot());
   });
+  it('rejects the first A response after A → B → A even though the account matches again', async () => {
+    const current = setup();
+    const oldA = deferred<StellarAccountBalanceResult>();
+    current.gateway.loadAccountBalances.mockReturnValueOnce(oldA.promise);
+    current.render();
+    current.effects();
+    await settle();
+
+    const accountB = { ...accountA, id: 'b', address: 'GB' };
+    current.render(accountB);
+    current.effects();
+    await settle();
+    current.render();
+    current.effects();
+    await settle();
+
+    oldA.resolve({ status: 'active', address: 'GA', balances: [{ kind: 'native', balance: '99.0000000' }] });
+    await settle();
+    expect(current.render().state).toMatchObject({
+      kind: 'ready', snapshot: { address: 'GA', balances: [{ balance: '2.0000000' }] },
+    });
+    expect(current.cache.getSnapshot(balancePartition)?.balance).toMatchObject({
+      balances: [{ balance: '2.0000000' }],
+    });
+  });
+
   it('does not write after disposal or restart from a retained callback', async () => {
     const current = setup();
     const response = deferred<StellarAccountBalanceResult>();
