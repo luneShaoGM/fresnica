@@ -13,7 +13,7 @@ export function HomeAssetFiltersSheet({
   onClose,
   onDismiss,
   filters,
-  discreet,
+  hideBalances,
   onChange,
   canAddAsset,
   onAddAsset,
@@ -22,7 +22,7 @@ export function HomeAssetFiltersSheet({
   onClose: () => void;
   onDismiss: () => void;
   filters: HomeAssetFilters;
-  discreet: boolean;
+  hideBalances: boolean;
   onChange: (change: Partial<HomeAssetFilters>) => void;
   canAddAsset: boolean;
   onAddAsset: () => void;
@@ -41,9 +41,9 @@ export function HomeAssetFiltersSheet({
         <AssetMenuButton
           icon="wallet"
           label={t('home.assetFilters.hideZero')}
-          hint={discreet ? t('home.privacy.balanceHidden') : undefined}
-          checked={!discreet && filters.hideZero}
-          disabled={discreet}
+          hint={hideBalances ? t('home.privacy.balanceHidden') : undefined}
+          checked={!hideBalances && filters.hideZero}
+          disabled={hideBalances}
           onPress={() => onChange({ hideZero: !filters.hideZero })}
         />
         <AssetMenuButton icon="plus" label={t('trustlines.add.title')} disabled={!canAddAsset} onPress={onAddAsset} />

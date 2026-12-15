@@ -18,9 +18,11 @@ before merge under the provenance policy.
   Tokens, Claimable, Liquidity Pools and Contracts. It replaces row-by-row
   reveal; XLM still switches between native amount and a fresh fiat estimate.
 - The persisted amount choice is independent of discreet identity display.
-  Existing discreet installs start hidden until deliberately changed. The
-  Settings privacy toggle still sets both; the Home eye never changes
-  account names, addresses, issuer visibility, or any transaction amount.
+  A legacy record with no amount preference initially follows its stored
+  discreet choice. The Home eye is the only balance control. Settings exposes
+  only “Hide account addresses”; its first edit preserves any inherited
+  balance choice before changing address visibility. The Home eye never
+  changes address or issuer visibility or any transaction amount.
 - Hidden amounts are not rendered or announced; zero-balance filtering is
   suspended while hidden so row presence does not reveal a zero balance.
   Unavailable data is not a balance and is not cleared by this toggle.

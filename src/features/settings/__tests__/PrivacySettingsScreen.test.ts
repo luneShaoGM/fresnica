@@ -2,7 +2,7 @@ import { BottomSheet, Button } from '@ui/components';
 import React from 'react';
 import { Text } from 'react-native';
 import { SettingsToggleRow } from '../SettingsToggleRow';
-import { createGeneralPreferences, type GeneralPreferenceController } from '@capabilities/preferences/generalPreferences';
+import { createGeneralPreferences, DEFAULT_GENERAL_PREFERENCES, homeBalancesHidden, type GeneralPreferenceController } from '@capabilities/preferences/generalPreferences';
 import { createNetworkSettings } from '../../../capabilities/network/createNetworkSettings';
 import { DEFAULT_NETWORK_PREFERENCES } from '../../../capabilities/network/networkPreferences';
 import { PrivacySettingsScreen } from '../PrivacySettingsScreen';
@@ -186,17 +186,32 @@ it('shows the shared default-on public dApp logo switch and saves opt-out', asyn
   settings.close();
 });
 
-it('changes Home display privacy through the existing device preference, without changing media consent', () => {
+it.each([false, true])('only edits identity privacy and leaves Home balance visibility unchanged (%s)', (hidden) => {
   const { settings, write } = createSettings();
-  let saved: unknown;
-  mockGeneralPreferences = createGeneralPreferences({ load: () => saved, save: next => { saved = next; } });
-  const render = () => renderPrivacy({ settings, onBack: jest.fn() });
-  const input = () => elements(render(), SettingsToggleRow).find(node => node.props.title === 'Hide balances and addresses on Home')!;
-  expect(input().props.value).toBe(false);
-  input().props.onValueChange?.(true);
-  expect(input().props.value).toBe(true);
-  expect(saved).toMatchObject({ discreetHome: true });
-  input().props.onValueChange?.(false);
-  expect(input().props.value).toBe(false);
+  let saved: unknown = { ...DEFAULT_GENERAL_PREFERENCES, discreetHome: false, hideHomeBalances: hidden };
+  const store = { load: () => saved, save: (next: unknown) => { saved = next; } };
+  mockGeneralPreferences = createGeneralPreferences(store);
+  const rows = () => elements(renderPrivacy({ settings, onBack: jest.fn() }), SettingsToggleRow);
+  const addresses = () => rows().find(node => node.props.title === 'Hide account addresses')!;
+  expect(rows().some(node => node.props.title === 'Hide balances on Home')).toBe(false);
+  expect(addresses().props.subtitle).toBeUndefined();
+  expect(addresses().props.value).toBe(false);
+  addresses().props.onValueChange?.(true);
+  expect(addresses().props.value).toBe(true);
+  expect(homeBalancesHidden(mockGeneralPreferences.getSnapshot())).toBe(hidden);
+  mockGeneralPreferences.update({ hideHomeBalances: !hidden });
+  expect(addresses().props.value).toBe(true);
+  addresses().props.onValueChange?.(false);
+  expect(createGeneralPreferences(store).getSnapshot()).toMatchObject({ discreetHome: false, hideHomeBalances: !hidden });
   expect(write).not.toHaveBeenCalled();
+  settings.close();
+});
+
+it('preserves the balance state when the address switch is the first edit of a legacy preference', () => {
+  let saved: unknown = { ...DEFAULT_GENERAL_PREFERENCES, discreetHome: true };
+  mockGeneralPreferences = createGeneralPreferences({ load: () => saved, save: next => { saved = next; } });
+  const row = elements(renderPrivacy({ onBack: jest.fn() }), SettingsToggleRow)
+    .find(node => node.props.title === 'Hide account addresses')!;
+  row.props.onValueChange?.(false);
+  expect(saved).toMatchObject({ discreetHome: false, hideHomeBalances: true });
 });

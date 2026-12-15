@@ -319,7 +319,11 @@ export function HomeScreen({
           <View style={styles.primaryHeader}>
             <PrimaryTabHeader
               title="Fresnica"
-              mark={<View style={styles.brandMark}><AppBrandMark variant="actions" size={HOME_BRAND_SIZE} /></View>}
+              mark={
+                <View style={styles.brandMark} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                  <AppBrandMark variant="actions" size={HOME_BRAND_SIZE} />
+                </View>
+              }
             >
               <NetworkStatus networkLabel={viewModel.networkLabel} onPress={onSwitchNetwork} />
             </PrimaryTabHeader>
@@ -484,7 +488,7 @@ export function HomeScreen({
           onClose={() => setAssetFiltersVisible(false)}
           onDismiss={onFiltersDismissed}
           filters={assetFilters}
-          discreet={discreet}
+          hideBalances={hideBalances}
           onChange={updateFilters}
           canAddAsset={canAddAsset}
           onAddAsset={addFromFilters}

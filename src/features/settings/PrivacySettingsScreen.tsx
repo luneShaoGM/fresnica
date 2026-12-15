@@ -4,6 +4,7 @@ import { SettingsToggleRow } from './SettingsToggleRow';
 import React, { useRef, useState, useSyncExternalStore } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import type { NetworkSettings } from '@capabilities/network/createNetworkSettings';
+import { homeBalancesHidden } from '@capabilities/preferences/generalPreferences';
 import { DEFAULT_NETWORK_PREFERENCES } from '@capabilities/network/networkPreferences';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
@@ -40,11 +41,16 @@ export function PrivacySettingsScreen({
   const [avatarPrompt, setAvatarPrompt] = useState(false);
   const avatarFlight = useRef(false);
 
-  const setDiscreetHome = (value: boolean) => {
+  const setHomeIdentityHidden = (value: boolean) => {
     if (!controller) return;
     setSaveFailed(false);
     try {
-      controller.update({ discreetHome: value, hideHomeBalances: value });
+      const current = controller.getSnapshot();
+      // Older records inherited balance visibility from the combined switch.
+      // Preserve that effective value before editing the identity preference.
+      controller.update(current.hideHomeBalances === undefined
+        ? { discreetHome: value, hideHomeBalances: homeBalancesHidden(current) }
+        : { discreetHome: value });
     } catch {
       setSaveFailed(true);
     }
@@ -113,8 +119,8 @@ export function PrivacySettingsScreen({
           </View>
         ) : null}
         <View style={styles.card}>
-          <SettingsToggleRow title={t('settings.privacy.discreetHome')} last disclosure subtitle={t('settings.privacy.discreetHomeInfo')}
-            disabled={!controller} onValueChange={setDiscreetHome} value={preferences.discreetHome === true} />
+          <SettingsToggleRow title={t('settings.privacy.discreetHome')} last
+            disabled={!controller} onValueChange={setHomeIdentityHidden} value={preferences.discreetHome === true} />
         </View>
       </View>
       {!settings ? <Text style={styles.note}>{t('settings.controlsUnavailable')}</Text> : null}

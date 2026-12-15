@@ -1,4 +1,5 @@
 import { StyleSheet } from 'react-native';
+import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
 
 import type { AppTheme } from '../../ui/theme';
 
@@ -22,10 +23,12 @@ export function createAssetDetailsSheetStyles(theme: AppTheme) {
     favorite: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     title: { ...theme.typography.sectionTitle, color: theme.colors.textPrimary, flex: 1 },
     body: { flex: 1 },
-    bodyContent: { gap: theme.spacing.md, paddingHorizontal: theme.spacing.lg, paddingBottom: theme.spacing.lg },
+    bodyContent: { gap: 14, paddingTop: 12, paddingHorizontal: 16, paddingBottom: 16 },
     balanceBlock: { alignItems: 'center', gap: theme.spacing.xs, paddingVertical: theme.spacing.md },
     amount: {
-      ...theme.typography.title,
+      fontSize: 30,
+      lineHeight: 40,
+      fontWeight: '700',
       color: theme.colors.textPrimary,
       maxWidth: '100%',
       flexShrink: 1,
@@ -33,11 +36,9 @@ export function createAssetDetailsSheetStyles(theme: AppTheme) {
     },
     code: { ...theme.typography.label, color: theme.colors.textSecondary },
     card: {
-      borderRadius: theme.radii.md,
-      backgroundColor: theme.colors.surface,
-      paddingHorizontal: theme.spacing.md,
-      paddingVertical: theme.spacing.sm,
-      gap: theme.spacing.xs,
+      ...surfaceGroupChrome(theme).card,
+      paddingHorizontal: 14,
+      paddingVertical: 4,
     },
     cardTitle: { ...theme.typography.caption, color: theme.colors.textSecondary, fontWeight: '700' },
     trustline: {
@@ -52,8 +53,8 @@ export function createAssetDetailsSheetStyles(theme: AppTheme) {
       minWidth: 0,
       maxWidth: '100%',
     },
-    cardRow: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm, minWidth: 0 },
-    cardLabel: { ...theme.typography.label, color: theme.colors.textPrimary, flexShrink: 1 },
+    cardRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minWidth: 0, minHeight: 44, paddingVertical: 8 },
+    cardLabel: { ...theme.typography.caption, color: theme.colors.textSecondary, flexShrink: 1 },
     cardValue: {
       ...theme.typography.label,
       color: theme.colors.textPrimary,
@@ -62,7 +63,7 @@ export function createAssetDetailsSheetStyles(theme: AppTheme) {
       textAlign: 'right',
     },
     warning: { ...theme.typography.caption, color: theme.colors.negativeStrong },
-    issuerRow: { flexDirection: 'column', width: '100%', minWidth: 0, gap: theme.spacing.xs },
+    issuerRow: { flexDirection: 'column', width: '100%', minWidth: 0, gap: theme.spacing.xs, paddingVertical: 8 },
     issuerValue: { flexDirection: 'row', alignItems: 'center', width: '100%', minWidth: 0, gap: theme.spacing.xs },
     issuerAddress: {
       ...theme.typography.label,

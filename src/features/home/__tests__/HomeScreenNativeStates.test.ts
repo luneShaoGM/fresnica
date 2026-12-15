@@ -221,12 +221,12 @@ describe('Home asset filters', () => {
     kind: 'ready', stale: false, refreshing: false, refreshFailed: false,
     snapshot: { status: 'active', address: account.address, balances: [native, zero, usd], hiddenLiquidityPoolShareCount: 0 },
   };
-  function fixture(favoriteAssetKeys: readonly string[], discreet = false, assetCategory: 'tokens' | 'pools' = 'tokens', canSign = true) {
+  function fixture(favoriteAssetKeys: readonly string[], discreet = false, assetCategory: 'tokens' | 'pools' = 'tokens', canSign = true, hideBalances?: boolean) {
     const filterState = { filters: defaultHomeAssetFilters, open: false };
     const onManageAssets = jest.fn();
     const refs: { current: unknown }[] = [];
     const draw = () => renderHome(state, account, {
-      favoriteAssetKeys, discreet, assetCategory, onManageAssets, canSign,
+      favoriteAssetKeys, discreet, assetCategory, onManageAssets, canSign, hideBalances,
     }, refs, filterState).root;
     const open = () => findElement(draw(), n => n.props.accessibilityLabel === 'home.assetOptions.title')?.props.onPress?.();
     const sheet = () => {
@@ -309,6 +309,13 @@ describe('Home asset filters', () => {
     h.open();
     expect(h.toggle('hideZero')).toMatchObject({ disabled: true, accessibilityState: { checked: false } });
     expect(h.toggle('hideZero').onPress).toBeUndefined();
+  });
+  it.each([false, true])('uses balance privacy, not address privacy, for zero filtering (%s)', (hideBalances) => {
+    const h = fixture([], !hideBalances, 'tokens', true, hideBalances);
+    h.filterState.filters = { ...defaultHomeAssetFilters, hideZero: true };
+    h.open();
+    expect(h.toggle('hideZero').accessibilityState).toMatchObject({ disabled: hideBalances, checked: !hideBalances });
+    expect(assetList(h.draw())?.balances).toEqual(hideBalances ? [native, zero, usd] : [native, usd]);
   });
   it('shows three large buttons with distinct off, on, and primary styles and no sorting controls', () => {
     const h = fixture([]);
