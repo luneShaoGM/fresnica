@@ -70,6 +70,9 @@ export function AddAssetSheet({
   const { t } = useLocalization();
   const theme = useAppTheme();
   const styles = useThemedStyles(createAddAssetSheetStyles);
+  // A queued tap or text event can still hold the previous render's handler.
+  const preparing = useRef(signing);
+  preparing.current = signing;
   const { networkId } = account;
   const networkSources = curatedAssetSourcesForNetwork(networkId);
   const [manual, setManual] = useState(networkSources.length === 0);
@@ -223,7 +226,7 @@ export function AddAssetSheet({
       : !loading && !failed && selected !== undefined);
 
   const submit = () => {
-    if (!canSubmit) return;
+    if (preparing.current || !canSubmit) return;
     if (manual) {
       onAddAndSign({ code: manualCode.trim(), issuer: manualIssuer.trim() });
       return;
@@ -253,6 +256,7 @@ export function AddAssetSheet({
     icon: 'refresh' as const,
     label: t('preferences.refresh'),
     onPress: () => {
+      if (preparing.current) return;
       refreshRequest.current = { catalog, scope };
       setReloadKey(current => current + 1);
     },
@@ -271,7 +275,7 @@ export function AddAssetSheet({
         {
           icon: manual ? 'list' : 'keyboard',
           label: t(manual ? 'trustlines.add.list' : 'trustlines.add.manual'),
-          onPress: () => setManual(current => !current),
+          onPress: () => { if (!preparing.current) setManual(current => !current); },
           disabled: !visible || !active || signing,
         },
         ...(networkSources.length > 0 ? [refreshAction] : []),
@@ -293,7 +297,8 @@ export function AddAssetSheet({
             <View style={manual ? styles.manualHeader : undefined}>
               {!manual && networkSources.length > 0 ? (
                 <ListQueryHeader style={styles.catalogControls}>
-                  <ListSearchField label={t('trustlines.add.search')} value={query} onChangeText={setQuery} />
+                  <ListSearchField label={t('trustlines.add.search')} value={query} disabled={signing}
+                    onChangeText={value => { if (!preparing.current) setQuery(value); }} />
                   <View style={styles.filters}>
                     {networkSources.map(source => {
                       const sourceSelected = sources.includes(source.id);
@@ -305,9 +310,9 @@ export function AddAssetSheet({
                           accessibilityRole="checkbox"
                           label={source.shortName}
                           selected={sourceSelected}
-                          disabled={required}
+                          disabled={required || signing}
                           onPress={() => {
-                            if (required) return;
+                            if (required || preparing.current) return;
                             setSelection(undefined);
                             setSources(current => {
                               if (!current.includes(source.id)) return [...current, source.id];
@@ -338,7 +343,9 @@ export function AddAssetSheet({
                       autoCorrect={false}
                       accessibilityLabel={t('trustlines.add.domain')}
                       keyboardType="url"
+                      editable={!signing}
                       onChangeText={value => {
+                        if (preparing.current) return;
                         urlRequest.current?.abort();
                         setUrlLoading(false);
                         setUrlAssets([]);
@@ -352,9 +359,9 @@ export function AddAssetSheet({
                     />
                     <Pressable
                       accessibilityRole="button"
-                      disabled={!manualUrl.trim() || urlLoading}
+                      disabled={signing || !manualUrl.trim() || urlLoading}
                       onPress={() => {
-                        if (!visible || !active) return;
+                        if (!visible || !active || preparing.current) return;
                         urlRequest.current?.abort();
                         const controller = new AbortController();
                         urlRequest.current = controller;
@@ -395,7 +402,7 @@ export function AddAssetSheet({
                 {networkSources.length === 0 ? (
                   <View style={styles.status}>
                     <Text style={styles.statusText}>{t('trustlines.add.networkListUnavailable')}</Text>
-                    <Pressable accessibilityRole="button" onPress={() => setManual(true)} style={styles.choiceButton}>
+                    <Pressable accessibilityRole="button" disabled={signing} onPress={() => { if (!preparing.current) setManual(true); }} style={styles.choiceButton}>
                       <Text style={styles.choiceLabel}>{t('trustlines.add.manual')}</Text>
                     </Pressable>
                   </View>
@@ -426,8 +433,8 @@ export function AddAssetSheet({
                     autoCapitalize="none"
                     autoCorrect={false}
                     accessibilityLabel={t('trustlines.add.assetCode')}
-                    editable={!urlLoading}
-                    onChangeText={setManualCode}
+                    editable={!urlLoading && !signing}
+                    onChangeText={value => { if (!preparing.current) setManualCode(value); }}
                     placeholder={t('trustlines.add.assetCodePlaceholder')}
                     placeholderTextColor={theme.colors.textTertiary}
                     style={styles.manualInput}
@@ -440,8 +447,8 @@ export function AddAssetSheet({
                     autoCapitalize="none"
                     autoCorrect={false}
                     accessibilityLabel={t('trustlines.add.issuer')}
-                    editable={!urlLoading}
-                    onChangeText={setManualIssuer}
+                    editable={!urlLoading && !signing}
+                    onChangeText={value => { if (!preparing.current) setManualIssuer(value); }}
                     placeholder={t('trustlines.add.issuerPlaceholder')}
                     placeholderTextColor={theme.colors.textTertiary}
                     style={styles.manualInput}
@@ -457,7 +464,9 @@ export function AddAssetSheet({
               iconActive={visible && active}
               cachedOnly={!visibleIconKeys.has(assetKey(asset))}
               asset={asset}
+              disabled={signing || asset.added}
               onPress={() => {
+                if (preparing.current || asset.added) return;
                 if (manual) {
                   setManualCode(asset.code);
                   setManualIssuer(asset.issuer);
@@ -500,6 +509,7 @@ export function AddAssetSheet({
 
 function AssetRow({
   asset,
+  disabled,
   selected,
   addedLabel,
   iconActive,
@@ -508,6 +518,7 @@ function AssetRow({
   styles,
 }: Readonly<{
   asset: ListedAsset;
+  disabled: boolean;
   selected: boolean;
   addedLabel: string;
   iconActive: boolean;
@@ -518,8 +529,8 @@ function AssetRow({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ disabled: asset.added, selected }}
-      disabled={asset.added}
+      accessibilityState={{ disabled, selected }}
+      disabled={disabled}
       onPress={onPress}
       style={[styles.row, selected ? styles.rowSelected : undefined, asset.added ? styles.rowAdded : undefined]}
     >

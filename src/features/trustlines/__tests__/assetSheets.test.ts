@@ -1326,3 +1326,50 @@ it('reuses the public catalog across accounts without retaining a selection or f
   await settleSheet();
   expect(flags().slice(initialCalls * 2)).toEqual(Array(initialCalls).fill(false));
 });
+
+it('keeps the submitted catalog asset selected until preparation settles', async () => {
+  const read = jest.fn(async () => JSON.stringify(['BTC', 'ETH'].map(code => ({ code, issuer }))));
+  const props = {
+    account: { ...account, networkId: 'stellar-mainnet' },
+    balanceDependencies: { ...dependencies, networkId: 'stellar-mainnet' },
+    catalog: { read }, active: true, visible: true, signing: false,
+    invalidationRevision: 0, onClose: jest.fn(), onAddAndSign: jest.fn(),
+  };
+  const draw = () => render(() => AddAssetSheet(props));
+  draw(); effects(); await settle();
+  const row = (code: string) => find(draw(), node => node.props.asset?.code === code)!;
+  row('BTC').props.onPress!();
+  const queued = row('ETH').props.onPress!;
+  button(draw(), 'trustlines.add.addAndSign').props.onPress!();
+  expect(props.onAddAndSign).toHaveBeenCalledWith({ code: 'BTC', issuer });
+  props.signing = true;
+  expect(row('ETH').props.disabled).toBe(true);
+  queued();
+  row('ETH').props.onPress!();
+  expect(row('BTC').props.selected).toBe(true);
+  props.signing = false;
+  row('ETH').props.onPress!();
+  expect(row('ETH').props.selected).toBe(true);
+});
+
+it('ignores queued manual asset changes during preparation and permits editing after failure', () => {
+  const props = {
+    account, balanceDependencies: dependencies, catalog: { read: jest.fn() }, active: true, visible: true,
+    signing: false, invalidationRevision: 0, onClose: jest.fn(), onAddAndSign: jest.fn(),
+  };
+  const draw = () => render(() => AddAssetSheet(props));
+  const field = (key: string) => find(draw(), n => n.props.accessibilityLabel === 'trustlines.add.' + key)!;
+  draw(); effects();
+  const edit = field('assetCode').props.onChangeText!;
+  edit('USD');
+  field('issuer').props.onChangeText!(issuer);
+  props.signing = true;
+  expect(field('assetCode').props).toMatchObject({ editable: false });
+  edit('EUR');
+  field('issuer').props.onChangeText!('');
+  expect(field('assetCode').props.value).toBe('USD');
+  expect(field('issuer').props.value).toBe(issuer);
+  props.signing = false;
+  field('assetCode').props.onChangeText!('EUR');
+  expect(field('assetCode').props.value).toBe('EUR');
+});
