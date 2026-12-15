@@ -237,9 +237,45 @@ test.each(['session-auth-biometry-unavailable', 'session-auth-lockout'])(
     f.prompt().onCancel();
     f.press();
     await flush();
-    expect(f.unlockWithBiometrics).toHaveBeenCalledTimes(code === 'session-auth-lockout' ? 1 : 2);
+    expect(f.canUseBiometrics).toHaveBeenCalledTimes(2);
+    expect(f.unlockWithBiometrics).toHaveBeenCalledTimes(2);
+    expect(f.prompt().visible).toBe(false);
   },
 );
+
+test('temporary lockout recovery waits for manual Unlock before retrying biometrics', async () => {
+  const f = fixture();
+  f.unlockWithBiometrics.mockRejectedValueOnce(Object.assign(new Error(), { code: 'session-auth-lockout' }));
+  await runFrame();
+  expect(f.prompt().visible).toBe(true);
+  f.prompt().onCancel();
+  jest.advanceTimersByTime(31000);
+  await flush();
+  expect(f.unlockWithBiometrics).toHaveBeenCalledTimes(1);
+  expect(f.prompt().visible).toBe(false);
+  f.press();
+  await flush();
+  expect(f.canUseBiometrics).toHaveBeenCalledTimes(2);
+  expect(f.unlockWithBiometrics).toHaveBeenCalledTimes(2);
+  expect(f.prompt().visible).toBe(false);
+  expect(f.unlock).not.toHaveBeenCalled();
+});
+
+test.each([true, false])('continued lockout returns to passphrase on retry (probe available: %s)', async available => {
+  const f = fixture();
+  f.unlockWithBiometrics.mockRejectedValue(Object.assign(new Error(), { code: 'session-auth-lockout' }));
+  await runFrame();
+  expect(f.prompt().visible).toBe(true);
+  f.prompt().onCancel();
+  f.canUseBiometrics.mockResolvedValueOnce(available);
+  f.press();
+  await flush();
+  expect(f.canUseBiometrics).toHaveBeenCalledTimes(2);
+  expect(f.unlockWithBiometrics).toHaveBeenCalledTimes(available ? 2 : 1);
+  expect(f.prompt()).toMatchObject({ visible: true, busy: false });
+  expect(f.unlock).not.toHaveBeenCalled();
+});
+
 test('a reported biometric cancellation leaves only Unlock and the next tap can retry biometrics', async () => {
   const f = fixture();
   f.unlockWithBiometrics.mockRejectedValue(Object.assign(new Error(), { code: 'session-auth-cancelled' }));

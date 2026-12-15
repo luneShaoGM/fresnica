@@ -57,6 +57,22 @@ exact-ciphertext contract in the same upgrade. A matching
 method list or manifest is not proof: released v0.5.0 permits the iOS device passcode and does not
 provide a distinct Android lockout result. Neither it nor v0.4.0 is opted in.
 
+## 2026-12-15 App unlock
+
+This supersedes earlier App unlock interaction rules below. Signing and key
+operations retain their separate authorization policies.
+
+- The lock screen has one Unlock button. Attempt automatic unlock once per lock.
+  Use strong Android biometrics or the iOS biometric-only policy when enabled.
+  Device PIN cannot substitute for wallet authentication.
+- If biometrics are disabled, unavailable, unenrolled or locked out, offer the
+  wallet passphrase sheet. Cancellation or an unclassified authentication
+  failure leaves the app locked without opening another prompt.
+- After dismissal, each manual Unlock checks current system availability again.
+  If the OS has lifted a temporary lockout, retry biometrics. If the check
+  reports unavailable or the prompt still reports lockout, offer the sheet again.
+  Elapsed time alone never starts a prompt or grants access.
+
 ## 2026-12-02 owner decision and delivery boundary
 
 S04, Phase 2e session access / Phase 9 security, clean-room Adapt of Fresnica's
@@ -152,9 +168,7 @@ System Auth preference and the earlier passphrase-only App-lock limitation.
   existing passphrase verification and SDK/Core cryptographic boundaries.
 - App unlock never creates a signing credential, grants signing/export authority,
   derives an unlock key, signs a dummy challenge, or reveals recovery material.
-- No device-PIN substitution is added: OS biometrics use Android strong biometric
-  or iOS biometric-only policy. Unavailable/not-enrolled/lockout/cancel/error leaves
-  the App locked with the passphrase fallback accessible.
+- See [App unlock](#2026-12-15-app-unlock) for biometric retry and passphrase fallback.
 
 ## Ownership and lifecycle
 

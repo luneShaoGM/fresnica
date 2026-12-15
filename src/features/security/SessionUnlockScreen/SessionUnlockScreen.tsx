@@ -35,7 +35,6 @@ export function SessionUnlockScreen({
   const inputRef = useRef<PassphraseInputHandle>(null);
   const live = useRef(true);
   const flight = useRef(false);
-  const biometricsLocked = useRef(false);
   const awaitingForeground = useRef(false);
   const passwordOpened = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -90,7 +89,8 @@ export function SessionUnlockScreen({
     flight.current = true;
     setBusy(true);
     try {
-      const available = !biometricsLocked.current && await canUseBiometrics().catch(() => false);
+      // A temporary OS lockout can expire while this screen remains mounted.
+      const available = await canUseBiometrics().catch(() => false);
       if (!live.current || AppState.currentState !== 'active') return;
       if (!available) {
         showPassphrase();
@@ -100,8 +100,7 @@ export function SessionUnlockScreen({
     } catch (error) {
       if (!live.current) return;
       const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
-      biometricsLocked.current = code === 'session-auth-lockout';
-      if (biometricsLocked.current || code === 'session-auth-biometry-unavailable') showPassphrase();
+      if (code === 'session-auth-lockout' || code === 'session-auth-biometry-unavailable') showPassphrase();
       // Dismissal or an unclassified failure does not permit fallback, including
       // when an older binary returns only false. Unlock retries biometrics.
     } finally {
