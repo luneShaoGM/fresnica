@@ -48,6 +48,10 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
       : identity.source === 'account'
         ? t('contacts.source.account')
         : undefined;
+  const addressOnlyHint = inline && identity.source === 'contact' && identity.match === 'address-only'
+    ? sourceLabel
+    : undefined;
+  const accessibleIdentity = compact && displayName ? `${displayName}, ${address}` : displayName || address;
   const [sheet, setSheet] = useState<'menu' | 'editor'>();
   const [error, setError] = useState<string>();
   const current = useRef<typeof sheet>(undefined);
@@ -89,7 +93,7 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
       <Pressable
         accessibilityRole="button"
         accessibilityHint={t('contacts.actionsHint')}
-        accessibilityLabel={compact && displayName ? `${label}: ${displayName}, ${address}` : `${label}: ${displayName || address}`}
+        accessibilityLabel={[`${label}: ${accessibleIdentity}`, addressOnlyHint].filter(Boolean).join(', ')}
         onPress={() => {
           if (available() && !current.current) {
             current.current = 'menu';
@@ -142,6 +146,7 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
               />
             ) : (
               <>
+                {addressOnlyHint ? <Text style={styles.hint}>{addressOnlyHint}</Text> : null}
                 <Text selectable style={styles.address}>
                   {address}
                 </Text>
