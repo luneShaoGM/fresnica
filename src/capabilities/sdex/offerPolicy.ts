@@ -107,6 +107,7 @@ export function offerOperation(request: OfferRequest, old?: Offer): OfferOperati
   if (assetKey(request.base) === assetKey(request.counter)) throw new Error('invalid_request');
   if (request.action === 'cancel') {
     if (!old) throw new Error('offer_not_found');
+    if (!request.expectedOffer || !sameOffer(old, request.expectedOffer)) throw new Error('offer_state_changed');
     if (assetKey(request.base) !== assetKey(old.selling) || assetKey(request.counter) !== assetKey(old.buying))
       throw new Error('offer_pair_mismatch');
     return {

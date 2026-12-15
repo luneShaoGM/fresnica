@@ -17,23 +17,32 @@ export function useBalanceDisplay(
   invalidationRevision: number,
 ): {
   state: BalanceDisplayState;
+  revalidating: boolean;
   refresh: (beforeLoad?: () => Promise<unknown>, showProgress?: boolean) => Promise<void> | undefined;
   verifiedInactive?: boolean;
   hasFreshInactiveSnapshot: () => boolean;
 } {
   const [state, setState] = useState<BalanceDisplayState>({ kind: 'loading' });
+  const [pending, setPending] = useState<{ request: number; partition: string; revision: number }>();
   const version = useRef(0);
   const acceptedInactiveRequest = useRef<number | undefined>(undefined);
   const acceptedPartition = useRef<string | undefined>(undefined);
   const verifiedInactivePartition = useRef<string | undefined>(undefined);
   const enabled = useRef(active);
-  const partition = JSON.stringify([dependencies.networkId, account.networkId, account.address, account.identityKind]);
+  const partition = JSON.stringify([dependencies.networkId, account.networkId, account.id, account.address, account.identityKind]);
+  const live = useRef({ active, account, dependencies, invalidationRevision });
+  live.current = { active, account, dependencies, invalidationRevision };
+  const ownsScope = useCallback(() =>
+    live.current.active && live.current.account === account && live.current.dependencies === dependencies &&
+    live.current.invalidationRevision === invalidationRevision, [account, dependencies, invalidationRevision]);
   const displayedPartition = useRef(partition);
 
   const refresh = useCallback(
     (beforeLoad?: () => Promise<unknown>, showProgress = false) => {
-      if (!enabled.current) return;
+      if (!enabled.current || !ownsScope()) return;
       const request = ++version.current;
+      const owns = () => request === version.current && ownsScope();
+      setPending({ request, partition, revision: invalidationRevision });
       const changed = displayedPartition.current !== partition;
       displayedPartition.current = partition;
       if (changed) verifiedInactivePartition.current = undefined;
@@ -53,9 +62,9 @@ export function useBalanceDisplay(
         : Promise.resolve();
       return before
         .then(async () => {
-          if (version.current !== request) return;
+          if (!owns()) return;
           const snapshot = await loadBalanceSnapshot(dependencies, account);
-          if (version.current !== request) return;
+          if (!owns()) return;
           const updatedAt = dependencies.now();
           cacheBalanceSnapshotBestEffort(dependencies, account, snapshot, updatedAt);
           acceptedPartition.current = partition;
@@ -81,7 +90,7 @@ export function useBalanceDisplay(
           });
         })
         .catch(error => {
-          if (version.current !== request) return;
+          if (!owns()) return;
           // A foreground root probe is not a failed balance request. Health
           // publication invalidates this read once the node finishes checking.
           if ((error instanceof NodeReadError && (error.kind === 'checking' || error.kind === 'superseded')) ||
@@ -100,9 +109,12 @@ export function useBalanceDisplay(
               ? current
               : failBalanceRefresh(current, message),
           );
+        })
+        .finally(() => {
+          if (owns()) setPending(undefined);
         });
     },
-    [account, dependencies, partition],
+    [account, dependencies, invalidationRevision, ownsScope, partition],
   );
 
   useEffect(() => {
@@ -118,14 +130,17 @@ export function useBalanceDisplay(
   const hasFreshInactiveSnapshot = useCallback(
     () =>
       enabled.current &&
+      ownsScope() &&
       displayedPartition.current === partition &&
       verifiedInactivePartition.current === partition &&
       acceptedInactiveRequest.current === version.current,
-    [partition],
+    [ownsScope, partition],
   );
 
   return {
     hasFreshInactiveSnapshot,
+    revalidating: active && pending?.request === version.current && pending.partition === partition &&
+      pending.revision === invalidationRevision,
     state: displayedPartition.current === partition ? state : ({ kind: 'loading' } as BalanceDisplayState),
     verifiedInactive: verifiedInactivePartition.current === partition,
     refresh,

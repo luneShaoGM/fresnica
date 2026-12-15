@@ -174,12 +174,13 @@ function renderHome(
     const index = stateIndex;
     stateIndex += 1;
     if (index === 0) return [state, setBalanceState];
-    if (index === 1) return [false, setAccountPickerVisible];
-    if (index === 2) return [false, jest.fn()];
-    if (index === 4) return [filterState.filters, (next: React.SetStateAction<HomeAssetFilters>) => {
+    if (index === 1) return [undefined, jest.fn()]; // Balance request lifecycle state.
+    if (index === 2) return [false, setAccountPickerVisible];
+    if (index === 3) return [false, jest.fn()];
+    if (index === 5) return [filterState.filters, (next: React.SetStateAction<HomeAssetFilters>) => {
       filterState.filters = typeof next === 'function' ? next(filterState.filters) : next;
     }];
-    if (index === 5) return [filterState.open, (open: boolean) => { filterState.open = open; }];
+    if (index === 6) return [filterState.open, (open: boolean) => { filterState.open = open; }];
     return [{}, jest.fn()];
   });
   const root = HomeScreen({

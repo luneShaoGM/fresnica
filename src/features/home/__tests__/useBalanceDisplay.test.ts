@@ -113,9 +113,9 @@ function setup() {
   const cache = new InMemoryBalanceCacheRepository();
   const gateway = { loadAccountBalances: jest.fn(async (address: string) => active(address)) };
   const deps = { cache, gateway, networkId: 'stellar-testnet', now: () => new Date('2026-10-26T01:00:00Z') };
-  const useRender = (account = accountA, activeScreen = true, revision = 0) => {
+  const useRender = (account = accountA, activeScreen = true, revision = 0, readDeps = deps) => {
     mockCursor = 0;
-    return useBalanceDisplay(account, deps, activeScreen, revision);
+    return useBalanceDisplay(account, readDeps, activeScreen, revision);
   };
   const effects = () => {
     const pending = mockEffects;
@@ -158,6 +158,27 @@ describe('Balance display product lifecycle', () => {
       balances: [{ balance: '2.0000000' }],
     });
   });
+  it('tracks a silent revalidation separately and rejects a retained callback from a previous scope', async () => {
+    const current = setup();
+    const old = current.render();
+    current.effects();
+    await settle();
+    const response = deferred<StellarAccountBalanceResult>();
+    current.gateway.loadAccountBalances.mockReturnValueOnce(response.promise);
+    current.render(accountA, true, 1);
+    current.effects();
+    expect(current.render(accountA, true, 1)).toMatchObject({
+      revalidating: true,
+      state: { kind: 'ready', refreshing: false, snapshot: { address: 'GA' } },
+    });
+    await settle();
+    expect(old.refresh()).toBeUndefined();
+    expect(current.gateway.loadAccountBalances).toHaveBeenCalledTimes(2);
+    response.resolve(active());
+    await settle();
+    expect(current.render(accountA, true, 1).revalidating).toBe(false);
+  });
+
   it('retains previous data/time on refresh failure, then retries through the same live loader', async () => {
     const current = setup();
     current.cache.replaceSnapshot(balancePartition, balanceSnapshot());
@@ -204,6 +225,54 @@ describe('Balance display product lifecycle', () => {
     expect(current.render(accountB).state).toMatchObject({ kind: 'ready', snapshot: { address: 'GB' } });
     expect(current.cache.getSnapshot(balancePartition)).toEqual(balanceSnapshot());
   });
+  it('rejects the first A response after A → B → A even though the account matches again', async () => {
+    const current = setup();
+    const oldA = deferred<StellarAccountBalanceResult>();
+    current.gateway.loadAccountBalances.mockReturnValueOnce(oldA.promise);
+    current.render();
+    current.effects();
+    await settle();
+
+    const accountB = { ...accountA, id: 'b', address: 'GB' };
+    current.render(accountB);
+    current.effects();
+    await settle();
+    current.render();
+    current.effects();
+    await settle();
+
+    oldA.resolve({ status: 'active', address: 'GA', balances: [{ kind: 'native', balance: '99.0000000' }] });
+    await settle();
+    expect(current.render().state).toMatchObject({
+      kind: 'ready', snapshot: { address: 'GA', balances: [{ balance: '2.0000000' }] },
+    });
+    expect(current.cache.getSnapshot(balancePartition)?.balance).toMatchObject({
+      balances: [{ balance: '2.0000000' }],
+    });
+  });
+
+  it('does not write a late result from the former network for the same address', async () => {
+    const current = setup();
+    const oldTestnet = deferred<StellarAccountBalanceResult>();
+    current.gateway.loadAccountBalances.mockReturnValueOnce(oldTestnet.promise);
+    current.render();
+    current.effects();
+    await settle();
+
+    const accountMainnet = { ...accountA, networkId: 'stellar-mainnet' };
+    const mainnetDeps = { ...current.deps, networkId: accountMainnet.networkId };
+    const renderMainnet = () => current.render(accountMainnet, true, 0, mainnetDeps);
+    expect(renderMainnet().state).toEqual({ kind: 'loading' });
+    current.effects();
+    await settle();
+    oldTestnet.resolve({ status: 'active', address: 'GA', balances: [{ kind: 'native', balance: '99.0000000' }] });
+    await settle();
+    expect(renderMainnet().state).toMatchObject({
+      kind: 'ready', snapshot: { balances: [{ balance: '2.0000000' }] },
+    });
+    expect(current.cache.getSnapshot(balancePartition)).toBeUndefined();
+  });
+
   it('does not write after disposal or restart from a retained callback', async () => {
     const current = setup();
     const response = deferred<StellarAccountBalanceResult>();

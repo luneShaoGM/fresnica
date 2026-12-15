@@ -55,8 +55,10 @@ The SDEX Orders list restores a last-verified open-offer snapshot before its
 background live refresh. Cached rows remain searchable and filterable, but are
 labeled as last checked. A cached empty list is not a live no-orders result;
 only a successful full live read (including zero rows) replaces the snapshot.
-Refresh failure preserves the last checked list and exposes Retry. The existing
-in-memory silent-refresh behavior is unchanged after a verified live read.
+Background refresh is silent while in progress. If any refresh fails, the list
+keeps its last checked rows, scroll and filters, shows the last-known state and
+exposes Retry. This also applies to rows previously read live. A successful
+live refresh removes the warning and re-enables actions.
 
 The v16 wallet Realm caches only the public offer ID, seller, both exact asset
 identities, remaining amount and ledger price ratio, partitioned by network,
@@ -66,5 +68,9 @@ are limited to 4,000 rows and 1.6 million JSON characters, and retain at most
 account deletion clears its partitions atomically with the account record.
 Only a complete current list read can update the cache; retired reads cannot
 write. No balances, pool positions, pending transactions or signing material
-are cached here. Cached rows cannot open the order editor, create, update or
-cancel offers; the existing live preflight and signature checks remain required.
+are cached here. Last-known rows cannot open the order editor, create, update or
+cancel offers. The live preflight and signature checks remain required for
+orders that were opened while live. Editing and cancelling both verify that
+the exact owned offer still matches the displayed snapshot before creating a
+review. If the offer changes before submission, retire the review and require
+an explicit reload before reviewing it again.

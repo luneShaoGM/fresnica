@@ -69,7 +69,11 @@ export function createStyles(theme: AppTheme) {
     orderDivider: { height: StyleSheet.hairlineWidth, backgroundColor: theme.colors.separatorSubtle },
     unitText: { ...theme.typography.label, color: theme.colors.textSecondary, maxWidth: '50%' },
     poolHero: { alignItems: 'center', gap: 8, marginTop: 12, marginBottom: 16 },
+    orderListStatus: {
+      flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm,
+    },
     listFooter: {
+      gap: theme.spacing.sm,
       paddingHorizontal: theme.spacing.md,
       paddingVertical: 12,
       borderTopWidth: StyleSheet.hairlineWidth,

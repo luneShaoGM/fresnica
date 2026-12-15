@@ -44,6 +44,7 @@ type Props = Readonly<{
   active: boolean;
   invalidationRevision: number;
   signing?: boolean;
+  submitError?: string;
   onClose: () => void;
   onAddAndSign: (asset: AddAssetSelection) => void;
 }>;
@@ -62,15 +63,20 @@ export function AddAssetSheet({
   active,
   invalidationRevision,
   signing = false,
+  submitError,
   onClose,
   onAddAndSign,
 }: Props): React.JSX.Element {
   const { t } = useLocalization();
   const theme = useAppTheme();
   const styles = useThemedStyles(createAddAssetSheetStyles);
-  const networkSources = curatedAssetSourcesForNetwork(account.networkId);
+  // A queued tap or text event can still hold the previous render's handler.
+  const preparing = useRef(signing);
+  preparing.current = signing;
+  const { networkId } = account;
+  const networkSources = curatedAssetSourcesForNetwork(networkId);
   const [manual, setManual] = useState(networkSources.length === 0);
-  const { state: balanceState, refresh } = useBalanceDisplay(
+  const { state: balanceState, refresh, revalidating } = useBalanceDisplay(
     account,
     balanceDependencies,
     visible && active,
@@ -101,7 +107,9 @@ export function AddAssetSheet({
     () => networkSources.filter(source => sources.includes(source.id)),
     [networkSources, sources],
   );
-  const scope = JSON.stringify([account.networkId, account.id, selectedSources.map(source => source.id)]);
+  const scope = JSON.stringify([networkId, selectedSources.map(source => source.id)]);
+  const accountScope = JSON.stringify([networkId, account.id, account.address]);
+  const selectionScope = JSON.stringify([accountScope, scope]);
   const currentList = catalogList?.catalog === catalog && catalogList.scope === scope ? catalogList : undefined;
   const previous = lastCatalog.current;
   const hasSettledData = previous?.catalog === catalog && previous.scope === scope;
@@ -120,8 +128,10 @@ export function AddAssetSheet({
   );
   const [query, setQuery] = useState('');
   const [selection, setSelection] = useState<CatalogSelection>();
-  const selectedKey = selection?.catalog === catalog && selection.scope === scope ? selection.key : undefined;
+  const selectedKey = selection?.catalog === catalog && selection.scope === selectionScope ? selection.key : undefined;
   const [reloadKey, setReloadKey] = useState(0);
+  const refreshRequest = useRef<Readonly<{ catalog: AssetCatalogPort; scope: string }> | undefined>(undefined);
+  const [manualOwner, setManualOwner] = useState({ catalog, accountScope });
   const [manualCode, setManualCode] = useState('');
   const [manualIssuer, setManualIssuer] = useState('');
   const [manualUrl, setManualUrl] = useState('');
@@ -130,12 +140,15 @@ export function AddAssetSheet({
   const [urlAssets, setUrlAssets] = useState<readonly ListedAsset[]>([]);
 
   useEffect(() => {
+    const request = refreshRequest.current;
+    refreshRequest.current = undefined;
     if (!visible || !active || networkSources.length === 0) return undefined;
+    const forceRefresh = request?.catalog === catalog && request.scope === scope;
     const controller = new AbortController();
     let current = true;
     const saved = selectedSources.flatMap(source => {
       try {
-        const snapshot = catalog.readCachedSource?.(account.networkId, source.id);
+        const snapshot = catalog.readCachedSource?.(networkId, source.id);
         return snapshot ? [snapshot] : [];
       } catch {
         return [];
@@ -148,7 +161,7 @@ export function AddAssetSheet({
     setRefreshFailed(false);
     setLoading(true);
     setFailed(false);
-    loadListedAssets(catalog, account.networkId, selectedSources, controller.signal, reloadKey > 0)
+    loadListedAssets(catalog, networkId, selectedSources, controller.signal, forceRefresh)
       .then(result => {
         if (!current || controller.signal.aborted) return;
         const nextAssets = result.refreshFailed && result.assets.length === 0 ? savedAssets : result.assets;
@@ -157,7 +170,7 @@ export function AddAssetSheet({
         setRefreshFailed(result.refreshFailed);
         setFailed(result.refreshFailed && nextAssets.length === 0);
         setSelection(currentSelection =>
-          currentSelection?.catalog === catalog && currentSelection.scope === scope &&
+          currentSelection?.catalog === catalog &&
             nextAssets.some(asset => assetKey(asset) === currentSelection.key)
             ? currentSelection
             : undefined,
@@ -174,29 +187,46 @@ export function AddAssetSheet({
       current = false;
       controller.abort();
     };
-  }, [account, catalog, reloadKey, selectedSources, visible, active, networkSources, scope]);
+  }, [catalog, networkId, reloadKey, selectedSources, visible, active, networkSources, scope]);
+
+  useEffect(() => {
+    setSelection(undefined);
+    setManual(networkSources.length === 0);
+    setManualOwner({ catalog, accountScope });
+    setManualCode('');
+    setManualIssuer('');
+    setManualUrl('');
+    setUrlAssets([]);
+    setUrlLoading(false);
+    setUrlError(undefined);
+  }, [accountScope, catalog, networkSources]);
 
   useEffect(() => {
     return () => {
       urlRequest.current?.abort();
     };
-  }, [active, visible, account]);
+  }, [active, visible, accountScope, catalog]);
 
   const listed = assets.map(asset => ({ ...asset, added: held.has(assetKey(asset)) }));
   const visibleAssets = listed.filter(asset => matchesCuratedAssetQuery(asset, query));
   const selected = visibleAssets.find(asset => assetKey(asset) === selectedKey && !asset.added);
-  const manualReady = isCuratedAssetCode(manualCode.trim()) && isCuratedIssuer(manualIssuer.trim());
+  const manualReady =
+    manualOwner.catalog === catalog &&
+    manualOwner.accountScope === accountScope &&
+    isCuratedAssetCode(manualCode.trim()) &&
+    isCuratedIssuer(manualIssuer.trim());
   const canSubmit =
     visible &&
     active &&
     balanceReady &&
+    !revalidating &&
     !signing &&
     (manual
       ? manualReady && !held.has(`${manualCode.trim()}:${manualIssuer.trim()}`)
       : !loading && !failed && selected !== undefined);
 
   const submit = () => {
-    if (!canSubmit) return;
+    if (preparing.current || !canSubmit) return;
     if (manual) {
       onAddAndSign({ code: manualCode.trim(), issuer: manualIssuer.trim() });
       return;
@@ -225,7 +255,11 @@ export function AddAssetSheet({
   const refreshAction = {
     icon: 'refresh' as const,
     label: t('preferences.refresh'),
-    onPress: () => setReloadKey(current => current + 1),
+    onPress: () => {
+      if (preparing.current) return;
+      refreshRequest.current = { catalog, scope };
+      setReloadKey(current => current + 1);
+    },
     busy: !manual && loading && Boolean(currentList && (assets.length > 0 || hasSettledData)),
     disabled: manual || loading || !visible || !active || signing || sources.length === 0,
   };
@@ -241,7 +275,7 @@ export function AddAssetSheet({
         {
           icon: manual ? 'list' : 'keyboard',
           label: t(manual ? 'trustlines.add.list' : 'trustlines.add.manual'),
-          onPress: () => setManual(current => !current),
+          onPress: () => { if (!preparing.current) setManual(current => !current); },
           disabled: !visible || !active || signing,
         },
         ...(networkSources.length > 0 ? [refreshAction] : []),
@@ -263,7 +297,8 @@ export function AddAssetSheet({
             <View style={manual ? styles.manualHeader : undefined}>
               {!manual && networkSources.length > 0 ? (
                 <ListQueryHeader style={styles.catalogControls}>
-                  <ListSearchField label={t('trustlines.add.search')} value={query} onChangeText={setQuery} />
+                  <ListSearchField label={t('trustlines.add.search')} value={query} disabled={signing}
+                    onChangeText={value => { if (!preparing.current) setQuery(value); }} />
                   <View style={styles.filters}>
                     {networkSources.map(source => {
                       const sourceSelected = sources.includes(source.id);
@@ -275,9 +310,9 @@ export function AddAssetSheet({
                           accessibilityRole="checkbox"
                           label={source.shortName}
                           selected={sourceSelected}
-                          disabled={required}
+                          disabled={required || signing}
                           onPress={() => {
-                            if (required) return;
+                            if (required || preparing.current) return;
                             setSelection(undefined);
                             setSources(current => {
                               if (!current.includes(source.id)) return [...current, source.id];
@@ -294,7 +329,7 @@ export function AddAssetSheet({
                 </ListQueryHeader>
               ) : null}
               <BalanceFreshnessNotice state={balanceState} onRefresh={refresh} />
-              {!balanceReady ? (
+              {!balanceReady && !revalidating ? (
                 <Pressable accessibilityRole="button" onPress={() => refresh()}>
                   <Text style={styles.statusText}>{t('trustlines.add.retry')}</Text>
                 </Pressable>
@@ -308,7 +343,9 @@ export function AddAssetSheet({
                       autoCorrect={false}
                       accessibilityLabel={t('trustlines.add.domain')}
                       keyboardType="url"
+                      editable={!signing}
                       onChangeText={value => {
+                        if (preparing.current) return;
                         urlRequest.current?.abort();
                         setUrlLoading(false);
                         setUrlAssets([]);
@@ -322,9 +359,9 @@ export function AddAssetSheet({
                     />
                     <Pressable
                       accessibilityRole="button"
-                      disabled={!manualUrl.trim() || urlLoading}
+                      disabled={signing || !manualUrl.trim() || urlLoading}
                       onPress={() => {
-                        if (!visible || !active) return;
+                        if (!visible || !active || preparing.current) return;
                         urlRequest.current?.abort();
                         const controller = new AbortController();
                         urlRequest.current = controller;
@@ -365,7 +402,7 @@ export function AddAssetSheet({
                 {networkSources.length === 0 ? (
                   <View style={styles.status}>
                     <Text style={styles.statusText}>{t('trustlines.add.networkListUnavailable')}</Text>
-                    <Pressable accessibilityRole="button" onPress={() => setManual(true)} style={styles.choiceButton}>
+                    <Pressable accessibilityRole="button" disabled={signing} onPress={() => { if (!preparing.current) setManual(true); }} style={styles.choiceButton}>
                       <Text style={styles.choiceLabel}>{t('trustlines.add.manual')}</Text>
                     </Pressable>
                   </View>
@@ -396,8 +433,8 @@ export function AddAssetSheet({
                     autoCapitalize="none"
                     autoCorrect={false}
                     accessibilityLabel={t('trustlines.add.assetCode')}
-                    editable={!urlLoading}
-                    onChangeText={setManualCode}
+                    editable={!urlLoading && !signing}
+                    onChangeText={value => { if (!preparing.current) setManualCode(value); }}
                     placeholder={t('trustlines.add.assetCodePlaceholder')}
                     placeholderTextColor={theme.colors.textTertiary}
                     style={styles.manualInput}
@@ -410,8 +447,8 @@ export function AddAssetSheet({
                     autoCapitalize="none"
                     autoCorrect={false}
                     accessibilityLabel={t('trustlines.add.issuer')}
-                    editable={!urlLoading}
-                    onChangeText={setManualIssuer}
+                    editable={!urlLoading && !signing}
+                    onChangeText={value => { if (!preparing.current) setManualIssuer(value); }}
                     placeholder={t('trustlines.add.issuerPlaceholder')}
                     placeholderTextColor={theme.colors.textTertiary}
                     style={styles.manualInput}
@@ -427,13 +464,15 @@ export function AddAssetSheet({
               iconActive={visible && active}
               cachedOnly={!visibleIconKeys.has(assetKey(asset))}
               asset={asset}
+              disabled={signing || asset.added}
               onPress={() => {
+                if (preparing.current || asset.added) return;
                 if (manual) {
                   setManualCode(asset.code);
                   setManualIssuer(asset.issuer);
                   return;
                 }
-                setSelection({ catalog, scope, key: assetKey(asset) });
+                setSelection({ catalog, scope: selectionScope, key: assetKey(asset) });
               }}
               selected={
                 manual ? manualCode === asset.code && manualIssuer === asset.issuer : assetKey(asset) === selectedKey
@@ -444,9 +483,12 @@ export function AddAssetSheet({
           style={styles.list}
         />
         <View style={styles.footer}>
+          {submitError ? (
+            <Text accessibilityLiveRegion="polite" style={styles.errorText}>{submitError}</Text>
+          ) : null}
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ disabled: !canSubmit }}
+            accessibilityState={{ disabled: !canSubmit, busy: signing || revalidating }}
             disabled={!canSubmit}
             onPress={submit}
             style={({ pressed }) => [
@@ -456,7 +498,7 @@ export function AddAssetSheet({
             ]}
           >
             <Text style={styles.primaryText}>
-              {signing ? t('trustlines.add.loading') : t('trustlines.add.addAndSign')}
+              {signing || revalidating ? t('trustlines.add.loading') : t('trustlines.add.addAndSign')}
             </Text>
           </Pressable>
         </View>
@@ -467,6 +509,7 @@ export function AddAssetSheet({
 
 function AssetRow({
   asset,
+  disabled,
   selected,
   addedLabel,
   iconActive,
@@ -475,6 +518,7 @@ function AssetRow({
   styles,
 }: Readonly<{
   asset: ListedAsset;
+  disabled: boolean;
   selected: boolean;
   addedLabel: string;
   iconActive: boolean;
@@ -485,8 +529,8 @@ function AssetRow({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ disabled: asset.added, selected }}
-      disabled={asset.added}
+      accessibilityState={{ disabled, selected }}
+      disabled={disabled}
       onPress={onPress}
       style={[styles.row, selected ? styles.rowSelected : undefined, asset.added ? styles.rowAdded : undefined]}
     >

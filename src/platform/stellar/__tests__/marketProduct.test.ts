@@ -355,10 +355,10 @@ describe('S12 actual XDR prepare, shared authorization and durable recovery', ()
     });
     expect(f.sign).not.toHaveBeenCalled();
   });
-  it('blocks stale edit defaults before building: partial fill, changed price, or missing snapshot', async () => {
+  it.each(['update', 'cancel'] as const)('blocks stale %s before building: partial fill, changed price, or missing snapshot', async action => {
     const f = fixture();
     const expectedOffer = await f.product.readOwnedOffer(account.id, '12');
-    const edit = { ...createOffer, action: 'update' as const, offerId: '12', amount: expectedOffer.amount, expectedOffer };
+    const edit = { ...createOffer, action, offerId: '12', amount: expectedOffer.amount, expectedOffer };
     const build = jest.spyOn(f.gateway, 'build');
     for (const changed of [{ amount: '4.0000000' }, { price_r: { n: 1, d: 3 } }]) {
       f.read.mockResolvedValueOnce({ ...rawOffer, ...changed });
@@ -370,7 +370,8 @@ describe('S12 actual XDR prepare, shared authorization and durable recovery', ()
   });
   it('refuses updated ledger offers before signing and preserves identity after uncertain create', async () => {
     const f = fixture();
-    const review = await f.product.prepare(account.id, { ...createOffer, action: 'cancel', offerId: '12' }, () => true);
+    const expectedOffer = await f.product.readOwnedOffer(account.id, '12');
+    const review = await f.product.prepare(account.id, { ...createOffer, action: 'cancel', offerId: '12', expectedOffer }, () => true);
     f.read.mockResolvedValueOnce({ ...rawOffer, amount: '9.0000000' });
     await expect(f.product.submit(review, 'test-passphrase', () => true)).rejects.toThrow('offer_state_changed');
     expect(f.sign).not.toHaveBeenCalled();

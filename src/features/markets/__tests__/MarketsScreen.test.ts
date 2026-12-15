@@ -871,9 +871,23 @@ describe('existing SDEX order edit', () => {
         amount: '0',
         price: '1',
         offerId: existingOffer.id,
+        expectedOffer: existingOffer,
       },
       expect.any(Function),
     );
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('does not open a cancellation review if the displayed order changed', async () => {
+    const detail = await openExistingOrder();
+    prepare.mockRejectedValueOnce(new Error('offer_state_changed'));
+    press(button(detail, 'market.cancelOffer'));
+    await settle();
+    const stale = render();
+    expect(button(stale, 'passphrase.review.continue')).toBeUndefined();
+    expect(button(stale, 'market.cancelOffer').props.disabled).toBe(true);
+    expect(button(stale, 'market.saveChanges').props.disabled).toBe(true);
+    expect(button(stale, 'market.reloadOffer').props.disabled).toBe(false);
     expect(submit).not.toHaveBeenCalled();
   });
 });
@@ -1109,6 +1123,31 @@ it.each([false, true])('reviews the cancellation source and issuer without ambig
   expect(values.find(node => node.props.value === buyingFact)?.props.forceFull).toBe(collides);
   expect(compactReviewValue(source)).toBe('GABC...CDEF');
   expect(submit).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('retires a changed cancellation review and requires explicit reload (biometric=%s)', async biometric => {
+  product = { ...product, biometricOffered: () => biometric };
+  const reviewed = { ...review, kind: 'offer', operation: {
+    type: 'sell', selling: native, buying: usd, amount: '0', price: { n: 1, d: 3 }, offerId: existingOffer.id,
+  }, facts: [{ key: 'action', value: 'cancel' }] } as MarketReview;
+  prepare.mockResolvedValueOnce(reviewed);
+  submit.mockRejectedValueOnce(new Error('offer_state_changed'));
+  const order = await openExistingOrder();
+  press(button(order, 'market.cancelOffer'));
+  await settle();
+  const screen = render();
+  const approve = button(screen, 'passphrase.review.continue');
+  if (biometric) press(approve);
+  const pending = biometric ? undefined : authorize(screen);
+  pending?.onConfirm();
+  await settle();
+  const stale = render();
+  expect(button(stale, 'passphrase.review.continue')).toBeUndefined();
+  expect(button(stale, 'market.cancelOffer').props.disabled).toBe(true);
+  expect(button(stale, 'market.reloadOffer').props.disabled).toBe(false);
+  press(approve);
+  pending?.onConfirm();
+  expect(submit).toHaveBeenCalledTimes(1);
 });
 
 it.each(['success', 'fallback', 'cancel'] as const)(

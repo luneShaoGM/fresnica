@@ -166,26 +166,58 @@ it('keeps the mounted rows and refresh button static through an unchanged shared
   expect(read).toHaveBeenCalledTimes(2);
 });
 
-it('keeps a cached list unchanged on a passive failure but shows a cold failure', async () => {
-  read.mockRejectedValueOnce(new Error('offline'));
-  invalidate();
-  await settle();
-  let tree = render();
-  expect(contains(tree, 'market.loadError')).toBe(true);
-  expect(spinner(tree)).toBe(false);
-  expect(skeleton(tree)).toBe(false);
-
-  invalidate({ invalidationRevision: 1 });
-  await settle();
-  expect(hasOrder(render(), order.id)).toBe(true);
-  mockWrite.mockClear();
+it('marks a formerly-live list last known after passive failure and retries without losing search or filter', async () => {
+  await loaded();
+  listSearch(render()).onChangeText('123');
+  assetFilter(render()).onSelect(usd);
+  const before = render();
+  const oldRow = before.find(candidate => candidate.key === order.id);
+  if (!React.isValidElement<{ onPress: () => void }>(oldRow)) throw new Error('Missing original row');
+  const oldCreate = button(before, 'market.create');
   read.mockRejectedValueOnce(new Error('offline'));
   invalidate({ invalidationRevision: 2 });
   await settle();
-  tree = render();
-  expect(hasOrder(tree, order.id)).toBe(true);
-  expect(contains(tree, 'market.loadError')).toBe(false);
-  expect(mockWrite).not.toHaveBeenCalled();
+
+  // A queued press from the previously live screen cannot enter the editor.
+  oldRow.props.onPress();
+  oldCreate.onPress?.();
+  const offline = render();
+  expect(contains(offline, 'market.loadError')).toBe(true);
+  expect(contains(offline, 'market.orders.cached')).toBe(true);
+  expect(hasOrder(offline, order.id)).toBe(true);
+  expect(listSearch(offline).value).toBe('123');
+  expect(assetFilter(offline).asset).toEqual(usd);
+  expect(button(offline, 'market.create').disabled).toBe(true);
+  expect(offline.find(candidate => candidate.key === order.id)?.props).toMatchObject({ disabled: true });
+  expect(skeleton(offline)).toBe(false);
+  expect(spinner(offline)).toBe(false);
+  expect(read).toHaveBeenCalledTimes(2);
+
+  button(offline, 'activity.retry').onPress?.();
+  await settle();
+  const restored = render();
+  expect(contains(restored, 'market.loadError')).toBe(false);
+  expect(contains(restored, 'market.orders.cached')).toBe(false);
+  expect(hasOrder(restored, order.id)).toBe(true);
+  expect(listSearch(restored).value).toBe('123');
+  expect(assetFilter(restored).asset).toEqual(usd);
+  expect(button(restored, 'market.create').disabled).toBe(false);
+  expect(restored.find(candidate => candidate.key === order.id)?.props).toMatchObject({ disabled: false });
+});
+
+it('replaces formerly live empty wording with last-checked empty wording on failure', async () => {
+  read.mockResolvedValueOnce({ ...initial, offers: [] });
+  invalidate();
+  await settle();
+  expect(contains(render(), 'market.orders.empty')).toBe(true);
+  read.mockRejectedValueOnce(new Error('offline'));
+  invalidate({ invalidationRevision: 1 });
+  await settle();
+  const offline = render();
+  expect(contains(offline, 'market.loadError')).toBe(true);
+  expect(contains(offline, 'market.orders.cachedEmpty')).toBe(true);
+  expect(contains(offline, 'market.orders.empty')).toBe(false);
+  expect(button(offline, 'activity.retry').disabled).toBe(false);
 });
 
 it('supersedes an older silent request and coalesces passive invalidations during manual refresh', async () => {
@@ -241,6 +273,29 @@ it('never displays a prior account/network result, even before the replacement e
   await settle();
   expect(hasOrder(render(newScope), 'late')).toBe(false);
   expect(hasOrder(render(newScope), 'stale')).toBe(false);
+});
+
+
+it('does not let a retired refresh failure stale an already-live replacement scope', async () => {
+  await loaded();
+  const earlier = defer();
+  read.mockReturnValueOnce(earlier.pending);
+  invalidate({ invalidationRevision: 1 });
+  await settle();
+  const newAccount = { ...account, id: 'other-account', networkId: 'another-network' };
+  const replacement = { ...initial, offers: [{ ...order, id: '789' }] };
+  const nextRead = jest.fn(async () => replacement);
+  const newScope = { account: newAccount, selectionRevision: 1,
+    product: { ...product, networkId: newAccount.networkId, list: nextRead } };
+  invalidate(newScope);
+  await settle();
+  earlier.reject(new Error('offline'));
+  await settle();
+  const live = render(newScope);
+  expect(hasOrder(live, '789')).toBe(true);
+  expect(contains(live, 'market.orders.cached')).toBe(false);
+  expect(contains(live, 'market.loadError')).toBe(false);
+  expect(button(live, 'market.create').disabled).toBe(false);
 });
 
 
