@@ -54,7 +54,7 @@ describe('contract tracking on actual Realm', () => {
     new RealmAccountSignerRepository(realm).createAccount(account);
     realm.close();
     realm = await openWalletRealm({ path });
-    expect(realm.schemaVersion).toBe(15);
+    expect(realm.schemaVersion).toBe(16);
     expect(new RealmAccountSignerRepository(realm).getAccount('a')).toEqual(account);
     let store = new RealmContractAssetStore(realm);
     const other = { ...record, accountAddress: 'G' + 'B'.repeat(55) };

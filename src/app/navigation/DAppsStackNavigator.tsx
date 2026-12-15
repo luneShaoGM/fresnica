@@ -7,10 +7,10 @@ import type { NetworkSettings } from '@capabilities/network/createNetworkSetting
 import type { NetworkId } from '@capabilities/network/networkPreferences';
 import { NetworkSwitchModal } from '@features/settings/NetworkSwitchModal';
 import { canMountDappWebView } from '../../platform/dapp-browser/browserAvailability';
-import { useNavigation, type NavigationProp } from '@react-navigation/native';
-import { useIsFocused } from '@react-navigation/native';
+import { useIsFocused, useNavigation, usePreventRemove, type NavigationProp } from '@react-navigation/native';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { LedgerReadRuntime } from '../readModels/LedgerReadRuntime';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { createNativeStackNavigator, type NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import { DappBrowserScreen } from '@features/dapps/screens/DappBrowserScreen/DappBrowserScreen';
 import { SecureDappWebView } from '../../platform/dapp-browser/SecureDappWebView';
@@ -26,8 +26,9 @@ import type { DappCatalogEntry, DappCatalogPort } from '@capabilities/dapp-catal
 import type { createCuratedSessionLaunch } from '../../capabilities/dapp-interaction/curatedSessionLaunch';
 import { DAppsScreen } from '@features/dapps/screens/DAppsScreen';
 
+import { fexBrowserUrl, fexOrigin as FEX_WEBSITE, isFexReturnTab } from './foregroundResume';
 import type { DappBrowserReturnTarget, DappNetworkNavigation } from './dappNetworkResume';
-import type { DAppsStackParamList } from './navigationTypes';
+import type { DAppsStackParamList, FexReturnTab, MainTabParamList } from './navigationTypes';
 
 import { createCatalogBrowserLaunch, type CatalogBrowserLaunch } from './catalogBrowserLaunch';
 
@@ -35,7 +36,6 @@ type CatalogDisplayLaunch = { revision: number; entry: DappCatalogEntry };
 type CatalogDisplayRef = React.RefObject<CatalogDisplayLaunch | undefined>;
 
 const Stack = createNativeStackNavigator<DAppsStackParamList>();
-const FEX_WEBSITE = 'https://fex.fresnica.com';
 
 export function DAppsStackNavigator({
   catalog,
@@ -89,7 +89,8 @@ export function DAppsStackNavigator({
             catalogLaunch={launch}
             scannedUrl={route?.params?.scannedUrl ?? (route?.params?.confirmFex ? FEX_WEBSITE : undefined)}
             shortcutUrl={route?.params?.openFex === true ? FEX_WEBSITE : undefined}
-            clearShortcut={() => navigation?.setParams?.({ openFex: undefined })}
+            fexReturnTab={route?.params?.fexReturnTab}
+            clearShortcut={() => navigation?.setParams?.({ openFex: undefined, fexReturnTab: undefined })}
             clearScannedUrl={() => navigation?.setParams?.({ scannedUrl: undefined, confirmFex: undefined })}
             dappNetworkNavigation={dappNetworkNavigation}
             catalog={catalog}
@@ -110,6 +111,9 @@ export function DAppsStackNavigator({
             <DappBrowserRoute
               url={route.params.url}
               resumed={route.params.resumed}
+              fexReturnTab={route.params.fexReturnTab}
+              fromFexShortcut={route.params.fromFexShortcut}
+              browserNavigation={navigation}
               onVisit={recentHistory?.record}
               currentSelection={currentSelection}
               subscribeSelection={subscribeSelection}
@@ -149,6 +153,7 @@ function DAppsRoute({
   scannedUrl,
   clearScannedUrl,
   shortcutUrl,
+  fexReturnTab,
   clearShortcut,
   catalog,
   recentHistory,
@@ -165,6 +170,7 @@ function DAppsRoute({
   scannedUrl?: string;
   clearScannedUrl: () => void;
   shortcutUrl?: string;
+  fexReturnTab?: FexReturnTab;
   clearShortcut: () => void;
   catalog: DappCatalogPort;
   recentHistory?: DappRecentHistory;
@@ -214,23 +220,18 @@ function DAppsRoute({
               }
               // Only the explicit built-in FEX entry can mint this read-only
               // proof here. Identical manual/Recent URLs remain untrusted.
-              trustedLaunch.prepare(
-                url,
-                selected,
-                fromShortcut === true &&
-                  shortcutUrl === FEX_WEBSITE &&
-                  url === FEX_WEBSITE + '/' &&
-                  !resumed &&
-                  focused &&
-                  foreground &&
-                  online,
-              );
+              const fixedShortcut = fromShortcut === true &&
+                shortcutUrl === FEX_WEBSITE &&
+                url === fexBrowserUrl &&
+                !resumed;
+              trustedLaunch.prepare(url, selected, fixedShortcut && focused && foreground && online);
               catalogDisplay.current = undefined;
               if (!selected) return false;
               navigation.navigate('dapp-browser', {
                 url,
-                ...(fromShortcut ? { fromFexShortcut: true } : {}),
+                ...(fixedShortcut ? { fromFexShortcut: true } : {}),
                 ...(resumed ? { resumed: true } : {}),
+                ...(fixedShortcut && fexReturnTab ? { fexReturnTab } : {}),
               });
             }
           : undefined
@@ -255,6 +256,9 @@ function DAppsRoute({
 function DappBrowserRoute({
   url,
   resumed,
+  fexReturnTab,
+  fromFexShortcut,
+  browserNavigation,
   onVisit,
   currentSelection,
   subscribeSelection,
@@ -279,6 +283,9 @@ function DappBrowserRoute({
 }: Readonly<{
   url: string;
   resumed?: true;
+  fexReturnTab?: FexReturnTab;
+  fromFexShortcut?: true;
+  browserNavigation: NativeStackNavigationProp<DAppsStackParamList, 'dapp-browser'>;
   onVisit?: (url: string) => void;
   currentSelection: () => DappPublicSelection | undefined;
   subscribeSelection: (listener: () => void) => () => void;
@@ -302,6 +309,19 @@ function DappBrowserRoute({
   online: boolean;
 }>) {
   const focused = useIsFocused();
+  const isFexRoute = url === fexBrowserUrl;
+  const returnTab = isFexRoute && (fromFexShortcut || resumed) && isFexReturnTab(fexReturnTab)
+    ? fexReturnTab : undefined;
+  // Both the toolbar close and native Back remove this route. Only a Back
+  // from the fixed shortcut should also restore its source tab; resets and
+  // the external-only transport fallback must keep their requested destination.
+  usePreventRemove(focused && returnTab !== undefined, ({ data: { action } }) => {
+    const tabs = returnTab && (action.type === 'GO_BACK' || action.type === 'POP')
+      ? browserNavigation.getParent<BottomTabNavigationProp<MainTabParamList> | undefined>()
+      : undefined;
+    browserNavigation.dispatch(action);
+    if (returnTab) tabs?.navigate(returnTab);
+  });
   const [reopened, setReopened] = useState<{ origin: string; revision: number }>();
   const [networkPicker, setNetworkPicker] = useState<DappBrowserReturnTarget>();
   const iosShare = useRef<{ origin: string; interrupted: boolean } | undefined>(undefined);
@@ -375,7 +395,9 @@ function DappBrowserRoute({
         shareWebsite={async origin => {
           const share = { origin, interrupted: false };
           if (Platform.OS === 'ios') iosShare.current = share;
-          const cancel = dappNetworkNavigation?.stageShareReturn?.(origin);
+          // The fixed FEX root already has its own fresh-session destination.
+          // Keep the in-place iOS interruption handling in either case.
+          const cancel = isFexRoute ? undefined : dappNetworkNavigation?.stageShareReturn?.(origin);
           cancelShareReturn.current = cancel;
           try {
             await Share.share({ message: origin });

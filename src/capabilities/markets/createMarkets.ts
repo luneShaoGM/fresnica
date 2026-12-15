@@ -1,3 +1,4 @@
+import { parseCachedOrders, orderCacheKey, type OrderCachePartition } from './orderCache';
 import type { OfferOperation } from './types';
 import type { BalanceLine } from '../balance/types';
 import type { AccountRecord } from '../account/types';
@@ -70,6 +71,10 @@ export type Markets = ReturnType<typeof createMarkets>;
 export function createMarkets(dependencies: MarketDependencies) {
   const { gateway, network } = dependencies;
   const issued = new WeakMap<MarketReview, { request: MarketRequest; offer?: Offer }>();
+  const verifiedOrders = new WeakMap<readonly Offer[], { key: string; savedAt: number }>();
+  function cachePartition(source: AccountRecord): OrderCachePartition {
+    return { networkId: network.id, accountId: source.id, accountAddress: source.address };
+  }
   function account(id: string): AccountRecord {
     const value = dependencies.repository.getAccount(id);
     if (
@@ -250,6 +255,32 @@ export function createMarkets(dependencies: MarketDependencies) {
     isBiometricSigning: (review: MarketReview) => dependencies.walletAuthentication?.isBiometricSigning(review) === true,
     networkId: network.id,
     network: Object.freeze({ ...network }),
+    readCachedOrders(id: string, expectedAddress: string) {
+      try {
+        if (!dependencies.orderCache) return undefined;
+        const source = account(id);
+        if (source.address !== expectedAddress) return undefined;
+        const partition = cachePartition(source);
+        return parseCachedOrders(dependencies.orderCache.read(partition), partition, dependencies.now(),
+          candidate => gateway.validAsset(candidate));
+      } catch {
+        return undefined;
+      }
+    },
+    rememberVerifiedOrders(id: string, expectedAddress: string, offers: readonly Offer[]) {
+      try {
+        const evidence = verifiedOrders.get(offers);
+        if (!evidence || !dependencies.orderCache) return;
+        verifiedOrders.delete(offers);
+        const partition = cachePartition(account(id));
+        if (partition.accountAddress !== expectedAddress || evidence.key !== orderCacheKey(partition)) return;
+        const snapshot = parseCachedOrders({ offers, savedAt: evidence.savedAt }, partition, dependencies.now(),
+          candidate => gateway.validAsset(candidate));
+        if (snapshot) dependencies.orderCache.replace(partition, snapshot);
+      } catch {
+        // Storage failures must not affect the authoritative live list.
+      }
+    },
     async list(id: string, kind: 'orders' | 'pools') {
       const source = account(id);
       const loaded = await state(id);
@@ -274,7 +305,11 @@ export function createMarkets(dependencies: MarketDependencies) {
             }
           }),
       );
-      account(id);
+      if (account(id).address !== source.address) throw new Error('market_context_mismatch');
+      if (kind === 'orders' && dependencies.orderCache) {
+        freeze(offers);
+        verifiedOrders.set(offers, { key: orderCacheKey(cachePartition(source)), savedAt: dependencies.now() });
+      }
       return {
         offers,
         positions,

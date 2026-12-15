@@ -149,6 +149,7 @@ function renderHome(
     | 'canSign'
     | 'onSwap'
     | 'onReceive'
+    | 'pendingBackupAccount'
   >> = {},
   refs: { current: unknown }[] = [],
   filterState: { filters: HomeAssetFilters; open: boolean } = { filters: defaultHomeAssetFilters, open: false },
@@ -368,6 +369,17 @@ describe('Home native balance-state presentation', () => {
     const props = summary?.props as React.ComponentProps<typeof AccountSummary>;
     props.onOpenAccountPicker();
     expect(setAccountPickerVisible).toHaveBeenCalledWith(true);
+  });
+
+  it('passes the pending account only to the account sheet’s display path', () => {
+    const pending = { ...account, id: 'pending-backup', address: 'GPENDING', label: 'Backup pending' };
+    const { root } = renderHome({ kind: 'loading' }, account, { pendingBackupAccount: pending });
+    const summary = findElement(root, node => node.type === AccountSummary);
+    expect(summary?.props).toMatchObject({ address: account.address });
+    const sheet = findElement(root, node => node.type === AccountPickerSheet);
+    expect(sheet?.props).toMatchObject({
+      accounts: [account], pendingBackupAccount: pending, selectedAccountId: account.id,
+    });
   });
 
   it('does not pass public address copy or fallback strings to Home display in discreet mode', () => {
@@ -621,8 +633,7 @@ describe('Home native balance-state presentation', () => {
     const layout = screenChildren[0];
     expect(layout.type).toBe(View);
     const regions = React.Children.toArray(layout.props.children) as React.ReactElement<NodeProps>[];
-    expect(regions.map(region => region.type)).toEqual([ScrollView, View, ScrollView, BalanceFreshnessNotice]);
-    expect(regions[3].props).toMatchObject({ showRefreshStatus: false });
+    expect(regions.map(region => region.type)).toEqual([ScrollView, View, ScrollView]);
     for (const region of regions.slice(0, 3)) {
       expect(findElement(region, element => element.type === BalanceFreshnessNotice)).toBeUndefined();
     }
@@ -660,9 +671,13 @@ describe('Home native balance-state presentation', () => {
       expect(regions.map(region => region.type)).toEqual([ScrollView, ScrollView]);
       expect(findElement(regions[0], element => element.type === PinnedNativeAssetRow)).toBeUndefined();
       const assets = React.Children.toArray(regions[1].props.children) as React.ReactElement<NodeProps>[];
-      expect(assets.map(element => element.type)).toEqual([BalanceFreshnessNotice, PinnedNativeAssetRow, AssetList]);
-      expect(assets[0].props).toMatchObject({ showRefreshStatus: false, state: { stale: true, refreshFailed: true } });
-      const native = assets[1] as React.ReactElement<React.ComponentProps<typeof PinnedNativeAssetRow>>;
+      expect(assets.map(element => element.type)).toEqual([PinnedNativeAssetRow, AssetList]);
+      const native = assets[0] as React.ReactElement<React.ComponentProps<typeof PinnedNativeAssetRow>>;
+      expect(native.props.balanceStatus).toBe('failed');
+      expect(findElement(root, element => element.type === RefreshAction)?.props.label).toBe('balance.cache.retry');
+      const status = findElement(PinnedNativeAssetRow(native.props), element =>
+        element.props.children === 'balance.cache.staleLabelFailed');
+      expect(status?.props).toMatchObject({ accessibilityLabel: 'balance.cache.failed', accessibilityLiveRegion: 'polite' });
       expect(native.props.line).toBe(snapshot.balances[0]);
       const xlmIcon = findElement(PinnedNativeAssetRow(native.props), element => element.type === TokenAssetIcon);
       expect(xlmIcon?.props).toMatchObject({ asset: snapshot.balances[0].asset, size: 40 });
@@ -730,8 +745,7 @@ describe('Home native balance-state presentation', () => {
     }).root;
     const tokenLayout = React.Children.toArray(tokens.props.children)[0] as React.ReactElement<NodeProps>;
     const tokenRegions = React.Children.toArray(tokenLayout.props.children) as React.ReactElement<NodeProps>[];
-    expect(tokenRegions.map(region => region.type)).toEqual([ScrollView, View, ScrollView, BalanceFreshnessNotice]);
-    expect(tokenRegions[3].props).toMatchObject({ state, showRefreshStatus: false });
+    expect(tokenRegions.map(region => region.type)).toEqual([ScrollView, View, ScrollView]);
     for (const region of tokenRegions.slice(0, 3)) {
       expect(findElement(region, node => node.type === BalanceFreshnessNotice)).toBeUndefined();
     }

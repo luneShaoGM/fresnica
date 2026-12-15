@@ -297,8 +297,6 @@ describe('ManageAssetsScreen Stage 4 hardening', () => {
       if (element.type === NativeButton && element.props.label === 'Continue') next = element;
     });
     expect(prompt?.props).toMatchObject({
-      hint: 'Enter the current App Passphrase to authorize this asset change.',
-      label: 'App Passphrase',
       visible: false,
       hasValue: false,
     });

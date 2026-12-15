@@ -141,6 +141,7 @@ Stellar 里有某个屏幕，只证明需要审计该产品行为，不代表可
 | 当前选中账户 | `app/` 组合层持有的公开 `accountId` | 每个 Tab 各自一份互不同步的选中态 |
 | 链上事实（余额、是否激活、trustline、手续费/储备） | Horizon，经 Balance / Trustline / Payment 等 capability | 把上次 snapshot **当成**已上链真值；乐观改数字 |
 | 历史操作 | Horizon 仍是权威；**允许**上次已拉页面的 UX 缓存（先展示再后台刷新） | 用本地缓存宣称「历史已完整 / 缺口已补全」（那是 donor 缺口恢复，History 契约没有） |
+| SDEX 未成交挂单 | Horizon 经 SDEX / Markets capability；允许按网络与本地账户缓存上次已验证的完整列表 | 用缓存确认当前挂单、打开编辑器或准备交易；修改和撤单仍需当前订单的链上核验 |
 | 慢变展示数据（资产图标/名称、目录 etag） | 本地缓存 + 过期再拉 | 可信 origin、签名授权、账本余额或精确 XDR |
 | Claimable 快照 / 用户风险标记 | 快照按账户/网络缓存并受账本失效驱动；风险 override 是独立用户数据 | 仅凭 TTL 宣称账本仍新鲜；把风险标记当链上事实。本轮失效/删除修复尚待统一 Review |
 | 用户 RPC / 网络列表 | 本地持久化（Settings）；当前连接走 gateway | 未完成网络会话切换却宣称已经连接成功 |

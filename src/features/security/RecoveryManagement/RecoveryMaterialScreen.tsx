@@ -277,11 +277,6 @@ export function RecoveryMaterialScreen({
       <PassphrasePrompt
         visible={ticket !== undefined}
         active={active}
-        title={t('recovery.reveal')}
-        label={t('recovery.current')}
-        hint={t('recovery.fresh')}
-        confirmLabel={t('passphrase.prompt.confirm')}
-        cancelLabel={t('common.cancel')}
         inputRef={input}
         busy={status === 'busy'}
         hasValue={present}

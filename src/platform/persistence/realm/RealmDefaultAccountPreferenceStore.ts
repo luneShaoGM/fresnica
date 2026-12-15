@@ -19,7 +19,8 @@ export class RealmDefaultAccountPreferenceStore {
   }
 
   setDefaultAccountId(networkId: string, accountId: string, updatedAt = new Date()): void {
-    this.realm.write(() => {
+    // Legacy account selection commits the backup state and wallet default together.
+    const update = () => {
       const preference = this.realm.objectForPrimaryKey<PersistedDefaultAccountPreference>(
         DEFAULT_ACCOUNT_PREFERENCE_ENTITY,
         networkId,
@@ -36,7 +37,9 @@ export class RealmDefaultAccountPreferenceStore {
         accountId,
         updatedAt,
       });
-    });
+    };
+    if (this.realm.isInTransaction) update();
+    else this.realm.write(update);
   }
 
   clearDefaultAccountId(networkId: string): void {

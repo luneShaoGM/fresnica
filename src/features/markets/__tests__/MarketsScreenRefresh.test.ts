@@ -344,3 +344,81 @@ it('uses the same scoped refresh for a pull and the toolbar and retains filtered
   expect(hasOrder(tree, order.id)).toBe(true);
   expect(listSearch(tree).value).toBe('123');
 });
+
+function button(tree: Node[], label: string) {
+  const node = tree.find(candidate => candidate.type === NativeButton &&
+    React.isValidElement<{ label: string }>(candidate) && candidate.props.label === label);
+  if (!React.isValidElement<React.ComponentProps<typeof NativeButton>>(node))
+    throw new Error('Missing button: ' + label);
+  return node.props;
+}
+
+it('shows last-checked orders without a skeleton, lets users search, but does not let cached rows open an editor', async () => {
+  const live = defer();
+  read.mockReturnValueOnce(live.pending);
+  const remember = jest.fn();
+  const prepare = jest.fn();
+  product = { ...product, prepare, rememberVerifiedOrders: remember,
+    readCachedOrders: jest.fn(() => ({ savedAt: Date.now(), offers: [order] })) };
+  const tree = render();
+  expect(hasOrder(tree, order.id)).toBe(true);
+  expect(skeleton(tree)).toBe(false);
+  expect(contains(tree, 'market.orders.cached')).toBe(true);
+  expect(button(tree, 'market.create').disabled).toBe(true);
+  const row = tree.find(candidate => candidate.key === order.id);
+  if (!React.isValidElement<{ disabled: boolean; onPress: () => void }>(row)) throw new Error('Missing cached row');
+  expect(row.props.disabled).toBe(true);
+  row.props.onPress();
+  expect(prepare).not.toHaveBeenCalled();
+  invalidate();
+  await settle();
+  listSearch(render()).onChangeText('123');
+  expect(hasOrder(render(), order.id)).toBe(true);
+  expect(read).toHaveBeenCalledTimes(1);
+  live.resolve({ ...initial, offers: [] });
+  await settle();
+  expect(contains(render(), 'market.orders.cached')).toBe(false);
+  expect(contains(render(), 'market.orders.empty')).toBe(true);
+  expect(hasOrder(render(), order.id)).toBe(false);
+  expect(listSearch(render()).value).toBe('123');
+  expect(remember).toHaveBeenCalledWith(account.id, account.address, []);
+  row.props.onPress();
+  expect(button(render(), 'market.create').disabled).toBe(false);
+});
+
+it('distinguishes a last-checked empty list from current confirmed empty and keeps Retry available offline', async () => {
+  read.mockRejectedValueOnce(new Error('offline'));
+  product = { ...product, readCachedOrders: jest.fn(() => ({ savedAt: Date.now(), offers: [] })) };
+  invalidate();
+  await settle();
+  const offline = render();
+  expect(contains(offline, 'market.orders.cachedEmpty')).toBe(true);
+  expect(contains(offline, 'market.orders.empty')).toBe(false);
+  expect(contains(offline, 'market.loadError')).toBe(true);
+  button(offline, 'activity.retry').onPress?.();
+  await settle();
+  expect(hasOrder(render(), order.id)).toBe(true);
+  expect(contains(render(), 'market.orders.cachedEmpty')).toBe(false);
+});
+
+it('keeps cache hydration and cache writes scoped to the current session', async () => {
+  const earlier = defer();
+  read.mockReturnValueOnce(earlier.pending);
+  const remember = jest.fn();
+  const readCachedOrders = jest.fn((id: string) =>
+    id === account.id ? { savedAt: Date.now(), offers: [order] } : undefined);
+  product = { ...product, rememberVerifiedOrders: remember, readCachedOrders };
+  invalidate();
+  await settle();
+  const newAccount = { ...account, id: 'different-owner', networkId: 'stellar-mainnet' };
+  const newScope = { account: newAccount, selectionRevision: 1 };
+  read.mockResolvedValueOnce({ ...initial, offers: [] });
+  expect(hasOrder(render(newScope), order.id)).toBe(false);
+  invalidate(newScope);
+  await settle();
+  earlier.resolve(initial);
+  await settle();
+  expect(readCachedOrders).toHaveBeenCalledWith(newAccount.id, newAccount.address);
+  expect(remember).toHaveBeenCalledTimes(1);
+  expect(remember).toHaveBeenCalledWith(newAccount.id, newAccount.address, []);
+});

@@ -4,6 +4,8 @@ import type { AppTheme } from '@ui/theme';
 
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
+    formLabel: { color: theme.colors.textSecondary, fontSize: 12, lineHeight: 16 },
+    formTrigger: { minHeight: 48, borderRadius: 11, paddingHorizontal: 12, backgroundColor: theme.colors.background },
     field: { minWidth: 0, gap: theme.spacing.sm },
     label: { ...theme.typography.label, color: theme.colors.textPrimary },
     trigger: {

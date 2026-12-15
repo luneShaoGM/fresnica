@@ -84,6 +84,19 @@ describe('deleteLocalAccount', () => {
     expect(deps.onDeleted).not.toHaveBeenCalled();
   });
 
+  it('protects an in-use but unverified backup against local key deletion', () => {
+    const deps = dependencies();
+    const record = account('deferred');
+    const deferredSigner = { ...signer(record.id), recoveryKind: 'mnemonic' as const, backupState: 'deferred' as const };
+    deps.repository.createAccountWithSigner({ account: record, signer: deferredSigner, attachedAt: now });
+    expect(() => deleteLocalAccount(deps, record.id)).toThrow('account-delete-requires-verified-backup');
+    expect(deps.repository.getSigner(deferredSigner.id)).toEqual(deferredSigner);
+    expect(deps.dappPermissions.revokeAccount).not.toHaveBeenCalled();
+    deps.repository.setSignerBackupState(deferredSigner.id, 'confirmed', now);
+    deleteLocalAccount(deps, record.id);
+    expect(deps.repository.getAccount(record.id)).toBeUndefined();
+  });
+
   it('allows deletion after the pending submission is resolved', () => {
     const deps = dependencies();
     deps.repository.createAccount(account('account-a'));

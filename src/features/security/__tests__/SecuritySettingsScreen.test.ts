@@ -124,7 +124,6 @@ it('opens password only from Save; cancel preserves the exact unsaved edits and 
   expect(h.render().nodes.some(n => n.props.label?.startsWith('recovery.title'))).toBe(false);
   const opened = h.changeAndOpen();
   expect(opened.visible).toBe(true);
-  expect(opened.title).toBe('security.settings.save');
   expect(h.update).not.toHaveBeenCalled();
   expect(h.input.consume).not.toHaveBeenCalled();
   opened.onPresenceChange(true);

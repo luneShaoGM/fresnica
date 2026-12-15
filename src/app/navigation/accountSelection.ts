@@ -1,3 +1,8 @@
+import {
+  assertSavedMnemonicAccountSelectable,
+  isPendingMnemonicSigner,
+  type PendingMnemonicDraft,
+} from '@capabilities/account/pendingMnemonicDraft';
 import { orderAccounts } from '@capabilities/account/accountOrder';
 import type { AccountSignerRepository } from '@capabilities/account/AccountSignerRepository';
 import type { AccountRecord } from '@capabilities/account/types';
@@ -51,12 +56,35 @@ export function resolveSelectableAccountForNetwork(
   return account;
 }
 
+// The draft must not become usable unless the same write also commits the wallet default.
+export function selectSavedPendingAccount(
+  draft: PendingMnemonicDraft,
+  deps: Readonly<{
+    repository: AccountSignerRepository;
+    usableRepository: AccountSignerRepository;
+    networkId: string;
+    preferences: AccountSelectionPreferenceStore;
+    now: Date;
+    write: (commit: () => AccountRecord[]) => AccountRecord[];
+  }>,
+): AccountRecord[] {
+  return deps.write(() => {
+    assertSavedMnemonicAccountSelectable(deps.repository, draft, deps.networkId);
+    deps.repository.setSignerBackupState(draft.signerId, 'deferred', deps.now);
+    const accounts = deps.usableRepository.listAccounts();
+    selectAndPersistDefaultAccountId(accounts, draft.accountId, deps.networkId, deps.preferences);
+    return accounts;
+  });
+}
+
 export function selectPersistedAccountAndDefault(
   repository: AccountSignerRepository,
   accountId: string,
   networkId: string,
   preferences: AccountSelectionPreferenceStore,
 ): string {
+  if (repository.listSignersForAccount(accountId).some(isPendingMnemonicSigner))
+    throw new Error('account-not-selectable');
   return selectAndPersistDefaultAccountId(repository.listAccounts(), accountId, networkId, preferences);
 }
 

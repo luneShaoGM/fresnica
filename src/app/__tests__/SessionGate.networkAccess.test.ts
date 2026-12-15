@@ -15,7 +15,7 @@ function Child(_props: Readonly<{ runtime: AppRuntimeState }>) {
   return null;
 }
 
-test('loading cannot acknowledge a missed native background before the replacement session can lock', async () => {
+test('opening surface uncovers without retiring a missed background the ready session still locks', async () => {
   let layout!: () => void | (() => void);
   const spies = [
     jest.spyOn(React, 'useRef').mockImplementation(initial => ({ current: initial })),
@@ -40,7 +40,11 @@ test('loading cannot acknowledge a missed native background before the replaceme
       children: React.createElement(Child, { runtime: { kind: 'loading' } }),
     });
     layout();
-    expect(readNativePrivacyState).not.toHaveBeenCalled();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(revealForegroundSurface).toHaveBeenCalledWith(1);
+    expect(revealForegroundSurface).toHaveBeenCalledTimes(1);
+    jest.mocked(revealForegroundSurface).mockClear();
     const snapshot = { locked: false, foreground: true, revision: 0, backgroundRevision: 0, canLock: true };
     const session = {
       getSnapshot: () => snapshot,

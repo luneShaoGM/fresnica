@@ -148,12 +148,8 @@ export function SendReviewScreen({
         visible={authorizing}
         active={active}
         busy={submitting}
-        title={t('passphrase.prompt.title')}
-        label={t('send.authorization.appPassphrase')}
-        hint={t('send.authorization.passphraseHint')}
         confirmLabel={t('passphrase.prompt.sign')}
         busyLabel={t('passphrase.review.submitting')}
-        cancelLabel={t('common.cancel')}
         inputRef={passphraseInput}
         hasValue={hasPassphrase}
         error={error}

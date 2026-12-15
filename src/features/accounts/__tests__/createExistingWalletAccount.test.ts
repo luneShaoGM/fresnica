@@ -74,6 +74,7 @@ describe('existing-wallet Create account flow', () => {
     });
 
     expect(sdk.verifyProtectedSignerPassphrase).not.toHaveBeenCalled();
+    expect(sdk.generateMnemonic).toHaveBeenCalledWith(expect.objectContaining({ strength: 256 }));
     expect(result.account.account.address).toBe('GGENERATED');
     expect(result.account.signer.backupState).toBe('pending');
     expect(repository.isWatchOnly(result.account.account.id)).toBe(false);

@@ -5,10 +5,11 @@ import type { AccountRecord } from '../../../capabilities/account/types';
 import type { SignerRecord } from '../../../capabilities/signer/types';
 import type { OnboardingProvisioningDependencies } from '../../onboarding/runOnboardingProvisioning';
 import { AddAccountScreen } from '../AddAccountScreen';
+import { Button, Card } from '@ui/components';
 import { SelectField } from '@ui/components/SelectField';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import type { SensitiveTextInputHandle, SensitiveTextInputProps } from '../../onboarding/SensitiveTextInput';
-import { nodes, sensitiveField, SensitiveFlowHarness } from '../../onboarding/__tests__/sensitiveFlowHarness';
+import { nodes, sensitiveField, SensitiveFlowHarness, SYNTHETIC_STELLAR_SECRET } from '../../onboarding/__tests__/sensitiveFlowHarness';
 
 jest.mock('react', () => {
   const actual = jest.requireActual('react') as typeof import('react');
@@ -38,7 +39,6 @@ jest.mock('../../../locale', () => ({
       ({
         'common.back': 'Back',
         'accounts.add.title': 'Add account',
-        'accounts.add.intro': 'Choose how to add another account.',
         'accounts.add.create.title': 'Create new wallet',
         'accounts.add.create.subtitle': 'Generate a new recovery phrase.',
         'accounts.add.importMnemonic.title': 'Import recovery phrase',
@@ -80,7 +80,8 @@ jest.mock('../../../locale', () => ({
         'accounts.add.passphraseMinimum': `At least ${params?.count ?? 15} characters`,
         'accounts.add.create.existingPassphraseIntro': 'Verify current passphrase.',
         'accounts.add.create.newPassphraseIntro': 'Set the first passphrase.',
-        'accounts.add.create.action': 'Create account',
+        'accounts.add.create.next': 'Continue',
+        'accounts.add.passphraseTitle': 'Verify wallet passphrase',
       })[key] ?? key,
   }),
 }));
@@ -183,6 +184,116 @@ describe('AddAccountScreen Existing-wallet account choices', () => {
     expect(titles).toContain('Derive from recovery phrase');
   });
 
+  it('uses the shared verification prompt without extra copy when creating an account', () => {
+    const repository = new InMemoryAccountSignerRepository();
+    repository.createAccountWithSigner({
+      account: sourceAccount(),
+      signer: protectedSigner(),
+      attachedAt: now,
+    });
+    const harness = new SensitiveFlowHarness();
+    const deps = dependencies(repository);
+    const render = () => harness.render(() => AddAccountScreen({
+      dependencies: deps,
+      onCreatedAccountReady: jest.fn(),
+      onAccountPersisted: jest.fn(),
+      onWatchOnlyComplete: jest.fn(),
+      onCancel: jest.fn(),
+    }));
+    (nodes(render()).find(node => node.props.title === 'Create new wallet')!.props.onPress as () => void)();
+    (nodes(render()).find(node => node.props.label === 'Continue')!.props.onPress as () => void)();
+    const prompt = nodes(render()).find(node => node.type === PassphrasePrompt)!;
+    expect(prompt.props).toMatchObject({
+      visible: true,
+    });
+    expect(prompt.props.description).toBeUndefined();
+    harness.unmount();
+  });
+
+  it.each([
+    ['Import recovery phrase', 'Recovery phrase'],
+    ['Import Stellar secret', 'Stellar secret'],
+  ])('uses the same wallet prompt without duplicate copy for %s', (choice, materialLabel) => {
+    const repository = new InMemoryAccountSignerRepository();
+    repository.createAccountWithSigner({ account: sourceAccount(), signer: protectedSigner(), attachedAt: now });
+    const h = new SensitiveFlowHarness();
+    const deps = dependencies(repository);
+    const render = () => h.render(() => AddAccountScreen({
+      dependencies: deps,
+      onCreatedAccountReady: jest.fn(),
+      onAccountPersisted: jest.fn(),
+      onWatchOnlyComplete: jest.fn(),
+      onCancel: jest.fn(),
+    }));
+    (nodes(render()).find(node => node.props.title === choice)!.props.onPress as () => void)();
+    const material = nodes(render()).find(node => node.props.label === materialLabel)!;
+    const field = sensitiveField(material.props as SensitiveTextInputProps,
+      material.props.inputRef as React.Ref<SensitiveTextInputHandle>);
+    field.type(materialLabel === 'Stellar secret'
+      ? SYNTHETIC_STELLAR_SECRET
+      : 'one two three four five six seven eight nine ten eleven twelve');
+    (nodes(render()).find(node => node.props.label === 'Import account')!.props.onPress as () => void)();
+    const prompt = nodes(render()).find(node => node.type === PassphrasePrompt)!;
+    expect(prompt.props).toMatchObject({
+      visible: true,
+    });
+    expect(prompt.props.description).toBeUndefined();
+    (prompt.props.onCancel as () => void)();
+    expect(nodes(render()).find(node => node.type === PassphrasePrompt)?.props.visible).toBe(false);
+    h.unmount();
+    field.close();
+  });
+
+  it.each([
+    ['Import recovery phrase', 'Recovery phrase', 'only two', 'accounts.add.import.invalidMnemonicFormat'],
+    ['Import Stellar secret', 'Stellar secret', SYNTHETIC_STELLAR_SECRET.replace(/.$/u, 'A'), 'accounts.add.import.invalidSecretFormat'],
+  ])('blocks wrong %s material before the existing-wallet prompt opens', (choice, materialLabel, input, issue) => {
+    const repository = new InMemoryAccountSignerRepository();
+    repository.createAccountWithSigner({ account: sourceAccount(), signer: protectedSigner(), attachedAt: now });
+    const h = new SensitiveFlowHarness();
+    const deps = { ...dependencies(repository), validateStellarSecretChecksum: (secret: string) => secret === SYNTHETIC_STELLAR_SECRET };
+    const render = () => h.render(() => AddAccountScreen({
+      dependencies: deps,
+      onCreatedAccountReady: jest.fn(),
+      onAccountPersisted: jest.fn(),
+      onWatchOnlyComplete: jest.fn(),
+      onCancel: jest.fn(),
+    }));
+    (nodes(render()).find(node => node.props.title === choice)!.props.onPress as () => void)();
+    const control = nodes(render()).find(node => node.props.label === materialLabel)!;
+    const material = sensitiveField(control.props as SensitiveTextInputProps,
+      control.props.inputRef as React.Ref<SensitiveTextInputHandle>);
+    material.type(input);
+    const tree = nodes(render());
+    expect(tree.find(node => node.props.label === materialLabel)?.props.fieldError).toBe(issue);
+    const submit = tree.find(node => node.props.label === 'Import account')!;
+    expect(submit.props.disabled).toBe(true);
+    (submit.props.onPress as () => void)();
+    expect(nodes(render()).find(node => node.type === PassphrasePrompt)?.props.visible).toBe(false);
+    expect(JSON.stringify(h.states)).not.toContain(input);
+    h.unmount();
+    material.close();
+  });
+
+  it.each([
+    ['create', 'Continue', ['Account label']],
+    ['import-mnemonic', 'Import account', ['Account label', 'Recovery phrase', 'Derivation index']],
+    ['import-secret', 'Import account', ['Account label', 'Stellar secret']],
+    ['derive-hd', 'Derive account', ['Account label', 'Recovery source', 'Account index']],
+    ['watch-only', 'accounts.add.watchOnly.action', ['Account label', 'accounts.add.watchOnly.address']],
+  ] as const)('gives %s one bordered field group and keeps the submit action outside it', (mode, action, labels) => {
+    const repository = new InMemoryAccountSignerRepository();
+    repository.createAccountWithSigner({ account: sourceAccount(), signer: protectedSigner(), attachedAt: now });
+    const tree = nodes(renderWithMode(mode, repository));
+    const card = tree.find(node => node.type === Card)!;
+    expect(card).toBeDefined();
+    const form = nodes(card);
+    expect(form.map(node => node.props.label)).toEqual(expect.arrayContaining([...labels]));
+    expect(form.some(node => node.type === Button)).toBe(false);
+    expect(tree.find(node => node.type === Button && node.props.label === action)).toBeDefined();
+    expect(form.some(node => node.props.label === 'Current App Passphrase')).toBe(false);
+  });
+
   it('keeps HD derivation unavailable until an eligible mnemonic source exists', () => {
     const root = renderWithMode();
     let disabled: boolean | undefined;
@@ -224,7 +335,10 @@ describe('AddAccountScreen Existing-wallet account choices', () => {
     expect(hidden.props.visible).toBe(false);
     (nodes(root).find(node => node.props.label === 'Derive account')!.props.onPress as () => void)();
     const shown = nodes(render()).find(node => node.type === PassphrasePrompt)!;
-    expect(shown.props).toMatchObject({ visible: true, title: 'Derive account', label: 'Current App Passphrase' });
+    expect(shown.props).toMatchObject({
+      visible: true,
+    });
+    expect(shown.props.description).toBeUndefined();
     (shown.props.onCancel as () => void)();
     expect(nodes(render()).find(node => node.type === PassphrasePrompt)!.props.visible).toBe(false);
     const labels: string[] = [];
@@ -292,16 +406,25 @@ describe('AddAccountScreen Existing-wallet account choices', () => {
     expect(labels).not.toContain('Confirm App Passphrase');
   });
 
-  it('asks for a new confirmed App Passphrase when no protected signer exists', () => {
-    const root = renderWithMode('create');
-    const labels: string[] = [];
-    visit(root, element => {
-      if (element.type !== PassphrasePrompt && element.props.label) labels.push(element.props.label);
-    });
-
+  it('asks for a new confirmed App Passphrase on the Generate step when no protected signer exists', () => {
+    const h = new SensitiveFlowHarness();
+    const deps = dependencies();
+    const render = () => h.render(() => AddAccountScreen({
+      dependencies: deps,
+      onCreatedAccountReady: jest.fn(),
+      onAccountPersisted: jest.fn(),
+      onWatchOnlyComplete: jest.fn(),
+      onCancel: jest.fn(),
+    }));
+    (nodes(render()).find(node => node.props.title === 'Create new wallet')!.props.onPress as () => void)();
+    const labelStep = nodes(render());
+    expect(labelStep.some(node => node.props.label === 'New App Passphrase')).toBe(false);
+    (labelStep.find(node => node.props.label === 'Continue')!.props.onPress as () => void)();
+    const labels = nodes(render()).filter(node => node.type !== PassphrasePrompt).map(node => node.props.label);
     expect(labels).toContain('New App Passphrase');
     expect(labels).toContain('Confirm App Passphrase');
     expect(labels).not.toContain('Current App Passphrase');
+    h.unmount();
   });
 
   it('shows mnemonic recovery metadata fields without placing them in navigation state', () => {
@@ -347,6 +470,7 @@ it('requires short-password consent, resets it on edit, and prevents weak-passwo
   }));
   const choices = nodes(render());
   (choices.find(node => node.props.title === 'Create new wallet')!.props.onPress as () => void)();
+  (nodes(render()).find(node => node.props.label === 'Continue')!.props.onPress as () => void)();
   const draw = () => {
     const rendered = nodes(render());
     for (const node of rendered.filter(value => value.type !== PassphrasePrompt && value.props.inputRef)) {
@@ -359,7 +483,7 @@ it('requires short-password consent, resets it on edit, and prevents weak-passwo
     return {
       edit: (label: string, value: string) => fields.get(label)!.type(value),
       consent: rendered.find(n => typeof n.props.onAccept === 'function')!.props,
-      create: rendered.find(n => n.props.label === 'Create account')!.props,
+      create: rendered.find(n => n.props.label === 'Continue')!.props,
     };
   };
   draw().edit('New App Passphrase', 'river sky');

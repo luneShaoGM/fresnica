@@ -7,6 +7,7 @@ import {
   importSecretAccount,
   registerWatchOnlyAccount,
   subscribeProtectedAccountProvisioning,
+  upgradeWatchOnlyAccount,
   type GenerateMnemonicAccountInput,
   type ProvisionAccountDependencies,
 } from '../provisionAccount';
@@ -541,5 +542,101 @@ describe('account provisioning', () => {
 
     expect(repository.getAccount('account-1')).toBeUndefined();
     expect(repository.getSigner('signer-2')).toBeUndefined();
+  });
+});
+
+
+describe('explicit watch-only account upgrade', () => {
+  const address = 'G' + 'A'.repeat(55);
+  const passphrase = 'a strong app passphrase';
+
+  async function setup() {
+    const fixture = createDependencies();
+    const account = await registerWatchOnlyAccount(fixture.dependencies, {
+      address, networkId: 'stellar-testnet', label: 'Observed account',
+    });
+    const signer = { signerPublicKey: account.address, envelopeJson: '{opaque}' };
+    return { ...fixture, account, signer };
+  }
+
+  it.each(['secret', 'mnemonic'] as const)('attaches a matching %s to the existing record only', async kind => {
+    const { dependencies, repository, sdk, account, signer } = await setup();
+    (kind === 'secret' ? sdk.protectSecret : sdk.protectMnemonic).mockResolvedValueOnce(signer);
+    const input = kind === 'secret'
+      ? { kind, secret: 'synthetic' }
+      : { kind, mnemonic: 'synthetic phrase', mnemonicPassphrase: 'bip39', index: 4, language: 'english' };
+    const result = await upgradeWatchOnlyAccount(dependencies, account,
+      { ...input, appPassphrase: passphrase, confirmAppPassphrase: passphrase }, () => {});
+    expect(kind === 'secret' ? sdk.protectSecret : sdk.protectMnemonic).toHaveBeenCalledWith(
+      expect.objectContaining({ expectedSignerPublicKey: account.address }),
+    );
+    expect(result.account).toEqual(account);
+    expect(repository.listAccounts()).toEqual([account]);
+    expect(repository.listSignersForAccount(account.id)).toEqual([result.signer]);
+    expect(result.signer).toMatchObject({ publicKey: address, recoveryKind: kind, backupState: 'not-required' });
+    expect(repository.isWatchOnly(account.id)).toBe(false);
+    expect(JSON.stringify(result)).not.toContain('synthetic');
+  });
+
+  it('does not create a new account for a nonmatching key', async () => {
+    const { dependencies, repository, sdk, account } = await setup();
+    sdk.protectSecret.mockResolvedValueOnce({ signerPublicKey: 'G' + 'B'.repeat(55), envelopeJson: '{opaque}' });
+    await expect(upgradeWatchOnlyAccount(dependencies, account, {
+      kind: 'secret', secret: 'synthetic', appPassphrase: passphrase, confirmAppPassphrase: passphrase,
+    }, () => {})).rejects.toThrow('watch-only-address-mismatch');
+    expect(repository.listAccounts()).toEqual([account]);
+    expect(repository.listSigners()).toEqual([]);
+  });
+
+  it('projects a native identity mismatch without attaching any signer', async () => {
+    const { dependencies, repository, sdk, account } = await setup();
+    sdk.protectSecret.mockRejectedValueOnce({ code: 'identity-mismatch' });
+    await expect(upgradeWatchOnlyAccount(dependencies, account, {
+      kind: 'secret', secret: 'synthetic', appPassphrase: passphrase, confirmAppPassphrase: passphrase,
+    }, () => {})).rejects.toThrow('watch-only-address-mismatch');
+    expect(repository.listAccounts()).toEqual([account]);
+    expect(repository.listSigners()).toEqual([]);
+  });
+
+  it('requires fresh App Passphrase when a protected credential exists', async () => {
+    const { dependencies, repository, sdk, account } = await setup();
+    seedProtectedAccount(repository);
+    dependencies.sdk.verifyProtectedSignerPassphrase = jest.fn(async () => false);
+    await expect(upgradeWatchOnlyAccount(dependencies, account, {
+      kind: 'secret', secret: 'synthetic', appPassphrase: 'not-the-password',
+    }, () => {})).rejects.toThrow('invalid-passcode');
+    expect(sdk.protectSecret).not.toHaveBeenCalled();
+    expect(repository.isWatchOnly(account.id)).toBe(true);
+  });
+
+  it('leaves the account read-only if the user leaves before protection completes', async () => {
+    const { dependencies, repository, sdk, account, signer } = await setup();
+    const protection = deferred<typeof signer>();
+    sdk.protectSecret.mockReturnValueOnce(protection.promise);
+    let active = true;
+    const outcome = upgradeWatchOnlyAccount(dependencies, account, {
+      kind: 'secret', secret: 'synthetic', appPassphrase: passphrase, confirmAppPassphrase: passphrase,
+    }, () => { if (!active) throw new Error('user-cancel'); });
+    await settleMicrotasks();
+    expect(sdk.protectSecret).toHaveBeenCalledTimes(1);
+    active = false;
+    protection.resolve(signer);
+    await expect(outcome).rejects.toThrow('user-cancel');
+    expect(repository.isWatchOnly(account.id)).toBe(true);
+    expect(repository.listSigners()).toEqual([]);
+  });
+
+  it('does not invoke protect for a different network or a hidden account', async () => {
+    const { dependencies, repository, sdk, account } = await setup();
+    const input = {
+      kind: 'secret' as const, secret: 'synthetic', appPassphrase: passphrase, confirmAppPassphrase: passphrase,
+    };
+    await expect(upgradeWatchOnlyAccount(dependencies, { ...account, networkId: 'stellar-mainnet' }, input, () => {}))
+      .rejects.toThrow('watch-only-upgrade-unavailable');
+    repository.setAccountHidden(account.id, true, now);
+    await expect(upgradeWatchOnlyAccount(dependencies, account, input, () => {}))
+      .rejects.toThrow('watch-only-upgrade-unavailable');
+    expect(sdk.protectSecret).not.toHaveBeenCalled();
+    expect(repository.listSigners()).toEqual([]);
   });
 });

@@ -123,6 +123,7 @@ export function PinnedNativeAssetRow({
   line,
   discreet = false,
   breakdown,
+  balanceStatus,
   showReserve = true,
   formatAmount = formatHomeAmount,
   onOpenAsset,
@@ -136,6 +137,7 @@ export function PinnedNativeAssetRow({
   line: BalanceLine;
   discreet?: boolean;
   breakdown?: NativeBalanceBreakdown;
+  balanceStatus?: 'stale' | 'failed';
   showReserve?: boolean;
   formatAmount?: (value: string) => string;
   onOpenAsset: (asset: BalanceLine['asset']) => void;
@@ -167,6 +169,7 @@ export function PinnedNativeAssetRow({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('home.asset.openNativeDetails')}
+          accessibilityHint={balanceStatus ? t(balanceStatus === 'failed' ? 'balance.cache.failed' : 'balance.cache.stale') : undefined}
           onPress={() => onOpenAsset(line.asset)}
           style={styles.nativeIdentityButton}
         >
@@ -177,8 +180,15 @@ export function PinnedNativeAssetRow({
             <Text numberOfLines={1} style={styles.nativeAssetCode}>
               XLM
             </Text>
-            <Text numberOfLines={largeText ? undefined : 1} style={styles.assetIssuer}>
-              {t(breakdown ? 'home.asset.available' : 'home.asset.accountBalance')}
+            <Text
+              numberOfLines={largeText ? undefined : 1}
+              accessibilityLiveRegion={balanceStatus ? 'polite' : 'none'}
+              accessibilityLabel={balanceStatus ? t(balanceStatus === 'failed' ? 'balance.cache.failed' : 'balance.cache.stale') : undefined}
+              style={[styles.assetIssuer, balanceStatus === 'failed' && styles.balanceStaleLabel]}
+            >
+              {t(balanceStatus === 'failed' ? 'balance.cache.staleLabelFailed' :
+                balanceStatus === 'stale' ? 'balance.cache.balanceLabel' :
+                  breakdown ? 'home.asset.available' : 'home.asset.accountBalance')}
             </Text>
           </View>
         </Pressable>

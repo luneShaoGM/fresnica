@@ -233,16 +233,19 @@ export function DappSignSheet(props: Props) {
   return (
     <BottomSheet
       avoidAndroidKeyboard
+      variant={prompt ? 'content' : 'standard'}
+      title={prompt ? t('passphrase.prompt.title') : undefined}
+      closeDisabled={Boolean(prompt && busy)}
       closeLabel={t(prompt ? 'dapps.sign.backToReview' : 'dapps.sign.reject')}
       onClose={prompt ? backToReview : reject}
       visible={visible}
     >
       <ScrollView
         key={prompt ? 'passphrase' : 'review:' + reviewRevision}
-        style={styles.scroll}
-        contentContainerStyle={styles.sheet}
+        style={prompt ? styles.passphraseScroll : styles.scroll}
+        contentContainerStyle={prompt ? undefined : styles.sheet}
         keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
+        automaticallyAdjustKeyboardInsets={!prompt}
       >
         {prompt ? (
           <PassphrasePrompt
@@ -250,11 +253,7 @@ export function DappSignSheet(props: Props) {
             visible
             embedded
             busy={busy === true}
-            title={t('passphrase.prompt.title')}
-            label={t('dapps.sign.passphrase')}
-            hint={t('dapps.sign.passphraseRequired')}
             confirmLabel={t(busy ? 'dapps.sign.signing' : 'passphrase.prompt.sign')}
-            cancelLabel={t('common.cancel')}
             inputRef={secureInput}
             hasValue={hasPassphrase && !expired}
             error={attempted && failed ? t('dapps.sign.retryError') : undefined}

@@ -52,6 +52,8 @@ type Props = Readonly<{
   favoriteAssetKeys?: readonly string[];
   account: AccountRecord;
   selectableAccounts: readonly AccountRecord[];
+  pendingBackupAccount?: AccountRecord;
+  deferredBackupAccountIds?: readonly string[];
   isWatchOnlyAccount: (accountId: string) => boolean;
   balanceDependencies: BalanceProductDependencies;
   friendbotDependencies: FriendbotDependencies;
@@ -84,6 +86,8 @@ export function HomeScreen({
   favoriteAssetKeys = [],
   account,
   selectableAccounts,
+  pendingBackupAccount,
+  deferredBackupAccountIds,
   isWatchOnlyAccount,
   balanceDependencies,
   friendbotDependencies,
@@ -144,7 +148,9 @@ export function HomeScreen({
     if (manualTokenRefreshPending.current) return;
     manualTokenRefreshPending.current = true;
     setManualRefreshSource(source);
-    void Promise.resolve(refreshBalances(onManualRefresh)).finally(() => {
+    // Start a same-node retry before the read, but do not queue balances behind recovery of an old transaction.
+    Promise.resolve().then(onManualRefresh).catch(() => undefined);
+    Promise.resolve(refreshBalances()).finally(() => {
       manualTokenRefreshPending.current = false;
       setManualRefreshSource(undefined);
       onBalanceReload?.();
@@ -266,6 +272,9 @@ export function HomeScreen({
   const updateFilters = (change: Partial<HomeAssetFilters>) => {
     if (canFilterAssets) setAssetFilters(current => ({ ...current, ...change }));
   };
+  const balanceStatus = tokenSection && balanceState.kind === 'ready' && balanceState.stale
+    ? balanceState.refreshFailed && !balanceState.refreshing ? 'failed' : 'stale'
+    : undefined;
   const nativeRow =
     tokenSection && nativeLine ? (
       <PinnedNativeAssetRow
@@ -273,6 +282,7 @@ export function HomeScreen({
         showReserve={displayPreferences?.reserveDisplay}
         formatAmount={formatNumber ? value => formatNumber(value, 7) : undefined}
         line={nativeLine}
+        balanceStatus={balanceStatus}
         breakdown={safeNativeDetails}
         onOpenAsset={onOpenAsset}
         t={t}
@@ -284,7 +294,7 @@ export function HomeScreen({
       />
     ) : null;
   const freshnessNotice =
-    assetCategory === 'tokens' ? (
+    tokenSection && !nativeLine && balanceState.kind === 'ready' && balanceState.snapshot.status === 'active' ? (
       <BalanceFreshnessNotice
         state={balanceState}
         onRefresh={() => manualRefresh('button')}
@@ -316,6 +326,7 @@ export function HomeScreen({
           <AccountSummary
             address={account.address}
             active={active}
+            backupUnverified={deferredBackupAccountIds?.includes(account.id)}
             isReadOnly={viewModel.isReadOnly}
             label={discreet ? discreetAccountLabel(account) ?? t('home.privacy.accountHidden') : viewModel.accountLabel}
             maskedAddress={discreet ? undefined : viewModel.maskedAddress}
@@ -385,7 +396,7 @@ export function HomeScreen({
                 {canRefreshCategory ? (
                   <RefreshAction
                     subtle
-                    label={t('preferences.refresh')}
+                    label={t(balanceStatus === 'failed' ? 'balance.cache.retry' : 'preferences.refresh')}
                     onPress={() => manualRefresh('button')}
                     busy={tokenSection && manualRefreshSource === 'button'}
                     disabled={!active || (tokenSection && (
@@ -452,6 +463,8 @@ export function HomeScreen({
         active={active}
         hideAddresses={discreet}
         accounts={selectableAccounts}
+        pendingBackupAccount={pendingBackupAccount}
+        deferredBackupAccountIds={deferredBackupAccountIds}
         isWatchOnlyAccount={isWatchOnlyAccount}
         onAddAccount={onAddAccount}
         onRequestClose={() => setAccountPickerVisible(false)}
@@ -533,6 +546,7 @@ function renderPortfolio(
       <InactiveAccountPanel
         address={address}
         stale={state.stale}
+        refreshFailed={state.refreshFailed}
         verifiedInactive={verifiedInactive}
         friendbotAvailable={friendbotAvailable}
         friendbotState={friendbotState}

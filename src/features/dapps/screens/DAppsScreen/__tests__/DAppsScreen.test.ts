@@ -755,6 +755,59 @@ describe('DAppsScreen native field and catalog states', () => {
     expect(nodes.some(node => node.props.children === 'Demo Exchange')).toBe(true);
   });
 
+  it.each([true, false])('reuses recent %s directory content without network on opening and refocusing, but refresh forces load', async hasRows => {
+    const fresh = { kind: 'ready' as const, entries: hasRows ? [entry] : [] };
+    const load = jest.fn().mockResolvedValue({ kind: 'ready', entries: [entry] });
+    const readReusable = jest.fn(() => fresh);
+    const catalog = { load, readReusable };
+    const checkContent = (tree: React.ReactNode) => {
+      const nodes = elements(tree);
+      if (hasRows) expect(nodes.some(node => node.props.children === entry.title)).toBe(true);
+      else expect(nodes.some(node => node.props.title === 'dapps.catalog.empty')).toBe(true);
+      return nodes;
+    };
+    checkContent(await renderCatalog(catalog));
+    await renderCatalog(catalog, false, false);
+    const nodes = checkContent(await renderCatalog(catalog));
+    expect(load).not.toHaveBeenCalled();
+    expect(readReusable).toHaveBeenCalledTimes(2);
+    nodes.find(node => node.props.refreshControl)?.props.refreshControl?.props.onRefresh();
+    const refreshed = elements(await renderCatalog(catalog));
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(refreshed.some(node => node.props.children === entry.title)).toBe(true);
+    await renderCatalog(catalog, false, false);
+    await renderCatalog(catalog);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows an old display-only row while revalidating and never flashes old network rows on catalog swap', async () => {
+    const old = { kind: 'ready' as const, entries: [entry], stale: true };
+    let finish: (value: typeof old) => void = () => undefined;
+    const load = jest.fn(() => new Promise<typeof old>(resolve => { finish = resolve; }));
+    const catalog = { load, readReusable: () => undefined, readCached: () => old };
+    const openCatalogInApp = jest.fn();
+    const props = { catalog, openExternalUrl, openCatalogInApp };
+    beginRender();
+    DAppsScreen(props);
+    await settle();
+    beginRender();
+    const prior = elements(DAppsScreen(props));
+    const row = prior.find(node => node.props.accessibilityLabel === 'dapps.website.openInApp: Demo Exchange');
+    expect(row).toBeDefined();
+    row?.props.onPress?.();
+    expect(openCatalogInApp).toHaveBeenCalledWith(entry, false);
+    const other = { load: jest.fn().mockResolvedValue({ kind: 'ready', entries: [] }) };
+    beginRender();
+    const replacement = elements(DAppsScreen({ ...props, catalog: other }));
+    expect(replacement.some(node => node.props.children === entry.title)).toBe(false);
+    finish(old);
+    await settle();
+    beginRender();
+    const latest = elements(DAppsScreen({ ...props, catalog: other }));
+    expect(latest.some(node => node.props.children === entry.title)).toBe(false);
+    expect(latest.some(node => node.props.title === 'dapps.catalog.empty')).toBe(true);
+  });
+
   it('shows persisted public catalog on offline startup, without starting a network request', async () => {
     const load = jest.fn();
     const readCached = jest.fn(() => ({ kind: 'ready' as const, stale: true as const, entries: [entry] }));
@@ -1422,7 +1475,8 @@ it.each(['destination', 'missing', 'stale'] as const)(
     const openCatalogInApp = jest.fn();
     const handled = jest.fn();
     const catalog: DappCatalogPort = {
-      load: async () => ({ kind: 'ready', entries: mode === 'missing' ? [] : [destination], stale: mode === 'stale' }),
+      readReusable: jest.fn(() => ({ kind: 'ready', entries: [entry], stale: true })),
+      load: jest.fn(async () => ({ kind: 'ready' as const, entries: mode === 'missing' ? [] : [destination], stale: mode === 'stale' })),
     };
     const props = { catalog, openExternalUrl, openCatalogInApp, resumeCatalogId: entry.id, onResumeHandled: handled };
     beginRender();
@@ -1435,6 +1489,8 @@ it.each(['destination', 'missing', 'stale'] as const)(
     const tree = DAppsScreen(props);
     await settle();
     expect(handled).toHaveBeenCalledTimes(1);
+    expect(catalog.readReusable).not.toHaveBeenCalled();
+    expect(catalog.load).toHaveBeenCalledTimes(1);
     if (mode === 'destination') expect(openCatalogInApp.mock.calls).toEqual([[destination, true, true]]);
     else {
       expect(openCatalogInApp).not.toHaveBeenCalled();

@@ -1,48 +1,73 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Screen } from '@ui/components';
-import { AppBrandMark } from '@ui/components/AppBrandMark';
+import { NativeButton } from '@ui/components/NativeButton';
+import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
+import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
+import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
+import { useReviewAuthorization } from '@ui/components/PassphrasePrompt/useReviewAuthorization';
 
-import type { ProvisionAccountDependencies } from '../../capabilities/account/provisionAccount';
 import {
   getSystemAuthStatus,
   type ApplicationSecurityDependencies,
 } from '../../capabilities/application-security/systemAuth';
 import { projectFeatureError } from '../featureError';
 import { useLocalization } from '../../locale';
-import { useAppTheme, useThemedStyles, type AppTheme } from '../../ui/theme';
+import { useThemedStyles, type AppTheme } from '../../ui/theme';
+import { createAccountBackupStyles } from './accountBackupStyles';
+import { PendingMnemonicDraftExit } from './PendingMnemonicDraftExit';
+import type { PendingMnemonicDraft } from '@capabilities/account/pendingMnemonicDraft';
 import { MnemonicBackupVerification, type MnemonicBackupVerificationHandle } from './MnemonicBackupVerification';
-import { SensitiveTextInput, type SensitiveTextInputHandle } from './SensitiveTextInput';
 import { useSensitiveFlowLifetime, type SensitiveFlowRequest } from './useSensitiveFlowLifetime';
 import {
   completeMnemonicBackup,
   recoverPendingMnemonicBackup,
+  type PendingBackupFlowDependencies,
 } from './onboardingBootstrap';
 
 type Props = Readonly<{
-  dependencies: ProvisionAccountDependencies;
+  dependencies: PendingBackupFlowDependencies;
   signerId: string;
+  appearance?: 'account';
+  draft?: PendingMnemonicDraft;
+  onBack?: () => void;
+  onDiscarded?: () => void;
   securityDependencies?: ApplicationSecurityDependencies;
   disabled?: boolean;
   completionError?: string;
   onComplete: () => void | Promise<void>;
 }>;
 
-export function PendingMnemonicBackupScreen({ dependencies, signerId, securityDependencies, disabled = false, completionError, onComplete }: Props) {
-  const theme = useAppTheme();
+export function PendingMnemonicBackupScreen({
+  dependencies,
+  signerId,
+  appearance,
+  draft,
+  onBack,
+  onDiscarded,
+  securityDependencies,
+  disabled = false,
+  completionError,
+  onComplete,
+}: Props) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
-  const passphraseInput = useRef<SensitiveTextInputHandle>(null);
+  const accountStyles = useThemedStyles(createAccountBackupStyles);
+  const accountAppearance = appearance === 'account';
+  const passphraseInput = useRef<PassphraseInputHandle>(null);
   const verifier = useRef<MnemonicBackupVerificationHandle>(null);
+  const verifiedSigner = useRef<{ publicKey: string; envelopeJson: string } | undefined>(undefined);
   const pendingPhrase = useRef<{ mnemonic: string; owner: SensitiveFlowRequest } | undefined>(undefined);
   const [present, setPresent] = useState(false);
+  const { ticket, open, clear: clearPrompt, owns: ownsPrompt } = useReviewAuthorization(passphraseInput, setPresent);
+  const [exitVisible, setExitVisible] = useState(false);
   const [backupVisible, setBackupVisible] = useState(false);
   const [error, setError] = useState<string>();
   const [completionErrorDismissed, setCompletionErrorDismissed] = useState(false);
   const [systemAuthRepairRequired, setSystemAuthRepairRequired] = useState(false);
   const lifetime = useSensitiveFlowLifetime(clearOwnedMaterial, () => undefined, dependencies, signerId);
-  const { owns } = lifetime;
+  const { owns, active: isFlowActive, retire: retireFlow } = lifetime;
   const busy = lifetime.busy || disabled;
   const visibleError = error ?? (completionErrorDismissed ? undefined : completionError);
   const attachVerifier = useCallback((input: MnemonicBackupVerificationHandle | null) => {
@@ -54,11 +79,13 @@ export function PendingMnemonicBackupScreen({ dependencies, signerId, securityDe
   }, [owns]);
 
   function clearOwnedMaterial(updateUi: boolean) {
-    passphraseInput.current?.clear(false);
+    if (updateUi) clearPrompt();
+    else passphraseInput.current?.clear();
     pendingPhrase.current = undefined;
+    verifiedSigner.current = undefined;
     verifier.current?.clear(updateUi);
     if (updateUi) {
-      setPresent(false);
+      setExitVisible(false);
       setBackupVisible(false);
       setError(undefined);
       setCompletionErrorDismissed(true);
@@ -82,17 +109,51 @@ export function PendingMnemonicBackupScreen({ dependencies, signerId, securityDe
     };
   }, [securityDependencies]);
 
+  const canOfferExit = !!draft && !!onDiscarded && !!dependencies.readInactivePendingMnemonicDraft;
+  const goBack = useCallback(() => {
+    if (busy || !isFlowActive()) return;
+    if (ownsPrompt(ticket)) {
+      clearPrompt();
+      return;
+    }
+    if (onBack) {
+      retireFlow();
+      onBack();
+    } else if (canOfferExit) {
+      setExitVisible(true);
+    }
+  }, [busy, canOfferExit, clearPrompt, isFlowActive, onBack, ownsPrompt, retireFlow, ticket]);
+  useEffect(() => {
+    if (!onBack && !canOfferExit) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!isFlowActive()) return false;
+      goBack();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [canOfferExit, goBack, isFlowActive, onBack]);
+
+  function requestReveal() {
+    if (busy || backupVisible || !isFlowActive()) return;
+    setError(undefined);
+    open();
+  }
+
   async function recover() {
-    if (disabled) return;
+    if (disabled || !present || !ownsPrompt(ticket)) return;
     const owner = lifetime.begin();
     if (!owner) return;
     const appPassphrase = passphraseInput.current?.consume() ?? '';
     setError(undefined);
     setCompletionErrorDismissed(true);
     try {
+      if (!appPassphrase) return;
+      const signer = dependencies.repository.getSigner(signerId);
       const recovered = await recoverPendingMnemonicBackup(dependencies, signerId, appPassphrase);
-      if (lifetime.isCurrent(owner)) {
+      if (lifetime.isCurrent(owner) && signer?.envelopeJson) {
+        verifiedSigner.current = { publicKey: signer.publicKey, envelopeJson: signer.envelopeJson };
         pendingPhrase.current = { mnemonic: recovered.mnemonic, owner };
+        clearPrompt();
         setBackupVisible(true);
       }
     } catch (caught) {
@@ -103,14 +164,19 @@ export function PendingMnemonicBackupScreen({ dependencies, signerId, securityDe
   }
 
   async function confirm() {
-    if (disabled) return;
+    if (disabled || !verifiedSigner.current) return;
     const owner = lifetime.begin();
     if (!owner) return;
+    const expected = verifiedSigner.current;
+    verifiedSigner.current = undefined;
     pendingPhrase.current = undefined;
     verifier.current?.clear();
     setBackupVisible(false);
     setError(undefined);
     try {
+      const current = dependencies.repository.getSigner(signerId);
+      if (!expected || current?.publicKey !== expected.publicKey || current.envelopeJson !== expected.envelopeJson)
+        throw new Error('pending-mnemonic-backup-not-found');
       await completeMnemonicBackup(dependencies, signerId, onComplete);
       if (lifetime.isCurrent(owner)) {
         verifier.current?.clear();
@@ -125,82 +191,73 @@ export function PendingMnemonicBackupScreen({ dependencies, signerId, securityDe
 
   return (
     <Screen scrollable={false} contentInset="none">
-      <View style={styles.header}>
-        <View style={styles.brandLockup}>
-          <AppBrandMark />
-          <Text style={styles.brand}>Fresnica</Text>
-        </View>
-      </View>
+      <CenteredPageHeader
+        compact
+        title={t(backupVisible ? 'accounts.add.backup.title' : 'onboarding.finishBackup')}
+        backLabel={t('common.back')}
+        onBack={onBack || canOfferExit ? goBack : undefined}
+        backDisabled={busy}
+      />
       <ScrollView
         contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.hero}>
-          <View style={styles.securityMark}>
-            <Text allowFontScaling={false} accessible={false} style={styles.securityGlyph}>
-              ⌁
-            </Text>
-          </View>
-          <Text style={styles.title}>{t('onboarding.finishBackup')}</Text>
-          <Text style={styles.body}>
-            {t(backupVisible ? 'onboarding.backupStoreOffline' : 'onboarding.resumeBackup')}
-          </Text>
-        </View>
+        {!backupVisible ? <Text style={[styles.body, accountAppearance && accountStyles.inset]}>
+          {t('onboarding.resumeBackup')}
+        </Text> : null}
 
         {backupVisible ? (
-          <MnemonicBackupVerification ref={attachVerifier} disabled={busy} onVerified={confirm} />
-        ) : (
-          <View style={styles.formCard}>
-            <Text style={styles.label}>{t('onboarding.appPassphrase')}</Text>
-            <SensitiveTextInput
-              ref={passphraseInput}
-              accessibilityLabel={t('onboarding.appPassphrase')}
-              editable={!busy}
-              autoCapitalize="none"
-              secureTextEntry
-              onTextChange={value => setPresent(value.length > 0)}
-              placeholder={t('onboarding.enterPassphrase')}
-              placeholderTextColor={theme.colors.textTertiary}
-              selectionColor={theme.colors.actionPrimary}
-              style={styles.input}
-            />
-          </View>
-        )}
+          <MnemonicBackupVerification ref={attachVerifier} appearance={appearance} disabled={busy} onVerified={confirm} />
+        ) : null}
 
         {systemAuthRepairRequired ? (
-          <View style={styles.noticeBox}>
+          <View style={[styles.noticeBox, accountAppearance && accountStyles.inset]}>
             <Text style={styles.noticeText}>{t('accounts.add.systemAuthRepair')}</Text>
           </View>
         ) : null}
 
-        {visibleError ? (
-          <View style={styles.errorBox}>
+        {visibleError && ticket === undefined ? (
+          <View style={[styles.errorBox, accountAppearance && accountStyles.inset]}>
             <Text style={styles.error}>{visibleError}</Text>
           </View>
         ) : null}
         {backupVisible ? null : (
-          <View style={styles.footer}>
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy || !present}
-              onPress={recover}
-              style={({ pressed }) => [
-                styles.primaryButton,
-                busy || !present ? styles.disabled : undefined,
-                pressed ? styles.primaryButtonPressed : undefined,
-              ]}
-            >
-              {busy ? (
-                <ActivityIndicator color={theme.colors.onActionPrimary} />
-              ) : (
-                <Text style={styles.primaryButtonText}>{t('onboarding.revealPhrase')}</Text>
-              )}
-            </Pressable>
+          <View style={[styles.footer, accountAppearance && accountStyles.inset]}>
+            <NativeButton
+              appearance="interface-flow"
+              size="lg"
+              variant="primary"
+              label={t('onboarding.revealPhrase')}
+              disabled={busy}
+              loading={busy}
+              onPress={requestReveal}
+            />
           </View>
         )}
+        {draft && canOfferExit ? (
+          <PendingMnemonicDraftExit
+            dependencies={dependencies}
+            draft={draft}
+            disabled={busy}
+            optionsVisible={exitVisible}
+            onCloseOptions={() => setExitVisible(false)}
+            onDiscarded={onDiscarded ? () => { lifetime.retire(); onDiscarded(); } : undefined}
+          />
+        ) : null}
       </ScrollView>
+      <PassphrasePrompt
+        visible={ticket !== undefined}
+        busy={busy}
+        inputRef={passphraseInput}
+        hasValue={present}
+        error={error}
+        onPresenceChange={setPresent}
+        onConfirm={recover}
+        onCancel={clearPrompt}
+        onExpire={clearPrompt}
+      />
     </Screen>
   );
 }
@@ -211,53 +268,13 @@ function readableError(error: unknown): string {
 
 function createStyles(theme: AppTheme) {
   return StyleSheet.create({
-    safeArea: { flex: 1, backgroundColor: theme.colors.background },
-    header: { minHeight: 60, justifyContent: 'center', paddingHorizontal: 20, paddingVertical: theme.spacing.sm },
-    brandLockup: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs },
-    brand: { color: theme.colors.textPrimary, fontSize: 24, lineHeight: 30, fontWeight: '800', letterSpacing: -0.6 },
-    scroll: { flexGrow: 1, paddingBottom: 24 },
-    hero: { alignItems: 'center', paddingHorizontal: 26, paddingTop: 28, paddingBottom: 24 },
-    securityMark: {
-      width: 68,
-      height: 68,
-      borderRadius: 34,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: theme.colors.actionPrimaryDecoration,
-      marginBottom: 18,
-    },
-    securityGlyph: { color: theme.colors.actionPrimaryPressed, fontSize: 34, lineHeight: 38, fontWeight: '800' },
-    title: {
-      color: theme.colors.textPrimary,
-      fontSize: 25,
-      lineHeight: 31,
-      fontWeight: '800',
-      textAlign: 'center',
-      letterSpacing: -0.5,
-    },
+    scroll: { flexGrow: 1, paddingTop: 12, paddingBottom: 24 },
     body: {
+      marginHorizontal: theme.spacing.md,
       color: theme.colors.textSecondary,
       fontSize: 14,
       lineHeight: 21,
       textAlign: 'center',
-      marginTop: 9,
-      maxWidth: 350,
-    },
-    formCard: {
-      marginHorizontal: 20,
-      padding: 16,
-      borderRadius: 12,
-      backgroundColor: theme.colors.surfaceMuted,
-      gap: 8,
-    },
-    label: { color: theme.colors.textPrimary, fontSize: 13, lineHeight: 17, fontWeight: '700' },
-    input: {
-      minHeight: 48,
-      borderRadius: 9,
-      backgroundColor: theme.colors.surface,
-      color: theme.colors.textPrimary,
-      fontSize: 15,
-      paddingHorizontal: 13,
     },
     noticeBox: {
       marginHorizontal: 20,
@@ -275,31 +292,6 @@ function createStyles(theme: AppTheme) {
       padding: 11,
     },
     error: { color: theme.colors.negativeStrong, fontSize: 12, lineHeight: 18, fontWeight: '600' },
-    footer: {
-      marginTop: 'auto',
-      paddingHorizontal: 20,
-      paddingTop: 12,
-      paddingBottom: 8,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: theme.colors.border,
-    },
-    primaryButton: {
-      minHeight: 50,
-      borderRadius: 9,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: theme.colors.actionPrimary,
-      paddingHorizontal: 18,
-      paddingVertical: theme.spacing.sm,
-    },
-    primaryButtonPressed: { backgroundColor: theme.colors.actionPrimaryPressed },
-    primaryButtonText: {
-      textAlign: 'center',
-      color: theme.colors.onActionPrimary,
-      fontSize: 15,
-      lineHeight: 20,
-      fontWeight: '800',
-    },
-    disabled: { opacity: 0.45 },
+    footer: { marginHorizontal: theme.spacing.md, marginTop: 16 },
   });
 }

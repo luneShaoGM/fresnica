@@ -24,6 +24,7 @@ export type SelectFieldProps<Value extends string> = Readonly<{
   placeholder?: string;
   leadingIcon?: AppIconName;
   iconStyle?: 'lucide';
+  appearance?: 'form';
   search?: Readonly<{ label: string; emptyLabel: string }>;
 }>;
 
@@ -37,6 +38,7 @@ export function SelectField<Value extends string>({
   placeholder = '',
   leadingIcon,
   iconStyle,
+  appearance,
   search,
 }: SelectFieldProps<Value>): React.JSX.Element {
   const styles = useThemedStyles(createStyles);
@@ -80,7 +82,7 @@ export function SelectField<Value extends string>({
 
   return (
     <View style={styles.field} onAccessibilityEscape={visible ? close : undefined}>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={appearance === 'form' ? [styles.label, styles.formLabel] : styles.label}>{label}</Text>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={[
@@ -102,6 +104,7 @@ export function SelectField<Value extends string>({
         }}
         style={({ pressed }) => [
           styles.trigger,
+          appearance === 'form' ? styles.formTrigger : undefined,
           disabled ? styles.disabled : undefined,
           pressed ? styles.pressed : undefined,
         ]}

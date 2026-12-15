@@ -213,6 +213,7 @@ function fixture(seedEmpty = true, watchOnly = false) {
     ledgerReadInvalidation: invalidation,
     networkSettings: { getSnapshot: () => ({ preferences: { developerMode: false } }) },
     transactionRecovery: { reconcile: jest.fn() },
+    nodeReadSession: { getSnapshot: jest.fn(() => ({ phase: 'healthy' })), retry: jest.fn() },
     claimables: product,
     claimableTransaction: {},
     copyPublicText,
@@ -259,6 +260,7 @@ function fixture(seedEmpty = true, watchOnly = false) {
     replace,
     createProduct,
     renderHome,
+    services,
     copyPublicText,
     navigate: navigation.navigate,
     replaceSelection: () => {
@@ -278,6 +280,19 @@ afterEach(() => {
     current.mounted = false;
     current.slots.forEach(slot => slot.cleanup?.());
   }
+});
+
+it('retries an unavailable Home node without starting transaction recovery until the node is healthy', async () => {
+  const f = fixture();
+  const node = f.services.nodeReadSession;
+  node.getSnapshot.mockReturnValue({ phase: 'cooldown' });
+  await f.renderHome().home.onManualRefresh();
+  expect(node.retry).toHaveBeenCalledTimes(1);
+  expect(f.services.transactionRecovery.reconcile).not.toHaveBeenCalled();
+  node.getSnapshot.mockReturnValue({ phase: 'healthy' });
+  await f.renderHome().home.onManualRefresh();
+  expect(node.retry).toHaveBeenCalledTimes(1);
+  expect(f.services.transactionRecovery.reconcile).toHaveBeenCalledWith('manual-refresh');
 });
 
 describe('Home Receive navigation', () => {

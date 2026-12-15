@@ -3,8 +3,15 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { PassphrasePrompt } from '../PassphrasePrompt';
 import { PassphraseInput } from '../../PassphraseInput';
 import { Button } from '../../Button';
-import { AppModal } from '../../AppModal';
+import { BottomSheet } from '../../BottomSheet';
 let mockCleanup: (() => void) | undefined;
+jest.mock('../../../../locale', () => ({ useLocalization: () => ({ t: (key: string) => ({
+  'common.cancel': 'Cancel',
+  'accounts.add.currentPassphrase': 'Current App Passphrase',
+  'accounts.add.currentPassphrasePlaceholder': 'Enter current App Passphrase',
+  'passphrase.prompt.title': 'Verify App Passphrase',
+  'passphrase.prompt.verify': 'Verify',
+} as Record<string, string>)[key] ?? key }) }));
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
   useRef: (current: unknown) => ({ current }),
@@ -26,11 +33,7 @@ function fixture(overrides: Partial<Parameters<typeof PassphrasePrompt>[0]> = {}
   const props = {
     visible: true,
     busy: false,
-    title: 'Sign',
-    label: 'Password',
-    hint: 'Fresh password',
     confirmLabel: 'Confirm and sign',
-    cancelLabel: 'Cancel',
     inputRef: { current: { consume: jest.fn(), clear: jest.fn() } },
     hasValue: false,
     onPresenceChange: jest.fn(),
@@ -68,6 +71,31 @@ it('renders an autofocus uncontrolled input only when visible and gates signing 
   expect(sign.props.disabled).toBe(true);
   expect(h.props.onConfirm).not.toHaveBeenCalled();
 });
+it('renders the common verification title, field copy and side-by-side cancel and verify in the compact sheet', () => {
+  const description = 'Your passphrase encrypts the new account’s keys.';
+  const h = fixture({ description, confirmLabel: undefined });
+  expect(h.root?.type).toBe(BottomSheet);
+  expect(h.root?.props).toMatchObject({ title: 'Verify App Passphrase', variant: 'content', avoidAndroidKeyboard: true });
+  expect(h.nodes.some(node => node.props.children === description)).toBe(true);
+  expect(h.nodes.some(node => node.props.children === 'Current App Passphrase')).toBe(true);
+  expect(h.nodes.find(node => node.type === PassphraseInput)?.props).toMatchObject({
+    label: 'Current App Passphrase', placeholder: 'Enter current App Passphrase',
+  });
+  expect(h.nodes.filter(node => node.type === Button).map(node => node.props.label)).toEqual(['Cancel', 'Verify']);
+  expect(h.nodes.find(node => node.type === Button && node.props.label === 'Verify')?.props.disabled).toBe(true);
+});
+
+it('clears the field when Cancel or the shared sheet close is requested without confirming', () => {
+  for (const fromHeader of [false, true]) {
+    const h = fixture({ hasValue: true });
+    const close = fromHeader ? h.root?.props.onClose :
+      h.nodes.find(node => node.type === Button && node.props.label === 'Cancel')?.props.onPress;
+    (close as () => void)();
+    expect(h.props.inputRef.current?.clear).toHaveBeenCalledTimes(1);
+    expect(h.props.onCancel).toHaveBeenCalledTimes(1);
+    expect(h.props.onConfirm).not.toHaveBeenCalled();
+  }
+});
 it('hides the prompt when closed or inactive and never signs from dismissal', () => {
   expect(fixture({ visible: false }).root).toBeNull();
   const h = fixture({ active: false });
@@ -96,8 +124,8 @@ it('keeps errors inside the prompt and prevents dismissing an ongoing signature'
   expect(h.nodes.find(node => node.type === Button && node.props.label === 'Submitting…')?.props).toMatchObject({
     loading: true, disabled: true,
   });
-  const modal = h.nodes.find(node => node.type === AppModal)!;
-  (modal.props.onRequestClose as () => void)();
+  expect(h.root?.props.closeDisabled).toBe(true);
+  (h.root?.props.onClose as () => void)();
   expect(h.props.onCancel).not.toHaveBeenCalled();
   expect(h.nodes.filter(node => node.type === Button).every(node => node.props.disabled)).toBe(true);
 });
@@ -113,7 +141,7 @@ it('removes listeners, cancels the expiry timer and clears credentials on unmoun
 
 it('reuses the identical secure field and confirm/cancel controls inside an existing review sheet', () => {
   const h = fixture({ embedded: true, hasValue: true });
-  expect(h.nodes.some(node => node.type === AppModal)).toBe(false);
+  expect(h.nodes.some(node => node.type === BottomSheet)).toBe(false);
   expect(h.nodes.some(node => node.type === PassphraseInput && node.props.autoFocus === true)).toBe(true);
   const sign = h.nodes.find(node => node.type === Button && node.props.label === 'Confirm and sign')!;
   expect(sign.props.disabled).toBe(false);

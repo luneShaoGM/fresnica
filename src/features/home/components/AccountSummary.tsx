@@ -1,4 +1,5 @@
 import React from 'react';
+import { PendingBackupBadge } from '@features/accounts/PendingBackupBadge';
 import { AccountAvatar } from '../../contacts/AccountAvatar';
 import { Pressable, Text, View } from 'react-native';
 
@@ -14,6 +15,7 @@ type Props = Readonly<{
   address?: string;
   active?: boolean;
   isReadOnly: boolean;
+  backupUnverified?: boolean;
   pickerVisible: boolean;
   onOpenAccountPicker: () => void;
 }>;
@@ -24,6 +26,7 @@ export function AccountSummary({
   address,
   active = true,
   isReadOnly,
+  backupUnverified,
   pickerVisible,
   onOpenAccountPicker,
 }: Props) {
@@ -34,7 +37,7 @@ export function AccountSummary({
   return (
     <Pressable
       accessibilityHint={t('home.account.switchHint')}
-      accessibilityLabel={[label, readOnlyLabel].filter(Boolean).join(', ')}
+      accessibilityLabel={[label, readOnlyLabel, backupUnverified ? t('accounts.backup.unverified') : undefined].filter(Boolean).join(', ')}
       accessibilityRole="button"
       accessibilityState={{ expanded: pickerVisible }}
       onPress={onOpenAccountPicker}
@@ -47,6 +50,7 @@ export function AccountSummary({
             {label}
           </Text>
           {readOnlyLabel ? <Text style={styles.accountKindBadge}>{readOnlyLabel}</Text> : null}
+          {backupUnverified ? <PendingBackupBadge /> : null}
         </View>
         {maskedAddress ? (
           <Text numberOfLines={1} selectable style={styles.accountAddress}>

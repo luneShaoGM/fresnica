@@ -125,7 +125,10 @@ export function MainTabBar({
               current.routeKey !== activeRoute.key
             )
               return;
-            navigation.navigate('dapps', { screen: 'dapps', params: { openFex: true } });
+            navigation.navigate('dapps', {
+              screen: 'dapps',
+              params: { openFex: true, fexReturnTab: activeTab === 'dapps' ? undefined : activeTab },
+            });
           }}
           style={({ pressed }) => [styles.tab, pressed ? styles.pressed : undefined]}
         >

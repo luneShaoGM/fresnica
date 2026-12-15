@@ -34,12 +34,14 @@ import {
   WALLET_REALM_SCHEMA_VERSION,
   DAPP_RECENT_SCHEMA,
   CONTRACT_ASSET_SCHEMA,
+  ORDER_CACHE_SCHEMA,
 } from '../schemas';
 
-describe('Realm wallet schema v15', () => {
-  it('adds public contract tracking without changing wallet entity identities', () => {
-    expect(WALLET_REALM_SCHEMA_VERSION).toBe(15);
+describe('Realm wallet schema v16', () => {
+  it('adds the display-only order cache without changing wallet entity identities', () => {
+    expect(WALLET_REALM_SCHEMA_VERSION).toBe(16);
     expect(WALLET_REALM_SCHEMAS).toEqual([
+      ORDER_CACHE_SCHEMA,
       CONTRACT_ASSET_SCHEMA,
       DAPP_RECENT_SCHEMA,
       CLAIMABLE_CACHE_SCHEMA,

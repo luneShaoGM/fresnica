@@ -101,7 +101,6 @@ it('has no inline password or private output, and cancel retires the password be
   expect(JSON.stringify(h.root)).not.toContain('recovery.hide');
   const prompt = h.open();
   expect(prompt.visible).toBe(true);
-  expect(prompt.title).toBe('recovery.reveal');
   expect(h.input.consume).not.toHaveBeenCalled();
   expect(revealRecoveryMaterial).not.toHaveBeenCalled();
   h.input.clear.mockClear();

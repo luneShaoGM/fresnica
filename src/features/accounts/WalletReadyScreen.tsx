@@ -1,5 +1,6 @@
 import { AccountAvatar } from '../contacts/AccountAvatar';
 import { formatPublicAddress as shortAddress } from '@ui/formatPublicAddress';
+import { AppIcon } from '@ui/components/AppIcon';
 import React from 'react';
 import {
   Pressable,
@@ -36,7 +37,7 @@ export function WalletReadyScreen({accounts, onAddAccount, onOpenSecurity}: Prop
         showsVerticalScrollIndicator={false}>
         <View style={styles.hero}>
           <View style={styles.completeMark}>
-            <Text style={styles.completeGlyph}>✓</Text>
+            <AppIcon name="check" size={26} color={styles.completeGlyph.color} />
           </View>
           <Text style={styles.title}>Your wallet is ready</Text>
           <Text style={styles.body}>

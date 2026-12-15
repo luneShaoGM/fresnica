@@ -12,6 +12,21 @@ const TIMEOUT_MS = 15_000;
 const MAX_BODY_LENGTH = 1_000_000;
 const MAX_ENTRIES = 500;
 const LIVE_TRUST_TTL_MS = 5 * 60 * 1000;
+type ReadyCatalog = Extract<DappCatalogLoadResult, { kind: 'ready' }>;
+
+function catalogResult(snapshot: DappCatalogCacheSnapshot, stale = false): ReadyCatalog {
+  return {
+    kind: 'ready',
+    entries: snapshot.entries,
+    ...(snapshot.featured ? { featured: snapshot.featured } : {}),
+    ...(stale ? { stale: true } : {}),
+  };
+}
+
+function isRecent(timestamp: number | undefined, current: number, ttl: number): boolean {
+  const age = timestamp === undefined ? Infinity : current - timestamp;
+  return age >= 0 && age <= ttl;
+}
 
 export function createFchainCatalog(dependencies: {
   cache: DappCatalogCacheRepository;
@@ -19,7 +34,11 @@ export function createFchainCatalog(dependencies: {
   fetchImpl?: typeof fetch;
   now?: () => number;
   trustLiveDirectory?: boolean;
-}): DappCatalogPort & Readonly<{ readCached: () => DappCatalogLoadResult; close: () => void }> {
+}): DappCatalogPort & Readonly<{
+  readCached: () => DappCatalogLoadResult;
+  readReusable: () => ReadyCatalog | undefined;
+  close: () => void;
+}> {
   const { networkId, cache } = dependencies;
   const fetchImpl = dependencies.fetchImpl ?? fetch;
   const now = dependencies.now ?? Date.now;
@@ -44,35 +63,33 @@ export function createFchainCatalog(dependencies: {
   const assertOpen = () => {
     if (closed) throw new Error('network-session-retired');
   };
+  const readStored = () => {
+    if (!supported || closed) return undefined;
+    try {
+      const cached = cache.read(networkId);
+      return cached?.networkId === networkId ? cached : undefined;
+    } catch {
+      return undefined;
+    }
+  };
   return {
     readCached: () => {
-      if (!supported || closed) return { kind: 'unavailable' };
-      try {
-        const cached = cache.read(networkId);
-        return cached?.networkId === networkId
-          ? {
-              kind: 'ready',
-              entries: cached.entries,
-              ...(cached.featured ? { featured: cached.featured } : {}),
-              stale: true,
-            }
-          : { kind: 'unavailable' };
-      } catch {
-        return { kind: 'unavailable' };
-      }
+      const cached = readStored();
+      return cached ? catalogResult(cached, true) : { kind: 'unavailable' };
     },
-    isTrustedLiveEntry: entry => {
-      const age = verifiedAt === undefined ? Infinity : now() - verifiedAt;
-      return (
-        trustLiveDirectory &&
-        supported &&
-        !closed &&
-        !pending &&
-        age >= 0 &&
-        age <= LIVE_TRUST_TTL_MS &&
-        liveEntries.get(entry.id) === entry.websiteUrl
-      );
+    readReusable: () => {
+      // Reusing the live result must not change its original verification time.
+      return supported && !closed && !pending && liveSnapshot && isRecent(verifiedAt, now(), LIVE_TRUST_TTL_MS)
+        ? catalogResult(liveSnapshot)
+        : undefined;
     },
+    isTrustedLiveEntry: entry =>
+      trustLiveDirectory &&
+      supported &&
+      !closed &&
+      !pending &&
+      isRecent(verifiedAt, now(), LIVE_TRUST_TTL_MS) &&
+      liveEntries.get(entry.id) === entry.websiteUrl,
     load: () => {
       if (closed) return Promise.reject(new Error('network-session-retired'));
       if (!supported) return Promise.resolve({ kind: 'unavailable' });
@@ -144,11 +161,7 @@ async function refresh(
     if (response.url && response.url !== CATALOG_URL) throw new Error('dapp-catalog-redirect');
     if (response.status === 304 && conditional && (headers['If-None-Match'] || headers['If-Modified-Since'])) {
       onVerified(conditional);
-      return {
-        kind: 'ready',
-        entries: conditional.entries,
-        ...(conditional.featured ? { featured: conditional.featured } : {}),
-      };
+      return catalogResult(conditional);
     }
     if (response.status !== 200) throw new Error('dapp-catalog-http');
     const contentLength = response.headers.get('content-length');
@@ -173,13 +186,7 @@ async function refresh(
     return { kind: 'ready', ...catalog };
   } catch {
     assertOpen();
-    if (previous)
-      return {
-        kind: 'ready',
-        entries: previous.entries,
-        ...(previous.featured ? { featured: previous.featured } : {}),
-        stale: true,
-      };
+    if (previous) return catalogResult(previous, true);
     throw new Error('dapp-catalog-unavailable');
   } finally {
     clearTimeout(timeout);

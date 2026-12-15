@@ -7,6 +7,7 @@ import { createDappRecentHistory, type DappRecentHistory } from '../capabilities
 import { RealmDappRecentRepository } from '../platform/persistence/realm/RealmDappRecentRepository';
 import { createMarkets, type Markets } from '../capabilities/markets/createMarkets';
 import { StellarMarketGateway } from '../platform/stellar/StellarMarketGateway';
+import { validateStellarSecretChecksum } from '../platform/stellar/validateStellarSecretChecksum';
 import { horizonReadJson } from '../platform/stellar/horizonReadHttp';
 import { createSecuritySettings, type SecuritySettings } from '@capabilities/application-security/securitySettings';
 import { setScreenCaptureProtection } from '@platform/system/screenCaptureProtection';
@@ -35,6 +36,9 @@ import {
 } from './applicationSession';
 import { createNetworkAccountRepository } from '../capabilities/account/createNetworkAccountRepository';
 import { createWalletSelectionPreferences } from './createWalletSelectionPreferences';
+import { selectSavedPendingAccount } from './navigation/accountSelection';
+import type { PendingMnemonicDraft } from '@capabilities/account/pendingMnemonicDraft';
+import type { AccountRecord } from '@capabilities/account/types';
 import { createNetworkSettings, type NetworkSettings } from '../capabilities/network/createNetworkSettings';
 import {
   DEFAULT_NETWORK_PREFERENCES,
@@ -71,6 +75,7 @@ import { createHorizonPublicReadGateway } from '../platform/stellar/HorizonPubli
 import { createHorizonClaimableGateway } from '../platform/stellar/HorizonClaimableGateway';
 import { createClaimableProduct, type ClaimableProduct } from '../capabilities/claimable/createClaimableProduct';
 import type { ClaimableTransactionDependencies } from '../capabilities/claimable/claimableTransaction';
+import { RealmOrderCache } from '../platform/persistence/realm/RealmOrderCache';
 import { RealmClaimableCacheStore } from '../platform/persistence/realm/RealmClaimableCacheStore';
 import { bindNodeAccountEffects } from './readModels/bindNodeAccountEffects';
 import { startPostSubmitReadConvergence } from './readModels/startPostSubmitReadConvergence';
@@ -180,6 +185,7 @@ export type AppServices = Readonly<{
   nodeReadSession: NodeReadSession;
   localePreferences: RealmLocalePreferenceStore;
   accountSelectionPreferences: AccountSelectionPreferenceStore;
+  selectPendingAccount: (draft: PendingMnemonicDraft) => AccountRecord[];
   externalUrl: ExternalUrlOpener;
   close: () => void;
 }>;
@@ -377,13 +383,35 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
     const networkProfile = options.fixedNetwork ? NETWORKS[options.fixedNetwork] : selectedNetwork(initialPreferences);
     const network = Object.freeze({ id: networkProfile.id, networkPassphrase: networkProfile.networkPassphrase });
     const repository = createNetworkAccountRepository(storedAccounts, network.id);
-    const accountSelectionPreferences = createWalletSelectionPreferences(storedSelectionPreferences, repository);
+    const usableRepository = createNetworkAccountRepository(storedAccounts, network.id, true);
+    const accountSelectionPreferences = createWalletSelectionPreferences(storedSelectionPreferences, usableRepository);
     const stellarGateway = session.bind(
       new StellarSdkGateway({ network, horizonUrl: networkProfile.horizonUrl }),
       new Set(['submitTransaction']),
     );
     const publicReads = createHorizonPublicReadGateway();
     const claimableReads = createHorizonClaimableGateway();
+    const readInactivePendingMnemonicDraft = async (address: string, accountId: string) => {
+      const runtime = ledgerReadRuntime.getSnapshot();
+      const hasUnresolved = () => pendingSubmissions.listUnresolved().some(record => record.accountId === accountId);
+      if (!runtime.foreground || runtime.connectivity === 'offline' || hasUnresolved()) return false;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10_000);
+      try {
+        // The same Classic key is valid on both supported networks. Use the
+        // fixed authority for this destructive check, never an arbitrary custom node.
+        const checks = await Promise.all(Object.values(NETWORKS).map(async profile =>
+          await publicReads.probe(profile.horizonUrl, controller.signal) === profile.networkPassphrase &&
+          (await publicReads.loadAccountBalances(profile.horizonUrl, address, controller.signal)).status === 'inactive',
+        ));
+        return !controller.signal.aborted && checks.every(Boolean) && !hasUnresolved();
+      } catch {
+        return false;
+      } finally {
+        clearTimeout(timer);
+        controller.abort();
+      }
+    };
     const nodeReadSession = createNodeReadSession({
       endpoint: networkProfile.horizonUrl,
       networkPassphrase: network.networkPassphrase,
@@ -393,8 +421,10 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
         diagnostics.info('node-read-state', {
           details: { phase: snapshot.phase, generation: snapshot.generation, failure: snapshot.failure },
         });
-        if (['checking', 'healthy', 'cooldown', 'wrong-network'].includes(snapshot.phase)) {
-          for (const account of repository.listAccounts()) {
+        // Checking has no usable network result yet. Invalidate on a verified
+        // generation or a definitive fault, rather than starting reads too early.
+        if (['healthy', 'cooldown', 'wrong-network'].includes(snapshot.phase)) {
+          for (const account of usableRepository.listAccounts()) {
             if (!account.hidden && account.networkId === network.id)
               ledgerReadInvalidation.refresh({ networkId: network.id, accountId: account.id, reason: 'node-recovery' });
           }
@@ -403,7 +433,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
     });
     closeReadRecovery = () => nodeReadSession.close();
     const getAccountReadRevisions = (address: string) =>
-      repository
+      usableRepository
         .listAccounts()
         .filter(account => account.networkId === network.id && account.address === address)
         .map(account => [account.id, ledgerReadInvalidation.getRevision(network.id, account.id)] as const);
@@ -411,7 +441,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
     const contractAssets = createContractAssets({
       reader: session.bind(createStellarContractTokenReader(network)),
       store: contractAssetStore,
-      repository,
+      repository: usableRepository,
       assertOpen: session.assertOpen,
       now: Date.now,
     });
@@ -426,7 +456,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
         return revisions.every(([, value]) => value === 0) ? 0 : JSON.stringify(revisions);
       },
       isAccountCurrent: account => {
-        const current = repository.getAccount(account.id);
+        const current = usableRepository.getAccount(account.id);
         return (
           current?.address === account.address &&
           current.identityKind === 'classic' &&
@@ -456,12 +486,13 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
       runtime: ledgerReadRuntime,
       getAccountRevision: address => JSON.stringify(getAccountReadRevisions(address)),
     });
-    const walletAuthentication = createWalletReviewAuthentication(sdk, repository, network,
+    const walletAuthentication = createWalletReviewAuthentication(sdk, usableRepository, network,
       () => securitySettings.getSnapshot().biometricUnlock === true);
     const markets = createMarkets({
       walletAuthentication,
+      orderCache: session.bind(new RealmOrderCache(realm)),
       network,
-      repository,
+      repository: usableRepository,
       sdk,
       recovery,
       now: () => Date.now(),
@@ -528,7 +559,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
       coordinator: transactionRecovery,
       balance: { gateway: displayReadGateway, networkId: network.id, cache: balanceCache, now: () => new Date() },
       history: { gateway: displayReadGateway, networkId: network.id, cache: historyCache, now: () => new Date() },
-      getAccount: id => repository.getAccount(id),
+      getAccount: id => usableRepository.getAccount(id),
       onComplete: result => diagnostics.info('post-submit-read-completed', { details: { result } }),
     });
 
@@ -587,6 +618,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
     const dappCatalog: DappCatalogPort = {
       load: directory.load,
       readCached: directory.readCached,
+      readReusable: directory.readReusable,
       isTrustedLiveEntry: entry => directory.isTrustedLiveEntry?.(entry) === true,
       publicMedia,
     };
@@ -736,6 +768,9 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
         createId: () => createRealmRecordId(),
         now: () => new Date(),
         networkId: network.id,
+        readInactivePendingMnemonicDraft,
+        wholeTransactionProtection,
+        validateStellarSecretChecksum,
       },
       recoveryManagement: {
         sdk,
@@ -773,7 +808,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
         walletAuthentication,
         gateway: stellarGateway,
         sdk,
-        repository,
+        repository: usableRepository,
         recovery,
         network,
       },
@@ -797,7 +832,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
         gateway: stellarGateway,
         inspector: pathPaymentGateway,
         sdk,
-        signerRepository: repository,
+        signerRepository: usableRepository,
         recovery,
         transactionRecovery,
       },
@@ -811,7 +846,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
         walletAuthentication,
         gateway: stellarGateway,
         sdk,
-        repository,
+        repository: usableRepository,
         recovery,
         network,
       },
@@ -826,7 +861,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
         network,
         reader: claimables,
         gateway: stellarGateway,
-        repository,
+        repository: usableRepository,
         sdk,
         recovery,
       },
@@ -846,6 +881,19 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
       nodeReadSession,
       localePreferences,
       accountSelectionPreferences,
+      selectPendingAccount: draft => {
+        session.assertOpen();
+        const state = applicationSession.getSnapshot();
+        if (state.locked || !state.foreground) throw new Error('application-session-locked');
+        return selectSavedPendingAccount(draft, {
+          repository,
+          usableRepository,
+          networkId: network.id,
+          preferences: accountSelectionPreferences,
+          now: new Date(),
+          write: commit => realm.write(commit),
+        });
+      },
       externalUrl: reactNativeExternalUrlOpener,
       close,
     };

@@ -1,4 +1,5 @@
 import type { AccountSignerRepository } from '../account/AccountSignerRepository';
+import { isPendingMnemonicSigner } from '../account/pendingMnemonicDraft';
 import type { FresnicaSdkPort } from '../ports/FresnicaSdkPort';
 
 export type ReviewedTransactionBiometrics = Readonly<{
@@ -62,6 +63,7 @@ export function createWholeTransactionProtectionGate() {
             .some(
               signer =>
                 signer.kind === 'protected-software' &&
+                !isPendingMnemonicSigner(signer) &&
                 signer.publicKey === input.expectedSignerPublicKey &&
                 signer.envelopeJson === input.envelopeJson,
             )

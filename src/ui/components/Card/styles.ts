@@ -1,15 +1,13 @@
 import {StyleSheet} from 'react-native';
 
 import type {AppTheme} from '@ui/theme';
+import {surfaceGroupChrome} from './surfaceGroupStyles';
 
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
-    card: {
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      borderRadius: theme.radii.lg,
+    card: surfaceGroupChrome(theme).card,
+    inset: {
       padding: theme.spacing.md,
-      backgroundColor: theme.colors.surface,
       gap: theme.spacing.sm,
     },
     title: {

@@ -1,3 +1,5 @@
+import { assertWatchOnlyConversionCurrent, type WatchOnlySignerRemoval } from '../../../capabilities/account/watchOnlyConversion';
+import { matchesDiscardableMnemonicDraft } from '../../../capabilities/account/pendingMnemonicDraft';
 import { signerInventory, type ProtectionUpdate } from '../../../capabilities/application-security/recoveryManagement';
 import type Realm from 'realm';
 import type {
@@ -18,6 +20,8 @@ import {
 import {
   ACCOUNT_ENTITY,
   ACCOUNT_SIGNER_REFERENCE_ENTITY,
+  ORDER_CACHE_ENTITY,
+  PENDING_SUBMISSION_ENTITY,
   SIGNER_ENTITY,
 } from './schemas';
 import type {PersistedAccount, PersistedSigner} from './types';
@@ -136,6 +140,23 @@ export class RealmAccountSignerRepository implements AccountSignerRepository {
     });
   }
 
+  removeUniqueAccountSigner(expected: WatchOnlySignerRemoval): void {
+    this.realm.write(() => {
+      assertWatchOnlyConversionCurrent(this, expected);
+      const refs = this.realm.objects(ACCOUNT_SIGNER_REFERENCE_ENTITY).filtered(
+        'accountId == $0 OR signerId == $1', expected.account.id, expected.signerId,
+      );
+      const signer = this.realm.objectForPrimaryKey(SIGNER_ENTITY, expected.signerId);
+      if (refs.length !== 1 || !signer) throw new Error('watch-only-conversion-retired');
+      if (this.realm.objects(PENDING_SUBMISSION_ENTITY).filtered(
+        'accountId == $0 AND (state == "submitting" OR state == "uncertain")', expected.account.id,
+      ).length > 0) throw new Error('watch-only-conversion-pending');
+      // These are the only two records retired. The Account and its public partitions stay intact.
+      this.realm.delete(refs);
+      this.realm.delete(signer);
+    });
+  }
+
   deleteAccount(accountId: string): void {
     this.realm.write(() => {
       const account = this.realm.objectForPrimaryKey(ACCOUNT_ENTITY, accountId);
@@ -147,7 +168,30 @@ export class RealmAccountSignerRepository implements AccountSignerRepository {
         this.realm.delete(account);
       }
       this.realm.delete(references);
+      this.realm.delete(this.realm.objects(ORDER_CACHE_ENTITY).filtered('accountId == $0', accountId));
       this.deleteOrphanSigners();
+      this.accountIdsByAddress = undefined;
+    });
+  }
+
+  discardPendingMnemonicDraft(accountId: string, signerId: string, expectedEnvelope: string): void {
+    this.realm.write(() => {
+      const account = this.realm.objectForPrimaryKey(ACCOUNT_ENTITY, accountId);
+      const signer = this.realm.objectForPrimaryKey(SIGNER_ENTITY, signerId);
+      const reference = this.realm.objectForPrimaryKey(ACCOUNT_SIGNER_REFERENCE_ENTITY, this.referenceId(accountId, signerId));
+      const attached = this.realm.objects(ACCOUNT_SIGNER_REFERENCE_ENTITY)
+        .filtered('accountId == $0 OR signerId == $1', accountId, signerId);
+      if (!account || !signer || !reference || attached.length !== 1 ||
+          !matchesDiscardableMnemonicDraft(this.getAccount(accountId), this.getSigner(signerId), expectedEnvelope))
+        throw new Error('pending-draft-not-discardable');
+      const submissions = this.realm.objects(PENDING_SUBMISSION_ENTITY).filtered(
+        'accountId == $0 AND (state == "submitting" OR state == "uncertain")', accountId,
+      );
+      if (submissions.length > 0) throw new Error('account-delete-blocked-by-pending-submission');
+      // Never use the general orphan sweep for discarding one specific draft.
+      this.realm.delete(reference);
+      this.realm.delete(account);
+      this.realm.delete(signer);
       this.accountIdsByAddress = undefined;
     });
   }
@@ -256,7 +300,8 @@ export class RealmAccountSignerRepository implements AccountSignerRepository {
     backupState: BackupState,
     updatedAt: Date,
   ): void {
-    this.realm.write(() => {
+    // Legacy account selection commits the backup state and wallet default together.
+    const update = () => {
       const signer = this.realm.objectForPrimaryKey(SIGNER_ENTITY, signerId);
       if (!signer) {
         throw new Error('signer-not-found');
@@ -264,7 +309,9 @@ export class RealmAccountSignerRepository implements AccountSignerRepository {
 
       (signer as unknown as PersistedSigner).backupState = backupState;
       (signer as unknown as PersistedSigner).updatedAt = updatedAt;
-    });
+    };
+    if (this.realm.isInTransaction) update();
+    else this.realm.write(update);
   }
 
   isWatchOnly(accountId: string): boolean {

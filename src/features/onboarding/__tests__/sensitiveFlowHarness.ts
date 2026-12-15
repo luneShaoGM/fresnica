@@ -3,6 +3,9 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { SensitiveTextInput, type SensitiveTextInputHandle, type SensitiveTextInputProps } from '../SensitiveTextInput';
 
+// All-zero seed, only for format tests; do not use it on chain.
+export const SYNTHETIC_STELLAR_SECRET = 'SAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSU2';
+
 type Effect = { deps?: React.DependencyList; cleanup?: () => void };
 function same(left?: React.DependencyList, right?: React.DependencyList) {
   return !!left && !!right && left.length === right.length && left.every((value, i) => Object.is(value, right[i]));

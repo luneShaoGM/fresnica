@@ -185,11 +185,6 @@ export function SecuritySettingsScreen({
       <PassphrasePrompt
         visible={ticket !== undefined}
         active={active}
-        title={t('security.settings.save')}
-        label={t('recovery.current')}
-        hint={t('recovery.fresh')}
-        confirmLabel={t('passphrase.prompt.confirm')}
-        cancelLabel={t('common.cancel')}
         inputRef={input}
         busy={busy}
         hasValue={present}

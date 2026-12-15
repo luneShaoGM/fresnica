@@ -1,14 +1,33 @@
+import type { NewMnemonicOption } from '@capabilities/account/newMnemonicLength';
+import { DraftMnemonicBackup } from '../onboarding/DraftMnemonicBackup';
+import { useMnemonicDraftChoices } from '../onboarding/useMnemonicDraftChoices';
 import { RecipientScanSheet, type ClassicAddressScanner } from '../contacts/RecipientScanSheet';
 import { NativeButton } from '@ui/components/NativeButton';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { NewPassphraseGuidance } from '../security/NewPassphraseGuidance/NewPassphraseGuidance';
+import { AppIcon, type AppIconName } from '@ui/components/AppIcon';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { BackHandler, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import {
+  checkMnemonicWordFormat,
+  checkStellarSecretFormat,
+  isSupportedMnemonicImportLanguage,
+  parseAccountImportIndex,
+  type ImportFormatStatus,
+} from '@capabilities/account/accountImportFormat';
 import { assessNewProtectionPassphrase } from '@capabilities/application-security/newPassphrasePolicy';
 import { requiresExistingAppPassphrase } from '@capabilities/application-security/verifyExistingAppPassphrase';
-import { AccountProvisioningInProgressError, subscribeProtectedAccountProvisioning } from '@capabilities/account/provisionAccount';
-import { Screen } from '@ui/components';
+import {
+  AccountProvisioningInProgressError,
+  canUpgradeWatchOnlyAccount,
+  commitGeneratedMnemonicDraft,
+  prepareGeneratedMnemonicDrafts,
+  subscribeProtectedAccountProvisioning,
+  upgradeWatchOnlyAccount,
+  type WatchOnlyUpgradeTarget,
+} from '@capabilities/account/provisionAccount';
+import { Button, Card, Screen } from '@ui/components';
 import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { useReviewAuthorization } from '@ui/components/PassphrasePrompt/useReviewAuthorization';
@@ -17,34 +36,32 @@ import { useAppTheme, useThemedStyles, type AppTheme } from '@ui/theme';
 
 import { useLocalization } from '../../locale';
 import { projectFeatureError } from '../featureError';
-import { MnemonicBackupVerification, type MnemonicBackupVerificationHandle } from '../onboarding/MnemonicBackupVerification';
 import { PendingMnemonicBackupScreen } from '../onboarding/PendingMnemonicBackupScreen';
 import { SensitiveTextInput, type SensitiveTextInputHandle, type SensitiveTextInputProps } from '../onboarding/SensitiveTextInput';
-import { useSensitiveFlowLifetime, type SensitiveFlowRequest } from '../onboarding/useSensitiveFlowLifetime';
-import { completeMnemonicBackup, resolveOnboardingBootstrap } from '../onboarding/onboardingBootstrap';
+import { useSensitiveFlowLifetime } from '../onboarding/useSensitiveFlowLifetime';
+import { canDeferMnemonicDraft, findPendingMnemonicDraft } from '@capabilities/account/pendingMnemonicDraft';
 import {
   runWatchOnlyOnboarding,
   type OnboardingProvisioningDependencies,
 } from '../onboarding/runOnboardingProvisioning';
-import { createExistingWalletAccount, type ExistingWalletCreateResult } from './createExistingWalletAccount';
 import {
   deriveExistingWalletAccount,
   listExistingWalletHdSourceCandidates,
   stellarHdPath,
 } from './deriveExistingWalletAccount';
-import { importExistingWalletAccount } from './importExistingWalletAccount';
+import { importExistingWalletAccount, type ExistingWalletImportInput } from './importExistingWalletAccount';
 
 type AddMode = 'create' | 'derive-hd' | 'import-mnemonic' | 'import-secret' | 'watch-only';
 type CreatedState = Readonly<{
   accountId: string;
   signerId: string;
-  visible: boolean;
-  systemAuthRegistration: ExistingWalletCreateResult['systemAuthRegistration'];
+  selectionPending?: true;
 }>;
 
 type Props = Readonly<{
   dependencies: OnboardingProvisioningDependencies;
   watchOnlyScanner?: ClassicAddressScanner;
+  watchOnlyUpgradeTarget?: WatchOnlyUpgradeTarget;
   onCreatedAccountReady: (accountId: string) => void | Promise<void>;
   onAccountPersisted: () => void;
   onWatchOnlyComplete: () => void;
@@ -54,6 +71,7 @@ type Props = Readonly<{
 export function AddAccountScreen({
   dependencies,
   watchOnlyScanner,
+  watchOnlyUpgradeTarget,
   onCreatedAccountReady,
   onAccountPersisted,
   onWatchOnlyComplete,
@@ -63,6 +81,9 @@ export function AddAccountScreen({
   const { t } = useLocalization();
   const [mode, setMode] = useState<AddMode>();
   const [label, setLabel] = useState('');
+  const [generationOpen, setGenerationOpen] = useState(false);
+  const [generatingMnemonic, setGeneratingMnemonic] = useState(false);
+  const choices = useMnemonicDraftChoices();
   const [address, setAddress] = useState('');
   const [scanTicket, setScanTicket] = useState<symbol>();
   const scanOwner = useRef<symbol | undefined>(undefined);
@@ -89,11 +110,9 @@ export function AddAccountScreen({
     currentPassphraseInput,
     setCurrentPassphrasePresent,
   );
-  const verifier = useRef<MnemonicBackupVerificationHandle>(null);
-  const pendingPhrase = useRef<{ mnemonic: string; owner: SensitiveFlowRequest } | undefined>(undefined);
   const needsAccountRefresh = useRef(false);
-  const [secretPresent, setSecretPresent] = useState(false);
-  const [mnemonicPresent, setMnemonicPresent] = useState(false);
+  const [secretFormat, setSecretFormat] = useState<ImportFormatStatus>('empty');
+  const [mnemonicFormat, setMnemonicFormat] = useState<ImportFormatStatus>('empty');
   const [mnemonicIndex, setMnemonicIndex] = useState('0');
   const [mnemonicLanguage, setMnemonicLanguage] = useState('');
   const [hdSourceSignerId, setHdSourceSignerId] = useState('');
@@ -105,20 +124,31 @@ export function AddAccountScreen({
   const [shortRiskAccepted, setShortRiskAccepted] = useState(false);
   const [passphraseAssessment, setPassphraseAssessment] = useState(() => assessNewProtectionPassphrase(''));
   const [confirmationMatches, setConfirmationMatches] = useState(false);
-  const lifetime = useSensitiveFlowLifetime(clearOwnedMaterial, resumePersistedBackup, dependencies);
-  const { busy, owns, resumeWhenIdle } = lifetime;
+  const lifetime = useSensitiveFlowLifetime(
+    clearOwnedMaterial, resumePersistedBackup, dependencies,
+    watchOnlyUpgradeTarget && JSON.stringify([watchOnlyUpgradeTarget.id, watchOnlyUpgradeTarget.networkId, watchOnlyUpgradeTarget.address]),
+  );
+  const { busy, retire, resumeWhenIdle, active: isFlowActive } = lifetime;
   useEffect(() => subscribeProtectedAccountProvisioning(dependencies.repository, resumeWhenIdle), [dependencies.repository, resumeWhenIdle]);
-  const attachVerifier = useCallback((input: MnemonicBackupVerificationHandle | null) => {
-    verifier.current = input;
-    if (!input) return;
-    const pending = pendingPhrase.current;
-    pendingPhrase.current = undefined;
-    if (pending && owns(pending.owner)) input.load(pending.mnemonic);
-  }, [owns]);
   const newPassphraseReady =
     !passphraseAssessment.rejection &&
     (passphraseAssessment.meetsMinimum || shortRiskAccepted) &&
     confirmationMatches;
+
+  const backToCreateLabel = useCallback(() => {
+    if (busy || ticket !== undefined) return;
+    retire();
+    setGenerationOpen(false);
+  }, [busy, retire, ticket]);
+  useEffect(() => {
+    if (mode !== 'create' || !generationOpen || created) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!isFlowActive()) return false;
+      backToCreateLabel();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [backToCreateLabel, created, generationOpen, isFlowActive, mode]);
 
   function closePassphrasePrompt() {
     pendingAuthorization.current = undefined;
@@ -144,39 +174,45 @@ export function AddAccountScreen({
     for (const input of [secretInput, mnemonicInput, mnemonicPassphraseInput, passphraseInput, confirmationInput]) {
       input.current?.clear(false);
     }
-    pendingPhrase.current = undefined;
-    verifier.current?.clear(updateUi);
+    choices.clear(updateUi);
     if (updateUi) {
-      setSecretPresent(false);
-      setMnemonicPresent(false);
+      setGeneratingMnemonic(false);
+      setSecretFormat('empty');
+      setMnemonicFormat('empty');
       setPassphraseAssessment(assessNewProtectionPassphrase(''));
       setConfirmationMatches(false);
       setShortRiskAccepted(false);
-      setCreated(current => current ? { ...current, visible: false } : current);
       setError(undefined);
     }
   }
 
   function resumePersistedBackup(reason?: 'provisioning') {
+    if (watchOnlyUpgradeTarget) {
+      if (needsAccountRefresh.current || reason === 'provisioning') {
+        needsAccountRefresh.current = false;
+        onAccountPersisted();
+      }
+      return;
+    }
     try {
-      const bootstrap = resolveOnboardingBootstrap(dependencies);
-      if (bootstrap.kind === 'pending-mnemonic-backup') {
+      const draft = findPendingMnemonicDraft(dependencies.repository);
+      const canContinueWallet = !draft || canDeferMnemonicDraft(dependencies.repository, draft);
+      if (draft && !canContinueWallet) {
         if (pendingAuthorization.current) closePassphrasePrompt();
         setError(undefined);
-        setCreated(current => current?.signerId === bootstrap.signerId && current.accountId === bootstrap.accountId ? current : {
-          accountId: bootstrap.accountId,
-          signerId: bootstrap.signerId,
-          systemAuthRegistration: 'not-configured',
-          visible: false,
-        });
+        setCreated(draft);
       } else {
-        setCreated(undefined);
-        if (needsAccountRefresh.current || reason === 'provisioning') {
-          needsAccountRefresh.current = false;
-          // A retired import/derivation may have persisted. Refresh only the
-          // public account list; do not navigate or change its default account.
-          onAccountPersisted();
-        }
+        setCreated(current => {
+          if (!current?.selectionPending) return undefined;
+          const stored = dependencies.repository.getSigner(current.signerId);
+          return stored?.backupState === 'deferred' || stored?.backupState === 'confirmed' ? current : undefined;
+        });
+      }
+      if (canContinueWallet && (needsAccountRefresh.current || (!draft && reason === 'provisioning'))) {
+        needsAccountRefresh.current = false;
+        // A route that lost focus may have persisted a public record. Refresh
+        // management or selection inventory, never select the persisted draft.
+        onAccountPersisted();
       }
     } catch (caught) {
       setError(readableError(caught, t('accounts.add.error')));
@@ -210,11 +246,13 @@ export function AddAccountScreen({
   }
 
   function chooseMode(nextMode: AddMode) {
+    if (watchOnlyUpgradeTarget && nextMode !== 'import-mnemonic' && nextMode !== 'import-secret') return;
     lifetime.retire();
     resetImportMetadata();
     resetHdMetadata();
     setAddress('');
     setError(undefined);
+    setGenerationOpen(false);
     setMode(nextMode);
   }
 
@@ -232,30 +270,38 @@ export function AddAccountScreen({
     const owner = lifetime.begin();
     if (!owner) return;
     const protection = consumeProtection(currentPassphrase);
+    let reconcileProvisioning = false;
     setError(undefined);
+    setGeneratingMnemonic(true);
     try {
-      const result = await createExistingWalletAccount(dependencies, {
-        ...protection,
-        label,
+      const prepared = await prepareGeneratedMnemonicDrafts(dependencies, {
+        ...protection, networkId: dependencies.networkId, label,
+      }, () => {
+        if (!lifetime.isCurrent(owner)) throw new Error('user-cancel');
       });
-      if (lifetime.isCurrent(owner)) {
-        pendingPhrase.current = { mnemonic: result.backup.mnemonic, owner };
-        setCreated({
-          accountId: result.account.account.id,
-          signerId: result.account.signer.id,
-          systemAuthRegistration: result.systemAuthRegistration,
-          visible: true,
-        });
-      }
+      if (lifetime.isCurrent(owner)) choices.load(prepared);
     } catch (caught) {
+      reconcileProvisioning = caught instanceof AccountProvisioningInProgressError;
       if (lifetime.isCurrent(owner)) setError(readableError(caught, t('accounts.add.error')));
     } finally {
-      finish(owner, true);
+      if (lifetime.isCurrent(owner)) setGeneratingMnemonic(false);
+      finish(owner, reconcileProvisioning);
     }
   }
 
+  function currentImportFormatIsValid() {
+    if (mode === 'import-secret') {
+      return checkStellarSecretFormat(secretInput.current?.read() ?? '', dependencies.validateStellarSecretChecksum) === 'valid';
+    }
+    if (mode === 'import-mnemonic') {
+      return checkMnemonicWordFormat(mnemonicInput.current?.read() ?? '') === 'valid' &&
+        parseAccountImportIndex(mnemonicIndex) !== undefined && isSupportedMnemonicImportLanguage(mnemonicLanguage);
+    }
+    return true;
+  }
+
   async function submitImport(currentPassphrase?: string) {
-    if (mode !== 'import-mnemonic' && mode !== 'import-secret') return;
+    if ((mode !== 'import-mnemonic' && mode !== 'import-secret') || !currentImportFormatIsValid()) return;
     const owner = lifetime.begin();
     if (!owner) return;
     const protection = consumeProtection(currentPassphrase);
@@ -265,32 +311,30 @@ export function AddAccountScreen({
     let reconcileProvisioning = false;
     setError(undefined);
     try {
-      const result =
-        mode === 'import-secret'
-          ? await importExistingWalletAccount(dependencies, {
-              kind: 'secret',
-              secret,
-              ...protection,
-              label,
-            })
-          : await importExistingWalletAccount(dependencies, {
-              kind: 'mnemonic',
-              mnemonic,
-              mnemonicPassphrase,
-              index: parseDerivationIndex(mnemonicIndex),
-              ...(mnemonicLanguage.trim() ? { language: mnemonicLanguage.trim() } : {}),
-              ...protection,
-              label,
-            });
+      const input: ExistingWalletImportInput = mode === 'import-secret'
+        ? { kind: 'secret', secret, ...protection, label }
+        : {
+            kind: 'mnemonic', mnemonic, mnemonicPassphrase,
+            index: parseDerivationIndex(mnemonicIndex),
+            ...(mnemonicLanguage.trim() ? { language: mnemonicLanguage.trim() } : {}),
+            ...protection, label,
+          };
+      const account = watchOnlyUpgradeTarget
+        ? await upgradeWatchOnlyAccount(dependencies, watchOnlyUpgradeTarget, input, () => {
+            if (!lifetime.isCurrent(owner) || dependencies.networkId !== watchOnlyUpgradeTarget.networkId) {
+              throw new Error('watch-only-upgrade-unavailable');
+            }
+          })
+        : (await importExistingWalletAccount(dependencies, input)).account;
       if (lifetime.isCurrent(owner)) {
         onAccountPersisted();
-        await onCreatedAccountReady(result.account.account.id);
+        await onCreatedAccountReady(account.account.id);
       } else {
         needsAccountRefresh.current = true;
       }
     } catch (caught) {
       reconcileProvisioning = caught instanceof AccountProvisioningInProgressError;
-      if (lifetime.isCurrent(owner)) setError(readableImportError(caught, t));
+      if (lifetime.isCurrent(owner)) setError(readableImportError(caught, t, mode));
     } finally {
       finish(owner, reconcileProvisioning);
     }
@@ -339,103 +383,166 @@ export function AddAccountScreen({
     }
   }
 
-  async function confirmCreatedBackup() {
-    if (!created) return;
+  async function saveNewBackup(option: NewMnemonicOption, later: boolean): Promise<boolean> {
+    const draft = choices.read(option);
+    if (!draft || (later && !canDeferMnemonicDraft(dependencies.repository))) return false;
     const owner = lifetime.begin();
-    if (!owner) return;
-    pendingPhrase.current = undefined;
-    verifier.current?.clear();
-    setCreated(current => current ? { ...current, visible: false } : current);
+    if (!owner) return false;
     setError(undefined);
+    let saved: Awaited<ReturnType<typeof commitGeneratedMnemonicDraft>> | undefined;
     try {
-      await completeMnemonicBackup(dependencies, created.signerId, () =>
-        onCreatedAccountReady(created.accountId),
-      );
-      if (lifetime.isCurrent(owner)) {
-        verifier.current?.clear();
-        setCreated(undefined);
+      saved = await commitGeneratedMnemonicDraft(dependencies, draft, dependencies.networkId, () => {
+        if (!lifetime.isCurrent(owner) || choices.read(option) !== draft ||
+          (later && !canDeferMnemonicDraft(dependencies.repository))) throw new Error('user-cancel');
+      }, later ? 'deferred' : 'confirmed');
+      if (!lifetime.isCurrent(owner)) {
+        needsAccountRefresh.current = true;
+        return true;
       }
+      choices.clear(true);
+      await onCreatedAccountReady(saved.account.id);
+      return true;
     } catch (caught) {
-      if (lifetime.isCurrent(owner)) setError(readableError(caught, t('accounts.add.defaultError')));
+      if (lifetime.isCurrent(owner)) {
+        if (saved) setCreated({ accountId: saved.account.id, signerId: saved.signer.id, selectionPending: true });
+        setError(readableError(caught, t(saved ? 'accounts.add.defaultError' : 'accounts.add.error')));
+      }
+      return saved !== undefined;
     } finally {
       finish(owner);
     }
   }
 
-  if (created && !created.visible) {
-    return <PendingMnemonicBackupScreen dependencies={dependencies} signerId={created.signerId} disabled={busy}
-      completionError={error} onComplete={() => onCreatedAccountReady(created.accountId)} />;
+  function leaveBackup() {
+    lifetime.retire();
+    setCreated(undefined);
+    onAccountPersisted();
+    onCancel();
+  }
+
+  async function retryCreatedSelection(accountId: string) {
+    const owner = lifetime.begin();
+    if (!owner) return;
+    try {
+      await onCreatedAccountReady(accountId);
+    } catch {
+      if (lifetime.isCurrent(owner)) setError(t('accounts.add.defaultError'));
+    } finally {
+      finish(owner);
+    }
+  }
+
+  if (created?.selectionPending) {
+    return (
+      <FlowShell title={t('accounts.add.title')} onBack={leaveBackup} backDisabled={busy}>
+        <View style={styles.formContent}>
+          <Text accessibilityRole="alert" style={styles.error}>{error ?? t('accounts.add.defaultError')}</Text>
+          <NativeButton label={t('common.retry')} onPress={() => retryCreatedSelection(created.accountId)}
+            disabled={busy} loading={busy} />
+        </View>
+      </FlowShell>
+    );
   }
 
   if (created) {
+    const pending = findPendingMnemonicDraft(dependencies.repository);
+    const owningDraft = pending?.accountId === created.accountId && pending.signerId === created.signerId
+      ? pending : undefined;
+    const canLeave = !!owningDraft && canDeferMnemonicDraft(dependencies.repository, owningDraft);
+    return <PendingMnemonicBackupScreen appearance="account" dependencies={dependencies} signerId={created.signerId} disabled={busy}
+      onBack={canLeave ? leaveBackup : undefined}
+      completionError={error} onComplete={() => onCreatedAccountReady(created.accountId)} />;
+  }
+
+  if (choices.ready || generatingMnemonic) {
     return (
-      <FlowShell title={t('accounts.add.backup.title')}>
-        <View style={styles.backupHero}>
-          <Text style={styles.heroTitle}>{t('accounts.add.backup.title')}</Text>
-          <Text style={styles.description}>{t('accounts.add.backup.body')}</Text>
+      <DraftMnemonicBackup
+        appearance="account"
+        loading={!choices.ready}
+        disabled={busy}
+        onBack={backToCreateLabel}
+        footer={error ? <Text accessibilityRole="alert" style={[styles.error, styles.backupError]}>{error}</Text> : null}
+        readPhrase={choices.readPhrase}
+        onRefresh={(option, credential) => choices.refresh(dependencies, lifetime, option, credential)}
+        onSave={saveNewBackup}
+        canSaveForLater={canDeferMnemonicDraft(dependencies.repository)}
+      />
+    );
+  }
+
+  const upgradeAvailable = !watchOnlyUpgradeTarget ||
+    (dependencies.networkId === watchOnlyUpgradeTarget.networkId &&
+      canUpgradeWatchOnlyAccount(dependencies.repository, watchOnlyUpgradeTarget));
+  const upgradeTargetSummary = watchOnlyUpgradeTarget ? (
+    <View style={styles.pathBox}>
+      <Text style={styles.pathLabel}>{t('accounts.upgrade.address')}</Text>
+      <Text style={styles.pathValue} selectable>{watchOnlyUpgradeTarget.address}</Text>
+    </View>
+  ) : null;
+
+  if (!upgradeAvailable && !busy) {
+    return (
+      <FlowShell title={t('accounts.upgrade.title')} onBack={() => { lifetime.retire(); onCancel(); }}>
+        <View style={styles.formContent}>
+          <Text accessibilityRole="alert" style={styles.error}>{t('accounts.upgrade.unavailable')}</Text>
         </View>
-        <MnemonicBackupVerification
-          ref={attachVerifier}
-          disabled={busy}
-          onVerified={confirmCreatedBackup}
-        />
-        {created.systemAuthRegistration === 'repair-required' ? (
-          <View style={styles.notice}>
-            <Text style={styles.noticeText}>{t('accounts.add.systemAuthRepair')}</Text>
-          </View>
-        ) : null}
-        {error ? (
-          <Text accessibilityRole="alert" style={styles.error}>
-            {error}
-          </Text>
-        ) : null}
       </FlowShell>
     );
   }
 
   if (!mode) {
     return (
-      <Screen scrollable={false} contentInset="none">
-        <Header title={t('accounts.add.title')} onBack={() => { lifetime.retire(); onCancel(); }} disabled={busy} />
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          <Text style={styles.intro}>{t('accounts.add.intro')}</Text>
-          <ChoiceButton
-            glyph="+"
-            title={t('accounts.add.create.title')}
-            subtitle={t('accounts.add.create.subtitle')}
-            onPress={() => chooseMode('create')}
-          />
-          <ChoiceButton
-            glyph="↘"
-            title={t('accounts.add.importMnemonic.title')}
-            subtitle={t('accounts.add.importMnemonic.subtitle')}
-            onPress={() => chooseMode('import-mnemonic')}
-          />
-          <ChoiceButton
-            glyph="K"
-            title={t('accounts.add.importSecret.title')}
-            subtitle={t('accounts.add.importSecret.subtitle')}
-            onPress={() => chooseMode('import-secret')}
-          />
-          <ChoiceButton
-            glyph="↳"
-            title={t('accounts.add.deriveHd.title')}
-            subtitle={
-              hdSourceCandidates.length > 0
-                ? t('accounts.add.deriveHd.subtitle')
-                : t('accounts.add.deriveHd.unavailableSubtitle')
-            }
-            disabled={hdSourceCandidates.length === 0}
-            onPress={() => chooseMode('derive-hd')}
-          />
-          <ChoiceButton
-            glyph="◎"
-            title={t('accounts.add.watchOnly.title')}
-            subtitle={t('accounts.add.watchOnly.subtitle')}
-            onPress={() => chooseMode('watch-only')}
-          />
-        </ScrollView>
-      </Screen>
+      <FlowShell title={t(watchOnlyUpgradeTarget ? 'accounts.upgrade.title' : 'accounts.add.title')} onBack={() => { lifetime.retire(); onCancel(); }} backDisabled={busy}>
+        <View style={styles.formContent}>
+          {upgradeTargetSummary}
+          <Card inset={false}>
+            {!watchOnlyUpgradeTarget ? (
+              <ChoiceButton
+                icon="plus"
+                title={t('accounts.add.create.title')}
+                subtitle={t('accounts.add.create.subtitle')}
+                onPress={() => chooseMode('create')}
+              />
+            ) : null}
+            <ChoiceButton
+              icon="fileText"
+              title={t('accounts.add.importMnemonic.title')}
+              subtitle={t('accounts.add.importMnemonic.subtitle')}
+              onPress={() => chooseMode('import-mnemonic')}
+            />
+            <ChoiceButton
+              icon="keyRound"
+              last={!!watchOnlyUpgradeTarget}
+              title={t('accounts.add.importSecret.title')}
+              subtitle={t('accounts.add.importSecret.subtitle')}
+              onPress={() => chooseMode('import-secret')}
+            />
+            {!watchOnlyUpgradeTarget ? (
+              <>
+                <ChoiceButton
+                  icon="gitFork"
+                  title={t('accounts.add.deriveHd.title')}
+                  subtitle={
+                    hdSourceCandidates.length > 0
+                      ? t('accounts.add.deriveHd.subtitle')
+                      : t('accounts.add.deriveHd.unavailableSubtitle')
+                  }
+                  disabled={hdSourceCandidates.length === 0}
+                  onPress={() => chooseMode('derive-hd')}
+                />
+                <ChoiceButton
+                  icon="eye"
+                  last
+                  title={t('accounts.add.watchOnly.title')}
+                  subtitle={t('accounts.add.watchOnly.subtitle')}
+                  onPress={() => chooseMode('watch-only')}
+                />
+              </>
+            ) : null}
+          </Card>
+          {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+        </View>
+      </FlowShell>
     );
   }
 
@@ -445,46 +552,46 @@ export function AddAccountScreen({
       <FlowShell title={t('accounts.add.watchOnly.title')} onBack={backToChoices} backDisabled={busy || !!scanTicket}>
         <View style={styles.formContent}>
           <Text style={styles.description}>{t('accounts.add.watchOnly.subtitle')}</Text>
-          <Field
-            label={t('accounts.add.label')}
-            value={label}
-            onChangeText={setLabel}
-            placeholder={t('accounts.add.labelPlaceholder')}
-            editable={!busy && !scanTicket}
-          />
-          <Field
-            label={t('accounts.add.watchOnly.address')}
-            value={address}
-            onChangeText={setAddress}
-            placeholder={t('accounts.add.watchOnly.addressPlaceholder')}
-            editable={!busy && !scanTicket}
-            autoCapitalize="characters"
-            autoCorrect={false}
-          />
-          {watchOnlyScanner ? (
-            <NativeButton
-              label={t('accounts.add.watchOnly.scan')}
-              variant="quiet"
-              disabled={busy || !!scanTicket}
-              onPress={() => {
-                if (busy || scanOwner.current || !lifetime.active() || promptEpochAtRender !== promptEpoch.current) return;
-                const next = Symbol();
-                scanOwner.current = next;
-                setScanTicket(next);
-              }}
+          <Card inset={false} style={styles.formCard}>
+            <Field
+              label={t('accounts.add.label')}
+              value={label}
+              onChangeText={setLabel}
+              placeholder={t('accounts.add.labelPlaceholder')}
+              editable={!busy && !scanTicket}
             />
-          ) : null}
+            <Field
+              label={t('accounts.add.watchOnly.address')}
+              value={address}
+              onChangeText={setAddress}
+              placeholder={t('accounts.add.watchOnly.addressPlaceholder')}
+              editable={!busy && !scanTicket}
+              autoCapitalize="characters"
+              autoCorrect={false}
+            />
+            {watchOnlyScanner ? (
+              <NativeButton
+                label={t('accounts.add.watchOnly.scan')}
+                variant="quiet"
+                disabled={busy || !!scanTicket}
+                onPress={() => {
+                  if (busy || scanOwner.current || !lifetime.active() || promptEpochAtRender !== promptEpoch.current) return;
+                  const next = Symbol();
+                  scanOwner.current = next;
+                  setScanTicket(next);
+                }}
+              />
+            ) : null}
+          </Card>
           {error ? (
             <Text accessibilityRole="alert" style={styles.error}>
               {error}
             </Text>
           ) : null}
-        </View>
-        <View style={styles.footer}>
-          <PrimaryButton
+          <Button
             disabled={busy || !!scanTicket || address.trim().length === 0}
             label={t('accounts.add.watchOnly.action')}
-            busy={busy}
+            loading={busy}
             onPress={submitWatchOnly}
           />
         </View>
@@ -512,6 +619,11 @@ export function AddAccountScreen({
   const isMnemonicImport = mode === 'import-mnemonic';
   const isSecretImport = mode === 'import-secret';
   const isHdDerive = mode === 'derive-hd';
+  const mnemonicIndexValid = parseAccountImportIndex(mnemonicIndex) !== undefined;
+  const mnemonicLanguageValid = isSupportedMnemonicImportLanguage(mnemonicLanguage);
+  const importFormatReady =
+    (!isSecretImport || secretFormat === 'valid') &&
+    (!isMnemonicImport || (mnemonicFormat === 'valid' && mnemonicIndexValid && mnemonicLanguageValid));
   const hdPath = isHdDerive ? readHdPath(hdIndex) : undefined;
   const flowTitle = isMnemonicImport
     ? t('accounts.add.importMnemonic.title')
@@ -531,26 +643,40 @@ export function AddAccountScreen({
           : t('accounts.add.create.newPassphraseIntro');
 
   const locked = busy || ticket !== undefined;
-  const actionLabel = t(
-    isMnemonicImport
-      ? 'accounts.add.importMnemonic.action'
-      : isSecretImport
-        ? 'accounts.add.importSecret.action'
-        : isHdDerive
-          ? 'accounts.add.deriveHd.action'
-          : 'accounts.add.create.action',
-  );
+  const operation = isMnemonicImport
+    ? 'importMnemonic'
+    : isSecretImport
+      ? 'importSecret'
+      : isHdDerive
+        ? 'deriveHd'
+        : 'create';
+  const creating = mode === 'create';
+  const actionLabel = t(creating
+    ? requiresCurrentPassphrase ? 'accounts.add.passphraseTitle' : 'accounts.add.create.next'
+    : watchOnlyUpgradeTarget ? 'accounts.upgrade.action' : `accounts.add.${operation}.action`);
+
+  function continueToGeneration() {
+    if (locked || promptEpochAtRender !== promptEpoch.current || !lifetime.active() || pendingAuthorization.current ||
+        requiresExistingAppPassphrase(dependencies.repository) !== requiresCurrentPassphrase) return;
+    setGenerationOpen(true);
+    if (requiresCurrentPassphrase) {
+      pendingAuthorization.current = { dependencies, sourceIsCurrent: () => true, submit: submitCreate };
+      open();
+    }
+  }
 
   function beginProtectedAction() {
     if (
       busy ||
+      (creating && !generationOpen) ||
       promptEpochAtRender !== promptEpoch.current ||
       currentPromptDependencies.current !== dependencies ||
       pendingAuthorization.current ||
       !lifetime.active() ||
+      !upgradeAvailable ||
       !protectionReady ||
-      (isSecretImport && !secretPresent) ||
-      (isMnemonicImport && !mnemonicPresent)
+      !importFormatReady ||
+      !currentImportFormatIsValid()
     ) return;
     const submit = isMnemonicImport || isSecretImport ? submitImport : submitCreate;
     // Do not use a stale render to select between the preexisting and first-wallet protections.
@@ -563,6 +689,10 @@ export function AddAccountScreen({
     pendingAuthorization.current = {
       dependencies,
       sourceIsCurrent: () => {
+        if (watchOnlyUpgradeTarget) {
+          return dependencies.networkId === watchOnlyUpgradeTarget.networkId &&
+            canUpgradeWatchOnlyAccount(dependencies.repository, watchOnlyUpgradeTarget);
+        }
         if (!source) return true;
         const current = dependencies.repository.getSigner(source.id);
         return (
@@ -587,7 +717,7 @@ export function AddAccountScreen({
     }
     if (!action.sourceIsCurrent()) {
       closePassphrasePrompt();
-      setError(t('accounts.add.deriveHd.error'));
+      setError(t(watchOnlyUpgradeTarget ? 'accounts.upgrade.unavailable' : 'accounts.add.deriveHd.error'));
       return;
     }
     const passphrase = currentPassphraseInput.current?.consume();
@@ -596,162 +726,187 @@ export function AddAccountScreen({
     return action.submit(passphrase);
   }
 
+  const labelField = (
+    <Field
+      label={t('accounts.add.label')}
+      value={label}
+      onChangeText={value => { invalidatePromptOnEdit(); setLabel(value); }}
+      placeholder={t('accounts.add.labelPlaceholder')}
+      editable={!locked}
+    />
+  );
+  if (creating && !generationOpen) {
+    return (
+      <FlowShell title={flowTitle} onBack={backToChoices} backDisabled={locked}>
+        <View style={styles.formContent}>
+          <Card inset={false} style={styles.formCard}>{labelField}</Card>
+          <Button label={t('accounts.add.create.next')} onPress={continueToGeneration} disabled={locked} />
+        </View>
+      </FlowShell>
+    );
+  }
+
   return (
-    <FlowShell title={flowTitle} onBack={backToChoices} backDisabled={locked}>
+    <FlowShell
+      title={creating
+        ? t(requiresCurrentPassphrase ? 'accounts.add.backup.title' : 'accounts.add.newPassphrase')
+        : flowTitle}
+      onBack={creating ? backToCreateLabel : backToChoices}
+      backDisabled={locked}
+    >
       <View style={styles.formContent}>
-        <Text style={styles.description}>{flowIntro}</Text>
-        <Field
-          label={t('accounts.add.label')}
-          value={label}
-          onChangeText={value => { invalidatePromptOnEdit(); setLabel(value); }}
-          placeholder={t('accounts.add.labelPlaceholder')}
-          editable={!locked}
-        />
-        {isSecretImport ? (
-          <SensitiveField
-            label={t('accounts.add.import.secret')}
-            inputRef={secretInput}
-            onTextChange={value => { invalidatePromptOnEdit(); setSecretPresent(value.trim().length > 0); }}
-            placeholder={t('accounts.add.import.secretPlaceholder')}
-            editable={!locked}
-            secureTextEntry
-            autoCapitalize="characters"
-            autoCorrect={false}
-          />
-        ) : null}
-        {isHdDerive ? (
-          <>
-            <SelectField
-              label={t('accounts.add.deriveHd.source')}
-              placeholder={t('accounts.add.deriveHd.chooseSource')}
-              value={hdSourceSignerId}
-              options={hdSourceCandidates.map(candidate => ({
-                value: candidate.signerId,
-                label: candidate.accountLabel,
-                description: candidate.signerPublicKey,
-                accessibilityLabel: `${candidate.accountLabel}: ${candidate.signerPublicKey}`,
-              }))}
-              disabled={locked}
-              onValueChange={value => { invalidatePromptOnEdit(); setHdSourceSignerId(value); }}
-            />
-            <Field
-              label={t('accounts.add.deriveHd.index')}
-              value={hdIndex}
-              onChangeText={value => { invalidatePromptOnEdit(); setHdIndex(value); }}
-              placeholder="1"
-              editable={!locked}
-              keyboardType="number-pad"
-            />
-            <View style={styles.pathBox}>
-              <Text style={styles.pathLabel}>{t('accounts.add.deriveHd.path')}</Text>
-              <Text accessibilityLabel={t('accounts.add.deriveHd.path')} selectable style={styles.pathValue}>
-                {hdPath ?? t('accounts.add.deriveHd.invalidPath')}
-              </Text>
-            </View>
-          </>
-        ) : null}
-        {isMnemonicImport ? (
-          <>
+        {watchOnlyUpgradeTarget ? upgradeTargetSummary : <Text style={styles.description}>{flowIntro}</Text>}
+        <Card inset={false} style={styles.formCard}>
+          {creating || watchOnlyUpgradeTarget ? null : labelField}
+          {isSecretImport ? (
             <SensitiveField
-              label={t('accounts.add.import.mnemonic')}
-              inputRef={mnemonicInput}
-              onTextChange={value => { invalidatePromptOnEdit(); setMnemonicPresent(value.trim().length > 0); }}
-              placeholder={t('accounts.add.import.mnemonicPlaceholder')}
-              editable={!locked}
-              multiline
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            <SensitiveField
-              label={t('accounts.add.import.mnemonicPassphrase')}
-              inputRef={mnemonicPassphraseInput}
-              onTextChange={invalidatePromptOnEdit}
-              placeholder={t('accounts.add.import.mnemonicPassphrasePlaceholder')}
-              editable={!locked}
-              secureTextEntry
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            <Field
-              label={t('accounts.add.import.mnemonicIndex')}
-              value={mnemonicIndex}
-              onChangeText={value => { invalidatePromptOnEdit(); setMnemonicIndex(value); }}
-              placeholder="0"
-              editable={!locked}
-              keyboardType="number-pad"
-            />
-            <Field
-              label={t('accounts.add.import.mnemonicLanguage')}
-              value={mnemonicLanguage}
-              onChangeText={value => { invalidatePromptOnEdit(); setMnemonicLanguage(value); }}
-              placeholder={t('accounts.add.import.mnemonicLanguagePlaceholder')}
-              editable={!locked}
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-          </>
-        ) : null}
-        {!requiresCurrentPassphrase && !isHdDerive ? (
-          <>
-            <SensitiveField
-              label={t('accounts.add.newPassphrase')}
-              inputRef={passphraseInput}
+              label={t('accounts.add.import.secret')}
+              inputRef={secretInput}
               onTextChange={value => {
-                setPassphraseAssessment(assessNewProtectionPassphrase(value));
-                setConfirmationMatches(!!value && value === confirmationInput.current?.read());
-                setShortRiskAccepted(false);
+                invalidatePromptOnEdit();
+                setSecretFormat(checkStellarSecretFormat(value, dependencies.validateStellarSecretChecksum));
               }}
-              placeholder={t('accounts.add.newPassphrasePlaceholder')}
+              fieldError={secretFormat === 'invalid' ? t('accounts.add.import.invalidSecretFormat') : undefined}
+              placeholder={t('accounts.add.import.secretPlaceholder')}
               editable={!locked}
               secureTextEntry
-              autoCapitalize="none"
+              autoCapitalize="characters"
               autoCorrect={false}
             />
-            <SensitiveField
-              label={t('accounts.add.confirmPassphrase')}
-              inputRef={confirmationInput}
-              onTextChange={value => setConfirmationMatches(!!value && value === passphraseInput.current?.read())}
-              placeholder={t('accounts.add.confirmPassphrasePlaceholder')}
-              editable={!locked}
-              secureTextEntry
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            <NewPassphraseGuidance
-              assessment={passphraseAssessment}
-              accepted={shortRiskAccepted}
-              disabled={locked}
-              onAccept={setShortRiskAccepted}
-            />
-          </>
-        ) : null}
+          ) : null}
+          {isHdDerive ? (
+            <>
+              <SelectField
+                appearance="form"
+                label={t('accounts.add.deriveHd.source')}
+                placeholder={t('accounts.add.deriveHd.chooseSource')}
+                value={hdSourceSignerId}
+                options={hdSourceCandidates.map(candidate => ({
+                  value: candidate.signerId,
+                  label: candidate.accountLabel,
+                  description: candidate.signerPublicKey,
+                  accessibilityLabel: `${candidate.accountLabel}: ${candidate.signerPublicKey}`,
+                }))}
+                disabled={locked}
+                onValueChange={value => { invalidatePromptOnEdit(); setHdSourceSignerId(value); }}
+              />
+              <Field
+                label={t('accounts.add.deriveHd.index')}
+                value={hdIndex}
+                onChangeText={value => { invalidatePromptOnEdit(); setHdIndex(value); }}
+                placeholder="1"
+                editable={!locked}
+                keyboardType="number-pad"
+              />
+              <View style={styles.pathBox}>
+                <Text style={styles.pathLabel}>{t('accounts.add.deriveHd.path')}</Text>
+                <Text accessibilityLabel={t('accounts.add.deriveHd.path')} selectable style={styles.pathValue}>
+                  {hdPath ?? t('accounts.add.deriveHd.invalidPath')}
+                </Text>
+              </View>
+            </>
+          ) : null}
+          {isMnemonicImport ? (
+            <>
+              <SensitiveField
+                label={t('accounts.add.import.mnemonic')}
+                inputRef={mnemonicInput}
+                onTextChange={value => {
+                  invalidatePromptOnEdit();
+                  setMnemonicFormat(checkMnemonicWordFormat(value));
+                }}
+                fieldError={mnemonicFormat === 'invalid' ? t('accounts.add.import.invalidMnemonicFormat') : undefined}
+                placeholder={t('accounts.add.import.mnemonicPlaceholder')}
+                editable={!locked}
+                multiline
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <SensitiveField
+                label={t('accounts.add.import.mnemonicPassphrase')}
+                inputRef={mnemonicPassphraseInput}
+                onTextChange={invalidatePromptOnEdit}
+                placeholder={t('accounts.add.import.mnemonicPassphrasePlaceholder')}
+                editable={!locked}
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <Field
+                label={t('accounts.add.import.mnemonicIndex')}
+                fieldError={!mnemonicIndexValid ? t('accounts.add.import.invalidIndex') : undefined}
+                value={mnemonicIndex}
+                onChangeText={value => { invalidatePromptOnEdit(); setMnemonicIndex(value); }}
+                placeholder="0"
+                editable={!locked}
+                keyboardType="number-pad"
+              />
+              <Field
+                label={t('accounts.add.import.mnemonicLanguage')}
+                fieldError={!mnemonicLanguageValid ? t('accounts.add.import.invalidMnemonicLanguage') : undefined}
+                value={mnemonicLanguage}
+                onChangeText={value => { invalidatePromptOnEdit(); setMnemonicLanguage(value); }}
+                placeholder={t('accounts.add.import.mnemonicLanguagePlaceholder')}
+                editable={!locked}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+            </>
+          ) : null}
+          {!requiresCurrentPassphrase && !isHdDerive ? (
+            <>
+              <SensitiveField
+                label={t('accounts.add.newPassphrase')}
+                inputRef={passphraseInput}
+                onTextChange={value => {
+                  setPassphraseAssessment(assessNewProtectionPassphrase(value));
+                  setConfirmationMatches(!!value && value === confirmationInput.current?.read());
+                  setShortRiskAccepted(false);
+                }}
+                placeholder={t('accounts.add.newPassphrasePlaceholder')}
+                editable={!locked}
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <SensitiveField
+                label={t('accounts.add.confirmPassphrase')}
+                inputRef={confirmationInput}
+                onTextChange={value => setConfirmationMatches(!!value && value === passphraseInput.current?.read())}
+                placeholder={t('accounts.add.confirmPassphrasePlaceholder')}
+                editable={!locked}
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <NewPassphraseGuidance
+                assessment={passphraseAssessment}
+                accepted={shortRiskAccepted}
+                disabled={locked}
+                onAccept={setShortRiskAccepted}
+              />
+            </>
+          ) : null}
+        </Card>
         {error ? (
           <Text accessibilityRole="alert" style={styles.error}>
             {error}
           </Text>
         ) : null}
-      </View>
-      <View style={styles.footer}>
-        <PrimaryButton
+        <Button
           disabled={
             locked ||
             !protectionReady ||
-            (isSecretImport && !secretPresent) ||
-            (isMnemonicImport && !mnemonicPresent) ||
+            !importFormatReady ||
             (isHdDerive && (hdSourceSignerId.length === 0 || hdPath === undefined))
           }
           label={actionLabel}
-          busy={busy}
+          loading={busy}
           onPress={beginProtectedAction}
         />
       </View>
       <PassphrasePrompt
         visible={ticket !== undefined}
-        title={actionLabel}
-        label={t('accounts.add.currentPassphrase')}
-        hint={t('accounts.add.currentPassphrasePlaceholder')}
-        confirmLabel={t('passphrase.prompt.confirm')}
-        cancelLabel={t('common.cancel')}
         inputRef={currentPassphraseInput}
         busy={busy}
         hasValue={currentPassphrasePresent}
@@ -766,7 +921,7 @@ export function AddAccountScreen({
 
 function Header({ title, onBack, disabled = false }: Readonly<{ title: string; onBack: () => void; disabled?: boolean }>) {
   const { t } = useLocalization();
-  return <CenteredPageHeader title={title} backLabel={t('common.back')} onBack={onBack} backDisabled={disabled} />;
+  return <CenteredPageHeader compact title={title} backLabel={t('common.back')} onBack={onBack} backDisabled={disabled} />;
 }
 
 function FlowShell({
@@ -787,7 +942,7 @@ function FlowShell({
       {onBack ? (
         <Header title={title} onBack={onBack} disabled={backDisabled} />
       ) : (
-        <CenteredPageHeader title={title} backLabel="" />
+        <CenteredPageHeader compact title={title} backLabel="" />
       )}
       <ScrollView
         contentContainerStyle={styles.flowScroll}
@@ -802,50 +957,52 @@ function FlowShell({
 }
 
 function ChoiceButton({
-  glyph,
+  icon,
   title,
   subtitle,
   disabled = false,
+  last,
   onPress,
 }: Readonly<{
-  glyph: string;
+  icon: AppIconName;
   title: string;
   subtitle: string;
   disabled?: boolean;
+  last?: boolean;
   onPress: () => void;
 }>) {
   const styles = useThemedStyles(createStyles);
   return (
     <Pressable
       accessibilityLabel={title}
+      accessibilityHint={subtitle}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.choiceButton,
+        last ? styles.choiceLast : undefined,
         disabled ? styles.disabled : undefined,
         pressed ? styles.pressed : undefined,
       ]}
     >
       <View style={styles.choiceGlyphBox}>
-        <Text allowFontScaling={false} style={styles.choiceGlyph}>
-          {glyph}
-        </Text>
+        <AppIcon name={icon} size={18} color={styles.choiceGlyph.color} />
       </View>
       <View style={styles.flex}>
         <Text style={styles.choiceTitle}>{title}</Text>
         <Text style={styles.choiceSubtitle}>{subtitle}</Text>
       </View>
-      <Text style={styles.chevron}>›</Text>
+      <AppIcon name="chevronRight" size={16} color={styles.choiceSubtitle.color} />
     </Pressable>
   );
 }
 
-function Field(props: React.ComponentProps<typeof TextInput> & { label: string }) {
+function Field(props: React.ComponentProps<typeof TextInput> & { label: string; fieldError?: string }) {
   const theme = useAppTheme();
   const styles = useThemedStyles(createStyles);
-  const { label, ...inputProps } = props;
+  const { label, fieldError, ...inputProps } = props;
   return (
     <View style={styles.field}>
       <Text style={styles.fieldLabel}>{label}</Text>
@@ -856,12 +1013,14 @@ function Field(props: React.ComponentProps<typeof TextInput> & { label: string }
         selectionColor={theme.colors.actionPrimary}
         style={styles.input}
       />
+      {fieldError ? <Text accessibilityLiveRegion="polite" style={styles.fieldError}>{fieldError}</Text> : null}
     </View>
   );
 }
 
-function SensitiveField({ label, inputRef, ...props }: SensitiveTextInputProps & {
+function SensitiveField({ label, inputRef, fieldError, ...props }: SensitiveTextInputProps & {
   label: string;
+  fieldError?: string;
   inputRef: React.RefObject<SensitiveTextInputHandle | null>;
 }) {
   const theme = useAppTheme();
@@ -875,44 +1034,10 @@ function SensitiveField({ label, inputRef, ...props }: SensitiveTextInputProps &
         accessibilityLabel={props.accessibilityLabel ?? label}
         placeholderTextColor={theme.colors.textTertiary}
         selectionColor={theme.colors.actionPrimary}
-        style={styles.input}
+        style={[styles.input, props.multiline ? styles.multilineInput : undefined]}
       />
+      {fieldError ? <Text accessibilityLiveRegion="polite" style={styles.fieldError}>{fieldError}</Text> : null}
     </View>
-  );
-}
-
-function PrimaryButton({
-  disabled,
-  label,
-  busy,
-  onPress,
-}: Readonly<{
-  disabled: boolean;
-  label: string;
-  busy: boolean;
-  onPress: () => void;
-}>) {
-  const theme = useAppTheme();
-  const styles = useThemedStyles(createStyles);
-  return (
-    <Pressable
-      accessibilityLabel={label}
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.primaryButton,
-        disabled ? styles.disabled : undefined,
-        pressed ? styles.pressed : undefined,
-      ]}
-    >
-      {busy ? (
-        <ActivityIndicator color={theme.colors.onActionPrimary} />
-      ) : (
-        <Text style={styles.primaryButtonText}>{label}</Text>
-      )}
-    </Pressable>
   );
 }
 
@@ -937,7 +1062,11 @@ function readableHdError(error: unknown, t: ReturnType<typeof useLocalization>['
   }).message;
 }
 
-function readableImportError(error: unknown, t: ReturnType<typeof useLocalization>['t']): string {
+function readableImportError(
+  error: unknown,
+  t: ReturnType<typeof useLocalization>['t'],
+  mode: 'import-secret' | 'import-mnemonic',
+): string {
   return projectFeatureError(error, {
     fallbackMessage: t('accounts.add.import.error'),
     messages: {
@@ -949,21 +1078,19 @@ function readableImportError(error: unknown, t: ReturnType<typeof useLocalizatio
       'account-already-exists': t('accounts.add.import.accountExists'),
       'account-not-selectable': t('accounts.add.import.accountHidden'),
       'invalid-derivation-index': t('accounts.add.import.invalidIndex'),
-      'invalid-input': t('accounts.add.import.invalidMaterial'),
+      'invalid-input': t(mode === 'import-mnemonic'
+        ? 'accounts.add.import.invalidMnemonicMaterial'
+        : 'accounts.add.import.invalidSecretFormat'),
       'default-account-persistence-failed': t('accounts.add.defaultError'),
+      'watch-only-address-mismatch': t('accounts.upgrade.addressMismatch'),
+      'watch-only-upgrade-unavailable': t('accounts.upgrade.unavailable'),
     },
   }).message;
 }
 
 function parseDerivationIndex(value: string): number {
-  const normalized = value.trim();
-  if (!/^\d+$/u.test(normalized)) {
-    throw new Error('invalid-derivation-index');
-  }
-  const index = Number(normalized);
-  if (!Number.isSafeInteger(index) || index < 0) {
-    throw new Error('invalid-derivation-index');
-  }
+  const index = parseAccountImportIndex(value);
+  if (index === undefined) throw new Error('invalid-derivation-index');
   return index;
 }
 
@@ -1005,95 +1132,62 @@ function createStyles(theme: AppTheme) {
       color: theme.colors.textPrimary,
     },
     headerSpacer: { width: 42 },
-    content: { paddingHorizontal: 18, paddingTop: 28, paddingBottom: 32, gap: 12 },
-    intro: { color: theme.colors.textSecondary, fontSize: 14, lineHeight: 21, marginBottom: 8 },
+    choiceLast: { borderBottomWidth: 0 },
     choiceButton: {
-      minHeight: 78,
-      borderRadius: 12,
-      backgroundColor: theme.colors.surfaceMuted,
-      paddingHorizontal: 14,
-      paddingVertical: theme.spacing.sm,
+      minHeight: 76,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: theme.colors.border,
+      paddingHorizontal: 13,
+      paddingVertical: 12,
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 12,
+      gap: 11,
     },
     choiceGlyphBox: {
-      width: 42,
-      height: 42,
-      borderRadius: 21,
+      width: 34,
+      height: 34,
+      borderRadius: 11,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: theme.colors.surfaceStrong,
+      backgroundColor: theme.colors.background,
     },
-    choiceGlyph: { color: theme.colors.onSurfaceStrong, fontSize: 22, fontWeight: '800' },
-    choiceTitle: { color: theme.colors.textPrimary, fontSize: 15, lineHeight: 20, fontWeight: '800' },
-    choiceSubtitle: { color: theme.colors.textSecondary, fontSize: 11, lineHeight: 16, marginTop: 3 },
+    choiceGlyph: { color: theme.colors.textSecondary },
+    choiceTitle: { color: theme.colors.textPrimary, fontSize: 14, lineHeight: 20, fontWeight: '600' },
+    choiceSubtitle: { color: theme.colors.textSecondary, fontSize: 12, lineHeight: 18, marginTop: 4 },
     chevron: { color: theme.colors.textTertiary, fontSize: 28, fontWeight: '300' },
-    flowScroll: { flexGrow: 1, paddingBottom: 18 },
-    formContent: { paddingHorizontal: 18, paddingTop: 22, gap: 14 },
+    flowScroll: { flexGrow: 1, paddingBottom: 22 },
+    formContent: { paddingHorizontal: 16, paddingTop: 8, gap: 14 },
+    formCard: { minWidth: 0, padding: 14, gap: 15 },
     description: { color: theme.colors.textSecondary, fontSize: 13, lineHeight: 20 },
     field: { gap: 7 },
-    fieldLabel: { color: theme.colors.textPrimary, fontSize: 12, lineHeight: 16, fontWeight: '700' },
-    pathBox: { borderRadius: 10, backgroundColor: theme.colors.surfaceMuted, padding: 12, gap: 4 },
+    fieldError: { color: theme.colors.negativeStrong, fontSize: 12, lineHeight: 17 },
+    fieldLabel: { color: theme.colors.textSecondary, fontSize: 12, lineHeight: 16, fontWeight: '600' },
+    pathBox: { gap: 4 },
     pathLabel: { color: theme.colors.textSecondary, fontSize: 11, lineHeight: 15, fontWeight: '700' },
     pathValue: { color: theme.colors.textPrimary, fontSize: 14, lineHeight: 19, fontWeight: '700' },
     input: {
-      minHeight: 50,
-      borderRadius: 10,
-      backgroundColor: theme.colors.surfaceMuted,
-      paddingHorizontal: 13,
+      minHeight: 48,
+      borderRadius: 11,
+      borderWidth: 1,
+      borderColor: theme.colors.border,
+      backgroundColor: theme.colors.background,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
       color: theme.colors.textPrimary,
       fontSize: 14,
     },
+    multilineInput: { minHeight: 100, fontSize: 13, textAlignVertical: 'top' },
     error: {
-      marginHorizontal: 18,
-      marginTop: 14,
-      borderRadius: 9,
+      borderRadius: 11,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.colors.negativeStrong,
       padding: 12,
-      backgroundColor: theme.colors.negativeMuted,
-      color: theme.colors.negative,
-      fontSize: 12,
-      lineHeight: 18,
-    },
-    notice: {
-      marginHorizontal: 18,
-      marginTop: 14,
-      borderRadius: 9,
-      padding: 12,
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    noticeText: { color: theme.colors.textSecondary, fontSize: 12, lineHeight: 18 },
-    footer: {
-      marginTop: 'auto',
-      paddingHorizontal: 18,
-      paddingTop: 12,
-      paddingBottom: 10,
-    },
-    primaryButton: {
-      minHeight: 52,
-      paddingHorizontal: theme.spacing.md,
-      paddingVertical: theme.spacing.sm,
-      borderRadius: 10,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: theme.colors.actionPrimary,
-    },
-    primaryButtonText: {
-      textAlign: 'center',
-      color: theme.colors.onActionPrimary,
-      fontSize: 15,
+      color: theme.colors.negativeStrong,
+      fontSize: 13,
       lineHeight: 20,
-      fontWeight: '800',
     },
+    backupError: { marginHorizontal: theme.spacing.md, marginTop: 12 },
     disabled: { opacity: 0.45 },
     pressed: { opacity: 0.68 },
-    backupHero: { alignItems: 'center', paddingHorizontal: 24, paddingTop: 28, gap: 8 },
-    heroTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 22,
-      lineHeight: 28,
-      fontWeight: '800',
-      textAlign: 'center',
-    },
   });
 }

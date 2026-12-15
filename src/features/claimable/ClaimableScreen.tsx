@@ -412,11 +412,7 @@ export function ClaimableScreen({
           visible={ticket !== undefined}
           active={active && canSign}
           busy={submitting}
-          title={t('passphrase.prompt.title')}
-          label={t('claimable.passphrase')}
-          hint={t('market.passphraseHint')}
           confirmLabel={t('passphrase.prompt.sign')}
-          cancelLabel={t('common.cancel')}
           inputRef={passphraseInput}
           hasValue={hasPassphrase}
           error={operationError || undefined}

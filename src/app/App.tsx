@@ -223,7 +223,7 @@ export function App() {
           invalidation: created.ledgerReadInvalidation,
           coordinator: created.transactionRecovery,
           networkId: created.onboarding.networkId,
-          getAccounts: () => created.onboarding.repository.listAccounts(),
+          getAccounts: () => created.send.repository.listAccounts(),
           onFailure: error => created.diagnostics.warn('ledger-read-lifecycle-recovery-failed', { details: { error } }),
           currentAppState: AppState.currentState,
           hasWalletBiometricSigning: created.send.walletAuthentication?.hasBiometricSigning,

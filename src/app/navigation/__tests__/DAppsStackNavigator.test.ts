@@ -3,7 +3,7 @@ import {
   createDappRecentHistory,
   type DappRecentHistory,
 } from '../../../capabilities/dapp-interaction/dappRecentHistory';
-import { NativeModules, Platform } from 'react-native';
+import { NativeModules, Platform, Share } from 'react-native';
 
 import type { NetworkSettings } from '@capabilities/network/createNetworkSettings';
 import type { DappNetworkNavigation } from '../dappNetworkResume';
@@ -13,6 +13,7 @@ import type { DappPublicSelection } from '../../../capabilities/dapp-interaction
 import type { LedgerReadRuntime } from '../../readModels/LedgerReadRuntime';
 
 const mockNavigate = jest.fn();
+const mockPreventRemove = jest.fn();
 
 jest.mock('@react-navigation/native-stack', () => ({
   createNativeStackNavigator: () => ({ Navigator: 'StackNavigator', Screen: 'StackScreen' }),
@@ -20,6 +21,7 @@ jest.mock('@react-navigation/native-stack', () => ({
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
   useIsFocused: () => true,
+  usePreventRemove: (...args: unknown[]) => mockPreventRemove(...args),
 }));
 jest.mock('@features/dapps/screens/DAppsScreen', () => ({ DAppsScreen: () => null }));
 jest.mock('@features/dapps/screens/DappBrowserScreen/DappBrowserScreen', () => ({ DappBrowserScreen: () => null }));
@@ -136,15 +138,19 @@ function catalogRoute(
   const listingSurface = renderListing();
   const closeBrowser = jest.fn();
   const popTo = jest.fn();
+  const dispatch = jest.fn();
+  const navigateParent = jest.fn();
   const browserRoute = browser.props.children({
     route: { params: browserParams },
-    navigation: { goBack: closeBrowser, popTo },
+    navigation: { goBack: closeBrowser, popTo, dispatch, getParent: () => ({ navigate: navigateParent }) },
   });
   type BrowserProps = {
     trustedCatalogOrigin?: string;
     catalogEntry?: DappCatalogEntry;
     requireFreshConnection?: boolean;
+    shareWebsite?: (origin: string) => Promise<unknown>;
     onVisit?: (url: string) => void;
+    onClose: () => void;
     onTransportUnavailable?: () => void;
     onSwitchNetwork?: (target: { catalogId: string } | { origin: string }) => void;
     onSwitchAccount?: (id: string, origin: string) => Promise<void>;
@@ -174,6 +180,8 @@ function catalogRoute(
     browserChildren,
     closeBrowser,
     popTo,
+    dispatch,
+    navigateParent,
     readListing,
     clearConfirmation,
   };
@@ -183,6 +191,7 @@ const originalOS = Platform.OS;
 afterEach(() => {
   Object.defineProperty(Platform, 'OS', { value: originalOS, configurable: true });
   mockNavigate.mockClear();
+  mockPreventRemove.mockClear();
 });
 afterAll(() => jest.restoreAllMocks());
 
@@ -280,6 +289,74 @@ describe('dApps navigation availability by platform', () => {
     expect(mockNavigate).toHaveBeenLastCalledWith('dapp-browser', { url });
     expect(manual.browserSurface().props.onTransportUnavailable).toBeUndefined();
     expect(manual.browserSurface().props.trustedCatalogOrigin).toBeUndefined();
+  });
+
+  it.each(['GO_BACK', 'POP'])('restores the actual FEX entry tab on %s without changing the browser proof', type => {
+    Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
+    const url = 'https://fex.fresnica.com/';
+    const params = { url, fromFexShortcut: true, fexReturnTab: 'home' } as const;
+    const { renderListing, browserSurface, dispatch, navigateParent, closeBrowser, popTo } = catalogRoute(
+      true, undefined, undefined, undefined, undefined, params,
+    );
+    renderListing({ openFex: true, fexReturnTab: 'home' }).props.openInApp?.(url, true);
+    expect(mockNavigate).toHaveBeenLastCalledWith('dapp-browser', params);
+    const browser = browserSurface();
+    expect(browser.props.trustedCatalogOrigin).toBe('https://fex.fresnica.com');
+    const [enabled, onRemove] = mockPreventRemove.mock.calls.at(-1) ?? [];
+    expect(enabled).toBe(true);
+
+    browser.props.onClose();
+    expect(closeBrowser).toHaveBeenCalledTimes(1);
+    const action = { type };
+    onRemove({ data: { action } });
+    expect(dispatch).toHaveBeenCalledWith(action);
+    expect(navigateParent).toHaveBeenCalledWith('home');
+    expect(dispatch.mock.invocationCallOrder[0]).toBeLessThan(navigateParent.mock.invocationCallOrder[0]);
+
+    navigateParent.mockClear();
+    const reset = { type: 'RESET' };
+    onRemove({ data: { action: reset } });
+    expect(dispatch).toHaveBeenLastCalledWith(reset);
+    expect(navigateParent).not.toHaveBeenCalled();
+    browser.props.onTransportUnavailable?.();
+    expect(popTo).toHaveBeenCalledWith('dapps', { confirmFex: true }, { merge: true });
+    expect(navigateParent).not.toHaveBeenCalled();
+  });
+
+  it('restores a fresh FEX browser without staging another generic URL or losing the return tab', async () => {
+    Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
+    const url = 'https://fex.fresnica.com/';
+    const origin = 'https://fex.fresnica.com';
+    const stageShareReturn = jest.fn();
+    const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction', activityType: undefined });
+    try {
+      const { browserSurface, navigateParent } = catalogRoute(
+        false, undefined, undefined, undefined,
+        { settings: {} as NetworkSettings, navigation: { consume: jest.fn(), select: jest.fn(), stageShareReturn } },
+        { url, resumed: true, fexReturnTab: 'home' },
+      );
+      const browser = browserSurface();
+      expect(browser.props.trustedCatalogOrigin).toBeUndefined();
+      expect(browser.props.requireFreshConnection).toBe(true);
+      await browser.props.shareWebsite?.(origin);
+      expect(share).toHaveBeenCalledWith({ message: origin });
+      expect(stageShareReturn).not.toHaveBeenCalled();
+      const [enabled, onRemove] = mockPreventRemove.mock.calls.at(-1) ?? [];
+      expect(enabled).toBe(true);
+      onRemove({ data: { action: { type: 'GO_BACK' } } });
+      expect(navigateParent).toHaveBeenCalledWith('home');
+    } finally {
+      share.mockRestore();
+    }
+  });
+
+  it('regular directory and manual browser routes still close inside dApps', () => {
+    Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
+    const { browserSurface, closeBrowser, navigateParent } = catalogRoute(true);
+    browserSurface().props.onClose();
+    expect(mockPreventRemove.mock.calls.at(-1)?.[0]).toBe(false);
+    expect(closeBrowser).toHaveBeenCalledTimes(1);
+    expect(navigateParent).not.toHaveBeenCalled();
   });
 
   it('requires the actual fixed FEX entry, not route flags, identical manual URLs or lookalikes', () => {

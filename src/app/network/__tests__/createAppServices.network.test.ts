@@ -26,6 +26,8 @@ const mockRepository = {
       account.address === address && (account.identityKind === 'classic' || account.networkId === networkId),
     )?.id,
   listSigners: () => mockSigners,
+  listSignersForAccount: (id: string) => mockSigners.filter(signer =>
+    mockAccounts.some(account => account.id === id && account.address === signer.publicKey)),
   getAccount: (id: string) => mockAccounts.find(account => account.id === id),
   deleteAccount: (id: string) => {
     mockAccounts = mockAccounts.filter(account => account.id !== id);
@@ -236,8 +238,12 @@ describe('production Claimable revision composition', () => {
           }
         });
       });
+      const beforeChecking = services.ledgerReadInvalidation.getRevision(account.networkId, account.id);
       services.ledgerReadRuntime.update({ foreground: true, connectivity: 'online' });
+      expect(services.nodeReadSession.getSnapshot().phase).toBe('checking');
+      expect(services.ledgerReadInvalidation.getRevision(account.networkId, account.id)).toBe(beforeChecking);
       await ready;
+      expect(services.ledgerReadInvalidation.getRevision(account.networkId, account.id)).toBe(beforeChecking + 1);
       mockClaimablePage.mockRejectedValueOnce(new Error('claimable-read-failed'));
       expect(await services.claimables.refresh(account)).toEqual({ snapshot, stale: true, refreshFailed: true });
       expect(await services.claimables.refresh(account)).toEqual({ snapshot, stale: true, refreshFailed: true });
@@ -343,9 +349,9 @@ describe('production network composition and retirement', () => {
       networkId: 'stellar-testnet',
       address: 'GMAIN',
     });
-    expect(services.send.repository).toBe(services.onboarding.repository);
-    expect(services.trustline.repository).toBe(services.onboarding.repository);
-    expect(services.swapExecution.signerRepository).toBe(services.onboarding.repository);
+    expect(services.send.repository).not.toBe(services.onboarding.repository);
+    expect(services.trustline.repository).toBe(services.send.repository);
+    expect(services.swapExecution.signerRepository).toBe(services.send.repository);
     expect(services.accountManagement.repository).toBe(services.onboarding.repository);
     expect(services.networkSettings?.getSnapshot().preferences.retainedTestnet).toBeUndefined();
     expect(mockAccounts[0].networkId).toBe('stellar-mainnet');

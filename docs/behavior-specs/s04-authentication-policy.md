@@ -10,6 +10,12 @@ The staged detached AddressV2 path has its **own** per-review permit and invokes
 
 Production still needs a matching native/adapter release that distinguishes actual biometric lockout from generic failure (on Android the 0.5.1 adapter currently collapses the two), plus Android/iPhone device acceptance of enrollment, fallback, cancellation and unchanged reviewed payload. Native wallet flows and detached authorization have their own protected submission contracts and must not borrow a whole-transaction approval token. Import/export/reveal remain passphrase-only.
 
+## Wallet passphrase verification presentation
+
+- Requesting an existing App Passphrase uses one compact, keyboard-aware bottom sheet. It shows a shared verification title, labeled secure input, placeholder, and adjacent Cancel/Verify actions. Signing or deletion retains an explicit final action and any relevant risk explanation. Creating a new passphrase and unlocking the App are separate flows.
+- Existing-account creation/import/derivation, regeneration, pending-backup reveal and discard, recovery material, passphrase change, security settings, and transaction authorization all use this shared prompt. dApp authorization swaps the content inside its existing review sheet instead of stacking native modals.
+- Cancel, Close, backdrop, swipe and system Back do not authenticate or commit. The single busy owner, input clearing, foreground and expiry checks, and existing SDK/biometric policies remain unchanged.
+
 ## 2026-12-03 candidate: whole-transaction biometrics, not enabled in the shipping build
 
 S04/S15, Phase 2e/9. Clean-room **Adapt**: use the existing wallet Review, FEX-style single

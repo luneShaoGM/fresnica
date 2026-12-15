@@ -1,5 +1,6 @@
 import type {BackupState, SignerRecord} from '../signer/types';
 import type {AccountRecord} from './types';
+import type { WatchOnlySignerRemoval } from './watchOnlyConversion';
 
 export type AccountSignerRegistration = {
   account: AccountRecord;
@@ -26,7 +27,9 @@ export interface AccountSignerRepository {
   upgradeWatchOnlyAccountWithSigner(registration: WatchOnlySignerUpgrade): void;
   attachSigner(accountId: string, signerId: string, createdAt: Date): void;
   detachSigner(accountId: string, signerId: string): void;
+  removeUniqueAccountSigner(expected: WatchOnlySignerRemoval): void;
   deleteAccount(accountId: string): void;
+  discardPendingMnemonicDraft(accountId: string, signerId: string, expectedEnvelope: string): void;
   getAccount(accountId: string): AccountRecord | undefined;
   getSigner(signerId: string): SignerRecord | undefined;
   listAccounts(): AccountRecord[];

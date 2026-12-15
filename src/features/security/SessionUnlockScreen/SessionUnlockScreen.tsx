@@ -163,10 +163,6 @@ export function SessionUnlockScreen({
         </ScrollView>
       </SafeAreaView>
       <PassphrasePrompt
-        title={t('session.usePassphrase')}
-        label={t('session.passphrase')}
-        hint={t('session.biometricReason')}
-        cancelLabel={t('common.cancel')}
         visible={passwordVisible}
         busy={busy}
         confirmLabel={t('session.unlock')}

@@ -1722,6 +1722,7 @@ it('opens on-chain history only from the top right, discards a closed result, an
   const detail = find(detailView, node => node.type === OperationDetailsScreen);
   if (!React.isValidElement<React.ComponentProps<typeof OperationDetailsScreen>>(detail)) throw Error('missing Activity detail');
   expect(detail.props.operationId).toBe(currentOperation.id);
+  expect(detail.props.loadingLayout).toBe('swap');
   expect(detail.props.localSwap).toBeUndefined();
   const detailModal = find(detailView, node => node.type === Modal);
   if (!React.isValidElement<React.ComponentProps<typeof Modal>>(detailModal)) throw Error('missing detail modal');

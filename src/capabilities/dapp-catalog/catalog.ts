@@ -24,6 +24,9 @@ export type DappCatalogPort = Readonly<{
   load: () => Promise<DappCatalogLoadResult>;
   // An optional, synchronous public-only snapshot for offline startup. Never a grant.
   readCached?: () => DappCatalogLoadResult;
+  // Reuses an already-validated response in this catalog instance while it is current.
+  // This read never requests data or renews launch trust; persisted data is not eligible.
+  readReusable?: () => Extract<DappCatalogLoadResult, { kind: 'ready' }> | undefined;
   // Fresh, exactly validated FChain response only. Never inferred from Realm
   // cache, public display details or a manually entered URL.
   isTrustedLiveEntry?: (entry: DappCatalogEntry) => boolean;

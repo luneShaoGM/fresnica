@@ -12,6 +12,7 @@ import { ActivityIndicator, AppState, Keyboard, Modal, Pressable, RefreshControl
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import type { AccountRecord } from '@capabilities/account/types';
 import { poolWithdrawalPresetAmount, poolWithdrawalPresets } from '@capabilities/liquidity-pool/exitPolicy';
+import { isCurrentOrderCache, ORDER_CACHE_AGE_MS, type CachedOrders } from '@capabilities/markets/orderCache';
 import type { Markets } from '@capabilities/markets/createMarkets';
 import type { Asset, MarketRequest, MarketReview, Offer, OfferExecution, OfferOperation } from '@capabilities/markets/types';
 import { editPrice, editPriceText, offerLiabilities, offerOperation } from '@capabilities/sdex/offerPolicy';
@@ -41,7 +42,7 @@ import { createStyles as createActivityStyles } from '../activity/styles';
 type Data = Awaited<ReturnType<Markets['list']>>;
 type ListScope = Readonly<{ key: string; product: Markets }>;
 type ListTrigger = 'passive' | 'manual' | 'reconcile';
-type ListState = ListScope & { data?: Data; pending?: 'initial' | 'manual'; failed?: true };
+type ListState = ListScope & { data?: Data; cached?: CachedOrders; pending?: 'initial' | 'manual'; failed?: true };
 type ListRequest = ListScope & { trigger: ListTrigger; queued: boolean };
 
 function sameListScope(previous: ListScope | undefined, next: ListScope): boolean {
@@ -146,7 +147,6 @@ export function MarketsScreen({
   const readScopeKey = JSON.stringify([account.id, account.address, account.networkId, kind, selectionRevision]);
   const currentReadScope = useRef({ key: readScopeKey, product, isCurrentAccount });
   currentReadScope.current = { key: readScopeKey, product, isCurrentAccount };
-  const latestList = useRef<ListState | undefined>(undefined);
   const readRequest = useRef<ListRequest | undefined>(undefined);
   const lastRefreshSignal = useRef(refreshSignal);
   const reviewSession = useRef<(() => boolean) | undefined>(undefined);
@@ -154,10 +154,18 @@ export function MarketsScreen({
   const [present, setPresent] = useState(false);
   const { ticket, open: openAuthorization, clear: clearAuthorization, owns: ownsAuthorization } = useReviewAuthorization(password, setPresent);
   const [busy, setBusy] = useState(false);
-  const [listState, setListState] = useState<ListState>();
+  const [listState, setListState] = useState<ListState | undefined>(() => {
+    if (!active || kind !== 'orders') return undefined;
+    const snapshot = product.readCachedOrders?.(account.id, account.address);
+    return snapshot ? { key: readScopeKey, product, cached: snapshot } : undefined;
+  });
+  const latestList = useRef(listState);
   const scopedList = sameListScope(listState, currentReadScope.current) ? listState : undefined;
   const data = scopedList?.data;
-  const coldLoading = !data && Boolean(scopedList?.pending || (!scopedList && active));
+  const cached = scopedList?.cached && isCurrentOrderCache(scopedList.cached.savedAt, Date.now())
+    ? scopedList.cached : undefined;
+  const listedOffers = kind === 'orders' ? data?.offers ?? cached?.offers : undefined;
+  const coldLoading = !data && !cached && Boolean(scopedList?.pending || (!scopedList && active));
   const manualLoading = scopedList?.pending === 'manual';
   const [flow, setFlow] = useState<Flow>({ kind: 'list' });
   const displayedReview = useRef<MarketReview | undefined>(undefined);
@@ -231,13 +239,17 @@ export function MarketsScreen({
       setListState(value);
     };
     const prior = sameListScope(latestList.current, scope) ? latestList.current : undefined;
-    const pending = trigger === 'manual' ? 'manual' : prior?.data ? undefined : 'initial';
-    if (!prior || prior.pending !== pending) publish({ ...scope, data: prior?.data, failed: prior?.failed, pending });
+    const cachedOrders = kind === 'orders' && !prior?.data
+      ? prior?.cached ?? product.readCachedOrders?.(account.id, account.address) : undefined;
+    const pending = trigger === 'manual' ? 'manual' : prior?.data || cachedOrders ? undefined : 'initial';
+    if (!prior || prior.pending !== pending || prior.cached !== cachedOrders)
+      publish({ ...scope, data: prior?.data, cached: cachedOrders, failed: prior?.failed, pending });
 
     void Promise.resolve()
       .then(() => (owns() ? product.list(account.id, kind) : undefined))
       .then(value => {
         if (!value || !owns()) return;
+        if (kind === 'orders') product.rememberVerifiedOrders?.(account.id, account.address, value.offers);
         const current = latestList.current;
         const unchanged = current?.data && JSON.stringify(current.data) === JSON.stringify(value);
         if (unchanged && !current.pending && !current.failed) return;
@@ -247,14 +259,26 @@ export function MarketsScreen({
         if (!owns()) return;
         // A passive failure must not displace the last verified list or move
         // the rows underneath the user. An explicit failed refresh is visible.
-        if (pending) publish({ ...scope, data: prior?.data, failed: true });
+        if (pending || cachedOrders)
+          publish({ ...scope, data: prior?.data, cached: latestList.current?.cached, failed: true });
       })
       .finally(() => {
         if (readRequest.current !== request) return;
         readRequest.current = undefined;
         if (request.queued && isCurrent()) loadList('passive');
       });
-  }, [account.id, kind, product, readScopeKey]);
+  }, [account.address, account.id, kind, product, readScopeKey]);
+  useEffect(() => {
+    if (!cached) return;
+    const timer = setTimeout(() => {
+      const current = latestList.current;
+      if (!current || current.cached !== cached || !sameListScope(current, currentReadScope.current)) return;
+      const expired = { ...current, cached: undefined };
+      latestList.current = expired;
+      setListState(expired);
+    }, Math.max(0, cached.savedAt + ORDER_CACHE_AGE_MS - Date.now()));
+    return () => clearTimeout(timer);
+  }, [cached]);
   useEffect(() => {
     if (!active) {
       retire();
@@ -741,12 +765,12 @@ export function MarketsScreen({
       scope: orderScope, query: { ...(previous.scope === orderScope ? previous.query : emptyOrderQuery), ...changes },
     }));
   };
-  const visibleOffers = kind === 'orders' && data ? filterOpenOrders(data.offers, orderQuery) : [];
+  const visibleOffers = listedOffers ? filterOpenOrders(listedOffers, orderQuery) : [];
   const refreshOrders = () => {
     if (!active || coldLoading || manualLoading || presentedEpoch !== epoch.current) return;
     refresh('manual');
   };
-  const orderIdentities = orderListIdentities(kind === 'orders' ? data?.offers ?? [] : []);
+  const orderIdentities = orderListIdentities(listedOffers ?? []);
   const orderRows = visibleOffers.length ? (
     <View>
       {visibleOffers.map((offer, index, offers) => {
@@ -767,8 +791,15 @@ export function MarketsScreen({
           styles: activityStyles,
           first: index === 0,
           last: index === offers.length - 1,
-          disabled: !active,
-          onOpen: () => { Keyboard.dismiss(); openOffer(offer); },
+          disabled: !active || !data,
+          onOpen: () => {
+            const current = latestList.current;
+            if (!data || !activeRef.current || !currentReadScope.current.isCurrentAccount() ||
+                !sameListScope(current, { key: readScopeKey, product }) || current?.data !== data ||
+                presentedEpoch !== epoch.current) return;
+            Keyboard.dismiss();
+            openOffer(offer);
+          },
           label: [title, price, `${quantity} ${selling.code}`,
             ...identities.map(({ prefix, exact }) => prefix + ' · ' + exact)].join(', '),
           children: <>
@@ -790,21 +821,30 @@ export function MarketsScreen({
   const content = (
     <>
       {onBack || hideListHeading ? null : <Text style={styles.heading}>{t('market.' + kind)}</Text>}
-      {kind === 'orders' && data && flow.kind === 'list' ? (
+      {listedOffers && flow.kind === 'list' ? (
         <ListQueryHeader>
           <ListSearchField label={t('market.orders.search')} accessibilityHint={t('market.orders.searchHint')}
             placeholder={t('activity.searchPlaceholder')} value={orderQuery.text}
             disabled={!active} onChangeText={text => updateQuery({ text })} />
-          {active ? <OrderAssetFilter key={orderScope} asset={orderQuery.asset} offers={data.offers}
+          {active ? <OrderAssetFilter key={orderScope} asset={orderQuery.asset} offers={listedOffers}
             onSelect={asset => updateQuery({ asset })} /> : null}
         </ListQueryHeader>
       ) : null}
       {!canSign ? <Text style={styles.label}>{t('market.readOnly')}</Text> : null}
       {coldLoading ? <ListLoadingPlaceholder title={t('common.loading')} /> : null}
-      {flow.kind === 'list' && scopedList?.failed ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {t('market.loadError')}
+      {flow.kind === 'list' && cached ? (
+        <Text accessibilityLiveRegion="polite" style={[styles.label, styles.notice]}>
+          {t(cached.offers.length > 0 ? 'market.orders.cached' : 'market.orders.cachedEmpty')}
         </Text>
+      ) : null}
+      {flow.kind === 'list' && scopedList?.failed ? (
+        <View style={styles.field}>
+          <Text accessibilityRole="alert" style={styles.error}>{t('market.loadError')}</Text>
+          {kind === 'orders' ? (
+            <NativeButton variant="secondary" label={t('activity.retry')} disabled={!active || manualLoading}
+              onPress={refreshOrders} />
+          ) : null}
+        </View>
       ) : null}
       {flow.kind === 'list' && error ? (
         <Text accessibilityRole="alert" style={styles.error}>
@@ -814,7 +854,7 @@ export function MarketsScreen({
       {data && (kind === 'orders' ? !scopedList?.failed && data.offers.length === 0 : data.positions.length === 0) ? (
         <Text style={[styles.label, styles.notice]}>{t(kind === 'orders' ? 'market.orders.empty' : 'market.empty')}</Text>
       ) : null}
-      {kind === 'orders' && data && !scopedList?.failed && data.offers.length > 0 && visibleOffers.length === 0 ? (
+      {listedOffers && listedOffers.length > 0 && visibleOffers.length === 0 ? (
         <View style={styles.field}>
           <Text style={[styles.label, styles.notice]}>{t('market.orders.noMatches')}</Text>
           <NativeButton variant="secondary" label={t('common.clearSearchAndFilters')} disabled={!active}
@@ -1213,11 +1253,7 @@ export function MarketsScreen({
                 visible={ticket !== undefined}
                 active={active && canSign}
                 busy={busy}
-                title={t('passphrase.prompt.title')}
-                label={t('market.passphrase')}
-                hint={t('market.passphraseHint')}
                 confirmLabel={t('passphrase.prompt.sign')}
-                cancelLabel={t('common.cancel')}
                 inputRef={password}
                 hasValue={present}
                 error={error ? t(error) : undefined}

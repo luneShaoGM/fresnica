@@ -396,6 +396,7 @@ export function createStyles(theme: AppTheme) {
       borderRadius: theme.radii.sm,
       backgroundColor: theme.colors.surfaceMuted,
     },
+    balanceStaleLabel: { color: theme.colors.negativeStrong },
     balanceHintText: { ...theme.typography.caption, color: theme.colors.textSecondary },
     balanceRetry: { alignSelf: 'flex-start' },
     freshness: { gap: theme.spacing.xs, paddingVertical: theme.spacing.sm },

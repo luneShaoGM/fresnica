@@ -68,11 +68,15 @@ Import-specific duplicate upgrade behavior is implemented in the Import slice, n
 
 A successful new protected account must become both the current account and the network-scoped default account.
 
-Create has an additional backup gate: Account + Signer persistence occurs first with mnemonic backup `pending`; current/default does not change until the user successfully verifies the generated recovery phrase backup. The verification behavior is frozen separately in `s01-mnemonic-backup-verification.md`. After verified completion, persist the new account as the default and then refresh runtime account state so the same account becomes current.
+Create starts with a transient mnemonic draft. Successful verification atomically saves the exact protected account as verified and selects it as default. In an existing usable wallet, explicit Verify later atomically saves the exact protected account with a durable `deferred` backup state. The same action selects the new account as current and as the network-scoped default, without another prompt. The first wallet still requires verification. Verification behavior is specified in `s01-mnemonic-backup-verification.md`.
 
 If passphrase verification, generation, persistence, mnemonic backup verification/completion, or default persistence fails, Mobile must not switch the current account and must not replace the previous default preference. A created account may remain only in the explicitly allowed partial-success states described below.
 
-A process death before Create backup verification/completion must recover through the existing pending-mnemonic bootstrap using the persisted protected signer envelope. The pre-existing current/default remains unchanged until the recovered phrase is verified and backup completion succeeds.
+Leaving or restarting before a draft is saved drops both transient choices. A deferred account participates in the normal selection, receiving, transaction, dApp and signer enrollment paths, with the same existing authorization and account rules. Its own Settings and Home picker rows show a small Backup pending badge; Home's summary displays the badge only for the current account. Settings → Accounts → account details can complete that account's backup with a fresh wallet passphrase. Completing backup removes only its own warning, without changing current/default. Local key removal is unavailable until that account verifies its backup.
+
+A persisted, unambiguous test-build `pending` account in a usable wallet can be selected normally from the Home picker. Selection marks the stored backup as deferred, never as verified, and opens no credential or backup page. That transition and the wallet default commit in one transaction. If selection fails, the old default stays current and the draft remains pending and unavailable to product and signing repositories, including after restart. Settings is the explicit entry for completion, which still requires the wallet passphrase. An unsaved or unmatched draft cannot be selected; first-wallet verification is unchanged. Hiding, deleting, or converting the last eligible visible signing account to watch-only is blocked while a legacy pending draft would otherwise force backup at startup. A visible watch-only or contract account does not satisfy this guard. Entering Create does not reopen an older draft as if it were a new account. In a usable wallet, an older draft remains intact and does not block new creation. The backup state is stored in the existing Realm string column; older builds that do not recognize `deferred` must not reopen the upgraded wallet.
+
+Returning from an unsaved draft requires no deletion or extra passphrase. Only a previously persisted first-wallet draft that blocks startup exposes a separate irreversible, passphrase-confirmed Delete saved draft action under Back. It requires fresh authoritative inactive-address checks on Mainnet and Testnet; active, unavailable, or mismatched responses fail closed. That check cannot rule out all pending incoming payments, claimable balances, or contract assets. The warning tells the user not to discard if they shared or used the address or phrase outside Fresnica. Only the exact still-pending sole signer/account relationship is removed, preserving other accounts and signers; a known unresolved submission blocks the atomic Realm deletion. Any historical native registration is removed only for the same public key, never for another signer or the whole wallet. Existing pending-backup guards for changing networks and rotating the App Passphrase are unchanged. Backup secrets are cleared on navigation/background and no mnemonic is revealed to authorize discard.
 
 ## System Auth ordering and repair
 
@@ -93,18 +97,18 @@ Security repair is derived from real Native enrollment status (`domainInitialize
 
 Required production flow:
 
-`Existing wallet → Add Account → Create new wallet → verify/establish App Passphrase → generate mnemonic → atomic Account+Signer(pending backup) → optional existing-domain signer registration → verify mnemonic backup → complete backup → persist network default → refresh → new account current`
+`Existing wallet → Add Account → Create new wallet → verify/establish App Passphrase → automatically prepare temporary recovery phrases → verify the displayed phrase → atomically save selected Account+Signer → complete backup → persist network default → refresh → new account current`
 
-Create must reuse Fresnica Core mnemonic generation and the existing atomic Account+Signer repository write. Plaintext mnemonic exists only in the one-time backup presentation or an explicit Fresnica `reveal` recovery of a persisted pending backup.
+The optional account label precedes wallet password setup or verification. Once authorized, the backup screen opens with 24 English words selected. English, Simplified Chinese, and Traditional Chinese each have an independent 24- and 12-word draft prepared for that foreground session. Switching language or length reuses the exact draft for that choice without another password prompt. The same controls apply to first-wallet creation; restoration of Chinese phrases uses the matching SDK language. Regenerating replaces only the displayed choice after re-entering the wallet password. Preparing, switching, and regenerating do not write account records. No plaintext phrase or password is stored. Leaving or backgrounding clears the temporary presentation. Import and legacy backup recovery are unchanged. The native SDK owns generation and encryption.
 
 Acceptance requirements:
 
 - wrong current App Passphrase: zero writes;
-- user cancel before generation: zero writes;
+- cancel before saving or explicitly deferring: zero writes;
 - all existing unique protected verification targets are checked before `generateMnemonic`;
-- generated Account + Signer are one atomic persistence operation and signer backup state is `pending`;
+- the one selected Account + Signer are written atomically as `confirmed` after verification or as `deferred` after explicit eligible deferral;
 - persistence failure does not change current/default and leaves no orphan signer;
-- process death before backup verification resumes the pending backup without changing the previous default;
+- restart drops unsaved choices and retains any saved confirmed or deferred account and its committed default; legacy persisted pending recovery and abandonment remain available under the existing guards;
 - successful mnemonic backup verification and completion precede default/current switch;
 - default write failure leaves the previous current/default unchanged and remains retryable without fabricating success;
 - existing System Auth domain registers the new signer only after persistence;
