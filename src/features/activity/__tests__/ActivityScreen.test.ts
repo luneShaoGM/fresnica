@@ -14,6 +14,8 @@ import { NativeButton } from '@ui/components/NativeButton';
 import { ListSearchField } from '@ui/components/ListQueryHeader';
 import { SelectableChip } from '@ui/components/SelectableChip';
 
+import type { ClaimableProduct } from '../../../capabilities/claimable/createClaimableProduct';
+import type { ClaimRisk } from '../../../capabilities/claimable/records';
 import type { AccountRecord } from '../../../capabilities/account/types';
 import type { HistoryProductDependencies } from '../../../capabilities/history/HistoryCacheHydration';
 import { loadHistoryPage } from '../../../capabilities/history/loadHistoryPage';
@@ -184,8 +186,10 @@ function renderScreen(
   selectedAccount: AccountRecord = account,
   showFailed = false,
   hideDust = true,
+  claimables?: ClaimableProduct,
+  claimableRisk?: Readonly<{ product: ClaimableProduct; accountId: string; networkId: string; address: string; risk: ReadonlyMap<string, ClaimRisk> }>,
 ) {
-  const setters = Array.from({ length: 11 }, () => jest.fn());
+  const setters = Array.from({ length: 12 }, () => jest.fn());
   const values = [
     { kind: 'ready' as const, ...createActivityReadyState({ entries, nextCursor: 'cursor-1' }) },
     filter,
@@ -198,6 +202,7 @@ function renderScreen(
     {},
     now,
     hideDust,
+    claimableRisk,
   ];
   let call = 0;
   mockedUseState.mockImplementation((initial: unknown) => {
@@ -211,6 +216,7 @@ function renderScreen(
       account: selectedAccount,
       identityNames,
       dependencies,
+      claimables,
       active: true,
       onOpenOperation: jest.fn(),
       onManualRefresh: jest.fn(async () => undefined),
@@ -722,6 +728,27 @@ it('hides technical records reversibly without losing loaded rows, cursor or iss
   const restored = renderScreen([technical, ordinary], 'all', '', undefined, true);
   expect(findElement(restored.root, element => element.type === ActivityContent)?.props.entries?.length).toBe(2);
   expect(mockedLoadHistoryPage).not.toHaveBeenCalled();
+});
+
+it('filters claimable creation by exact account and product evidence and can reveal every row', () => {
+  const balanceId = '00000000' + 'a'.repeat(64);
+  const incoming: HistoryEntry = {
+    ...unsupported('incoming'), operationType: 'create_claimable_balance', kind: 'claimable-create',
+    successful: true, asset: { kind: 'native', code: 'XLM' }, amount: '1.2', claimants: [], role: 'claimant', balanceId,
+  };
+  const own: HistoryEntry = { ...incoming, id: 'own', sourceAccount: account.address, role: 'funder' } as HistoryEntry;
+  const product = { networkId: account.networkId } as ClaimableProduct;
+  const review = { product, accountId: account.id, networkId: account.networkId, address: account.address,
+    risk: new Map([[balanceId, 'SAFE' as const]]) };
+  const entries = (show: boolean, evidence = review) => {
+    const { root } = renderScreen([incoming, own], 'all', '', undefined, show, new Set(), false,
+      false, account, false, false, product, evidence);
+    return findElement(root, n => n.type === ActivityContent)?.props.entries?.map(entry => entry.id);
+  };
+  expect(entries(false)).toEqual(['incoming', 'own']);
+  expect(entries(false, { ...review, accountId: 'another-account' })).toEqual(['own']);
+  expect(entries(false, { ...review, product: { ...product } })).toEqual(['own']);
+  expect(entries(true, { ...review, accountId: 'another-account' })).toEqual(['incoming', 'own']);
 });
 
 it('hides only user-marked issued assets, preserves raw cursor and offers reversible restore', () => {

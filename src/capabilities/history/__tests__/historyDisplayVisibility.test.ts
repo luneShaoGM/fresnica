@@ -72,3 +72,21 @@ it('uses the explicit seven technical types and preserves direct trust control a
     expect(isNormallyHiddenHistory(row({ kind, sourceAccount: account }), account)).toBe(false);
   }
 });
+
+it('only hides an incoming claimable creation by relevance or exact risk, never deletes history', () => {
+  const balanceId = '00000000' + 'a'.repeat(64);
+  const incoming = row({ kind: 'claimable-create', operationType: 'create_claimable_balance', balanceId });
+  const own = { ...incoming, sourceAccount: account };
+  expect(isNormallyHiddenHistory(incoming, account)).toBe(true);
+  expect(isNormallyHiddenHistory(own, account)).toBe(false);
+  expect(isNormallyHiddenHistory(incoming, account, new Map([[balanceId, 'SAFE']]))).toBe(false);
+  expect(isNormallyHiddenHistory(incoming, account, new Map([[balanceId, 'SUSPECT']]))).toBe(false);
+  expect(isNormallyHiddenHistory(incoming, account, new Map([[balanceId, 'SPAM']]))).toBe(true);
+  const otherId = '00000000' + 'b'.repeat(64);
+  expect(isNormallyHiddenHistory(incoming, account, new Map([[otherId, 'SAFE']]))).toBe(true);
+  for (const operationType of ['claim_claimable_balance', 'clawback_claimable_balance']) {
+    const reference = row({ kind: 'claimable-reference', operationType, balanceId });
+    expect(isNormallyHiddenHistory(reference, account)).toBe(false);
+    expect(isNormallyHiddenHistory(reference, account, new Map([[otherId, 'SPAM']]))).toBe(false);
+  }
+});

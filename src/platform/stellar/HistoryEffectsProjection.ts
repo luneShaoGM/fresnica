@@ -22,7 +22,7 @@ export async function readHistoryOperationEffects(
       )
         throw new NodeReadError('protocol');
       const asset =
-        raw.type === 'claimable_balance_claimed'
+        (raw.type === 'claimable_balance_claimed' || raw.type === 'claimable_balance_created')
           ? raw.asset === 'native'
             ? { kind: 'native' as const }
             : typeof raw.asset === 'string' && raw.asset.split(':').length === 2

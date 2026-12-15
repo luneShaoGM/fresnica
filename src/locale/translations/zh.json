@@ -1389,7 +1389,7 @@
   "activity.filters.title": "筛选活动",
   "activity.filters.type": "类型",
   "activity.filters.showFailed": "显示失败交易",
-  "activity.filters.hiddenHint": "包含技术记录和手动隐藏的资产。",
+  "activity.filters.hiddenHint": "包含技术记录、隐藏的可领取余额及手动隐藏的资产。",
   "activity.filters.noAssets": "已加载的活动中没有发行资产。",
   "activity.filters.apply": "应用",
   "activity.filters.clearType": "移除类型筛选",

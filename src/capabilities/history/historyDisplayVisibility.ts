@@ -1,9 +1,21 @@
 import { isPathAmount } from './pathPaymentHistory';
+import type { ClaimRisk } from '../claimable/records';
 import type { HistoryEntry } from './types';
 
 // Reversible display policy, never a risk assessment or a change to ledger data.
-export function isNormallyHiddenHistory(entry: HistoryEntry, accountAddress: string): boolean {
+export function isNormallyHiddenHistory(
+  entry: HistoryEntry,
+  accountAddress: string,
+  claimableRisk?: ReadonlyMap<string, ClaimRisk>,
+): boolean {
   if (entry.kind === 'failed' || entry.kind === 'unsupported') return false;
+  if (entry.kind === 'claimable-create' || entry.kind === 'claimable-reference') {
+    const risk = entry.balanceId ? claimableRisk?.get(entry.balanceId.toLowerCase()) : undefined;
+    if (risk !== undefined) return risk === 'SPAM';
+    // Preserve our own creation and the historical claim/clawback. An
+    // unmatched incoming creation is low relevance, not a confirmed spam item.
+    return entry.kind === 'claimable-create' && entry.sourceAccount !== accountAddress;
+  }
   if (
     [
       'manage_data',

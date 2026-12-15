@@ -1389,7 +1389,7 @@
   "activity.filters.title": "篩選活動",
   "activity.filters.type": "類型",
   "activity.filters.showFailed": "顯示失敗交易",
-  "activity.filters.hiddenHint": "包含技術記錄和手動隱藏的資產。",
+  "activity.filters.hiddenHint": "包含技術記錄、隱藏的可領取餘額及手動隱藏的資產。",
   "activity.filters.noAssets": "已載入的活動中沒有發行資產。",
   "activity.filters.apply": "套用",
   "activity.filters.clearType": "移除類型篩選",
