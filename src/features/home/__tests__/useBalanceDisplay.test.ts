@@ -158,6 +158,27 @@ describe('Balance display product lifecycle', () => {
       balances: [{ balance: '2.0000000' }],
     });
   });
+  it('tracks a silent revalidation separately and rejects a retained callback from a previous scope', async () => {
+    const current = setup();
+    const old = current.render();
+    current.effects();
+    await settle();
+    const response = deferred<StellarAccountBalanceResult>();
+    current.gateway.loadAccountBalances.mockReturnValueOnce(response.promise);
+    current.render(accountA, true, 1);
+    current.effects();
+    expect(current.render(accountA, true, 1)).toMatchObject({
+      revalidating: true,
+      state: { kind: 'ready', refreshing: false, snapshot: { address: 'GA' } },
+    });
+    await settle();
+    expect(old.refresh()).toBeUndefined();
+    expect(current.gateway.loadAccountBalances).toHaveBeenCalledTimes(2);
+    response.resolve(active());
+    await settle();
+    expect(current.render(accountA, true, 1).revalidating).toBe(false);
+  });
+
   it('retains previous data/time on refresh failure, then retries through the same live loader', async () => {
     const current = setup();
     current.cache.replaceSnapshot(balancePartition, balanceSnapshot());
