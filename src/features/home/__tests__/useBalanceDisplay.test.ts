@@ -251,6 +251,31 @@ describe('Balance display product lifecycle', () => {
     });
   });
 
+  it('does not write a late result from the former network for the same address', async () => {
+    const current = setup();
+    const oldTestnet = deferred<StellarAccountBalanceResult>();
+    current.gateway.loadAccountBalances.mockReturnValueOnce(oldTestnet.promise);
+    current.render();
+    current.effects();
+    await settle();
+
+    const accountMainnet = { ...accountA, networkId: 'stellar-mainnet' };
+    const mainnetDeps = { ...current.deps, networkId: accountMainnet.networkId };
+    const renderMainnet = () => {
+      mockCursor = 0;
+      return useBalanceDisplay(accountMainnet, mainnetDeps, true, 0);
+    };
+    expect(renderMainnet().state).toEqual({ kind: 'loading' });
+    current.effects();
+    await settle();
+    oldTestnet.resolve({ status: 'active', address: 'GA', balances: [{ kind: 'native', balance: '99.0000000' }] });
+    await settle();
+    expect(renderMainnet().state).toMatchObject({
+      kind: 'ready', snapshot: { balances: [{ balance: '2.0000000' }] },
+    });
+    expect(current.cache.getSnapshot(balancePartition)).toBeUndefined();
+  });
+
   it('does not write after disposal or restart from a retained callback', async () => {
     const current = setup();
     const response = deferred<StellarAccountBalanceResult>();
