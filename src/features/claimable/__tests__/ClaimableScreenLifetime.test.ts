@@ -129,7 +129,7 @@ const product = {
 const transaction = {} as ClaimableTransactionDependencies;
 
 const recover = jest.fn(async () => undefined);
-function renderReview(isCurrentAccount: () => boolean = () => true, discreet = false) {
+function renderReview(isCurrentAccount: () => boolean = () => true, discreet = false, hideBalances?: boolean) {
   mockStateCursor = 0;
   mockRefCursor = 0;
   mockEffectIndex = 0;
@@ -139,6 +139,7 @@ function renderReview(isCurrentAccount: () => boolean = () => true, discreet = f
     transaction,
     active: true,
     discreet,
+    hideBalances,
     canSign: true,
     invalidationRevision: 0,
     onRecover: recover,
@@ -280,6 +281,12 @@ describe('S11 Claimable final review and captured route lifetime', () => {
     expect(props.some(node => node.children === '••••')).toBe(true);
     expect(props.some(node => node.accessibilityLabel?.includes(creditReview.amount))).toBe(false);
     expect(props.some(node => typeof node.children === 'string' && node.children.startsWith(issuer.slice(0, 4)))).toBe(false);
+    const shown = renderReview(() => true, true, false).map(node => node.props as {
+      children?: React.ReactNode;
+      accessibilityLabel?: string;
+    });
+    expect(shown.some(node => node.accessibilityLabel?.startsWith('USD 3 '))).toBe(true);
+    expect(shown.some(node => typeof node.children === 'string' && node.children.startsWith(issuer.slice(0, 4)))).toBe(false);
   });
 
   it('opens a centered dialog and keeps Claim disabled when the displayed account has an unknown predicate', () => {

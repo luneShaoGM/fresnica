@@ -2,7 +2,7 @@ import { lockFrostSurface } from '@ui/components/Screen/lockFrostSurface';
 import type { XlmQuotePort } from '@capabilities/valuation/xlmQuote';
 import { useXlmQuote } from '@features/valuation/useXlmQuote';
 import { estimateFiat } from '@capabilities/valuation/xlmQuote';
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Platform,
@@ -34,7 +34,7 @@ import { useLocalization } from '../../locale';
 import { AccountPickerSheet } from '@features/accounts/AccountPickerSheet';
 import { discreetAccountLabel } from '@features/accounts/discreetAccountLabel';
 import { AccountSummary } from './components/AccountSummary';
-import { AssetList, NativeAssetRow, type HomeBalanceReveal } from './components/AssetList';
+import { AssetList, NativeAssetRow } from './components/AssetList';
 import { HomeAssetFiltersSheet } from './components/HomeAssetFiltersSheet';
 import { defaultHomeAssetFilters, filterHomeAssetBalances, type HomeAssetFilters } from './homeAssetFilters';
 import { matchingNativeBalance, useNativeBalanceBreakdown } from './useNativeBalanceBreakdown';
@@ -80,6 +80,8 @@ type Props = Readonly<{
   onReceive?: () => void;
   active: boolean;
   discreet?: boolean;
+  hideBalances?: boolean;
+  onToggleBalances?: () => void;
 }>;
 
 export function HomeScreen({
@@ -114,6 +116,8 @@ export function HomeScreen({
   onReceive,
   active,
   discreet = false,
+  hideBalances = discreet,
+  onToggleBalances,
 }: Props) {
   const theme = useAppTheme();
   const { t, formatNumber, displayPreferences } = useLocalization();
@@ -133,19 +137,6 @@ export function HomeScreen({
   const [friendbotStateByAccount, setFriendbotStateByAccount] = useState<Record<string, FriendbotFundingState>>({});
   const [assetFilters, setAssetFilters] = useState(defaultHomeAssetFilters);
   const [assetFiltersVisible, setAssetFiltersVisible] = useState(false);
-  const [revealedAsset, setRevealedAsset] = useState<{ scope: string; key: string }>();
-  const revealScope = active && discreet && assetCategory === 'tokens'
-    ? JSON.stringify([account.id, account.address, account.networkId])
-    : undefined;
-  useLayoutEffect(() => {
-    setRevealedAsset(undefined);
-  }, [revealScope]);
-  const balanceReveal: HomeBalanceReveal | undefined = revealScope === undefined ? undefined : {
-    key: revealedAsset?.scope === revealScope ? revealedAsset.key : undefined,
-    toggle: key => setRevealedAsset(previous =>
-      previous?.scope === revealScope && previous.key === key ? undefined : { scope: revealScope, key },
-    ),
-  };
   const currentAccountId = useRef(account.id);
   const friendbotRequestAccountIds = useRef<Set<string>>(new Set());
   currentAccountId.current = account.id;
@@ -278,7 +269,7 @@ export function HomeScreen({
     if (canAddAsset) onManageAssets();
   };
 
-  const hideZero = !discreet && assetFilters.hideZero;
+  const hideZero = !hideBalances && assetFilters.hideZero;
   const filtersApplied = assetFilters.starredOnly || hideZero;
   const visibleBalances = balanceState.kind === 'ready' && balanceState.snapshot.status === 'active'
     ? filterHomeAssetBalances(balanceState.snapshot.balances, { ...assetFilters, hideZero }, favoriteAssetKeys)
@@ -292,8 +283,7 @@ export function HomeScreen({
   const nativeRow =
     tokenSection && nativeLine ? (
       <NativeAssetRow
-        discreet={discreet}
-        balanceReveal={balanceReveal}
+        hideBalances={hideBalances}
         showReserve={displayPreferences?.reserveDisplay}
         formatAmount={formatNumber ? value => formatNumber(value, 7) : undefined}
         line={nativeLine}
@@ -380,6 +370,18 @@ export function HomeScreen({
                 >
                   <SmallClock color={theme.colors.actionPrimaryPressed} />
                   <Text style={styles.claimableHintText}>{claimableNowCount}</Text>
+                </Pressable>
+              ) : null}
+              {onToggleBalances ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t(hideBalances ? 'home.privacy.showBalances' : 'home.privacy.hideBalances')}
+                  accessibilityState={{ disabled: !active }}
+                  disabled={!active}
+                  onPress={onToggleBalances}
+                  style={({ pressed }) => [styles.assetHeaderIcon, pressed && styles.pressed]}
+                >
+                  <AppIcon name={hideBalances ? 'eyeOff' : 'eye'} fill="none" size={19} color={theme.colors.textSecondary} />
                 </Pressable>
               ) : null}
             </View>
@@ -471,7 +473,7 @@ export function HomeScreen({
                   filtersApplied ? () => setAssetFilters(defaultHomeAssetFilters) : undefined,
                   formatNumber ? value => formatNumber(value, 7) : undefined,
                   discreet,
-                  balanceReveal,
+                  hideBalances,
                 )}
         </ScrollView>
         {!largeText ? freshnessNotice : null}
@@ -555,7 +557,7 @@ function renderPortfolio(
   onClearFilters?: () => void,
   formatAmount?: (value: string) => string,
   discreet?: boolean,
-  balanceReveal?: HomeBalanceReveal,
+  hideBalances?: boolean,
 ): React.ReactNode {
   if (state.kind === 'loading') {
     return <ListLoadingPlaceholder title={t('home.loadingAssets')} />;
@@ -599,7 +601,7 @@ function renderPortfolio(
   return (
     <AssetList
       discreet={discreet}
-      balanceReveal={balanceReveal}
+      hideBalances={hideBalances}
       formatAmount={formatAmount}
       balances={visibleBalances}
       emptyState={onClearFilters ? (

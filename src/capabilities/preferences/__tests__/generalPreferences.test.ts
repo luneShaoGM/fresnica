@@ -1,6 +1,7 @@
 import {
   createGeneralPreferences,
   DEFAULT_GENERAL_PREFERENCES,
+  homeBalancesHidden,
   paletteFromSamples,
   prefersActivityFexShortcut,
   supportsActivityFexShortcut,
@@ -114,4 +115,29 @@ it('preserves the Home display choice across old preferences, reload and unrelat
   restored.update({ discreetHome: false });
   expect(createGeneralPreferences(store).getSnapshot().discreetHome).toBe(false);
   expect(() => validateGeneralPreferences({ ...DEFAULT_GENERAL_PREFERENCES, discreetHome: 'true' })).toThrow();
+});
+
+it('preserves hidden legacy installs and persists the amount-only override independently', () => {
+  let value: unknown = { ...DEFAULT_GENERAL_PREFERENCES, discreetHome: true };
+  const store = { load: () => value, save: (next: unknown) => { value = next; } };
+  const controller = createGeneralPreferences(store);
+  expect(homeBalancesHidden(controller.getSnapshot())).toBe(true);
+  controller.update({ hideHomeBalances: false });
+  const reopened = createGeneralPreferences(store);
+  expect(homeBalancesHidden(reopened.getSnapshot())).toBe(false);
+  expect(reopened.getSnapshot().discreetHome).toBe(true);
+  reopened.update({ hideHomeBalances: true, discreetHome: false });
+  expect(homeBalancesHidden(createGeneralPreferences(store).getSnapshot())).toBe(true);
+});
+
+it('retains the prior hidden state if an amount-only preference cannot be saved', () => {
+  const controller = createGeneralPreferences({
+    load: () => ({ ...DEFAULT_GENERAL_PREFERENCES, discreetHome: true }),
+    save: () => { throw new Error('store-unavailable'); },
+  });
+  const changed = jest.fn();
+  controller.subscribe(changed);
+  expect(() => controller.update({ hideHomeBalances: false })).toThrow('store-unavailable');
+  expect(homeBalancesHidden(controller.getSnapshot())).toBe(true);
+  expect(changed).not.toHaveBeenCalled();
 });

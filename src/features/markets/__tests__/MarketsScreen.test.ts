@@ -122,7 +122,7 @@ const readFavoriteAssetKeys = jest.fn<readonly string[], []>();
 let product: Markets;
 let prepare: jest.Mock, submit: jest.Mock, clear: jest.Mock;
 let background: ((state: AppStateStatus) => void) | undefined;
-function render(canSign = true, discreet = false, hideListHeading = false, copyPublicText?: (value: string) => Promise<void>) {
+function render(canSign = true, discreet = false, hideListHeading = false, copyPublicText?: (value: string) => Promise<void>, hideBalances?: boolean) {
   mockState = 0;
   mockRef = 0;
   mockEffects = [];
@@ -141,6 +141,7 @@ function render(canSign = true, discreet = false, hideListHeading = false, copyP
       active: true,
       canSign,
       discreet,
+      hideBalances,
       invalidationRevision: 0,
       isCurrentAccount: () => true,
       onRecover: recover,
@@ -882,10 +883,13 @@ it('hides pool holdings and issuer in Home discreet mode but leaves intentional 
   mockEffects.forEach(effect => effect());
   await settle();
   const list = render(true, true);
-  const shares = list.find(node => node.props.accessibilityLabel === 'home.privacy.balanceHidden')!;
+  const shares = list.find(node => node.props.children === 'market.shares: ••••')!;
   expect(shares.props.children).toBe('market.shares: ••••');
   expect(list.some(node => typeof node.props.children === 'string' && node.props.children.includes(usd.issuer))).toBe(false);
   expect(list.some(node => node.props.children === '10 / 20')).toBe(false);
+  const shown = render(true, true, false, undefined, false);
+  expect(shown.some(node => node.props.children === '10 / 20')).toBe(true);
+  expect(shown.some(node => typeof node.props.children === 'string' && node.props.children.includes(usd.issuer))).toBe(false);
   const row = list.find(node => node.props.accessibilityRole === 'button' && node.props.onPress)!;
   press(row);
   expect(render(true, true).some(node => node.props.children === 'market.exit' || node.props.label === 'market.exit')).toBe(true);

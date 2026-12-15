@@ -21,6 +21,8 @@ it('persists public preferences across closing/reopening without changing the wa
       theme: 'image',
       imagePalette: { primary: '#113355', secondary: '#224466' },
       currency: 'EUR',
+      discreetHome: true,
+      hideHomeBalances: false,
       favoriteAssetKeys: favorites,
       accountFavoriteAssetKeys: perAccount,
     });
@@ -33,6 +35,7 @@ it('persists public preferences across closing/reopening without changing the wa
     realm = await openGeneralPreferences(path);
     expect(new RealmGeneralPreferenceStore(realm).load()).toMatchObject({
       theme: 'image', currency: 'EUR', favoriteAssetKeys: favorites, accountFavoriteAssetKeys: perAccount,
+      discreetHome: true, hideHomeBalances: false,
     });
     expect(new RealmSecurityPreferenceStore(realm).load()).toMatchObject({
       backgroundTimeoutMs: 60000,

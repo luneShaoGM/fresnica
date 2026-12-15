@@ -1,4 +1,5 @@
 import React from 'react';
+import { createGeneralPreferences, DEFAULT_GENERAL_PREFERENCES } from '@capabilities/preferences/generalPreferences';
 import type { AccountRecord } from '../../../capabilities/account/types';
 import {
   createClaimableProduct,
@@ -177,7 +178,7 @@ function child<P>(tree: Tree, component: unknown): React.ReactElement<P> {
   return found;
 }
 
-function fixture(seedEmpty = true, watchOnly = false) {
+function fixture(seedEmpty = true, watchOnly = false, generalPreferences?: AppServices['generalPreferences']) {
   const clock = Date.now();
   const invalidation = createLedgerReadInvalidationStore();
   let saved: ClaimableSnapshot | undefined = seedEmpty
@@ -208,6 +209,7 @@ function fixture(seedEmpty = true, watchOnly = false) {
   let selectionRevision = 1;
   const copyPublicText = jest.fn().mockResolvedValue(undefined);
   const services = {
+    generalPreferences,
     onboarding: { repository: { isWatchOnly: () => watchOnly } },
     ledgerReadRuntime: { subscribe: jest.fn(), getSnapshot: () => ({ foreground: true }) },
     ledgerReadInvalidation: invalidation,
@@ -421,4 +423,19 @@ describe('Home first Claimable discovery from ledger invalidation', () => {
     expect(replacement.readCached(account)?.snapshot.records.map(row => row.id)).toEqual([claim('c').id]);
     expect(page).toHaveBeenCalledTimes(1);
   });
+});
+
+it('toggles amount visibility through the Home route, preserving the old address privacy preference', () => {
+  mockDiscreetHome = true;
+  let saved: unknown = { ...DEFAULT_GENERAL_PREFERENCES, discreetHome: true };
+  const store = { load: () => saved, save: (value: unknown) => { saved = value; } };
+  const f = fixture(true, false, createGeneralPreferences(store));
+  expect(f.renderHome().home).toMatchObject({ discreet: true, hideBalances: true });
+  f.renderHome().home.onToggleBalances?.();
+  expect(f.renderHome().home).toMatchObject({ discreet: true, hideBalances: false });
+  f.replaceSelection();
+  expect(f.renderHome().home.hideBalances).toBe(false);
+  f.renderHome().home.onToggleBalances?.();
+  expect(f.renderHome().home).toMatchObject({ discreet: true, hideBalances: true });
+  expect(createGeneralPreferences(store).getSnapshot()).toMatchObject({ discreetHome: true, hideHomeBalances: true });
 });
