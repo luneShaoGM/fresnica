@@ -5,7 +5,7 @@ import { useAppTheme } from '@ui/theme';
 import { lockGlass } from '@ui/theme/lockGlass';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Pressable, ScrollView, StatusBar, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalization } from '../../../locale';
 import { createLockColors, lockStyles as styles } from './styles';
 
@@ -27,6 +27,7 @@ export function SessionUnlockScreen({
   unlockWithBiometrics,
 }: Props) {
   const { t } = useLocalization();
+  const insets = useSafeAreaInsets();
   const { statusBarContent } = useAppTheme();
   const dark = statusBarContent === 'light';
   const palette = dark ? lockGlass.dark : lockGlass.light;
@@ -34,7 +35,7 @@ export function SessionUnlockScreen({
   const inputRef = useRef<PassphraseInputHandle>(null);
   const live = useRef(true);
   const flight = useRef(false);
-  const passwordSelected = useRef(false);
+  const awaitingForeground = useRef(false);
   const passwordOpened = useRef(false);
   const [busy, setBusy] = useState(false);
   const [passwordVisible, setPasswordVisible] = useState(false);
@@ -43,8 +44,17 @@ export function SessionUnlockScreen({
 
   useEffect(() => {
     live.current = true;
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'background') awaitingForeground.current = false;
+      if (state !== 'active' || !awaitingForeground.current || !live.current) return;
+      awaitingForeground.current = false;
+      passwordOpened.current = true;
+      setPasswordVisible(true);
+    });
     return () => {
+      subscription.remove();
       live.current = false;
+      awaitingForeground.current = false;
       passwordOpened.current = false;
       // The shared passphrase field clears its buffer on unmount.
       cancel();
@@ -55,12 +65,17 @@ export function SessionUnlockScreen({
     inputRef.current?.clear();
     setHasValue(false);
     setFailed(false);
-    passwordOpened.current = true;
-    setPasswordVisible(true);
+    // iOS can finish the native dialog while its window still reports inactive.
+    if (AppState.currentState === 'inactive') awaitingForeground.current = true;
+    else if (AppState.currentState !== 'background') {
+      passwordOpened.current = true;
+      setPasswordVisible(true);
+    }
   }, []);
 
   function closePassphrase() {
     passwordOpened.current = false;
+    awaitingForeground.current = false;
     inputRef.current?.clear();
     setHasValue(false);
     setFailed(false);
@@ -68,19 +83,26 @@ export function SessionUnlockScreen({
     if (flight.current) cancel();
   }
 
-  const requestAutomaticUnlock = useCallback(async () => {
-    const available = await canUseBiometrics().catch(() => false);
-    if (!live.current || AppState.currentState !== 'active' || passwordSelected.current) return;
-    if (!available) {
-      showPassphrase();
+  const requestUnlock = useCallback(async () => {
+    if (!live.current || AppState.currentState !== 'active' || flight.current || passwordOpened.current || awaitingForeground.current)
       return;
-    }
     flight.current = true;
     setBusy(true);
     try {
-      await unlockWithBiometrics(t('session.biometricReason'), t('session.usePassphrase'));
-    } catch {
-      // Cancellation and failure both leave the explicit password action available.
+      // A temporary OS lockout can expire while this screen remains mounted.
+      const available = await canUseBiometrics().catch(() => false);
+      if (!live.current || AppState.currentState !== 'active') return;
+      if (!available) {
+        showPassphrase();
+        return;
+      }
+      await unlockWithBiometrics(t('session.biometricReason'), t('common.cancel'));
+    } catch (error) {
+      if (!live.current) return;
+      const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+      if (code === 'session-auth-lockout' || code === 'session-auth-biometry-unavailable') showPassphrase();
+      // Dismissal or an unclassified failure does not permit fallback, including
+      // when an older binary returns only false. Unlock retries biometrics.
     } finally {
       flight.current = false;
       if (live.current) setBusy(false);
@@ -93,7 +115,7 @@ export function SessionUnlockScreen({
       if (AppState.currentState !== 'active' || frame !== undefined) return;
       frame = requestAnimationFrame(() => {
         frame = undefined;
-        if (live.current && AppState.currentState === 'active' && claimAutomaticUnlock()) requestAutomaticUnlock();
+        if (live.current && AppState.currentState === 'active' && claimAutomaticUnlock()) requestUnlock();
       });
     };
     const subscription = AppState.addEventListener('change', state => {
@@ -104,7 +126,7 @@ export function SessionUnlockScreen({
       subscription.remove();
       if (frame !== undefined) cancelAnimationFrame(frame);
     };
-  }, [claimAutomaticUnlock, requestAutomaticUnlock]);
+  }, [claimAutomaticUnlock, requestUnlock]);
 
   async function submitPassphrase() {
     if (!live.current || flight.current || !passwordOpened.current) return;
@@ -132,36 +154,43 @@ export function SessionUnlockScreen({
           <View style={[styles.backdrop, colors.veil]} />
         </View>
       ) : null}
-      <SafeAreaView
-        edges={{ top: 'maximum', bottom: 'maximum', left: 'additive', right: 'additive' }}
-        style={styles.rootContent}
+      {/* Android can tint a focused ScrollView. Let its viewport fill the
+          window and inset only the content, so that tint cannot form a panel. */}
+      <ScrollView
+        style={styles.root}
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingTop: Math.max(28, insets.top),
+            paddingBottom: Math.max(64, insets.bottom),
+            paddingLeft: 24 + insets.left,
+            paddingRight: 24 + insets.right,
+          },
+        ]}
+        showsVerticalScrollIndicator={false}
       >
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          <View style={styles.hero}>
-            <AppBrandMark variant="lock" size={86} />
-            <Text accessibilityRole="header" style={[styles.title, colors.primary]}>Fresnica</Text>
-            <Text style={[styles.subtitle, colors.subtitle]}>{t('session.lockSubtitle')}</Text>
-          </View>
-          <View style={styles.actions}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ busy, disabled: busy }}
-              disabled={busy}
-              onPress={() => {
-                if (!live.current || AppState.currentState !== 'active' || flight.current || passwordOpened.current) return;
-                // Manual choice wins even if the availability check finishes after dismissal.
-                passwordSelected.current = true;
-                claimAutomaticUnlock();
-                showPassphrase();
-              }}
-              style={({ pressed }) => [styles.action, (pressed || busy) && styles.actionFeedback]}
-            >
-              {busy && !passwordVisible ? <ActivityIndicator accessible={false} color={palette.text} /> : null}
-              <Text style={[styles.actionLabel, colors.primary]}>{t(busy && !passwordVisible ? 'session.unlocking' : 'session.unlock')}</Text>
-            </Pressable>
-          </View>
-        </ScrollView>
-      </SafeAreaView>
+        <View style={styles.hero}>
+          <AppBrandMark variant="actions" size={86} />
+          <Text accessibilityRole="header" style={[styles.title, colors.primary]}>Fresnica</Text>
+          <Text style={[styles.subtitle, colors.subtitle]}>{t('session.lockSubtitle')}</Text>
+        </View>
+        <View style={styles.actions}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ busy, disabled: busy }}
+            disabled={busy}
+            onPress={() => {
+              if (AppState.currentState !== 'active') return;
+              claimAutomaticUnlock();
+              requestUnlock();
+            }}
+            style={({ pressed }) => [styles.action, (pressed || busy) && styles.actionFeedback]}
+          >
+            {busy && !passwordVisible ? <ActivityIndicator accessible={false} color={palette.text} /> : null}
+            <Text style={[styles.actionLabel, colors.primary]}>{t(busy && !passwordVisible ? 'session.unlocking' : 'session.unlock')}</Text>
+          </Pressable>
+        </View>
+      </ScrollView>
       <PassphrasePrompt
         visible={passwordVisible}
         busy={busy}
