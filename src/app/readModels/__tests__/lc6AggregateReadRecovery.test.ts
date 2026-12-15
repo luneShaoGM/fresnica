@@ -20,7 +20,7 @@ import { createTransactionReconciliationCoordinator } from '../../transaction/Tr
 import { createDisplayReadGateway } from '../createDisplayReadGateway';
 import { createLedgerReadInvalidationStore } from '../LedgerReadInvalidationStore';
 import { createLedgerReadRuntime, type InternetConnectivity } from '../LedgerReadRuntime';
-import { createNodeReadSession } from '../createNodeReadSession';
+import { createNodeReadSession, NODE_READ_TIMING } from '../createNodeReadSession';
 import { startLedgerReadLifecycle } from '../startLedgerReadLifecycle';
 import { startPostSubmitReadConvergence } from '../startPostSubmitReadConvergence';
 
@@ -222,6 +222,43 @@ describe('LC6-A merged lifecycle / node / display / cache contract', () => {
     expect(current.balanceCache.getSnapshot(partition(mainnet))?.balance.status).toBe('inactive');
     expect(current.historyCache.getSnapshot(partition(b))).toBeUndefined();
     expect(current.reconcile).toHaveBeenCalledWith('node-recovery');
+    await current.close();
+  });
+
+  it('keeps a parallel Home read live when Activity times out and ignores late history after retry', async () => {
+    const current = setup();
+    current.connectivity('online');
+    current.appState('active');
+    await settle();
+    current.reconcile.mockClear();
+
+    const slowHistory = deferred<HistoryOperationResult>();
+    const balance = deferred<StellarAccountBalanceResult>();
+    current.liveHistory.mockReturnValueOnce(slowHistory.promise);
+    current.liveBalances.mockReturnValueOnce(balance.promise);
+    const timedOut = current.saveHistory(a).catch((error: unknown) => error);
+    await settle();
+    // Start Home later so its own deadline has not yet elapsed when Activity times out.
+    await tick(1000);
+    const home = current.saveBalance(a).catch((error: unknown) => error);
+    await settle();
+    await tick(NODE_READ_TIMING.timeout - 1000);
+    expect(await timedOut).toMatchObject({ kind: 'timeout' });
+    balance.resolve(balances(a.address));
+    expect(await home).toMatchObject({ status: 'active', address: a.address });
+    expect(readBalanceCacheBestEffort(current.balanceDeps, a)?.balance.status).toBe('active');
+    expect(current.historyCache.getSnapshot(partition(a))).toBeUndefined();
+
+    await expect(current.saveHistory(a)).resolves.toMatchObject({ status: 'active' });
+    slowHistory.resolve({ ...history('obsolete'), address: a.address });
+    await settle();
+    expect(readHistoryCacheSnapshotBestEffort(current.historyDeps, a)?.entries).toMatchObject([
+      { id: `op-${a.address}` },
+    ]);
+    expect(current.liveHistory).toHaveBeenCalledTimes(2);
+    expect(current.liveBalances).toHaveBeenCalledTimes(1);
+    expect(current.probe).toHaveBeenCalledTimes(1);
+    expect(current.reconcile).not.toHaveBeenCalled();
     await current.close();
   });
 

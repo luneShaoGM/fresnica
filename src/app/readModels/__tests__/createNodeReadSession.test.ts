@@ -240,9 +240,11 @@ describe('shared node read session', () => {
     expect(s.probe).toHaveBeenCalledTimes(2);
     s.node.close();
   });
-  it('times out and logically cancels a transport that ignores abort, then rejects late success', async () => {
+  it('aborts a timed-out read without invalidating the node or scheduling another probe', async () => {
     const s = setup();
     await settle();
+    const current = s.node.getSnapshot();
+    s.state.mockClear();
     const response = deferred<string>();
     let signal!: AbortSignal;
     const request = s.node.run(received => {
@@ -254,13 +256,13 @@ describe('shared node read session', () => {
     jest.advanceTimersByTime(timing.timeout);
     expect(await result).toMatchObject({ kind: 'timeout' });
     expect(signal.aborted).toBe(true);
-    expect(s.node.getSnapshot().phase).toBe('cooldown');
-    jest.advanceTimersByTime(timing.retry);
-    await settle();
-    const current = s.node.getSnapshot();
+    expect(s.node.getSnapshot()).toBe(current);
+    expect(jest.getTimerCount()).toBe(0);
+    s.node.retry();
     response.resolve('obsolete');
     await settle();
-    expect(s.node.getSnapshot()).toBe(current);
+    expect(s.state).not.toHaveBeenCalled();
+    expect(s.probe).toHaveBeenCalledTimes(1);
     s.node.close();
   });
   it('isolates old reads and probe responses across endpoint changes', async () => {
