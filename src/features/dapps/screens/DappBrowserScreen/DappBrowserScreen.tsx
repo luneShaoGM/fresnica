@@ -1259,6 +1259,14 @@ export function DappBrowserScreen({
     // Keep the page mounted, but leave only the option to request fresh consent.
     locallyRevoking.current = true;
     curatedDocument.current = 'retired';
+    // The page survives disconnect. Capture its one-shot reply before clearing
+    // the review, but never report an in-flight asset submission as declined.
+    const target = current.session.hasPendingMessage() ? messageReplyTarget.current : transactionTarget.current;
+    const response = current.session.finishSign(
+      signing.current && pendingSign?.asset
+        ? { status: 'failed', error: 'submission-uncertain' }
+        : { status: 'declined' },
+    );
     current.session.disconnectAccess();
     retireDocumentRequests();
     setShowConnection(false);
@@ -1272,6 +1280,11 @@ export function DappBrowserScreen({
       locallyRevoking.current = false;
     }
     permissionDocumentActive.current = current.session.isLive();
+    if (target && response && currentSession() && documentEpoch.current === panelEpoch + 1 &&
+        documentOrigin.current === shownOrigin && !originChanging.current &&
+        (target.expiresAt === undefined || Date.now() < target.expiresAt)) {
+      reply(response, target);
+    }
     setConnectionRevision(revision => revision + 1);
   };
   const shareOrigin = async () => {
