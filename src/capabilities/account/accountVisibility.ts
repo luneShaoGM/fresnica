@@ -1,4 +1,5 @@
 import type {AccountSignerRepository} from './AccountSignerRepository';
+import {canKeepLegacyMnemonicDraft} from './pendingMnemonicDraft';
 import type {AccountRecord} from './types';
 
 export type AccountVisibilityDependencies = Readonly<{
@@ -26,6 +27,9 @@ export function setAccountHidden(
       .filter(candidate => !candidate.hidden);
     if (visibleAccounts.length <= 1) {
       throw new Error('last-visible-account-cannot-be-hidden');
+    }
+    if (!canKeepLegacyMnemonicDraft(dependencies.repository, accountId)) {
+      throw new Error('account-removal-blocked-by-pending-backup');
     }
   }
 

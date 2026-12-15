@@ -1,3 +1,4 @@
+import { resolveOnboardingBootstrap } from '@features/onboarding/onboardingBootstrap';
 import type { WatchOnlyConversion } from '@capabilities/account/watchOnlyConversion';
 import { createWholeTransactionProtectionGate } from '@capabilities/application-security/wholeTransactionProtectionGate';
 import { InMemoryAccountSignerRepository } from '@platform/persistence/memory/InMemoryAccountSignerRepository';
@@ -364,3 +365,80 @@ it('converts through the account-detail action and immediately changes Send to A
   expect(observed.onUpgradeWatchOnly).toBeDefined();
   expect(repository.getAccount(target.id)).toEqual(target);
 });
+
+it.each(['hide', 'delete'] as const)(
+  'blocks %s of the last usable signer while a legacy draft exists, then permits it with a signer on another network',
+  action => {
+    const now = new Date(0);
+    const record = (id: string, letter: string): AccountRecord => ({
+      id, address: 'G' + letter.repeat(55), identityKind: 'classic', networkId: 'stellar-mainnet',
+      label: id, hidden: false, sortOrder: 0, createdAt: now, updatedAt: now,
+    });
+    const owned = record('owned', 'A');
+    const legacy = record('legacy', 'B');
+    const watch = record('watch-only', 'C');
+    const alternative = { ...record('alternative', 'D'), networkId: 'stellar-testnet' };
+    const repository = new InMemoryAccountSignerRepository();
+    const addSigner = (account: AccountRecord, backupState: 'pending' | 'confirmed') =>
+      repository.createAccountWithSigner({
+        account, attachedAt: now, signer: {
+          id: account.id + '-key', kind: 'protected-software', publicKey: account.address,
+          envelopeJson: 'opaque-fixture', recoveryKind: 'mnemonic', backupState, createdAt: now, updatedAt: now,
+        },
+      });
+    addSigner(owned, 'confirmed');
+    addSigner(legacy, 'pending');
+    repository.createAccount(watch);
+    const defaultChange = jest.fn();
+    const onAccountsChanged = jest.fn();
+    const revokeAccount = jest.fn();
+    const clearPartition = jest.fn();
+    const navigation = { goBack: jest.fn(), popToTop: jest.fn() };
+    const network = { id: owned.networkId };
+    const services = {
+      send: { network }, trustline: { network },
+      onboarding: { networkId: owned.networkId, repository },
+      accountManagement: {
+        repository, now: () => now, pendingSubmissions: { listUnresolved: () => [] },
+        dappPermissions: { revokeAccount }, historyCache: { clearPartition }, balanceCache: { clearPartition },
+        claimableCache: { clearPartition }, contractAssets: { clearPartition }, onDeleted: defaultChange,
+      },
+    } as unknown as AppServices;
+    const render = () => {
+      const boot = resolveOnboardingBootstrap(services.onboarding);
+      if (boot.kind !== 'ready') throw new Error('wallet no longer starts normally');
+      const root = SettingsStackNavigator({
+        accounts: boot.accounts, pendingDraft: boot.pendingDraft, services,
+        onAccountsChanged, onCreatedAccountReady: jest.fn(),
+      });
+      type DetailsRoute = { name: string; children: (context: object) => React.ReactElement<{
+        canHide: boolean; protectsLegacyBackup: boolean; onToggleHidden(): void; onDelete(): void;
+      }> };
+      const details = React.Children.toArray(root.props.children).find(
+        (child): child is React.ReactElement<DetailsRoute> =>
+          React.isValidElement<DetailsRoute>(child) && child.props.name === 'account-details',
+      );
+      if (!details) throw new Error('missing account details');
+      return details.props.children({ navigation, route: { params: { accountId: owned.id } } }).props;
+    };
+    const run = (props: ReturnType<typeof render>) => action === 'hide' ? props.onToggleHidden() : props.onDelete();
+    const before = render();
+    expect(before.canHide).toBe(true); // The visible watch-only account is not a usable signer.
+    expect(before.protectsLegacyBackup).toBe(true);
+    expect(() => run(before)).toThrow('account-removal-blocked-by-pending-backup');
+    expect(repository.getAccount(owned.id)).toEqual(owned);
+    expect(repository.getSigner('owned-key')?.backupState).toBe('confirmed');
+    expect(repository.getSigner('legacy-key')?.backupState).toBe('pending');
+    for (const sideEffect of [clearPartition, revokeAccount, defaultChange, onAccountsChanged, navigation.popToTop]) {
+      expect(sideEffect).not.toHaveBeenCalled();
+    }
+    addSigner(alternative, 'confirmed');
+    const withAlternative = render();
+    expect(withAlternative.protectsLegacyBackup).toBe(false);
+    run(withAlternative);
+    expect(onAccountsChanged).toHaveBeenCalledTimes(1);
+    expect(resolveOnboardingBootstrap(services.onboarding)).toMatchObject({ kind: 'ready' });
+    expect(repository.getAccount(owned.id)?.hidden).toBe(action === 'hide' ? true : undefined);
+    expect(repository.getSigner('legacy-key')?.backupState).toBe('pending');
+  },
+);

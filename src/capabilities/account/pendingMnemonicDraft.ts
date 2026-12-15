@@ -38,16 +38,25 @@ export function findPendingMnemonicDraft(repository: AccountSignerRepository, ac
 export function canDeferMnemonicDraft(
   repository: AccountSignerRepository,
   draft?: Pick<PendingMnemonicDraft, 'accountId'>,
-  convertingToWatchOnlyId?: string,
+  excludedAccountId?: string,
 ): boolean {
   return repository.listAccounts().some(account =>
-    account.id !== draft?.accountId && account.id !== convertingToWatchOnlyId && !account.hidden && account.identityKind === 'classic' &&
+    account.id !== draft?.accountId && account.id !== excludedAccountId && !account.hidden && account.identityKind === 'classic' &&
     repository.listSignersForAccount(account.id).some(signer =>
       signer.kind === 'protected-software' && !!signer.envelopeJson &&
       (signer.backupState === 'confirmed' || signer.backupState === 'not-required' ||
         (isDeferredMnemonicSigner(signer) && signer.publicKey === account.address)),
     ),
   );
+}
+
+// Use the same remaining-signer rule as startup for local account mutations.
+export function canKeepLegacyMnemonicDraft(
+  repository: AccountSignerRepository,
+  excludedAccountId: string,
+): boolean {
+  const pending = findPendingMnemonicDraft(repository);
+  return !pending || canDeferMnemonicDraft(repository, pending, excludedAccountId);
 }
 
 export function assertSavedMnemonicAccountSelectable(
