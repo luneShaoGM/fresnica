@@ -329,6 +329,21 @@ describe('Home asset identity and exact amount presentation', () => {
     expect(amount?.props).toMatchObject({ numberOfLines: 1, selectable: true });
   });
 
+  it('keeps same-code issuers distinguishable to screen readers when only balances are hidden', () => {
+    const second = { asset: { ...credit.asset, issuer: 'GOTHERISSUER' }, balance: '7' };
+    const root = AssetList({
+      balances: [credit, second],
+      discreet: false,
+      hideBalances: true,
+      hiddenLiquidityPoolShareCount: 0,
+      onOpenAsset: jest.fn(),
+    });
+    expect(elements(root, Pressable)).toMatchObject([
+      { props: { accessibilityLabel: 'USD GISSUER, home.privacy.balanceHidden' } },
+      { props: { accessibilityLabel: 'USD GOTHERISSUER, home.privacy.balanceHidden' } },
+    ]);
+  });
+
   it('allows complete multiline amounts at accessibility font sizes', () => {
     mockDimensions.fontScale = 3;
     const root = AssetList({ balances: [credit], hiddenLiquidityPoolShareCount: 0, onOpenAsset: jest.fn() });

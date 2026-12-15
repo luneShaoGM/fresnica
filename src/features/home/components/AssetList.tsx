@@ -53,6 +53,9 @@ export function AssetList({
         {children}
         {issued.map((line, index) => {
           const assetKey = line.asset.kind === 'native' ? 'XLM' : `${line.asset.code}:${line.asset.issuer}`;
+          const identity = !discreet && line.asset.kind === 'credit'
+            ? `${line.asset.code} ${line.asset.issuer}`
+            : line.asset.code;
           const rowStyle = [
             styles.assetRow,
             styles.issuedAssetRow,
@@ -69,8 +72,8 @@ export function AssetList({
             <Pressable
               accessibilityLabel={
                 hideBalances
-                  ? `${line.asset.code}, ${t('home.privacy.balanceHidden')}`
-                  : `${line.asset.code} ${!discreet && line.asset.kind === 'credit' ? line.asset.issuer : ''} balance ${formatAmount(line.balance)}`
+                  ? `${identity}, ${t('home.privacy.balanceHidden')}`
+                  : `${identity} balance ${formatAmount(line.balance)}`
               }
               accessibilityRole="button"
               key={assetKey}
