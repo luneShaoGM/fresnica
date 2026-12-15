@@ -289,7 +289,8 @@ describe('RealmPendingSubmissionRepository restart integration', () => {
 });
 
 describe('Realm pending-submission reconciliation recovery', () => {
-  it.each(['confirmed', 'rejected'] as const)('preserves %s after reopening and writing stale observations', async state => {
+  it.each(['confirmed', 'ledger-rejected', 'submission-rejected'] as const)('resolves evidence for %s after reopening', async kind => {
+    const state = kind === 'confirmed' ? 'confirmed' : 'rejected';
     const directory = mkdtempSync(join(tmpdir(), 'fresnica-realm-finality-'));
     const path = join(directory, 'wallet.realm');
     let activeRealm: Awaited<ReturnType<typeof openWalletRealm>> | undefined;
@@ -308,7 +309,9 @@ describe('Realm pending-submission reconciliation recovery', () => {
     };
     const other = { ...pending, networkId: 'stellar-mainnet', id: 'stellar-mainnet:same-hash' };
     const confirmed = { status: 'confirmed', transactionHash, ledger: 77 } as const;
-    const rejected = { status: 'rejected', transactionHash, resultCode: 'tx_bad_seq' } as const;
+    const rejected = { status: 'rejected', transactionHash, resultCode: 'tx_bad_seq',
+      ...(kind === 'ledger-rejected' ? { ledger: 77 } : {}),
+    } as const;
     const outcome = state === 'confirmed' ? confirmed : rejected;
     const opposite = state === 'confirmed' ? rejected : confirmed;
     const checkedAt = new Date('2026-09-10T00:01:00Z');
@@ -328,12 +331,18 @@ describe('Realm pending-submission reconciliation recovery', () => {
         .toThrow('pending-submission-identity-mismatch');
       expect(reopened.recordOutcome(pending, { status: 'still-unknown', transactionHash }, late)).toEqual(original);
       expect(reopened.recordOutcome(pending, { status: state, transactionHash }, late)).toEqual(original);
-      expect(reopened.recordOutcome(pending, opposite, late)).toEqual(original);
+      const final = reopened.recordOutcome(pending, opposite, late);
+      if (kind === 'submission-rejected') {
+        expect(final).toMatchObject({ state: 'confirmed', ledger: 77, lastCheckedAt: late });
+        expect(final.resultCode).toBeUndefined();
+      } else {
+        expect(final).toEqual(original);
+      }
       activeRealm.close();
 
       activeRealm = await openWalletRealm({ path });
       const finalStore = new RealmPendingSubmissionRepository(activeRealm);
-      expect(finalStore.get(pending.networkId, transactionHash)).toEqual(original);
+      expect(finalStore.get(pending.networkId, transactionHash)).toEqual(final);
       expect(finalStore.findBlockingIntent(pending.networkId, pending.accountId, pending.intentKey)).toBeUndefined();
       expect(finalStore.listUnresolved()).toEqual([other]);
     } finally {

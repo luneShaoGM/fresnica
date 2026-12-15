@@ -240,10 +240,31 @@ describe('overlapping submission and exact-hash lookup', () => {
     expect(f.repository.get(network.id, transactionHash)).toMatchObject({ state: 'confirmed', ledger: 123 });
   });
 
-  it('keeps the first rejection even if a late acceptance conflicts and diagnostics fail', async () => {
+  it('corrects an earlier submission rejection when the in-flight exact-hash lookup confirms inclusion', async () => {
+    const f = await concurrentSubmission();
+    f.sending.resolve(rejected);
+    await expect(f.submitted).resolves.toEqual(rejected);
+    f.checking.resolve(confirmed);
+    await expect(f.reconciled).resolves.toEqual([{ transactionHash, status: 'confirmed' }]);
+    expect(f.repository.get(network.id, transactionHash)).toMatchObject({ state: 'confirmed', ledger: 123 });
+    expect(f.repository.get(network.id, transactionHash)?.resultCode).toBeUndefined();
+    expect(f.gateway.submitTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns confirmed when a submission rejection arrives after the exact-hash ledger lookup', async () => {
+    const f = await concurrentSubmission();
+    f.checking.resolve(confirmed);
+    await expect(f.reconciled).resolves.toEqual([{ transactionHash, status: 'confirmed' }]);
+    f.sending.resolve(rejected);
+    await expect(f.submitted).resolves.toEqual(submitted);
+    expect(f.repository.get(network.id, transactionHash)).toMatchObject({ state: 'confirmed', ledger: 123 });
+    expect(f.gateway.submitTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the first ledger-backed rejection if a second ledger result conflicts', async () => {
     const f = await concurrentSubmission();
     f.recovery.onTerminalConflict.mockImplementation(() => { throw new Error('diagnostics unavailable'); });
-    f.checking.resolve(rejected);
+    f.checking.resolve({ ...rejected, ledger: 123 });
     await f.reconciled;
     f.sending.resolve(accepted);
     await expect(f.submitted).resolves.toEqual(rejected);

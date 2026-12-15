@@ -22,7 +22,7 @@ Existing TransactionReconciliationCoordinator automatically runs on **cold start
 
 ### Shared Stage 2.5 recovery: overlapping submission and lookup
 
-S07/S10/S11/S12/S30 share the same write path. Submission and reconciliation may complete in either order. Both submit observations to `recordOutcome`, which checks the latest stored network, account, source, hash and intent inside the write transaction. The first persisted confirmed or rejected outcome wins. Unknown, duplicate and conflicting reports do not change its metadata or timestamps or re-block the intent. Both callers report the saved result. Opposite terminal observations raise a session-only `transaction-terminal-conflict` warning containing only the two state names, never the hash, account, intent, error payload or XDR. No automatic retry, extra broadcast, schema migration or signing change.
+S07/S10/S11/S12/S30 share the same write path. Submission and reconciliation may complete in either order. Both submit observations to `recordOutcome`, which checks the latest stored network, account, source, hash and intent inside the write transaction. A validated inclusion ledger for the same hash outranks a prior terminal response without inclusion evidence. Unknown and equal-or-weaker observations do not replace terminal metadata, change timestamps, or re-block the intent. Both callers report the saved result. Opposite terminal observations that do not replace the saved result raise a session-only `transaction-terminal-conflict` warning containing only the two state names, never the hash, account, intent, error payload or XDR. No automatic retry, extra broadcast, schema migration or signing change.
 
 ## PR #109 Work P2 repair boundaries
 

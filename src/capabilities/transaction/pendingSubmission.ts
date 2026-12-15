@@ -80,6 +80,10 @@ function matchesSubmission(current: PendingSubmissionRecord, expected: PendingSu
     current.intentKey === expected.intentKey;
 }
 
+function hasRecordedLedger(ledger: number | undefined): ledger is number {
+  return ledger !== undefined && Number.isSafeInteger(ledger) && ledger >= 0;
+}
+
 // Called inside the storage write, never against the pre-request snapshot alone.
 export function nextPendingSubmission(
   current: PendingSubmissionRecord,
@@ -89,14 +93,22 @@ export function nextPendingSubmission(
 ): PendingSubmissionRecord {
   if (!matchesSubmission(current, expected)) throw new Error('pending-submission-identity-mismatch');
   if (outcome.transactionHash !== current.transactionHash) throw new Error('transaction-reconciliation-hash-mismatch');
-  if (!isPendingSubmissionBlocking(current)) return current;
+  const ledger = outcome.status !== 'still-unknown' && hasRecordedLedger(outcome.ledger)
+    ? outcome.ledger
+    : undefined;
+  // A submit rejection without an inclusion ledger cannot contradict a later
+  // ledger record for this exact hash. Unknown and equally strong observations
+  // never replace a terminal result, regardless of completion order.
+  if (!isPendingSubmissionBlocking(current) && (ledger === undefined || hasRecordedLedger(current.ledger))) {
+    return current;
+  }
 
   const updated = { ...current, updatedAt: checkedAt, lastCheckedAt: checkedAt };
   switch (outcome.status) {
     case 'confirmed':
-      return { ...updated, state: 'confirmed', ...(outcome.ledger === undefined ? {} : { ledger: outcome.ledger }) };
+      return { ...updated, state: 'confirmed', ledger, resultCode: undefined };
     case 'rejected':
-      return { ...updated, state: 'rejected', ...(outcome.resultCode ? { resultCode: outcome.resultCode } : {}) };
+      return { ...updated, state: 'rejected', ledger, resultCode: outcome.resultCode };
     case 'still-unknown':
       return { ...updated, state: 'uncertain' };
   }

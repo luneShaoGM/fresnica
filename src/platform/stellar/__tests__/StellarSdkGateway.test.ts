@@ -856,6 +856,7 @@ describe('StellarSdkGateway', () => {
     await expect(gateway.loadTransactionOutcome(hash)).resolves.toEqual({
       status: 'rejected',
       transactionHash: hash,
+      ledger: 79,
     });
   });
 
