@@ -129,7 +129,7 @@ export function createHorizonPublicReadGateway(http: typeof fetch = fetch) {
         throw new NodeReadError('protocol');
       return transaction.successful
         ? { status: 'confirmed' as const, transactionHash: hash, ledger: transaction.ledger as number }
-        : { status: 'rejected' as const, transactionHash: hash };
+        : { status: 'rejected' as const, transactionHash: hash, ledger: transaction.ledger as number };
     },
   };
 }

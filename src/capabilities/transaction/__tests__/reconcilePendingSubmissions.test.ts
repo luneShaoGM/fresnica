@@ -1,4 +1,5 @@
-import type { PendingSubmissionRecord, PendingSubmissionRepository } from '../pendingSubmission';
+import type { PendingSubmissionRecord } from '../pendingSubmission';
+import { InMemoryPendingSubmissionRepository } from '../../../platform/persistence/memory/InMemoryPendingSubmissionRepository';
 import { createTransactionIntentIdentity } from '../pendingSubmission';
 import { reconcilePendingSubmissions } from '../reconcilePendingSubmissions';
 
@@ -13,7 +14,7 @@ function record(transactionHash: string): PendingSubmissionRecord {
     sourceAddress: 'GSOURCE',
     transactionHash,
     intentKind: 'payment',
-    intentKey: '["payment","GDESTINATION","1.0000000"]',
+    intentKey: 'intent:' + transactionHash,
     state: 'uncertain',
     createdAt,
     updatedAt: createdAt,
@@ -21,16 +22,11 @@ function record(transactionHash: string): PendingSubmissionRecord {
 }
 
 function repository(records: PendingSubmissionRecord[]) {
-  return {
-    create: jest.fn(),
-    get: jest.fn(),
-    findBlockingIntent: jest.fn(),
-    listUnresolved: jest.fn().mockReturnValue(records),
-    markUncertain: jest.fn(),
-    markConfirmed: jest.fn(),
-    markRejected: jest.fn(),
-    markStillUnknown: jest.fn(),
-  } satisfies jest.Mocked<PendingSubmissionRepository>;
+  const pending = new InMemoryPendingSubmissionRepository();
+  records.forEach(item => pending.create(item));
+  jest.spyOn(pending, 'listUnresolved');
+  jest.spyOn(pending, 'recordOutcome');
+  return pending;
 }
 
 describe('pending submission reconciliation', () => {
@@ -86,9 +82,15 @@ describe('pending submission reconciliation', () => {
       accountId: 'account-1',
       transactionHash: 'unknown-hash',
     });
-    expect(pending.markConfirmed).toHaveBeenCalledWith('stellar-testnet', 'confirmed-hash', checkedAt, 77);
-    expect(pending.markRejected).toHaveBeenCalledWith('stellar-testnet', 'rejected-hash', checkedAt, 'tx_bad_seq');
-    expect(pending.markStillUnknown).toHaveBeenCalledWith('stellar-testnet', 'unknown-hash', checkedAt);
+    expect(pending.get('stellar-testnet', 'confirmed-hash')).toMatchObject({
+      state: 'confirmed', ledger: 77, lastCheckedAt: checkedAt,
+    });
+    expect(pending.get('stellar-testnet', 'rejected-hash')).toMatchObject({
+      state: 'rejected', resultCode: 'tx_bad_seq', lastCheckedAt: checkedAt,
+    });
+    expect(pending.get('stellar-testnet', 'unknown-hash')).toMatchObject({
+      state: 'uncertain', lastCheckedAt: checkedAt,
+    });
   });
 
   it.each([
@@ -118,9 +120,7 @@ describe('pending submission reconciliation', () => {
       status: 'check-failed',
       error: expect.objectContaining({message: 'transaction-reconciliation-hash-mismatch'}),
     });
-    expect(pending.markConfirmed).not.toHaveBeenCalled();
-    expect(pending.markRejected).not.toHaveBeenCalled();
-    expect(pending.markStillUnknown).not.toHaveBeenCalled();
+    expect(pending.recordOutcome).not.toHaveBeenCalled();
   });
 
   it('keeps a pending record unresolved when its lookup fails', async () => {
@@ -136,8 +136,6 @@ describe('pending submission reconciliation', () => {
       }),
     ).resolves.toEqual([{ transactionHash: 'offline-hash', status: 'check-failed', error }]);
 
-    expect(pending.markConfirmed).not.toHaveBeenCalled();
-    expect(pending.markRejected).not.toHaveBeenCalled();
-    expect(pending.markStillUnknown).not.toHaveBeenCalled();
+    expect(pending.recordOutcome).not.toHaveBeenCalled();
   });
 });

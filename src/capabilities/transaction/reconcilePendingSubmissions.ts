@@ -1,5 +1,9 @@
-import type {LedgerReadInvalidationPort} from './LedgerReadInvalidation';
-import type { PendingSubmissionRecord, PendingSubmissionRepository } from './pendingSubmission';
+import {
+  persistSubmissionOutcome,
+  terminalAfterFailure,
+  type PendingSubmissionDependencies,
+  type PendingSubmissionRecord,
+} from './pendingSubmission';
 import type { TransactionGatewayPort } from './TransactionGateway';
 
 export type PendingSubmissionReconciliation = Readonly<{
@@ -8,65 +12,43 @@ export type PendingSubmissionReconciliation = Readonly<{
   error?: unknown;
 }>;
 
-export async function reconcilePendingSubmissions(input: {
+type ReconciliationDependencies = Omit<PendingSubmissionDependencies, 'now'> & {
   gateway: Pick<TransactionGatewayPort, 'loadTransactionOutcome'>;
-  repository: PendingSubmissionRepository;
-  readInvalidation: LedgerReadInvalidationPort;
   networkId?: string;
   now?: () => Date;
-}): Promise<PendingSubmissionReconciliation[]> {
-  const now = input.now ?? (() => new Date());
+};
+
+export async function reconcilePendingSubmissions(
+  input: ReconciliationDependencies,
+): Promise<PendingSubmissionReconciliation[]> {
   const records = input.repository.listUnresolved(input.networkId);
   const results: PendingSubmissionReconciliation[] = [];
-
   for (const record of records) {
-    results.push(
-      await reconcileOne(input.gateway, input.repository, input.readInvalidation, record, now),
-    );
+    results.push(await reconcileOne(input, record));
   }
-
   return results;
 }
+
 async function reconcileOne(
-  gateway: Pick<TransactionGatewayPort, 'loadTransactionOutcome'>,
-  repository: PendingSubmissionRepository,
-  readInvalidation: LedgerReadInvalidationPort,
+  input: ReconciliationDependencies,
   record: PendingSubmissionRecord,
-  now: () => Date,
 ): Promise<PendingSubmissionReconciliation> {
-  readInvalidation.invalidate({
+  const { transactionHash } = record;
+  input.readInvalidation.invalidate({
     networkId: record.networkId,
     accountId: record.accountId,
-    transactionHash: record.transactionHash,
+    transactionHash,
   });
 
   try {
-    const outcome = await gateway.loadTransactionOutcome(record.transactionHash);
-    if (outcome.transactionHash !== record.transactionHash) {
-      return {
-        transactionHash: record.transactionHash,
-        status: 'check-failed',
-        error: new Error('transaction-reconciliation-hash-mismatch'),
-      };
-    }
-    const checkedAt = now();
-
-    switch (outcome.status) {
-      case 'confirmed':
-        repository.markConfirmed(record.networkId, record.transactionHash, checkedAt, outcome.ledger);
-        return { transactionHash: record.transactionHash, status: 'confirmed' };
-      case 'rejected':
-        repository.markRejected(record.networkId, record.transactionHash, checkedAt, outcome.resultCode);
-        return { transactionHash: record.transactionHash, status: 'rejected' };
-      case 'still-unknown':
-        repository.markStillUnknown(record.networkId, record.transactionHash, checkedAt);
-        return { transactionHash: record.transactionHash, status: 'still-unknown' };
-    }
+    const outcome = await input.gateway.loadTransactionOutcome(transactionHash);
+    if (outcome.transactionHash !== transactionHash) throw new Error('transaction-reconciliation-hash-mismatch');
+    const stored = persistSubmissionOutcome(input, record, outcome, input.now?.() ?? new Date());
+    const status = stored.state === 'confirmed' || stored.state === 'rejected' ? stored.state : 'still-unknown';
+    return { transactionHash, status };
   } catch (error) {
-    return {
-      transactionHash: record.transactionHash,
-      status: 'check-failed',
-      error,
-    };
+    const stored = terminalAfterFailure(input.repository, record);
+    if (stored?.state === 'confirmed' || stored?.state === 'rejected') return { transactionHash, status: stored.state };
+    return { transactionHash, status: 'check-failed', error };
   }
 }

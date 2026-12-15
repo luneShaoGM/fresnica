@@ -5,5 +5,5 @@ export type TransactionSubmissionResult =
 
 export type TransactionReconciliationResult =
   | {status: 'confirmed'; transactionHash: string; ledger?: number}
-  | {status: 'rejected'; transactionHash: string; resultCode?: string}
+  | {status: 'rejected'; transactionHash: string; resultCode?: string; ledger?: number}
   | {status: 'still-unknown'; transactionHash: string};

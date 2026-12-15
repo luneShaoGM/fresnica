@@ -158,7 +158,7 @@ describe('Realm Balance cache', () => {
     expect(balanceCache.getSnapshot(balancePartition)).toBeUndefined();
     balanceCache.replaceSnapshot(balancePartition, balanceSnapshot());
     // A confirmed/no-pending account may be deleted; caches disappear but shared recovery is untouched.
-    new RealmPendingSubmissionRepository(realm).markConfirmed(account.networkId, 'old-hash', date, 1);
+    new RealmPendingSubmissionRepository(realm).recordOutcome(pending, { status: 'confirmed', transactionHash: 'old-hash', ledger: 1 }, date);
     deleteLocalAccount(
       {
         repository: migrated,

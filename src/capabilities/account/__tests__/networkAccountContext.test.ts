@@ -173,7 +173,7 @@ describe('Classic identity with separate network account contexts', () => {
     };
     expect(() => deleteLocalAccount(deps, account.id)).toThrow('account-delete-blocked-by-pending-submission');
     expect(deps.balanceCache.clearPartition).not.toHaveBeenCalled();
-    pendingSubmissions.markConfirmed(main, 'hash', now);
+    pendingSubmissions.recordOutcome(pendingSubmissions.get(main, 'hash')!, { status: 'confirmed', transactionHash: 'hash' }, now);
     deleteLocalAccount(deps, account.id);
     expect(records.getAccount(account.id)).toBeUndefined();
     for (const networkId of [main, test]) {

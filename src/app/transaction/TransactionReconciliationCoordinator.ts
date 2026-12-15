@@ -1,5 +1,5 @@
 import type {LedgerReadInvalidationPort} from '@capabilities/transaction/LedgerReadInvalidation';
-import type {PendingSubmissionRepository} from '@capabilities/transaction/pendingSubmission';
+import type {PendingSubmissionRepository, TerminalConflict} from '@capabilities/transaction/pendingSubmission';
 import {
   reconcilePendingSubmissions,
   type PendingSubmissionReconciliation,
@@ -23,6 +23,7 @@ export type TransactionReconciliationCoordinator = Readonly<{
 type Dependencies = Readonly<{
   gateway: Pick<TransactionGatewayPort, 'loadTransactionOutcome'>;
   repository: PendingSubmissionRepository;
+  onTerminalConflict?: (conflict: TerminalConflict) => void;
   readInvalidation: LedgerReadInvalidationPort;
   networkId: string;
   now?: () => Date;
@@ -51,6 +52,7 @@ export function createTransactionReconciliationCoordinator(
         lastResult = await reconcilePendingSubmissions({
           gateway: dependencies.gateway,
           repository: dependencies.repository,
+          onTerminalConflict: dependencies.onTerminalConflict,
           readInvalidation: dependencies.readInvalidation,
           networkId: dependencies.networkId,
           ...(dependencies.now === undefined ? {} : {now: dependencies.now}),

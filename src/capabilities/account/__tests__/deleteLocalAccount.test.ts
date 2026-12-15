@@ -102,7 +102,7 @@ describe('deleteLocalAccount', () => {
     deps.repository.createAccount(account('account-a'));
     const record = pending('account-a', 'uncertain');
     deps.pendingSubmissions.create(record);
-    deps.pendingSubmissions.markConfirmed(record.networkId, record.transactionHash, now, 123);
+    deps.pendingSubmissions.recordOutcome(record, { status: 'confirmed', transactionHash: record.transactionHash, ledger: 123 }, now);
 
     deleteLocalAccount(deps, 'account-a');
 

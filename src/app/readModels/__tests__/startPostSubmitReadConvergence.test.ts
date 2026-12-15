@@ -220,7 +220,7 @@ describe('bounded post-submit public read convergence', () => {
 
   it('does not declare convergence merely because the transaction is confirmed or the History record arrived first', async () => {
     const s = await setup();
-    s.pending.markConfirmed('testnet', 'hash', new Date(), 50);
+    s.pending.recordOutcome(s.pending.get('testnet', 'hash')!, { status: 'confirmed', transactionHash: 'hash', ledger: 50 }, new Date());
     s.balances.mockResolvedValueOnce({ status: 'active', address: 'Ga', balances: [], lastModifiedLedger: 40 });
     s.emit();
     await tick(1000);
@@ -286,7 +286,7 @@ describe('bounded post-submit public read convergence', () => {
     'does not cache an old in-flight result after %s',
     async change => {
       const s = await setup();
-      s.pending.markConfirmed('testnet', 'hash', new Date(), 50);
+      s.pending.recordOutcome(s.pending.get('testnet', 'hash')!, { status: 'confirmed', transactionHash: 'hash', ledger: 50 }, new Date());
       const response = deferred<StellarAccountBalanceResult>();
       s.balances.mockReturnValueOnce(response.promise);
       s.emit();
@@ -338,7 +338,7 @@ describe('bounded post-submit public read convergence', () => {
       const id = `account-${i}`;
       const hash = `hash-${i}`;
       s.createPending(id, hash, `G${id}`);
-      s.pending.markConfirmed('testnet', hash, new Date(), 50);
+      s.pending.recordOutcome(s.pending.get('testnet', hash)!, { status: 'confirmed', transactionHash: hash, ledger: 50 }, new Date());
       s.emit(id, hash);
     }
     await tick(1000);

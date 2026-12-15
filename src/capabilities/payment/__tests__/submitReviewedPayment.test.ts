@@ -1,6 +1,5 @@
 import type { FresnicaSdkPort } from '../../ports/FresnicaSdkPort';
 import type { TransactionGatewayPort } from '../../transaction/TransactionGateway';
-import type { PendingSubmissionRepository } from '../../transaction/pendingSubmission';
 import { reconcilePendingSubmissions } from '../../transaction/reconcilePendingSubmissions';
 import { InMemoryPendingSubmissionRepository } from '../../../platform/persistence/memory/InMemoryPendingSubmissionRepository';
 import type { SignerRecord } from '../../signer/types';
@@ -61,16 +60,10 @@ function gatewayWith(options?: {
 }
 
 function pendingRecovery() {
-  const repository = {
-    create: jest.fn(),
-    get: jest.fn(),
-    findBlockingIntent: jest.fn(),
-    listUnresolved: jest.fn().mockReturnValue([]),
-    markUncertain: jest.fn(),
-    markConfirmed: jest.fn(),
-    markRejected: jest.fn(),
-    markStillUnknown: jest.fn(),
-  } satisfies jest.Mocked<PendingSubmissionRepository>;
+  const store = new InMemoryPendingSubmissionRepository();
+  jest.spyOn(store, 'create');
+  jest.spyOn(store, 'findBlockingIntent');
+  const repository = jest.mocked(store);
   const readInvalidation = { invalidate: jest.fn() };
   return {
     repository,
@@ -144,7 +137,7 @@ describe('submitReviewedPayment', () => {
     expect(pending.repository.create.mock.invocationCallOrder[0]).toBeLessThan(
       gateway.submitTransaction.mock.invocationCallOrder[0],
     );
-    expect(pending.repository.markConfirmed).toHaveBeenCalledWith(review.networkId, 'tx-hash', expect.any(Date), 77);
+    expect(pending.repository.get(review.networkId, 'tx-hash')).toMatchObject({ state: 'confirmed', ledger: 77 });
   });
 
   it.each([

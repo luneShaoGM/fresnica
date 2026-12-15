@@ -213,7 +213,7 @@ describe('persisted identity and per-network runtime contexts', () => {
       };
       expect(() => deleteLocalAccount(deps, account.id)).toThrow('account-delete-blocked-by-pending-submission');
       expect(pendingSubmissions.get(main, 'original-hash')?.state).toBe('uncertain');
-      pendingSubmissions.markConfirmed(main, 'original-hash', now);
+      pendingSubmissions.recordOutcome(pendingSubmissions.get(main, 'original-hash')!, { status: 'confirmed', transactionHash: 'original-hash' }, now);
       deleteLocalAccount(deps, account.id);
       expect(records.getAccount(account.id)).toBeUndefined();
       expect(records.getSigner('shared')).toBeDefined();

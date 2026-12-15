@@ -839,7 +839,7 @@ export class StellarSdkGateway implements StellarGateway {
             transactionHash,
             ledger: transaction.ledger,
           }
-        : { status: 'rejected' as const, transactionHash };
+        : { status: 'rejected' as const, transactionHash, ledger: transaction.ledger };
     } catch (error) {
       if (isHorizonNotFound(error)) {
         return { status: 'still-unknown' as const, transactionHash };

@@ -5,7 +5,12 @@ import type {
   PendingSubmissionRepository,
   PendingSubmissionState,
 } from '../../../capabilities/transaction/pendingSubmission';
-import { isPendingSubmissionBlocking } from '../../../capabilities/transaction/pendingSubmission';
+import {
+  isPendingSubmissionBlocking,
+  nextPendingSubmission,
+  pendingSubmissionId,
+} from '../../../capabilities/transaction/pendingSubmission';
+import type { TransactionReconciliationResult } from '../../../capabilities/transaction/submission';
 import { PENDING_SUBMISSION_ENTITY } from './schemas';
 import type { PersistedPendingSubmission } from './types';
 
@@ -13,6 +18,9 @@ export class RealmPendingSubmissionRepository implements PendingSubmissionReposi
   constructor(private readonly realm: Realm) {}
 
   create(record: PendingSubmissionRecord): void {
+    if (record.id !== pendingSubmissionId(record.networkId, record.transactionHash)) {
+      throw new Error('pending-submission-identity-mismatch');
+    }
     this.realm.write(() => {
       if (this.realm.objectForPrimaryKey(PENDING_SUBMISSION_ENTITY, record.id)) {
         throw new Error('pending-submission-already-exists');
@@ -25,7 +33,7 @@ export class RealmPendingSubmissionRepository implements PendingSubmissionReposi
   }
 
   get(networkId: string, transactionHash: string): PendingSubmissionRecord | undefined {
-    const record = this.realm.objectForPrimaryKey(PENDING_SUBMISSION_ENTITY, this.id(networkId, transactionHash));
+    const record = this.realm.objectForPrimaryKey(PENDING_SUBMISSION_ENTITY, pendingSubmissionId(networkId, transactionHash));
     return record ? this.toDomain(record as unknown as PersistedPendingSubmission) : undefined;
   }
   findBlockingIntent(networkId: string, accountId: string, intentKey: string): PendingSubmissionRecord | undefined {
@@ -49,52 +57,33 @@ export class RealmPendingSubmissionRepository implements PendingSubmissionReposi
     );
   }
 
-  markUncertain(networkId: string, transactionHash: string, checkedAt: Date): void {
-    this.update(networkId, transactionHash, record => {
-      record.state = 'uncertain';
-      record.lastCheckedAt = checkedAt;
-      record.updatedAt = checkedAt;
-    });
-  }
-  markConfirmed(networkId: string, transactionHash: string, checkedAt: Date, ledger?: number): void {
-    this.update(networkId, transactionHash, record => {
-      record.state = 'confirmed';
-      record.lastCheckedAt = checkedAt;
-      record.updatedAt = checkedAt;
-      record.ledger = ledger ?? null;
+  recordOutcome(
+    expected: PendingSubmissionRecord,
+    outcome: TransactionReconciliationResult,
+    checkedAt: Date,
+  ): PendingSubmissionRecord {
+    return this.realm.write(() => {
+      const id = pendingSubmissionId(expected.networkId, expected.transactionHash);
+      const row = this.realm.objectForPrimaryKey(PENDING_SUBMISSION_ENTITY, id);
+      if (!row) throw new Error('pending-submission-not-found');
+      const record = row as unknown as PersistedPendingSubmission;
+      const current = this.toDomain(record);
+      const next = nextPendingSubmission(current, expected, outcome, checkedAt);
+      if (next !== current) {
+        record.state = next.state;
+        record.updatedAt = next.updatedAt;
+        record.lastCheckedAt = next.lastCheckedAt ?? null;
+        record.ledger = next.ledger ?? null;
+        record.resultCode = next.resultCode ?? null;
+      }
+      return next;
     });
   }
 
-  markRejected(networkId: string, transactionHash: string, checkedAt: Date, resultCode?: string): void {
-    this.update(networkId, transactionHash, record => {
-      record.state = 'rejected';
-      record.lastCheckedAt = checkedAt;
-      record.updatedAt = checkedAt;
-      record.resultCode = resultCode ?? null;
-    });
-  }
-
-  markStillUnknown(networkId: string, transactionHash: string, checkedAt: Date): void {
-    this.markUncertain(networkId, transactionHash, checkedAt);
-  }
   private listAll(): PendingSubmissionRecord[] {
     return Array.from(this.realm.objects(PENDING_SUBMISSION_ENTITY)).map(record =>
       this.toDomain(record as unknown as PersistedPendingSubmission),
     );
-  }
-
-  private update(
-    networkId: string,
-    transactionHash: string,
-    mutate: (record: PersistedPendingSubmission) => void,
-  ): void {
-    this.realm.write(() => {
-      const record = this.realm.objectForPrimaryKey(PENDING_SUBMISSION_ENTITY, this.id(networkId, transactionHash));
-      if (!record) {
-        throw new Error('pending-submission-not-found');
-      }
-      mutate(record as unknown as PersistedPendingSubmission);
-    });
   }
 
   private toPersisted(record: PendingSubmissionRecord): PersistedPendingSubmission {
@@ -129,9 +118,5 @@ export class RealmPendingSubmissionRepository implements PendingSubmissionReposi
       return value;
     }
     throw new Error(`invalid-pending-submission-state:${value}`);
-  }
-
-  private id(networkId: string, transactionHash: string): string {
-    return `${networkId}:${transactionHash}`;
   }
 }

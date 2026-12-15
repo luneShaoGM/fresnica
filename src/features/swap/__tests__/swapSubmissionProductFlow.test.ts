@@ -221,7 +221,7 @@ describe('Swap-D2c product submission / persisted pending and reconciliation', (
   it('restores confirmed/rejected Swap results from persistent account-scoped records after restart', () => {
     const { deps, repository } = fixture();
     repository.create(pending());
-    repository.markConfirmed(NETWORK.id, 'hash-1', new Date('2026-10-22T00:00:00Z'), 73);
+    repository.recordOutcome(pending(), { status: 'confirmed', transactionHash: 'hash-1', ledger: 73 }, new Date('2026-10-22T00:00:00Z'));
     repository.create(
       pending({
         id: 'stellar-testnet:rejected-hash',
@@ -230,7 +230,11 @@ describe('Swap-D2c product submission / persisted pending and reconciliation', (
         updatedAt: new Date('2026-10-22T01:00:00Z'),
       }),
     );
-    repository.markRejected(NETWORK.id, 'rejected-hash', new Date('2026-10-22T01:01:00Z'), 'tx_bad_seq');
+    repository.recordOutcome(
+      repository.get(NETWORK.id, 'rejected-hash')!,
+      { status: 'rejected', transactionHash: 'rejected-hash', resultCode: 'tx_bad_seq' },
+      new Date('2026-10-22T01:01:00Z'),
+    );
     repository.create(
       pending({
         id: 'stellar-testnet:other-account',
@@ -268,7 +272,7 @@ describe('Swap-D2c product submission / persisted pending and reconciliation', (
     const { deps, repository, reconcile } = fixture();
     repository.create(pending());
     reconcile.mockImplementationOnce(async () => {
-      repository.markConfirmed(NETWORK.id, 'hash-1', new Date(), 73);
+      repository.recordOutcome(pending(), { status: 'confirmed', transactionHash: 'hash-1', ledger: 73 }, new Date());
       return [{ transactionHash: 'hash-1', status: 'confirmed' as const }];
     });
     const result = await reconcileSwapPending(deps as never, ACCOUNT, () => true);

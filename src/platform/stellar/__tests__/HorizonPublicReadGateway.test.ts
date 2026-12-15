@@ -128,6 +128,7 @@ it('validates root identity and hash-bound transaction outcomes without exposing
   await expect(reads.loadTransactionOutcome(endpoint, 'hash', signal)).resolves.toEqual({
     status: 'rejected',
     transactionHash: 'hash',
+    ledger: 50,
   });
   await expect(reads.loadTransactionOutcome(endpoint, 'hash', signal)).rejects.toMatchObject({ kind: 'protocol' });
   expect(reads).not.toHaveProperty('submitTransaction');
