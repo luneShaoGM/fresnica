@@ -93,7 +93,7 @@ export type OfferRequest = Readonly<{
   side: 'buy' | 'sell';
   amount: string;
   offerId?: string;
-  /** The canonical remaining offer shown by the editor; required for updates. */
+  /** The canonical remaining offer shown by the editor; required for edit and cancel. */
   expectedOffer?: Offer;
 } & (
   | { action: 'create'; counterAmount: string; price?: never }

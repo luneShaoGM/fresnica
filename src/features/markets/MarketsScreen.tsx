@@ -46,6 +46,11 @@ type ListTrigger = 'passive' | 'manual' | 'reconcile';
 type ListState = ListScope & { data?: Data; cached?: CachedOrders; pending?: 'initial' | 'manual'; failed?: true };
 type ListRequest = ListScope & { trigger: ListTrigger; queued: boolean };
 
+function orderNeedsReload(failure: unknown): boolean {
+  return failure instanceof Error &&
+    ['offer_state_changed', 'offer_not_found', 'offer_owner_mismatch'].includes(failure.message);
+}
+
 function sameListScope(previous: ListScope | undefined, next: ListScope): boolean {
   return previous?.key === next.key && previous.product === next.product;
 }
@@ -58,7 +63,7 @@ type Flow =
   | { kind: 'list' }
   | { kind: 'pool'; position: Position }
   | { kind: 'offer'; offer?: Offer; stale?: boolean }
-  | { kind: 'review'; review: MarketReview; newOrder?: boolean }
+  | { kind: 'review'; review: MarketReview; newOrder?: boolean; previousOffer?: Offer }
   | { kind: 'result'; result: Result };
 type Props = Readonly<{
   account: AccountRecord;
@@ -168,6 +173,7 @@ export function MarketsScreen({
   const cached = scopedList?.cached && isCurrentOrderCache(scopedList.cached.savedAt, Date.now())
     ? scopedList.cached : undefined;
   const listedOffers = kind === 'orders' ? data?.offers ?? cached?.offers : undefined;
+  const liveOrders = kind === 'orders' && data !== undefined && !scopedList?.failed;
   const coldLoading = !data && !cached && Boolean(scopedList?.pending || (!scopedList && active));
   const manualLoading = scopedList?.pending === 'manual';
   const [flow, setFlow] = useState<Flow>({ kind: 'list' });
@@ -260,10 +266,15 @@ export function MarketsScreen({
       })
       .catch(() => {
         if (!owns()) return;
-        // A passive failure must not displace the last verified list or move
-        // the rows underneath the user. An explicit failed refresh is visible.
-        if (pending || cachedOrders)
-          publish({ ...scope, data: prior?.data, cached: latestList.current?.cached, failed: true });
+        const current = latestList.current;
+        // Keep the current snapshot for browsing, but retire its authority for
+        // order actions even when a silent refresh was the one that failed.
+        if (kind === 'orders') {
+          if (!current?.failed || current.pending)
+            publish({ ...scope, data: current?.data, cached: current?.cached, failed: true });
+        } else if (pending) {
+          publish({ ...scope, data: current?.data, failed: true });
+        }
       })
       .finally(() => {
         if (readRequest.current !== request) return;
@@ -300,7 +311,9 @@ export function MarketsScreen({
     setError(knownErrors.has(code) ? 'market.error.' + code : 'market.error.general');
   };
   async function prepare(request: MarketRequest) {
-    if (!activeRef.current || !isCurrentAccount() || !canSign || running.current) return;
+    if (!activeRef.current || !isCurrentAccount() || !canSign || running.current ||
+        presentedEpoch !== epoch.current ||
+        !sameListScope(currentReadScope.current, { key: readScopeKey, product })) return;
     running.current = true;
     setBusy(true);
     setError('');
@@ -311,12 +324,13 @@ export function MarketsScreen({
       if (current()) {
         clearAuthorization();
         reviewSession.current = current;
-        setFlow({ kind: 'review', review, newOrder: request.kind === 'offer' && request.action === 'create' });
+        setFlow({ kind: 'review', review,
+          newOrder: request.kind === 'offer' && request.action === 'create',
+          previousOffer: request.kind === 'offer' ? request.expectedOffer : undefined });
       }
     } catch (failure) {
       if (current()) {
-        if (request.kind === 'offer' && request.action === 'update' && failure instanceof Error &&
-            ['offer_state_changed', 'offer_not_found'].includes(failure.message)) {
+        if (request.kind === 'offer' && request.action !== 'create' && orderNeedsReload(failure)) {
           setFlow(previous => previous.kind === 'offer' ? { ...previous, stale: true } : previous);
         } else {
           onError(failure);
@@ -421,6 +435,11 @@ export function MarketsScreen({
       }
     } catch (failure) {
       if (current()) {
+        if (flow.kind === 'review' && flow.previousOffer && orderNeedsReload(failure)) {
+          reset();
+          setFlow({ kind: 'offer', offer: flow.previousOffer, stale: true });
+          return;
+        }
         if (biometric) {
           reset();
           if (isWalletBiometricCancellation(failure)) return;
@@ -752,8 +771,17 @@ export function MarketsScreen({
       </View>
     </View>
   );
+  const ownsLiveOrderList = () => {
+    const current = latestList.current;
+    return liveOrders && activeRef.current && currentReadScope.current.isCurrentAccount() &&
+      sameListScope(current, { key: readScopeKey, product }) && !current?.failed && current?.data === data &&
+      presentedEpoch === epoch.current;
+  };
   const createOfferButton = kind === 'orders' ? (
-    <NativeButton appearance="interface-flow" label={t('market.create')} disabled={!active || !canSign || !data} onPress={() => openOffer()} />
+    <NativeButton appearance="interface-flow" label={t('market.create')} disabled={!active || !canSign || !liveOrders}
+      onPress={() => {
+        if (canSign && ownsLiveOrderList()) openOffer();
+      }} />
   ) : null;
   const orderScope = JSON.stringify([account.id, account.address, account.networkId]);
   const [scopedQuery, setScopedQuery] = useState({ scope: orderScope, query: emptyOrderQuery });
@@ -794,12 +822,9 @@ export function MarketsScreen({
           styles: activityStyles,
           first: index === 0,
           last: index === offers.length - 1,
-          disabled: !active || !data,
+          disabled: !active || !liveOrders,
           onOpen: () => {
-            const current = latestList.current;
-            if (!data || !activeRef.current || !currentReadScope.current.isCurrentAccount() ||
-                !sameListScope(current, { key: readScopeKey, product }) || current?.data !== data ||
-                presentedEpoch !== epoch.current) return;
+            if (!ownsLiveOrderList()) return;
             Keyboard.dismiss();
             openOffer(offer);
           },
@@ -821,6 +846,27 @@ export function MarketsScreen({
       })}
     </View>
   ) : null;
+  // Keep the status outside the scrolling rows, so a failed refresh does not
+  // insert content above the user's current position.
+  const lastKnownOrders = kind === 'orders' && !liveOrders ? listedOffers : undefined;
+  const orderListStatus = kind === 'orders' && flow.kind === 'list' && (lastKnownOrders || scopedList?.failed) ? (
+    <View style={styles.orderListStatus}>
+      <View style={styles.listCopy}>
+        {scopedList?.failed ? (
+          <Text accessibilityRole="alert" style={styles.error}>{t('market.loadError')}</Text>
+        ) : null}
+        {lastKnownOrders ? (
+          <Text accessibilityLiveRegion="polite" style={styles.label}>
+            {t(lastKnownOrders.length > 0 ? 'market.orders.cached' : 'market.orders.cachedEmpty')}
+          </Text>
+        ) : null}
+      </View>
+      {scopedList?.failed ? (
+        <NativeButton variant="secondary" size="sm" label={t('activity.retry')} disabled={!active || manualLoading}
+          onPress={refreshOrders} />
+      ) : null}
+    </View>
+  ) : null;
   const content = (
     <>
       {onBack || hideListHeading ? null : <Text style={styles.heading}>{t('market.' + kind)}</Text>}
@@ -835,19 +881,8 @@ export function MarketsScreen({
       ) : null}
       {!canSign ? <Text style={styles.label}>{t('market.readOnly')}</Text> : null}
       {coldLoading ? <ListLoadingPlaceholder title={t('common.loading')} /> : null}
-      {flow.kind === 'list' && cached ? (
-        <Text accessibilityLiveRegion="polite" style={[styles.label, styles.notice]}>
-          {t(cached.offers.length > 0 ? 'market.orders.cached' : 'market.orders.cachedEmpty')}
-        </Text>
-      ) : null}
-      {flow.kind === 'list' && scopedList?.failed ? (
-        <View style={styles.field}>
-          <Text accessibilityRole="alert" style={styles.error}>{t('market.loadError')}</Text>
-          {kind === 'orders' ? (
-            <NativeButton variant="secondary" label={t('activity.retry')} disabled={!active || manualLoading}
-              onPress={refreshOrders} />
-          ) : null}
-        </View>
+      {flow.kind === 'list' && kind === 'pools' && scopedList?.failed ? (
+        <Text accessibilityRole="alert" style={styles.error}>{t('market.loadError')}</Text>
       ) : null}
       {flow.kind === 'list' && error ? (
         <Text accessibilityRole="alert" style={styles.error}>
@@ -913,7 +948,7 @@ export function MarketsScreen({
               <AppIcon name="chevronRight" size={16} color={theme.colors.textSecondary} />
             </Pressable>
           ))}
-      {!onBack ? createOfferButton : null}
+      {!onBack ? <>{orderListStatus}{createOfferButton}</> : null}
     </>
   );
   return (
@@ -939,7 +974,7 @@ export function MarketsScreen({
               onRefresh={refreshOrders} tintColor={theme.colors.actionPrimaryPressed} /> : undefined}>
             <View style={styles.content}>{content}</View>
           </ScrollView>
-          {createOfferButton ? <View style={styles.listFooter}>{createOfferButton}</View> : null}
+          {createOfferButton ? <View style={styles.listFooter}>{orderListStatus}{createOfferButton}</View> : null}
         </Screen>
       ) : (
         <View style={styles.content}>{content}</View>
@@ -1295,11 +1330,13 @@ export function MarketsScreen({
                     appearance="interface-flow"
                     label={t('market.cancelOffer')}
                     variant="danger-outline"
-                    disabled={!canSign || busy}
-                    onPress={() => prepare({
-                      kind: 'offer', action: 'cancel', base: offerDetails.selling, counter: offerDetails.buying,
-                      side: 'sell', amount: '0', price: '1', offerId: offerDetails.id,
-                    })}
+                    disabled={!canSign || busy || flow.stale}
+                    onPress={() => {
+                      if (!flow.stale) return prepare({
+                        kind: 'offer', action: 'cancel', base: offerDetails.selling, counter: offerDetails.buying,
+                        side: 'sell', amount: '0', price: '1', offerId: offerDetails.id, expectedOffer: offerDetails,
+                      });
+                    }}
                   />
                 </View>
                 <View style={styles.orderFooterButton}>
