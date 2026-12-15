@@ -28,6 +28,8 @@ import { SelectableChip } from '@ui/components/SelectableChip';
 import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { HeaderActionButton, headerRefreshAction } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 
+import type { ClaimableProduct } from '@capabilities/claimable/createClaimableProduct';
+import { displayedClaimable, type ClaimRisk } from '@capabilities/claimable/records';
 import type { AccountRecord } from '@capabilities/account/types';
 import {
   cacheHistoryOnlineEntriesBestEffort,
@@ -67,6 +69,7 @@ type ActivityState =
 type Props = Readonly<{
   account: AccountRecord;
   dependencies: HistoryProductDependencies;
+  claimables?: ClaimableProduct;
   active: boolean;
   onOpenOperation: (operationId: string) => void;
   onManualRefresh: () => Promise<unknown>;
@@ -77,6 +80,7 @@ type Props = Readonly<{
 export function ActivityScreen({
   account,
   dependencies,
+  claimables,
   active,
   onOpenOperation,
   onManualRefresh,
@@ -413,15 +417,65 @@ export function ActivityScreen({
       });
   }, [account, dependencies, state]);
 
+  const [claimableRisk, setClaimableRisk] = useState<Readonly<{
+    product: ClaimableProduct;
+    accountId: string;
+    networkId: string;
+    address: string;
+    risk: ReadonlyMap<string, ClaimRisk>;
+  }>>();
+  const retryClaimableRisk = useRef<(() => void) | undefined>(undefined);
+  const hasRelevantClaimableRows = state.kind === 'ready' && state.entries.some(
+    entry => (entry.kind === 'claimable-create' || entry.kind === 'claimable-reference') && !!entry.balanceId,
+  );
+  useEffect(() => {
+    if (!active || !claimables || !hasRelevantClaimableRows || account.hidden ||
+        account.identityKind !== 'classic' || account.networkId !== claimables.networkId) return;
+    let current = true;
+    const apply = ({ snapshot }: Awaited<ReturnType<ClaimableProduct['refresh']>>) => {
+      if (!current || snapshot.networkId !== account.networkId || snapshot.address !== account.address) return;
+      const risk = new Map(snapshot.records.map(record => [
+        record.id.toLowerCase(),
+        displayedClaimable(record, Math.floor(snapshot.savedAt / 1000), {
+          userSpam: claimables.userSpam(account, record.id),
+        }).risk,
+      ]));
+      setClaimableRisk({ product: claimables, accountId: account.id, networkId: account.networkId, address: account.address, risk });
+    };
+    try {
+      const cached = claimables.readCached(account);
+      if (cached) apply(cached);
+    } catch {
+      // No risk snapshot: apply relationship/history rules only.
+    }
+    let generation = 0;
+    const refreshRisk = (force: boolean) => {
+      const request = ++generation;
+      void Promise.resolve()
+        .then(() => current && request === generation ? claimables.refresh(account, force) : undefined)
+        .then(result => { if (result && request === generation) apply(result); })
+        .catch(() => undefined);
+    };
+    retryClaimableRisk.current = () => refreshRisk(true);
+    refreshRisk(false);
+    return () => {
+      current = false;
+      retryClaimableRisk.current = undefined;
+    };
+  }, [account, active, claimables, hasRelevantClaimableRows, invalidationRevision]);
+
   const visibleEntries = useMemo(() => {
     if (state.kind !== 'ready') {
       return [];
     }
 
+    const risk = claimableRisk?.product === claimables && claimableRisk?.accountId === account.id &&
+      claimableRisk.networkId === account.networkId && claimableRisk.address === account.address
+      ? claimableRisk.risk : undefined;
     return state.entries.filter(
       entry =>
         visibleByAssetPreference(entry, hiddenAssets, showHidden) &&
-        (showHidden || !isNormallyHiddenHistory(entry, account.address)) &&
+        (showHidden || !isNormallyHiddenHistory(entry, account.address, risk)) &&
         (!hideDust || !isDustHistory(entry)) &&
         (entry.kind !== 'failed' || showFailed || filter === 'failed') &&
         matchesActivityFilter(entry, filter) &&
@@ -432,6 +486,10 @@ export function ActivityScreen({
     );
   }, [
     account.address,
+    account.id,
+    account.networkId,
+    claimables,
+    claimableRisk,
     filter,
     formatNumber,
     hiddenAssets,
@@ -477,6 +535,7 @@ export function ActivityScreen({
   const manualRefresh = () => {
     if (!activeRef.current || state.kind === 'loading') return;
     if (headReadMode.current && headReadMode.current !== 'revalidate') return;
+    retryClaimableRisk.current?.();
     loadInitial('refresh', onManualRefresh);
   };
 

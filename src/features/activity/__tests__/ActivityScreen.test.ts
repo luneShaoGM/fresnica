@@ -14,6 +14,8 @@ import { NativeButton } from '@ui/components/NativeButton';
 import { ListSearchField } from '@ui/components/ListQueryHeader';
 import { SelectableChip } from '@ui/components/SelectableChip';
 
+import type { ClaimableProduct } from '../../../capabilities/claimable/createClaimableProduct';
+import type { ClaimRisk } from '../../../capabilities/claimable/records';
 import type { AccountRecord } from '../../../capabilities/account/types';
 import type { HistoryProductDependencies } from '../../../capabilities/history/HistoryCacheHydration';
 import { loadHistoryPage } from '../../../capabilities/history/loadHistoryPage';
@@ -184,8 +186,10 @@ function renderScreen(
   selectedAccount: AccountRecord = account,
   showFailed = false,
   hideDust = true,
+  claimables?: ClaimableProduct,
+  claimableRisk?: Readonly<{ product: ClaimableProduct; accountId: string; networkId: string; address: string; risk: ReadonlyMap<string, ClaimRisk> }>,
 ) {
-  const setters = Array.from({ length: 11 }, () => jest.fn());
+  const setters = Array.from({ length: 12 }, () => jest.fn());
   const values = [
     { kind: 'ready' as const, ...createActivityReadyState({ entries, nextCursor: 'cursor-1' }) },
     filter,
@@ -198,6 +202,7 @@ function renderScreen(
     {},
     now,
     hideDust,
+    claimableRisk,
   ];
   let call = 0;
   mockedUseState.mockImplementation((initial: unknown) => {
@@ -211,6 +216,7 @@ function renderScreen(
       account: selectedAccount,
       identityNames,
       dependencies,
+      claimables,
       active: true,
       onOpenOperation: jest.fn(),
       onManualRefresh: jest.fn(async () => undefined),
@@ -724,6 +730,27 @@ it('hides technical records reversibly without losing loaded rows, cursor or iss
   expect(mockedLoadHistoryPage).not.toHaveBeenCalled();
 });
 
+it('filters claimable creation by exact account and product evidence and can reveal every row', () => {
+  const balanceId = '00000000' + 'a'.repeat(64);
+  const incoming: HistoryEntry = {
+    ...unsupported('incoming'), operationType: 'create_claimable_balance', kind: 'claimable-create',
+    successful: true, asset: { kind: 'native', code: 'XLM' }, amount: '1.2', claimants: [], role: 'claimant', balanceId,
+  };
+  const own: HistoryEntry = { ...incoming, id: 'own', sourceAccount: account.address, role: 'funder' } as HistoryEntry;
+  const product = { networkId: account.networkId } as ClaimableProduct;
+  const review = { product, accountId: account.id, networkId: account.networkId, address: account.address,
+    risk: new Map([[balanceId, 'SAFE' as const]]) };
+  const entries = (show: boolean, evidence = review) => {
+    const { root } = renderScreen([incoming, own], 'all', '', undefined, show, new Set(), false,
+      false, account, false, false, product, evidence);
+    return findElement(root, n => n.type === ActivityContent)?.props.entries?.map(entry => entry.id);
+  };
+  expect(entries(false)).toEqual(['incoming', 'own']);
+  expect(entries(false, { ...review, accountId: 'another-account' })).toEqual(['own']);
+  expect(entries(false, { ...review, product: { ...product } })).toEqual(['own']);
+  expect(entries(true, { ...review, accountId: 'another-account' })).toEqual(['incoming', 'own']);
+});
+
 it('hides only user-marked issued assets, preserves raw cursor and offers reversible restore', () => {
   const exact = JSON.stringify(['USD', 'GISSUER']);
   const { root, setters } = renderScreen(
@@ -962,4 +989,29 @@ it('virtualizes a large loaded collection without eagerly rendering row avatars 
   const second = list?.props.renderItem?.({ item: entries[1], index: 1 });
   expect(findElement(first, element => element.props.accessibilityRole === 'header')).toBeDefined();
   expect(findElement(second, element => element.props.accessibilityRole === 'header')).toBeUndefined();
+});
+
+it('retries missing claimable risk on manual refresh while the same creation remains listed', async () => {
+  mockedUseEffect.mockClear();
+  const entry: HistoryEntry = {
+    ...unsupported('incoming'), kind: 'claimable-create', operationType: 'create_claimable_balance',
+    balanceId: '00000000' + 'a'.repeat(64), successful: true, amount: '1',
+    asset: { kind: 'native', code: 'XLM' }, claimants: [], role: 'claimant',
+  };
+  const refresh = jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
+    snapshot: { networkId: account.networkId, address: account.address, records: [], savedAt: now.getTime() },
+  });
+  const product = { networkId: account.networkId, readCached: jest.fn(), refresh } as unknown as ClaimableProduct;
+  const { root, setters } = renderScreen([entry], 'all', '', undefined, false, new Set(), false, false,
+    account, false, true, product);
+  const cleanup = mockedUseEffect.mock.calls.find(([, deps]) => deps?.includes(product))![0]();
+  await new Promise(resolve => setImmediate(resolve));
+  expect(refresh).toHaveBeenCalledWith(account, false);
+  mockedLoadHistoryPage.mockResolvedValueOnce({ status: 'active', entries: [entry] });
+  const header = findElement(root, node => 'action' in node.props);
+  (header!.props as { action: { onPress(): void } }).action.onPress();
+  await new Promise(resolve => setImmediate(resolve));
+  expect(refresh).toHaveBeenLastCalledWith(account, true);
+  expect(setters[11]).toHaveBeenCalledTimes(1);
+  cleanup();
 });

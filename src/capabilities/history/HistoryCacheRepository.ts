@@ -263,7 +263,7 @@ function normalizeHistoryEntry(entry: HistoryEntry, accountAddress?: string): Hi
           type: entry.operationType,
           successful: entry.successful,
           ...(entry.kind === 'claimable-create'
-            ? { asset: entry.asset, amount: entry.amount, claimants: entry.claimants }
+            ? { asset: entry.asset, amount: entry.amount, claimants: entry.claimants, balanceId: entry.balanceId, claimableEffects: entry.evidence }
             : entry.kind === 'clawback'
               ? {
                   asset: entry.asset,
@@ -286,6 +286,8 @@ function normalizeHistoryEntry(entry: HistoryEntry, accountAddress?: string): Hi
         (reconstructed.kind === 'clawback' &&
           entry.kind === 'clawback' &&
           (reconstructed.holder !== entry.holder || reconstructed.holderBase !== entry.holderBase)) ||
+        (entry.kind === 'claimable-create' && reconstructed.kind === 'claimable-create' &&
+          (entry.balanceId !== reconstructed.balanceId || (entry.evidence !== undefined && reconstructed.evidence === undefined))) ||
         (entry.kind === 'claimable-reference' &&
           reconstructed.kind === 'claimable-reference' &&
           (entry.amount !== reconstructed.amount ||

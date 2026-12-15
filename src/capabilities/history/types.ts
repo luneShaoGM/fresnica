@@ -107,6 +107,8 @@ export type HistoryClaimant = Readonly<{ destination: string; predicate: History
 export type HistoryClaimableEntry = HistoryEntryBase &
   Readonly<{
     kind: 'claimable-create';
+    balanceId?: string;
+    evidence?: HistoryEffectEvidence;
     successful: true;
     asset: HistoryAsset;
     amount: string;

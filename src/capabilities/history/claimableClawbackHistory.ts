@@ -1,4 +1,4 @@
-import { claimableEffectQuantity } from './claimableEffects';
+import { claimableCreationEvidence, claimableEffectQuantity } from './claimableEffects';
 import type { HistoryOperationRecord } from './HistoryGateway';
 import { isPathAmount, pathAsset } from './pathPaymentHistory';
 import type {
@@ -128,6 +128,7 @@ export function mapClaimableClawback(
     return Object.freeze({
       ...base,
       kind: 'claimable-create',
+      ...claimableCreationEvidence(record),
       successful: true,
       asset,
       amount: record.amount,

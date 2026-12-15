@@ -1,6 +1,43 @@
 import type { HistoryGatewayPort, HistoryOperationRecord } from './HistoryGateway';
 import { isPathAmount, pathAsset } from './pathPaymentHistory';
-import type { HistoryAsset, HistoryEffectEvidence } from './types';
+import type { HistoryAsset, HistoryEntry, HistoryEffectEvidence } from './types';
+
+const balanceIdPattern = /^00000000[0-9a-fA-F]{64}$/;
+const assetKey = (asset: unknown) => JSON.stringify(pathAsset(asset as Parameters<typeof pathAsset>[0]));
+const amountKey = (amount: string) => amount.replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
+
+// A create-operation can omit the balance ID. Only use its own complete,
+// unambiguous effect, never match on dates, sponsors or amounts alone.
+export function claimableCreationEvidence(
+  record: HistoryOperationRecord,
+): Readonly<{ balanceId: string; evidence?: HistoryEffectEvidence }> | undefined {
+  if (record.type !== 'create_claimable_balance' || record.successful !== true) return undefined;
+  const declared = typeof record.balanceId === 'string' && balanceIdPattern.test(record.balanceId)
+    ? record.balanceId.toLowerCase() : undefined;
+  const proof = record.claimableEffects;
+  if (!proof || proof.complete !== true || proof.operationId !== record.id ||
+      !Array.isArray(proof.records) || proof.records.length > 400)
+    return declared ? { balanceId: declared } : undefined;
+  const markers = proof.records.filter(effect => effect?.type === 'claimable_balance_created');
+  const marker = markers[0];
+  if (markers.length !== 1 || !marker || typeof marker.balanceId !== 'string' ||
+      !balanceIdPattern.test(marker.balanceId) || marker.account !== record.sourceAccount ||
+      !pathAsset(record.asset) || assetKey(marker.asset) !== assetKey(record.asset) ||
+      !isPathAmount(marker.amount) || !isPathAmount(record.amount) ||
+      amountKey(marker.amount) !== amountKey(record.amount)) return undefined;
+  const balanceId = marker.balanceId.toLowerCase();
+  if (declared && declared !== balanceId) return undefined;
+  const effect = Object.freeze({
+    type: 'claimable_balance_created',
+    account: record.sourceAccount,
+    balanceId,
+    asset: pathAsset(marker.asset),
+    amount: marker.amount,
+  });
+  return Object.freeze({ balanceId,
+    evidence: Object.freeze({ operationId: record.id, complete: true, records: Object.freeze([effect]) }),
+  });
+}
 
 export function claimableEffectQuantity(
   record: HistoryOperationRecord,
@@ -82,13 +119,19 @@ export async function enrichClaimableRecords(
     while (!controller.signal.aborted && next < records.length) {
       const index = next++;
       const record = records[index];
-      if (claimableEffectQuantity(record)) continue;
+      if (claimableEffectQuantity(record) || claimableCreationEvidence(record)) continue;
+      const creation = record.type === 'create_claimable_balance' && (
+        record.sourceAccount === accountAddress ||
+        (Array.isArray(record.claimants) && record.claimants.length <= 10 &&
+          record.claimants.some(claimant => claimant && typeof claimant === 'object' &&
+            'destination' in claimant && claimant.destination === accountAddress))
+      );
       if (
         record.successful !== true ||
-        record.sourceAccount !== accountAddress ||
+        (!creation && (record.sourceAccount !== accountAddress ||
         !['claim_claimable_balance', 'clawback_claimable_balance'].includes(record.type) ||
         !/^00000000[0-9a-fA-F]{64}$/.test(record.balanceId ?? '') ||
-        (record.type === 'claim_claimable_balance' && record.claimant !== accountAddress)
+        (record.type === 'claim_claimable_balance' && record.claimant !== accountAddress)))
       )
         continue;
       try {
@@ -98,7 +141,7 @@ export async function enrichClaimableRecords(
           signal: controller.signal,
         });
         const candidate = { ...record, claimableEffects: proof };
-        if (!controller.signal.aborted && claimableEffectQuantity(candidate)) result[index] = candidate;
+        if (!controller.signal.aborted && (creation ? claimableCreationEvidence(candidate) : claimableEffectQuantity(candidate))) result[index] = candidate;
       } catch (error) {
         if (error instanceof Error && /^(ledger-read-(offline|paused|superseded)|node-read-(paused|superseded))$/.test(error.message)) {
           throw error;
@@ -139,7 +182,9 @@ export function retainReferenceEvidence(
   fresh: import('./types').HistoryEntry,
   cached: import('./types').HistoryEntry | undefined,
 ): import('./types').HistoryEntry {
-  return cached?.kind === 'claimable-reference' &&
+  if (fresh.kind === 'claimable-create' && cached?.kind === 'claimable-create' && cached.evidence &&
+      !fresh.balanceId && sameCreation(fresh, cached)) return cached;
+  return cached?.kind === 'claimable-reference'  &&
     cached.evidence &&
     fresh.kind === 'claimable-reference' &&
     !fresh.evidence &&
@@ -147,6 +192,16 @@ export function retainReferenceEvidence(
     ? cached
     : fresh;
 }
+function sameCreation(
+  left: Pick<HistoryOperationRecord, 'id' | 'pagingToken' | 'occurredAt' | 'transactionHash' | 'sourceAccount' | 'successful' | 'asset' | 'amount' | 'claimants'>,
+  right: Extract<HistoryEntry, { kind: 'claimable-create' }>,
+): boolean {
+  return ['id', 'pagingToken', 'occurredAt', 'transactionHash', 'sourceAccount', 'successful', 'amount'].every(
+    key => left[key as keyof typeof left] === right[key as keyof typeof right],
+  ) && assetKey(left.asset) === assetKey(right.asset) &&
+    JSON.stringify(left.claimants) === JSON.stringify(right.claimants);
+}
+
 export function seedCachedClaimableProof(
   dependencies: import('./loadHistoryPage').HistoryDependencies,
   records: readonly HistoryOperationRecord[],
@@ -157,6 +212,11 @@ export function seedCachedClaimableProof(
     if (!cached) return records;
     return records.map(record => {
       const entry = cached.entries.find(candidate => candidate.id === record.id);
+      if (record.type === 'create_claimable_balance' && entry?.kind === 'claimable-create' &&
+          entry.evidence && sameCreation(record, entry)) {
+        const candidate = { ...record, claimableEffects: entry.evidence };
+        if (claimableCreationEvidence(candidate)?.balanceId === entry.balanceId) return candidate;
+      }
       if (
         entry?.kind !== 'claimable-reference' ||
         !entry.evidence ||

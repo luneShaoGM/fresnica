@@ -29,9 +29,13 @@ Trust authorization/flags hide only when neither source nor trustor is current.
 set_options and inflation stay visible.
 The existing manual hide list remains screen-session-only, code+fullissuer keyed,
 resets per network/account/remount, never mutates raw history or cursor/cache.
-No automatic spam verdict from asset name, popularity, value, branding or S11
-current-balance risk. S11 live Claimable classifications are not S13 historical
-operation authority.
+Activity uses S11 risk only for reversible display filtering. Match the current
+account, network and exact balance ID. Hide known spam and unmatched incoming
+creations by default. Missing evidence does not classify an operation as spam.
+Keep unmatched outgoing creations, claims and clawbacks visible. Show hidden
+restores these rows subject to the other filters. Manual refresh retries the
+risk snapshot alongside history, even when the same rows remain. The snapshot
+never changes historical amounts, outcomes or operation identities.
 
 Small received-payment rule: successful literal true payment or path-payment,
 direction incoming or self, destination/received asset truly native XLM (not an issued

@@ -1391,7 +1391,7 @@
   "activity.filters.title": "Filter activity",
   "activity.filters.type": "Type",
   "activity.filters.showFailed": "Show failed transactions",
-  "activity.filters.hiddenHint": "Includes technical records and manually hidden assets.",
+  "activity.filters.hiddenHint": "Includes technical records, hidden claimable balances, and manually hidden assets.",
   "activity.filters.noAssets": "No issued assets in loaded activity.",
   "activity.filters.apply": "Apply",
   "activity.filters.clearType": "Remove type filter",
