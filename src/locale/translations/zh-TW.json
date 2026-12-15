@@ -106,6 +106,8 @@
   "activity.detail.cache.revalidating": "正在從 Horizon 檢查最新操作…",
   "activity.detail.cache.degraded": "暫時無法重新整理 Horizon，仍顯示上次載入的操作。",
   "activity.detail.operationId": "操作 ID",
+  "activity.detail.technicalDetails": "技術詳情",
+  "activity.detail.operationCode": "操作代碼",
   "activity.detail.operationType": "操作類型",
   "activity.detail.occurredAt": "時間",
   "activity.detail.transactionHash": "交易雜湊",

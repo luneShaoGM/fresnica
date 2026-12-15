@@ -33,6 +33,8 @@ import { CenteredPageHeader, headerRefreshAction } from '@ui/components/Centered
 import { useThemedStyles } from '@ui/theme';
 
 import { CopyAddressButton } from '../accounts/CopyAddressButton';
+import { cachedAssetSubtitles } from '../assets/cachedAssetSubtitles';
+import { useTokenIconContext } from '../assets/tokenIconContext';
 import { TokenAssetIcon } from '../assets/TokenAssetIcon';
 
 import { ParticipantCard } from '../contacts/ParticipantCard';
@@ -276,9 +278,9 @@ export function OperationDetailsScreen({
           explorerOpenState,
           openExplorer,
           { viewedAddress: account.address, active, copyPublicText, localSwap, loadingLayout },
-          (address, label, displayMemo) =>
+          (address, label, displayMemo, inline) =>
             address !== account.address && contacts && contacts.network.id === account.networkId && contacts.isClassicAccountAddress(address) ? (
-              <View key={`${account.networkId}:${address}:${label}`} style={styles.participant}>
+              <View key={`${account.networkId}:${address}:${label}`} style={inline ? undefined : styles.participant}>
                 <ParticipantCard
                   book={contacts}
                   scanner={scanner}
@@ -288,6 +290,7 @@ export function OperationDetailsScreen({
                   displayMemo={displayMemo}
                   editable={displayMemo === undefined}
                   active={active}
+                  inline={inline}
                   compact
                 />
               </View>
@@ -302,7 +305,7 @@ export function OperationDetailsScreen({
 }
 
 type Translate = ReturnType<typeof useLocalization>['t'];
-type RenderAccount = (address: string, label: string, displayMemo?: StellarPaymentMemo) => React.ReactNode;
+type RenderAccount = (address: string, label: string, displayMemo?: StellarPaymentMemo, inline?: boolean) => React.ReactNode;
 type FormatNumber = ReturnType<typeof useLocalization>['formatNumber'];
 type Styles = ReturnType<typeof createStyles>;
 type DetailPresentation = Readonly<{
@@ -451,6 +454,10 @@ function renderEntry(
     { label: t('activity.detail.actualSent'), asset: entry.sourceAsset, value: `−${formatNumber(entry.sourceAmount, 7)} ${entry.sourceAsset.code}` },
     { label: t('activity.detail.actualReceived'), asset: entry.destinationAsset, value: `+${formatNumber(entry.destinationAmount, 7)} ${entry.destinationAsset.code}` },
   ] : [];
+  const status = transactionStatus(entry, local);
+  const friendlyType = entry.kind === 'payment' ? t('activity.entry.payment')
+    : entry.kind === 'path-payment' ? t('activity.entry.pathPayment') : undefined;
+  const pathAssets = pathLegs.map(leg => leg.asset);
   const pathAmounts = pathLegs.map((leg, index) => (
     <React.Fragment key={leg.label + ':' + JSON.stringify(leg.asset)}>
       {swap && index === 1 ? (
@@ -460,7 +467,7 @@ function renderEntry(
           <View style={styles.swapLine} />
         </View>
       ) : null}
-      <AssetAmount {...leg} swapHero={swap} active={detailPresentation.active} t={t} styles={styles} />
+      <AssetAmount {...leg} pair={pathAssets} swapHero={swap} active={detailPresentation.active} t={t} styles={styles} />
     </React.Fragment>
   ));
   return (
@@ -489,6 +496,7 @@ function renderEntry(
           <AssetAmount
             key={JSON.stringify(entry.asset)}
             asset={entry.asset}
+            direction={entry.direction}
             value={primary}
             active={detailPresentation.active}
             t={t}
@@ -499,6 +507,7 @@ function renderEntry(
         ) : local ? null : (
           <Text style={styles.heroPrimary}>{primary}</Text>
         )}
+        <StatusBadge label={t('activity.detail.status')} value={t(`activity.detail.status.${status}`)} status={status} styles={styles} />
       </View>
 
       {!local && entry.kind === 'unsupported' ? (
@@ -513,18 +522,6 @@ function renderEntry(
 
       <View style={styles.detailsInset}>
         <TransactionDetailsSection rows={<>
-        <DetailRow label={t('activity.detail.status')} value={t(`activity.detail.status.${transactionStatus(entry, local)}`)} styles={styles} />
-        {!local ? <DetailRow label={t('activity.detail.operationType')} value={entry.operationType} styles={styles} /> : null}
-        {local?.ledger !== undefined ? <DetailRow label={t('swap.history.ledger')} value={String(local.ledger)} styles={styles} /> : null}
-        {local?.resultCode ? <DetailRow label={t('swap.result.code')} value={local.resultCode} styles={styles} /> : null}
-        <DetailRow
-          label={t('activity.detail.occurredAt')}
-          value={dateFormatter.format(new Date(entry.occurredAt))}
-          styles={styles}
-        />
-        <View style={styles.sharedHashRow}>
-          <TransactionDetailField label={t('activity.detail.transactionHash')} value={entry.transactionHash} stacked />
-        </View>
         {entry.recipientMemo ? (
           <DetailRow
             label={t('contacts.memo')}
@@ -821,18 +818,32 @@ function renderEntry(
             <ParticipantRows participants={entry.participants} t={t} renderAccount={renderAccount} styles={styles} />
           </>
         ) : null}
+        {!local && (!friendlyType || friendlyType !== presentation.title) ? (
+          <DetailRow label={t('activity.detail.operationType')} value={friendlyType ?? entry.operationType} styles={styles} />
+        ) : null}
+        {local?.ledger !== undefined ? <DetailRow label={t('swap.history.ledger')} value={String(local.ledger)} styles={styles} /> : null}
+        {local?.resultCode ? <DetailRow label={t('swap.result.code')} value={local.resultCode} styles={styles} /> : null}
+        <DetailRow
+          label={t('activity.detail.occurredAt')}
+          value={dateFormatter.format(new Date(entry.occurredAt))}
+          styles={styles}
+        />
+        </>} />
+        <TransactionDetailsSection label={t('activity.detail.technicalDetails')} rows={<>
+          {!local && friendlyType ? <DetailRow label={t('activity.detail.operationCode')} value={entry.operationType} styles={styles} /> : null}
+          <TransactionDetailField label={t('activity.detail.transactionHash')} value={entry.transactionHash} stacked />
         </>}>
           <CopyAddressButton key={entry.transactionHash} address={entry.transactionHash} kind="transaction-hash"
             buttonOnly copyPublicText={detailPresentation.copyPublicText} />
-          <OperationExplorerAction
-            failed={explorerOpenState === 'failed'}
-            opening={explorerOpenState === 'opening'}
-            onOpen={onOpenExplorer}
-            styles={styles}
-            t={t}
-            visible={explorerUrl !== undefined}
-          />
         </TransactionDetailsSection>
+        <OperationExplorerAction
+          failed={explorerOpenState === 'failed'}
+          opening={explorerOpenState === 'opening'}
+          onOpen={onOpenExplorer}
+          styles={styles}
+          t={t}
+          visible={explorerUrl !== undefined}
+        />
       </View>
     </View>
   );
@@ -896,6 +907,7 @@ function ParticipantRows({
             participant.role === 'recipient' && recipientMemo?.recipient === participant.identity
               ? recipientMemo.memo
               : undefined,
+            viewedAddress !== undefined,
           )}
         </React.Fragment>
       ))}
@@ -924,23 +936,41 @@ function OwnParticipants({ participants, t, styles }: Readonly<{
   );
 }
 
-export function AssetAmount({ asset, value, label, swapHero = false, active, t, styles }: Readonly<{
+function StatusBadge({ label, value, status, styles }: Readonly<{
+  label: string;
+  value: string;
+  status: ReturnType<typeof transactionStatus>;
+  styles: Styles;
+}>) {
+  const tone = status === 'failed' || status === 'rejected' ? styles.failedBadge
+    : status === 'pending' || status === 'unconfirmed' ? styles.pendingBadge : undefined;
+  return <Text accessibilityLabel={label + ', ' + value} style={[styles.badge, tone]}>{value}</Text>;
+}
+
+export function AssetAmount({ asset, value, label, direction, pair, swapHero = false, active, t, styles }: Readonly<{
   asset: HistoryAsset;
   value: string;
   label?: string;
   swapHero?: boolean;
+  direction?: HistoryDirection;
+  pair?: readonly HistoryAsset[];
   active: boolean;
   t: Translate;
   styles: Styles;
 }>) {
   const [expanded, setExpanded] = useState(false);
   const isHero = label === undefined || swapHero;
+  const { service, snapshot } = useTokenIconContext();
+  const subtitle = asset.kind === 'native' ? t('activity.detail.nativeAsset')
+    : cachedAssetSubtitles(pair ?? [asset], item => snapshot.enabled ? service?.readDomain(item) : undefined)(asset).text;
+  const splitCode = label === undefined && value.endsWith(' ' + asset.code);
+  const tone = direction === 'incoming' ? styles.incoming : direction === 'outgoing' ? styles.outgoing : undefined;
   return (
     <View style={isHero ? styles.heroAsset : undefined}>
       {swapHero && label ? <Text style={styles.swapLegLabel}>{label}</Text> : null}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={[label, value, t('activity.detail.assetIdentity')].filter(Boolean).join(', ')}
+        accessibilityLabel={[label, value, subtitle, t('activity.detail.assetIdentity')].filter(Boolean).join(', ')}
         accessibilityState={{ expanded }}
         onPress={() => setExpanded(current => !current)}
         style={isHero ? styles.heroAssetTrigger : styles.row}
@@ -948,9 +978,14 @@ export function AssetAmount({ asset, value, label, swapHero = false, active, t, 
         {!isHero ? <Text style={styles.rowLabel}>{label}</Text> : null}
         <View style={isHero ? styles.heroAssetAmount : styles.assetValue}>
           {label !== undefined ? <TokenAssetIcon asset={asset} active={active} size={swapHero ? 24 : 22} /> : null}
-          <Text style={swapHero ? styles.swapAmount : isHero ? styles.heroAssetPrimary : styles.assetAmountText}>{value}</Text>
+          <Text style={swapHero ? styles.swapAmount : isHero ? [styles.heroAssetPrimary, tone] : styles.assetAmountText}>
+            {splitCode ? <>{value.slice(0, -asset.code.length)}<Text style={styles.amountCode}>{asset.code}</Text></> : value}
+          </Text>
         </View>
-        <AppIcon name={expanded ? 'chevronUp' : 'chevronDown'} color={styles.rowLabel.color} size={16} />
+        <View style={styles.issuerLine}>
+          {isHero ? <Text style={styles.issuer}>{subtitle}</Text> : null}
+          <AppIcon name={expanded ? 'chevronUp' : 'chevronDown'} color={styles.rowLabel.color} size={14} />
+        </View>
       </Pressable>
       {expanded ? (
         <Text selectable style={[styles.expandedAssetIdentity, isHero && styles.heroAssetIdentity]}>{assetIdentityLabel(asset, t)}</Text>

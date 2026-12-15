@@ -4,6 +4,11 @@ import { TransactionDetailAction } from '@ui/components/TransactionResult/Transa
 import { effectsRecord, effectsSource } from '../../../capabilities/history/__tests__/claimableEffects.fixtures';
 import { CONTRACT_HOST_FUNCTIONS } from '../../../capabilities/history/contractHistory';
 import { controlCases, controlRecord, controlSource } from '../../../capabilities/history/__tests__/classicControlHistory.fixtures';
+const mockReadDomain = jest.fn(() => 'circle.com');
+let mockEnabled = false;
+jest.mock('../../assets/tokenIconContext', () => ({
+  useTokenIconContext: () => ({ snapshot: { enabled: mockEnabled }, service: { readDomain: mockReadDomain } }),
+}));
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null }));
 
 import React, { useEffect, useState } from 'react';
@@ -1086,7 +1091,12 @@ function expectExpandableAsset(row: React.ReactElement<NodeProps>, asset: Histor
   else expect(inlineIcon?.props).toMatchObject({
     asset, active: true, size: (row.props as { swapHero?: boolean }).swapHero ? 24 : 22,
   });
-  expect(findElement(collapsed, element => element.type === Text && element.props.children === row.props.value)).toBeDefined();
+  if (row.props.label === undefined) {
+    expect(findElement(collapsed, element => element.type === Text && element.props.children === asset.code)).toBeDefined();
+    expect(findElement(collapsed, element => element.type === Pressable)?.props.accessibilityLabel).toContain(row.props.value);
+  } else {
+    expect(findElement(collapsed, element => element.type === Text && element.props.children === row.props.value)).toBeDefined();
+  }
   expect(findElement(collapsed, element => element.type === Text && element.props.children === identity)).toBeUndefined();
   const button = findElement(collapsed, element => element.type === Pressable)!;
   expect(button.props.accessibilityState).toEqual({ expanded: false });
@@ -1204,4 +1214,36 @@ it('passes the historical memo only as recipient display context, never as an ac
   const sender = findElement(rendered, node => node.type === ParticipantCard && node.props.address === 'GSENDER');
   expect(sender?.props.editable).toBe(true);
   expect(sender?.props.displayMemo).toBeUndefined();
+});
+
+it('keeps the USDC receipt summary visible and groups exact identifiers under technical details', () => {
+  const asset = { kind: 'credit', code: 'USDC', issuer: 'G' + 'A'.repeat(55) } as const;
+  const entry = {
+    ...unsupported(), kind: 'payment', operationType: 'payment', successful: true,
+    direction: 'incoming', amount: '250', asset, counterparty: 'GSENDER',
+    participants: [{ role: 'sender', identity: 'GSENDER' }, { role: 'recipient', identity: account.address }],
+  } as const;
+  const { root } = renderWithState({
+    kind: 'loaded', result: { status: 'ready', entry }, source: 'online',
+    stale: false, refreshing: false, refreshFailed: false,
+  });
+  const technical = findElement(root, e => e.type === TransactionDetailsSection && e.props.label === 'Technical details')!;
+  expect(findElement(technical, e => e.props.label === 'Operation code')?.props.value).toBe('payment');
+  expect(findElement(technical, e => e.type === CopyAddressButton)?.props.address).toBe(transactionHash);
+  expect(findElement(technical, e => e.type === OperationExplorerAction || e.props.label === 'Status')).toBeUndefined();
+  expect(findElement(root, e => e.props.label === 'Operation type')?.props.value).toBe('Payment');
+  const amount = findElement(root, e => e.type === AssetAmount)!;
+  expect(amount.props).toMatchObject({ value: '+250 USDC', direction: 'incoming' });
+  const draw = () => (amount.type as (props: NodeProps) => React.ReactNode)(amount.props);
+  mockedUseState.mockReturnValue([false, jest.fn()]);
+  mockReadDomain.mockClear();
+  expect(findElement(draw(), e => e.props.children === 'GAAA...AAAA')).toBeDefined();
+  expect(mockReadDomain).not.toHaveBeenCalled();
+  mockEnabled = true;
+  try {
+    expect(findElement(draw(), e => e.props.children === 'circle.com')).toBeDefined();
+    expect(mockReadDomain).toHaveBeenCalledWith(asset);
+  } finally {
+    mockEnabled = false;
+  }
 });

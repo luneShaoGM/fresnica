@@ -1298,3 +1298,33 @@ it('hides the exact payer from both lists while leaving another own account sele
   cards[0].props.onPress!();
   expect(onSelect).toHaveBeenCalledWith({ address: other.address });
 });
+
+it('opens the exact address from a compact transaction participant row', () => {
+  const address = 'G' + 'A'.repeat(55);
+  const draw = () => render(() => ParticipantCard({ book, address, label: 'Sender', compact: true, inline: true }));
+  const root = draw();
+  expect(nodes(root, Text).map(node => node.props.children)).toEqual(['Sender', 'GAAA...AAAA']);
+  nodes(root, Pressable)[0].props.onPress!();
+  expect(nodes(draw(), Text).some(node => node.props.children === address)).toBe(true);
+});
+
+it.each([true, false])('qualifies only address-only matches in inline receipts (exact Memo match: %s)', exact => {
+  const displayMemo = { type: 'id' as const, value: '9' };
+  rows = [{ ...row, name: 'Plain recipient' }];
+  if (exact) rows.push({ ...row, id: 'tagged', name: 'Tagged recipient', memo: displayMemo });
+  const draw = () => render(() => ParticipantCard({
+    book, label: 'Recipient', address: row.address, displayMemo, editable: false, compact: true, inline: true,
+  }));
+  const trigger = nodes(draw(), Pressable)[0];
+  const name = exact ? 'Tagged recipient' : 'Plain recipient';
+  const hint = 'contacts.source.addressOnly';
+  expect(trigger.props.accessibilityLabel).toContain(name);
+  expect(trigger.props.accessibilityLabel?.includes(hint)).toBe(!exact);
+  trigger.props.onPress!();
+  const menu = draw();
+  expect(nodes(menu, BottomSheet)[0].props.title).toBe(name);
+  expect(nodes(menu, Text).some(node => node.props.children === hint)).toBe(!exact);
+  expect(nodes(menu, NativeButton).some(node => ['contacts.add', 'contacts.edit'].includes(node.props.label ?? ''))).toBe(false);
+  button(menu, 'contacts.share')();
+  expect(book.output.shareRequestUri).toHaveBeenCalledWith(contactShareUri(book, { address: row.address }));
+});

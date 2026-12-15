@@ -106,6 +106,8 @@
   "activity.detail.cache.revalidating": "Checking Horizon for the latest operation…",
   "activity.detail.cache.degraded": "Horizon could not be refreshed. The last loaded operation is still shown.",
   "activity.detail.operationId": "Operation ID",
+  "activity.detail.technicalDetails": "Technical details",
+  "activity.detail.operationCode": "Operation code",
   "activity.detail.operationType": "Operation type",
   "activity.detail.occurredAt": "Time",
   "activity.detail.transactionHash": "Transaction hash",

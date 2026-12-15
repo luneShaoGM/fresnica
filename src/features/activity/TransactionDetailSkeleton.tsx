@@ -12,7 +12,7 @@ export function TransactionDetailSkeleton({ layout, label }: Readonly<{
 }>) {
   const styles = useThemedStyles(createStyles);
   const amount = (
-    <View style={styles.heroAssetTrigger}>
+    <View style={styles.heroAssetAmount}>
       <SkeletonBlock style={styles.skeletonToken} />
       <SkeletonBlock style={styles.skeletonAmount} />
     </View>
@@ -34,8 +34,10 @@ export function TransactionDetailSkeleton({ layout, label }: Readonly<{
             <>
               <SkeletonBlock style={styles.skeletonIcon} />
               <SkeletonBlock style={styles.skeletonAmount} />
+              <SkeletonBlock style={styles.skeletonLabel} />
             </>
           )}
+          <SkeletonBlock style={styles.skeletonTitle} />
         </View>
         <View style={styles.detailsInset}>
           <TransactionDetailsSection rows={[0, 1, 2, 3].map(row => (
@@ -43,10 +45,9 @@ export function TransactionDetailSkeleton({ layout, label }: Readonly<{
               <SkeletonBlock style={styles.skeletonLabel} />
               <SkeletonBlock style={styles.skeletonValue} />
             </View>
-          ))}>
-            <SkeletonBlock style={styles.skeletonAction} />
-            <SkeletonBlock style={styles.skeletonAction} />
-          </TransactionDetailsSection>
+          ))} />
+          <SkeletonBlock style={styles.skeletonAction} />
+          <SkeletonBlock style={styles.skeletonAction} />
         </View>
       </View>
     </View>

@@ -1,3 +1,5 @@
+import { AppIcon } from '@ui/components/AppIcon';
+import { formatPublicAddress } from '@ui/formatPublicAddress';
 import { AccountAvatar } from './AccountAvatar';
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -22,9 +24,10 @@ type Props = Recipient &
     active?: boolean;
     editable?: boolean;
     compact?: boolean;
+    inline?: boolean;
     displayMemo?: Recipient['memo'];
   }>;
-export function ParticipantCard({ book, label, address, memo, displayMemo, accounts = [], scanner, active = true, editable = true, compact = false }: Props) {
+export function ParticipantCard({ book, label, address, memo, displayMemo, accounts = [], scanner, active = true, editable = true, compact = false, inline = false }: Props) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   const { contacts, failed } = useContactList(book);
@@ -45,6 +48,10 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
       : identity.source === 'account'
         ? t('contacts.source.account')
         : undefined;
+  const addressOnlyHint = inline && identity.source === 'contact' && identity.match === 'address-only'
+    ? sourceLabel
+    : undefined;
+  const accessibleIdentity = compact && displayName ? `${displayName}, ${address}` : displayName || address;
   const [sheet, setSheet] = useState<'menu' | 'editor'>();
   const [error, setError] = useState<string>();
   const current = useRef<typeof sheet>(undefined);
@@ -82,11 +89,11 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
     }
   };
   return (
-    <View style={styles.card}>
+    <View style={inline ? undefined : styles.card}>
       <Pressable
         accessibilityRole="button"
         accessibilityHint={t('contacts.actionsHint')}
-        accessibilityLabel={compact && displayName ? `${label}: ${displayName}, ${address}` : `${label}: ${displayName || address}`}
+        accessibilityLabel={[`${label}: ${accessibleIdentity}`, addressOnlyHint].filter(Boolean).join(', ')}
         onPress={() => {
           if (available() && !current.current) {
             current.current = 'menu';
@@ -94,7 +101,13 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
           }
         }}
       >
-        <AccountIdentityCard
+        {inline ? (
+          <View style={styles.partyRow}>
+            <Text style={styles.partyLabel}>{label}</Text>
+            <Text style={styles.partyAddress}>{formatPublicAddress(address)}</Text>
+            <AppIcon name="chevronRight" size={16} color={styles.partyLabel.color} />
+          </View>
+        ) : <AccountIdentityCard
           presentation={compact ? 'compact-card' : 'card'}
           avatar={<AccountAvatar address={address} active={active} />}
           address={address}
@@ -111,7 +124,7 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
               ⋯
             </Text>
           }
-        />
+        />}
       </Pressable>
       {active && sheet ? (
         <BottomSheet
@@ -133,6 +146,7 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
               />
             ) : (
               <>
+                {addressOnlyHint ? <Text style={styles.hint}>{addressOnlyHint}</Text> : null}
                 <Text selectable style={styles.address}>
                   {address}
                 </Text>

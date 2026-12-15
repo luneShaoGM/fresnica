@@ -424,3 +424,14 @@ is announced. Late completion after the keyed component unmounts does not
 announce or update the removed row. Clipboard contents, retry behavior and
 existing visual feedback remain unchanged. Native VoiceOver/TalkBack
 acceptance remains separate from automated platform-branch tests.
+
+### Transaction details presentation (2026-12-15)
+
+S13, Phase 10, Adapt, clean-room. The owner-provided receipt design guides the
+Activity detail layout. Show outcome below the amount. For payments show a
+smaller asset code and a cached domain when enabled, otherwise a compact issuer
+or native label. Preserve full asset disclosure and exact participant actions.
+Transfer counterparties use compact rows. The viewed identity stays collapsed.
+Group the original payment/path code and full selectable hash with copy under
+Technical details. Keep the explorer action outside it. Do not restore operation
+IDs or infer settlement from the hash. This updates presentation only.
