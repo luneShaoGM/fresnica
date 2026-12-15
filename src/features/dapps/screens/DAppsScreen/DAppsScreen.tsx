@@ -1086,7 +1086,7 @@ export function DAppsScreen({
                   <DappApprovalIntro
                     origin={preparedWebsite.origin}
                     url={preparedWebsite.url}
-                    notice={t('dapps.website.trustBoundary')}
+                    notice={t(openInApp ? 'dapps.website.trustBoundaryInApp' : 'dapps.website.trustBoundary')}
                     entry={catalogEntriesByOrigin.get(preparedWebsite.origin)} media={catalog.publicMedia}
                   />
                   {websiteError === 'openFailed' ? (
@@ -1094,30 +1094,31 @@ export function DAppsScreen({
                       {t('dapps.website.failed')}
                     </Text>
                   ) : null}
-                  <NativeButton
-                    label={opening ? t('dapps.website.opening') : t('dapps.website.confirm')}
-                    disabled={opening}
-                    onPress={() => {
-                      confirmWebsite();
-                    }}
-                    variant="primary"
-                  />
-                  {inAppUnavailable ? (
-                    <Text style={styles.websiteDetail}>{t('dapps.browser.androidUnavailable')}</Text>
-                  ) : null}
                   {openInApp ? (
                     <NativeButton
                       label={t('dapps.website.openInApp')}
                       disabled={opening}
                       onPress={() => {
                         if (!isCurrentWebsiteReview()) return;
-                        if (openInApp(preparedWebsite.url) === false) return;
-                        websiteEpoch.current += 1;
-                        handoffEpoch.current += 1;
-                        setPreparedWebsite(undefined);
+                        if (openInApp(preparedWebsite.url) === false) {
+                          setWebsiteError('openFailed');
+                          return;
+                        }
+                        dismissWebsiteReview();
                       }}
-                      variant="secondary"
+                      variant="primary"
                     />
+                  ) : null}
+                  <NativeButton
+                    label={opening ? t('dapps.website.opening') : t('dapps.website.confirm')}
+                    disabled={opening}
+                    onPress={() => {
+                      confirmWebsite();
+                    }}
+                    variant={openInApp ? 'secondary' : 'primary'}
+                  />
+                  {inAppUnavailable ? (
+                    <Text style={styles.websiteDetail}>{t('dapps.browser.androidUnavailable')}</Text>
                   ) : null}
                   <NativeButton
                     label={t('dapps.website.cancel')}

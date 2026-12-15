@@ -286,6 +286,7 @@ export function createFreighterSession(
   const used = new Set<string>();
   let documentOrigin = input.origin;
   let allowed = false;
+  let locallyDisconnected = false;
   let pending: BridgeRequest | undefined;
   let pendingSign:
     | Readonly<{ messageId: string | number; transactionXdrBase64: string; accountAddress: string }>
@@ -304,15 +305,15 @@ export function createFreighterSession(
   }
 
   function explicitlyConnected(): boolean {
-    return allowed || remembered(input.persistedAllowed);
+    return allowed || (!locallyDisconnected && remembered(input.persistedAllowed));
   }
 
   function connected(): boolean {
-    return explicitlyConnected() || remembered(input.catalogReadAllowed);
+    return explicitlyConnected() || (!locallyDisconnected && remembered(input.catalogReadAllowed));
   }
 
   function notificationAllowed(): boolean {
-    return !closed && live() && (allowed || remembered(input.persistedNotificationAllowed));
+    return !closed && live() && (allowed || (!locallyDisconnected && remembered(input.persistedNotificationAllowed)));
   }
 
   function live(): boolean {
@@ -693,8 +694,17 @@ export function createFreighterSession(
     if (origin !== documentOrigin) {
       documentOrigin = origin;
       allowed = false;
+      locallyDisconnected = false;
     }
     reset();
+  }
+
+  function disconnectAccess(): void {
+    locallyDisconnected = true;
+    allowed = false;
+    pending = undefined;
+    pendingSign = undefined;
+    // The current document remains loaded: keep its processed message IDs.
   }
 
   function revoke(): void {
@@ -710,6 +720,7 @@ export function createFreighterSession(
     finishSign,
     reset,
     activateDocument,
+    disconnectAccess,
     revoke,
     isLive: () => !closed && live(),
     hasPendingMessage: () => pendingSign !== undefined && 'encoding' in pendingSign,

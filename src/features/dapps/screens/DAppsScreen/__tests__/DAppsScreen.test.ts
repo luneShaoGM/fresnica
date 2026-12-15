@@ -962,8 +962,8 @@ describe('DAppsScreen native field and catalog states', () => {
     expect(clearScannedUrl).toHaveBeenCalledTimes(1);
     beginRender();
     const nodes = elements(DAppsScreen({ ...props, scannedUrl: undefined }));
-    expect(nodes.some(node => node.props.label === 'dapps.website.confirm')).toBe(true);
-    expect(nodes.some(node => node.props.label === 'dapps.website.openInApp')).toBe(true);
+    expect(nodes.find(node => node.props.label === 'dapps.website.confirm')?.props.variant).toBe('secondary');
+    expect(nodes.find(node => node.props.label === 'dapps.website.openInApp')?.props.variant).toBe('primary');
     expect(nodes.some(node => node.props.children === 'https://wallet.example.org/page')).toBe(true);
     expect(openExternalUrl).not.toHaveBeenCalled();
     expect(props.openInApp).not.toHaveBeenCalled();

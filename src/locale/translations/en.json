@@ -796,6 +796,7 @@
   "dapps.website.recentClearCancel": "Keep history",
   "dapps.website.unreviewed": "Unverified website",
   "dapps.website.trustBoundary": "Check the domain and the full HTTPS address. Never enter your wallet passphrase or recovery phrase on a website. Opening this site in your device browser does not give it access to Fresnica.",
+  "dapps.website.trustBoundaryInApp": "Check the domain and the full HTTPS address. Never enter your wallet passphrase or recovery phrase on a website. Opening the site does not authorize wallet access or signing.",
   "dapps.website.confirm": "Open in device browser",
   "dapps.website.openInApp": "Open inside Fresnica (wallet connection requires approval)",
   "dapps.website.cancel": "Cancel",

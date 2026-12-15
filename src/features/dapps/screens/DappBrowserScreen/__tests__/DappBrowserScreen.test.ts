@@ -2890,12 +2890,45 @@ describe('browser connection controls', () => {
     expect(find(tree, node => node.props.children === 'dapps.browser.connectedRead')).toBeDefined();
     expect(find(tree, node => node.props.children === selection.address)).toBeDefined();
     find(tree, node => node.props.label === 'dapps.browser.disconnect')?.props.onPress?.();
-    expect(navigateClose).toHaveBeenCalledTimes(1);
+    expect(navigateClose).not.toHaveBeenCalled();
     expect(permissions.has(scope)).toBe(false);
     expect(permissions.has(other)).toBe(true);
+    const disconnected = openControls();
+    expect(find(disconnected, node => node.props.children === 'dapps.browser.disconnected')).toBeDefined();
+    expect(find(disconnected, node => node.type === BrowserSurface)).toBeDefined();
     web?.props.onMessage?.(request('REQUEST_ACCESS', 91), origin);
     expect(replies).not.toHaveBeenCalled();
-    expect(find(render(), node => node.type === BrowserSurface)).toBeUndefined();
+    const freshConsent = find(render(), node => node.type === DappConnectSheet);
+    expect(freshConsent).toBeDefined();
+    freshConsent?.props.onAllowAlways?.();
+    expect(permissions.has(scope)).toBe(true);
+  });
+
+  it.each([true, false])('retires inspection on disconnect and replies only to a live handle (live: %s)', async live => {
+    permissions.grant(scope);
+    let finish!: () => void;
+    const inspection = new Promise<void>(resolve => { finish = resolve; });
+    const signer = jest.fn(async () => { await inspection; return { status: 'invalid' as const }; });
+    render(true, signer);
+    refs[1].current = { reply: replies };
+    const web = find(render(true, signer), node => node.type === BrowserSurface);
+    const replyId = '74f3db5b-10b8-4abd-8198-cfc869980742';
+    web?.props.onMessage?.(JSON.stringify({
+      source: 'FREIGHTER_EXTERNAL_MSG_REQUEST', token, type: 'SUBMIT_TRANSACTION',
+      messageId: 91, networkPassphrase: selection.networkPassphrase, transactionXdr: 'AAAA',
+    }), origin, live ? replyId : undefined);
+    expect(signer).toHaveBeenCalledTimes(1);
+    find(openControls(), node => node.props.label === 'dapps.browser.disconnect')?.props.onPress?.();
+    expect(permissions.has(scope)).toBe(false);
+    expect(find(render(), node => node.type === BrowserSurface)).toBeDefined();
+    if (live) expect(replies).toHaveBeenCalledWith(
+      expect.objectContaining({ messagedId: 91, error: 'user-declined' }), { replyId },
+    );
+    finish();
+    await inspection;
+    await Promise.resolve();
+    expect(replies).toHaveBeenCalledTimes(live ? 1 : 0);
+    expect(find(render(), node => node.type === DappSignSheet)).toBeUndefined();
   });
 
   it('stops the session but does not claim that a failed revocation was saved', () => {
