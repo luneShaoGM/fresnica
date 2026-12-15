@@ -990,3 +990,28 @@ it('virtualizes a large loaded collection without eagerly rendering row avatars 
   expect(findElement(first, element => element.props.accessibilityRole === 'header')).toBeDefined();
   expect(findElement(second, element => element.props.accessibilityRole === 'header')).toBeUndefined();
 });
+
+it('retries missing claimable risk on manual refresh while the same creation remains listed', async () => {
+  mockedUseEffect.mockClear();
+  const entry: HistoryEntry = {
+    ...unsupported('incoming'), kind: 'claimable-create', operationType: 'create_claimable_balance',
+    balanceId: '00000000' + 'a'.repeat(64), successful: true, amount: '1',
+    asset: { kind: 'native', code: 'XLM' }, claimants: [], role: 'claimant',
+  };
+  const refresh = jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
+    snapshot: { networkId: account.networkId, address: account.address, records: [], savedAt: now.getTime() },
+  });
+  const product = { networkId: account.networkId, readCached: jest.fn(), refresh } as unknown as ClaimableProduct;
+  const { root, setters } = renderScreen([entry], 'all', '', undefined, false, new Set(), false, false,
+    account, false, true, product);
+  const cleanup = mockedUseEffect.mock.calls.find(([, deps]) => deps?.includes(product))![0]();
+  await new Promise(resolve => setImmediate(resolve));
+  expect(refresh).toHaveBeenCalledWith(account, false);
+  mockedLoadHistoryPage.mockResolvedValueOnce({ status: 'active', entries: [entry] });
+  const header = findElement(root, node => 'action' in node.props);
+  (header!.props as { action: { onPress(): void } }).action.onPress();
+  await new Promise(resolve => setImmediate(resolve));
+  expect(refresh).toHaveBeenLastCalledWith(account, true);
+  expect(setters[11]).toHaveBeenCalledTimes(1);
+  cleanup();
+});

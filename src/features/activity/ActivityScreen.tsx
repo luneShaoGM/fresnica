@@ -424,6 +424,7 @@ export function ActivityScreen({
     address: string;
     risk: ReadonlyMap<string, ClaimRisk>;
   }>>();
+  const retryClaimableRisk = useRef<(() => void) | undefined>(undefined);
   const hasRelevantClaimableRows = state.kind === 'ready' && state.entries.some(
     entry => (entry.kind === 'claimable-create' || entry.kind === 'claimable-reference') && !!entry.balanceId,
   );
@@ -447,10 +448,20 @@ export function ActivityScreen({
     } catch {
       // No risk snapshot: apply relationship/history rules only.
     }
-    void Promise.resolve().then(() => current ? claimables.refresh(account) : undefined)
-      .then(result => { if (result) apply(result); })
-      .catch(() => undefined);
-    return () => { current = false; };
+    let generation = 0;
+    const refreshRisk = (force: boolean) => {
+      const request = ++generation;
+      void Promise.resolve()
+        .then(() => current && request === generation ? claimables.refresh(account, force) : undefined)
+        .then(result => { if (result && request === generation) apply(result); })
+        .catch(() => undefined);
+    };
+    retryClaimableRisk.current = () => refreshRisk(true);
+    refreshRisk(false);
+    return () => {
+      current = false;
+      retryClaimableRisk.current = undefined;
+    };
   }, [account, active, claimables, hasRelevantClaimableRows, invalidationRevision]);
 
   const visibleEntries = useMemo(() => {
@@ -524,6 +535,7 @@ export function ActivityScreen({
   const manualRefresh = () => {
     if (!activeRef.current || state.kind === 'loading') return;
     if (headReadMode.current && headReadMode.current !== 'revalidate') return;
+    retryClaimableRisk.current?.();
     loadInitial('refresh', onManualRefresh);
   };
 
