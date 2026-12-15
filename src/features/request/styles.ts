@@ -1,4 +1,5 @@
 import { StyleSheet } from 'react-native';
+import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
 
 import type { AppTheme } from '../../ui/theme';
 
@@ -16,32 +17,19 @@ export function createRequestStyles(theme: AppTheme) {
     },
     headerTitle: { flex: 1, minWidth: 0, textAlign: 'center', fontSize: 18, lineHeight: 22, fontWeight: '800', color: theme.colors.textPrimary },
     headerSide: { flexShrink: 0, alignItems: 'flex-start' },
-    content: { paddingHorizontal: 18, paddingTop: 18, paddingBottom: 32, gap: 10 },
-    accountLabel: { fontSize: 11, lineHeight: 15, color: theme.colors.textTertiary },
-    addressBox: { borderRadius: 10, padding: 12, backgroundColor: theme.colors.surfaceMuted, gap: 4 },
-    addressTitle: { fontSize: 10, lineHeight: 13, color: theme.colors.textTertiary, fontWeight: '800' },
-    address: { fontSize: 11, lineHeight: 16, color: theme.colors.textPrimary, fontWeight: '600' },
+    content: { paddingHorizontal: theme.spacing.lg, paddingTop: theme.spacing.md, paddingBottom: theme.spacing.xl, gap: theme.spacing.sm },
+    accountCard: {
+      ...surfaceGroupChrome(theme).card,
+      flexDirection: 'row',
+      padding: 12,
+      marginBottom: 10,
+    },
     sectionLabel: { marginTop: 10, fontSize: 10, lineHeight: 13, color: theme.colors.textTertiary, fontWeight: '800' },
     warning: { fontSize: 10, lineHeight: 15, color: theme.colors.textPrimary },
-    optionRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
-    optionButton: {
-      minHeight: 36,
-      maxWidth: '100%',
-      paddingVertical: 8,
-      borderRadius: 9,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      alignItems: 'center',
-      justifyContent: 'center',
-      paddingHorizontal: 12,
-      backgroundColor: theme.colors.surface,
-    },
-    optionButtonSelected: {
-      borderColor: theme.colors.actionPrimary,
-      backgroundColor: theme.colors.actionPrimarySubtle,
-    },
-    optionText: { textAlign: 'center', fontSize: 11, lineHeight: 15, color: theme.colors.textSecondary, fontWeight: '700' },
-    optionTextSelected: { color: theme.colors.textPrimary },
+    amountBox: { borderWidth: 1, borderColor: theme.colors.border, borderRadius: 12, backgroundColor: theme.colors.surface, padding: 12 },
+    amountEntry: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+    amountInput: { flex: 1, minWidth: 0, color: theme.colors.textPrimary, fontSize: 28, lineHeight: 36, fontWeight: '600', paddingHorizontal: 0, paddingVertical: 6 },
+    amountUnit: { flexShrink: 1, color: theme.colors.textSecondary, fontSize: 13, lineHeight: 17, fontWeight: '600' },
     fieldBox: { minHeight: 52, borderRadius: 10, backgroundColor: theme.colors.surfaceMuted, paddingHorizontal: 14 },
     fieldInput: { minHeight: 52, color: theme.colors.textPrimary, fontSize: 14, paddingVertical: 0 },
     messageInput: {
@@ -88,6 +76,7 @@ export function createRequestStyles(theme: AppTheme) {
     secondaryActionText: { color: theme.colors.onSurfaceStrong },
     actionDisabled: { opacity: 0.45 },
     actionText: { textAlign: 'center', fontSize: 12, lineHeight: 16, color: theme.colors.onActionPrimary, fontWeight: '800' },
+    linkContent: { paddingHorizontal: theme.spacing.lg, paddingBottom: theme.spacing.md, gap: theme.spacing.sm },
     qrPanel: {
       marginTop: 4,
       borderRadius: 14,

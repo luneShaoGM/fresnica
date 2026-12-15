@@ -35,3 +35,22 @@ export function createStyles(theme: AppTheme) {
     },
   });
 }
+
+export function createPrimaryTabStyles(theme: AppTheme) {
+  return StyleSheet.create({
+    header: {
+      minHeight: 56,
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: theme.spacing.md,
+      paddingVertical: theme.spacing.xs,
+      gap: theme.spacing.sm,
+      backgroundColor: theme.colors.surface,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: theme.colors.separatorSubtle,
+    },
+    identity: { flexDirection: 'row', alignItems: 'center', flex: 1, minWidth: 0, gap: theme.spacing.sm },
+    title: { ...theme.typography.title, flexShrink: 1, minWidth: 0, color: theme.colors.textPrimary },
+    actions: { maxWidth: '58%', flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm },
+  });
+}

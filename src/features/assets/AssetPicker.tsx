@@ -4,7 +4,6 @@ import { AppIcon } from '@ui/components/AppIcon';
 import { formatDisplayAmount, stripAmountPadding } from '@ui/formatDisplayAmount';
 import { formatPublicAddress } from '@ui/formatPublicAddress';
 import { BottomSheet } from '../../ui/components';
-import { NativeButton } from '../../ui/components/NativeButton';
 import { ListSearchField } from '@ui/components/ListQueryHeader';
 import { useThemedStyles } from '../../ui/theme';
 import { useLocalization } from '../../locale';
@@ -122,14 +121,17 @@ export function AssetPicker({
     return hasIssuerCollision(compact) ? asset.issuer : compact;
   };
   const cachedDomain = (asset: BalanceAsset) =>
-    (compactSwap || purpose === 'order') && asset.kind === 'credit' && iconSettings.enabled ? tokenIcons?.readDomain(asset) : undefined;
+    flow && asset.kind === 'credit' && iconSettings.enabled ? tokenIcons?.readDomain(asset) : undefined;
+  const needsIssuer = (asset: BalanceAsset) => asset.kind === 'credit' && (
+    hasIssuerCollision(formatPublicAddress(asset.issuer)) ||
+    (tokenCodes.get(asset.code.toUpperCase()) ?? 0) > 1
+  );
   const flowSubtitle = (asset: BalanceAsset) => {
-    if ((!compactSwap && purpose !== 'order') || asset.kind === 'native') return flowIssuer(asset);
-    const overlappingCode = (tokenCodes.get(asset.code.toUpperCase()) ?? 0) > 1;
+    if (asset.kind === 'native') return flowIssuer(asset);
     const issuer = flowIssuer(asset);
     const domain = cachedDomain(asset);
     // A domain is a display hint, not a substitute for the exact issuer.
-    return overlappingCode ? (domain ? `${domain} · ${issuer}` : issuer) : assetIssuerSublabel(asset.issuer, domain);
+    return needsIssuer(asset) ? (domain ? `${domain} · ${issuer}` : issuer) : assetIssuerSublabel(asset.issuer, domain);
   };
   const pickerSearch = (
     <ListSearchField
@@ -148,8 +150,6 @@ export function AssetPicker({
       cachedDomain(line.asset)?.toLowerCase().includes(query.trim().toLowerCase()),
   );
   if (flow) {
-    const wrapSelectedIssuer = purpose === 'send' && selectedAsset?.kind === 'credit'
-      && hasIssuerCollision(formatPublicAddress(selectedAsset.issuer));
     const textAvailable = (asset: BalanceAsset, line?: BalanceLine) => {
       if (purpose !== 'send') return undefined;
       const available = displayAvailability(asset, line)?.available;
@@ -179,7 +179,7 @@ export function AssetPicker({
           ) : (
             <View style={styles.flowRowBody}>
               <Text style={styles.code}>{selectedAsset.code}</Text>
-              <Text numberOfLines={wrapSelectedIssuer ? undefined : 1} style={styles.detail}>{flowSubtitle(selectedAsset)}</Text>
+              <Text numberOfLines={needsIssuer(selectedAsset) ? undefined : 1} style={styles.detail}>{flowSubtitle(selectedAsset)}</Text>
             </View>
           )}
           {hasChoices ? <AppIcon name="chevronDown" size={compactSwap ? 14 : 18} /> : null}
@@ -230,7 +230,7 @@ export function AssetPicker({
                     <Text style={styles.code}>{item.asset.code}</Text>
                     {subtitle ? (
                       <Text
-                        numberOfLines={(compactSwap || purpose === 'order') && (tokenCodes.get(item.asset.code.toUpperCase()) ?? 0) <= 1 ? 1 : undefined}
+                        numberOfLines={needsIssuer(item.asset) ? undefined : 1}
                         ellipsizeMode={domain ? 'middle' : 'tail'}
                         style={styles.detail}
                       >
@@ -264,12 +264,8 @@ export function AssetPicker({
         {selectedAsset ? content(selectedAsset, selected ? stripAmountPadding(selected.balance) : '—', selected, compactTrigger) : <Text style={styles.code}>{label}</Text>}
         {hasChoices ? <Text style={styles.indicator}>⌄</Text> : null}
       </Pressable>
-      <BottomSheet visible={open && canOpen} onClose={close} closeLabel={t('common.cancel')}>
+      <BottomSheet visible={open && canOpen} title={label} onClose={close} closeLabel={t('common.cancel')}>
         <KeyboardAvoidingView style={styles.sheet} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-          <View style={styles.header}>
-            <Text style={styles.title}>{label}</Text>
-            <NativeButton label={t('common.cancel')} variant="secondary" size="sm" onPress={close} />
-          </View>
           {pickerSearch}
           <FlatList
             data={rows}

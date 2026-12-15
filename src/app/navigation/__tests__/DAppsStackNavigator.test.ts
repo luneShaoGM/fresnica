@@ -13,6 +13,10 @@ import type { DappPublicSelection } from '../../../capabilities/dapp-interaction
 import type { LedgerReadRuntime } from '../../readModels/LedgerReadRuntime';
 
 const mockNavigate = jest.fn();
+const mockReadClipboardText = jest.fn(async () => 'example.org');
+jest.mock('@platform/system/requestIngress', () => ({
+  reactNativeRequestIngress: { readClipboardText: () => mockReadClipboardText() },
+}));
 const mockPreventRemove = jest.fn();
 
 jest.mock('@react-navigation/native-stack', () => ({
@@ -81,6 +85,7 @@ function catalogRoute(
   network?: { settings: NetworkSettings; navigation: DappNetworkNavigation },
   browserParams: DAppsStackParamList['dapp-browser'] = { url: liveEntry.websiteUrl },
   catalogLaunch?: ReturnType<typeof createCatalogBrowserLaunch>,
+  onManageConnections?: () => void,
 ) {
   routeState = [];
   const catalog: DappCatalogPort = catalogLaunch?.catalog ?? {
@@ -91,6 +96,8 @@ function catalogRoute(
     catalog,
     catalogLaunch,
     recentHistory,
+    networkId: 'stellar-testnet',
+    onManageConnections,
     chooseBrowserAccount,
     browserNetworks: network?.settings,
     dappNetworkNavigation: network?.navigation,
@@ -132,6 +139,7 @@ function catalogRoute(
         openCatalogInApp?: (entry: DappCatalogEntry, fresh: boolean, resumed?: true) => void;
         openInApp?: (url: string, fromShortcut?: true, resumed?: true) => void;
         recentHistory?: DappRecentHistory;
+        readClipboardText?: () => Promise<string>;
       }>
     )(listingRoute.props as Record<string, unknown>);
   };
@@ -457,6 +465,14 @@ describe('dApps navigation availability by platform', () => {
   });
 });
 
+it('passes the current network and existing Settings connection-management action to discovery', () => {
+  Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
+  const onManageConnections = jest.fn();
+  const { listingSurface } = catalogRoute(false, undefined, undefined, undefined, undefined, undefined, undefined,
+    onManageConnections);
+  expect(listingSurface.props).toMatchObject({ networkId: 'stellar-testnet', onManageConnections });
+});
+
 it('wires one shared history to directory and real browser visits without conferring curated trust', () => {
   Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
   const history = createDappRecentHistory({ read: () => [], replace: () => {} }, 'stellar-testnet');
@@ -583,4 +599,11 @@ it('opens a resumed catalog browser without consuming curated access or reusing 
     requireFreshConnection: true,
     trustedCatalogOrigin: undefined,
   });
+});
+
+it('exposes explicit address paste without reading the clipboard while opening the directory', async () => {
+  const listing = catalogRoute(true).listingSurface;
+  expect(mockReadClipboardText).not.toHaveBeenCalled();
+  await expect(listing.props.readClipboardText?.()).resolves.toBe('example.org');
+  expect(mockReadClipboardText).toHaveBeenCalledTimes(1);
 });

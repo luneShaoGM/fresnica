@@ -266,6 +266,28 @@ it('wraps a selected Send issuer when shortened addresses collide, but keeps an 
   }
 });
 
+it('shows and searches a cached Send domain but keeps colliding issuers visible and exact', () => {
+  mockDomains.enabled = true;
+  mockDomains.lookup.mockReturnValue('issuer.example');
+  const first = { ...usd, issuer: 'GA2KWAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFHHH7' };
+  const second = { ...usd, issuer: 'GA2KWAAADUAAAAAAAAAAAAAADSWQAAAAAAAAAAAAAAAAAAAAAAAFHHH7' };
+  const source = [first, second].map(asset => ({ asset, balance: '10' }));
+  const h = harness([...balances.slice(0, 1), ...source], 'send', first, undefined, 'interface-flow');
+  const root = h.draw();
+  const trigger = find<React.ComponentProps<typeof Pressable>>(root, Pressable, props =>
+    props.accessibilityLabel?.startsWith('Assets: USD,') === true,
+  );
+  const detail = find<React.ComponentProps<typeof Text>>(trigger, Text, props =>
+    props.children === 'issuer.example · ' + first.issuer,
+  );
+  expect(detail.props.numberOfLines).toBeUndefined();
+  find<React.ComponentProps<typeof ListSearchField>>(root, ListSearchField).props.onChangeText?.('issuer.example');
+  const list = find<React.ComponentProps<typeof FlatList<BalanceLine>>>(h.draw(), FlatList).props;
+  expect(list.data).toEqual(source);
+  const row = list.renderItem?.({ item: source[1], index: 1, separators: {} as never });
+  expect(JSON.stringify(row)).toContain('issuer.example · ' + second.issuer);
+});
+
 it('keeps the compact Swap trigger single-line while the list prefers the cached domain', () => {
   mockDomains.enabled = true;
   mockDomains.lookup.mockReturnValue('issuer.example');

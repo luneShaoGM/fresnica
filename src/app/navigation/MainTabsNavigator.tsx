@@ -1,7 +1,7 @@
 import type { PendingMnemonicDraft } from '@capabilities/account/pendingMnemonicDraft';
 import { createDappContractTracking } from './createDappContractTracking';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { createBottomTabNavigator, type BottomTabBarProps } from '@react-navigation/bottom-tabs';
+import { createBottomTabNavigator, type BottomTabBarProps, type BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 
 import { Screen, StateView } from '@ui/components';
 import { useLocalization } from '../../locale';
@@ -152,7 +152,7 @@ function EmptyNetworkTabs({ accounts, pendingDraft, deferredBackupAccountIds, se
         </Tab.Screen>
       ))}
       <Tab.Screen name="dapps">
-        {() => (
+        {({ navigation }) => (
           <DAppsStackNavigator
             dappNetworkNavigation={dappNetworkNavigation}
             currentSelection={() => undefined}
@@ -166,6 +166,8 @@ function EmptyNetworkTabs({ accounts, pendingDraft, deferredBackupAccountIds, se
             permissions={services.dappPermissions}
             catalog={services.dappCatalog}
             recentHistory={services.dappRecent}
+            networkId={services.networkProfile.id}
+            onManageConnections={() => navigation.navigate('settings', { screen: 'connected-dapps', initial: false })}
             openExternalUrl={services.externalUrl.open}
             runtime={services.ledgerReadRuntime}
           />
@@ -371,12 +373,14 @@ function MainTabsWithSelection({
       catalogLaunch.prepare(entry, currentDappSelection, fresh, true) === 'verified';
   }, [catalogLaunch, currentDappSelection, services.ledgerReadRuntime]);
   const renderDApps = useCallback(
-    () => (
+    ({ navigation }: BottomTabScreenProps<MainTabParamList, 'dapps'>) => (
       <DAppsStackNavigator
         dappNetworkNavigation={dappNetworkNavigation}
         catalogLaunch={catalogLaunch}
         catalog={services.dappCatalog}
         recentHistory={services.dappRecent}
+        networkId={services.networkProfile.id}
+        onManageConnections={() => navigation.navigate('settings', { screen: 'connected-dapps', initial: false })}
         openExternalUrl={services.externalUrl.open}
         runtime={services.ledgerReadRuntime}
         currentSelection={currentDappSelection}
@@ -397,6 +401,7 @@ function MainTabsWithSelection({
       catalogLaunch,
       services.dappCatalog,
       services.dappRecent,
+      services.networkProfile.id,
       services.externalUrl,
       services.ledgerReadRuntime,
       currentDappSelection,

@@ -1,4 +1,4 @@
-import { ThemeSettingsScreen } from '@features/settings/ThemeSettingsScreen/ThemeSettingsScreen';
+import { ImageThemeSettingsScreen, ThemeSettingsScreen } from '@features/settings/ThemeSettingsScreen/ThemeSettingsScreen';
 import { SessionLogsScreen } from '@features/settings/SessionLogsScreen/SessionLogsScreen';
 import { Linking, Share } from 'react-native';
 import { RecoveryMaterialScreen } from '@features/security/RecoveryManagement/RecoveryMaterialScreen';
@@ -123,7 +123,13 @@ export function SettingsStackNavigator({
       </Stack.Screen>
       <Stack.Screen name="theme-settings" listeners={{ beforeRemove: () => services.themeImageSelection?.cancel() }}>
         {({ navigation }) => (
-          <ThemeSettingsRoute selection={services.themeImageSelection} onBack={() => navigation.goBack()} />
+          <ThemeSettingsRoute selection={services.themeImageSelection} onBack={() => navigation.goBack()}
+            onOpenImageTheme={() => navigation.navigate('image-theme-settings')} />
+        )}
+      </Stack.Screen>
+      <Stack.Screen name="image-theme-settings" listeners={{ beforeRemove: () => services.themeImageSelection?.cancel() }}>
+        {({ navigation }) => (
+          <ImageThemeRoute selection={services.themeImageSelection} onBack={() => navigation.goBack()} />
         )}
       </Stack.Screen>
       <Stack.Screen name="session-logs">
@@ -131,6 +137,7 @@ export function SettingsStackNavigator({
           services.networkSettings ? (
             <SessionLogsRoute
               source={services.diagnostics}
+              sessionId={services.diagnostics.sessionId}
               settings={services.networkSettings}
               onBack={() => navigation.goBack()}
             />
@@ -291,6 +298,7 @@ export function SettingsStackNavigator({
       <Stack.Screen name="connected-dapps">
         {({ navigation }) => (
           <ConnectedDappsScreen
+            catalog={services.dappCatalog}
             permissions={services.dappPermissions}
             networkId={services.networkProfile.id}
             accounts={accounts}
@@ -317,14 +325,13 @@ export function SettingsStackNavigator({
       </Stack.Screen>
       <Stack.Screen name="terms">{({ navigation }) => <TermsScreen onBack={() => navigation.goBack()} />}</Stack.Screen>
       <Stack.Screen name="support-unavailable">
-        {({ navigation }) => <TermsScreen onBack={() => navigation.goBack()} supportError />}
+        {({ navigation }) => <TermsScreen onBack={() => navigation.goBack()} supportError onRetrySupport={() => openSupportWebsite(navigation)} />}
       </Stack.Screen>
       <Stack.Screen name="about">
         {({ navigation }) => (
           <AboutScreen
             appName={APP_CONFIG.appName}
-            isMainnet={services.networkProfile.isMainnet}
-            projectName={APP_CONFIG.projectName}
+            appVersion={APP_CONFIG.appVersion}
             onBack={() => navigation.goBack()}
           />
         )}
@@ -377,9 +384,13 @@ export function openSupportWebsite(
     .finally(unsubscribe);
 }
 
-function ThemeSettingsRoute({ onBack, selection }: Omit<React.ComponentProps<typeof ThemeSettingsScreen>, 'active'>) {
+function ThemeSettingsRoute(props: Omit<React.ComponentProps<typeof ThemeSettingsScreen>, 'active'>) {
   const active = useIsFocused();
-  return <ThemeSettingsScreen active={active} onBack={onBack} selection={selection} />;
+  return <ThemeSettingsScreen active={active} {...props} />;
+}
+function ImageThemeRoute(props: Omit<React.ComponentProps<typeof ImageThemeSettingsScreen>, 'active'>) {
+  const active = useIsFocused();
+  return <ImageThemeSettingsScreen active={active} {...props} />;
 }
 const shareSessionLogs = async (message: string) => {
   await Share.share({ message });

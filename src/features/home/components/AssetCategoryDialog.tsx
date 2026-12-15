@@ -46,7 +46,7 @@ export function AssetCategoryDialog({
     ...(showContracts ? ['contracts' as const] : []),
   ];
   return (
-    <BottomSheet
+    <BottomSheet animateUserClose
       visible={visible}
       onClose={onClose}
       closeLabel={t('common.close')}

@@ -34,7 +34,7 @@ export function DestinationPicker({
   const own = destinationAccounts(accounts.filter(isEligible), book.network.id, query);
   return (
     <BottomSheet visible onClose={onClose} closeLabel={t('common.close')} variant="picker" avoidAndroidKeyboard
-      pickerChrome={{ title: t('contacts.choose'), cancelLabel: t('common.cancel') }}>
+      title={t('contacts.choose')} pickerFooterLabel={t('common.cancel')}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <ListSearchField
           label={t('contacts.search')}

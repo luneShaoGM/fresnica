@@ -2,36 +2,32 @@ import { StyleSheet } from 'react-native';
 
 import type { AppTheme } from '../../../ui/theme';
 
+import { createDappListStyles } from '../dappListStyles';
+
 export function createStyles(theme: AppTheme) {
-  return StyleSheet.create({
+  const styles = StyleSheet.create({
     content: {
-      paddingHorizontal: theme.spacing.lg,
-      paddingTop: theme.spacing.md,
-      paddingBottom: theme.spacing.xxl,
+      paddingHorizontal: 16,
+      paddingTop: 8,
+      paddingBottom: 22,
     },
     note: {
       ...theme.typography.caption,
       color: theme.colors.textSecondary,
-      marginBottom: theme.spacing.md,
+      marginBottom: 8,
     },
-    empty: { ...theme.typography.body, color: theme.colors.textSecondary },
-    row: {
-      paddingVertical: theme.spacing.md,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: theme.colors.border,
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      alignItems: 'center',
-      gap: theme.spacing.sm,
+    empty: { fontSize: 14, lineHeight: 21, marginTop: 16, color: theme.colors.textSecondary },
+    connectionRow: {
+      flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, rowGap: 2,
+      borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.border, paddingTop: theme.spacing.sm,
     },
-    details: { flexGrow: 1, flexShrink: 1, flexBasis: '55%', minWidth: 0, gap: theme.spacing.xs },
-    disconnect: { maxWidth: '100%' },
-    origin: { ...theme.typography.label, color: theme.colors.textPrimary },
-    account: { ...theme.typography.caption, color: theme.colors.textSecondary },
+    accountIdentity: { flexGrow: 1, flexShrink: 1, flexBasis: 144, minWidth: 0 },
+    disconnect: { maxWidth: '100%', marginStart: 'auto' },
     error: {
       ...theme.typography.caption,
       color: theme.colors.negative,
       marginTop: theme.spacing.md,
     },
   });
+  return { ...createDappListStyles(theme), ...styles };
 }

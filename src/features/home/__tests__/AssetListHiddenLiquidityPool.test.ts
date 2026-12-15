@@ -8,7 +8,7 @@ jest.mock('react', () => ({
   useState: () => [mockFiatVisible, mockSetFiatVisible],
 }));
 import { Pressable, Text, View } from 'react-native';
-import { AssetList, PinnedNativeAssetRow } from '../components/AssetList';
+import { AssetList, NativeAssetRow } from '../components/AssetList';
 import { projectNativeBalanceBreakdown } from '../../../capabilities/balance/nativeBalanceBreakdown';
 
 const mockIconState = { enabled: false, domain: undefined as string | undefined };
@@ -58,7 +58,7 @@ it('presents available XLM and reserve separately, falls back honestly, and open
   );
   const onOpenAsset = jest.fn();
   const render = (value?: typeof breakdown) =>
-    PinnedNativeAssetRow({ line: native, breakdown: value, onOpenAsset, t: key => key });
+    NativeAssetRow({ line: native, breakdown: value, onOpenAsset, t: key => key });
   const ready = render(breakdown);
   expect(texts(ready)).toEqual(['XLM', 'home.asset.available', '11', 'home.asset.reserved', '1']);
   const row = elements(ready, Pressable)[0].props as { onPress: () => void; accessibilityLabel: string };
@@ -72,10 +72,10 @@ it('presents available XLM and reserve separately, falls back honestly, and open
 it('aligns a mainnet estimate beside Reserved while keeping independent accessibility', () => {
   const onOpenAsset = jest.fn();
   const render = () =>
-    PinnedNativeAssetRow({
+    NativeAssetRow({
       line: native,
       breakdown: { available: '10.0000000', reserved: '2.0000000' } as Parameters<
-        typeof PinnedNativeAssetRow
+        typeof NativeAssetRow
       >[0]['breakdown'],
       onOpenAsset,
       t: key => key,
@@ -116,7 +116,7 @@ it('aligns a mainnet estimate beside Reserved while keeping independent accessib
 });
 
 it('still shows an available estimate when Reserved is hidden, without a reserve row', () => {
-  const root = PinnedNativeAssetRow({
+  const root = NativeAssetRow({
     line: native,
     onOpenAsset: jest.fn(),
     t: key => key,
@@ -133,7 +133,7 @@ it('still shows an available estimate when Reserved is hidden, without a reserve
 it('never navigates or invents a fiat number when the current quote is missing', () => {
   const onOpenAsset = jest.fn();
   mockFiatVisible = true;
-  const root = PinnedNativeAssetRow({ line: native, onOpenAsset, t: key => key, currency: 'USD' });
+  const root = NativeAssetRow({ line: native, onOpenAsset, t: key => key, currency: 'USD' });
   const buttons = elements(root, Pressable);
   expect((buttons[1].props as { disabled?: boolean }).disabled).toBe(true);
   expect(texts(root)).toContain('12');
@@ -147,7 +147,7 @@ it('rejects an old amount press if the quote deadline passes before a re-render'
   const expiry = Date.now() + 1_000;
   const onOpenAsset = jest.fn();
   mockFiatVisible = false;
-  const root = PinnedNativeAssetRow({
+  const root = NativeAssetRow({
     line: native,
     onOpenAsset,
     t: key => key,
@@ -178,10 +178,10 @@ it.each([true, false])(
     const onOpenAsset = jest.fn();
     mockFiatVisible = true;
     try {
-      const root = PinnedNativeAssetRow({
+      const root = NativeAssetRow({
         line: native,
         breakdown: { available: '10.0000000', reserved: '2.0000000' } as Parameters<
-          typeof PinnedNativeAssetRow
+          typeof NativeAssetRow
         >[0]['breakdown'],
         showReserve,
         onOpenAsset,
@@ -302,6 +302,16 @@ describe('Home asset identity and exact amount presentation', () => {
     expect(mockReadDomain).not.toHaveBeenCalled();
   });
 
+  it('renders native first and issued tokens immediately after it under one surface, regardless of ledger order', () => {
+    const first = React.createElement(NativeAssetRow, { line: native, onOpenAsset: jest.fn(), t: key => key });
+    const root = AssetList({ balances: [credit, native], children: first, hiddenLiquidityPoolShareCount: 0, onOpenAsset: jest.fn() });
+    const group = elements(root, View).find(node => React.Children.count(node.props.children) === 2 &&
+      React.Children.toArray(node.props.children).some(child => React.isValidElement(child) && child.type === NativeAssetRow));
+    expect(group).toBeDefined();
+    const rows = React.Children.toArray(group!.props.children) as React.ReactElement[];
+    expect(rows.map(row => row.type)).toEqual([NativeAssetRow, Pressable]);
+  });
+
   it('preserves exact same-code issuer identities and full precision in taps and accessibility', () => {
     const second = { asset: { ...credit.asset, issuer: 'GOTHERISSUER' }, balance: '9007199254740993.1234567' };
     const onOpenAsset = jest.fn();
@@ -324,7 +334,7 @@ describe('Home asset identity and exact amount presentation', () => {
     const root = AssetList({ balances: [credit], hiddenLiquidityPoolShareCount: 0, onOpenAsset: jest.fn() });
     const amount = elements(root, Text).find(node => node.props.children === '3');
     expect(amount?.props).toMatchObject({ numberOfLines: undefined, selectable: true });
-    const nativeRoot = PinnedNativeAssetRow({ line: native, onOpenAsset: jest.fn(), t: key => key });
+    const nativeRoot = NativeAssetRow({ line: native, onOpenAsset: jest.fn(), t: key => key });
     const nativeAmount = elements(nativeRoot, Text).find(node => node.props.children === '12');
     expect(nativeAmount?.props).toMatchObject({ numberOfLines: undefined });
   });
@@ -333,10 +343,10 @@ describe('Home asset identity and exact amount presentation', () => {
 it('hides only the reserve panel while preserving the available amount and exact asset action', () => {
   const onOpenAsset = jest.fn();
   const breakdown = { available: '10.0000000', reserved: '2.0000000' } as Parameters<
-    typeof PinnedNativeAssetRow
+    typeof NativeAssetRow
   >[0]['breakdown'];
-  const visible = PinnedNativeAssetRow({ line: native, breakdown, onOpenAsset, t: key => key, showReserve: true });
-  const hidden = PinnedNativeAssetRow({ line: native, breakdown, onOpenAsset, t: key => key, showReserve: false });
+  const visible = NativeAssetRow({ line: native, breakdown, onOpenAsset, t: key => key, showReserve: true });
+  const hidden = NativeAssetRow({ line: native, breakdown, onOpenAsset, t: key => key, showReserve: false });
   expect(texts(visible)).toContain('home.asset.reserved');
   expect(texts(hidden)).not.toContain('home.asset.reserved');
   expect(texts(hidden)).toContain('10');
@@ -347,7 +357,7 @@ it('hides only the reserve panel while preserving the available amount and exact
 
 it('applies the selected display formatter to pinned XLM without changing the value passed to it', () => {
   const formatAmount = jest.fn((value: string) => `formatted:${value}`);
-  const root = PinnedNativeAssetRow({ line: native, onOpenAsset: jest.fn(), t: key => key, formatAmount });
+  const root = NativeAssetRow({ line: native, onOpenAsset: jest.fn(), t: key => key, formatAmount });
   expect(formatAmount).toHaveBeenCalledWith('12.0000000');
   expect(texts(root)).toContain('formatted:12.0000000');
 });
@@ -356,10 +366,10 @@ it('does not render, announce or toggle a saved fiat estimate, reserve or native
   const onOpenAsset = jest.fn();
   mockFiatVisible = true;
   try {
-    const root = PinnedNativeAssetRow({
+    const root = NativeAssetRow({
       discreet: true,
       line: native,
-      breakdown: { available: '10.0000000', reserved: '2.0000000' } as Parameters<typeof PinnedNativeAssetRow>[0]['breakdown'],
+      breakdown: { available: '10.0000000', reserved: '2.0000000' } as Parameters<typeof NativeAssetRow>[0]['breakdown'],
       onOpenAsset,
       t: key => key,
       currency: 'USD',
@@ -384,4 +394,45 @@ it('keeps token identity on deliberate details navigation but does not render or
   expect(token.props).toMatchObject({ accessibilityLabel: 'USD, home.privacy.balanceHidden' });
   (token.props as { onPress: () => void }).onPress();
   expect(onOpenAsset).toHaveBeenCalledWith(credit.asset);
+});
+
+it('reveals only the chosen issued balance, independently of the asset-details entry', () => {
+  const onOpenAsset = jest.fn();
+  const toggle = jest.fn();
+  const sibling = { asset: { kind: 'credit', code: 'EUR', issuer: 'GOTHER' }, balance: '9.25' } as const;
+  const draw = (key?: string) => AssetList({
+    balances: [credit, sibling],
+    discreet: true,
+    balanceReveal: { key, toggle },
+    hiddenLiquidityPoolShareCount: 0,
+    onOpenAsset,
+  });
+  const [identity, amount] = elements(draw(), Pressable);
+  expect(texts(draw())).toEqual(['USD', '••••', 'EUR', '••••']);
+  expect(amount.props).toMatchObject({ accessibilityHint: 'home.privacy.revealBalance' });
+  (amount.props as { onPress: () => void }).onPress();
+  const key = toggle.mock.calls[0][0] as string;
+  expect(onOpenAsset).not.toHaveBeenCalled();
+  const revealed = draw(key);
+  expect(texts(revealed)).toEqual(['USD', '3', 'EUR', '••••']);
+  expect(elements(revealed, Pressable)[1].props).toMatchObject({ accessibilityHint: 'home.privacy.hideBalance' });
+  (identity.props as { onPress: () => void }).onPress();
+  expect(onOpenAsset).toHaveBeenCalledWith(credit.asset);
+});
+
+it('lets XLM reveal the available amount without revealing fiat or reserves', () => {
+  const toggle = jest.fn();
+  const draw = (key?: string) => NativeAssetRow({
+    line: native, t: message => message, onOpenAsset: jest.fn(), discreet: true, balanceReveal: { key, toggle },
+    breakdown: { available: '10.0000000', reserved: '2.0000000' } as Parameters<typeof NativeAssetRow>[0]['breakdown'],
+    currency: 'USD', availableFiat: '5.00', reserveFiat: '1.00',
+  });
+  const [, amount] = elements(draw(), Pressable);
+  expect(amount.props).toMatchObject({ disabled: false, accessibilityHint: 'home.privacy.revealBalance' });
+  (amount.props as { onPress: () => void }).onPress();
+  expect(toggle).toHaveBeenCalledWith('XLM');
+  expect(texts(draw('XLM'))).toEqual(['XLM', 'home.asset.available', '10']);
+  expect(elements(draw('XLM'), Pressable)[1].props).toMatchObject({
+    accessibilityLabel: '10 XLM', accessibilityHint: 'home.privacy.hideBalance',
+  });
 });

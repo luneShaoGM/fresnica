@@ -14,6 +14,7 @@ import type { NativeBalanceBreakdown } from '@capabilities/balance/nativeBalance
 import { BalanceFreshnessNotice } from './components/BalanceFreshnessNotice';
 import { RefreshAction } from '@ui/components/RefreshAction';
 import { AppIcon } from '@ui/components/AppIcon';
+import { HeaderActionButton } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { NativeButton } from '@ui/components/NativeButton';
 import type { BalanceAsset, BalanceLine } from '../../capabilities/balance/types';
 import {
@@ -352,22 +353,16 @@ function IssuedAsset({
       <View style={styles.card}>
         <View style={styles.issuerRow}>
           <Text style={styles.cardLabel}>{t('home.asset.issuer')}</Text>
-          <Pressable accessibilityRole="button" onPress={onCopy} style={styles.issuerButton}>
-            <Text selectable style={styles.issuerAddress}>
-              {asset.issuer}
-            </Text>
-            <Text style={[styles.helper, styles.issuerCopy]}>
-              {copied ? t('common.copied') : t('home.asset.copyIssuer')}
-            </Text>
-          </Pressable>
+          <View style={styles.issuerValue}>
+            <Text selectable style={styles.issuerAddress}>{asset.issuer}</Text>
+            <HeaderActionButton action={{
+              label: copied ? t('common.copied') : t('home.asset.copyIssuer'),
+              icon: <AppIcon name={copied ? 'check' : 'copy'} size={18} />,
+              onPress: onCopy,
+            }} />
+          </View>
         </View>
         {confirmCopy && !copied ? <Text style={styles.warning}>{t('home.asset.copyIssuerWarning')}</Text> : null}
-        {line.limit ? (
-          <View style={styles.cardRow}>
-            <Text style={styles.cardLabel}>{t('home.asset.limit')}</Text>
-            <Text style={styles.cardValue}>{stripAmountPadding(line.limit)}</Text>
-          </View>
-        ) : null}
         <BalanceDetailRow
           label={t('assets.availability.available')}
           value={availability.available ?? t('assets.availability.unknown')}
@@ -383,6 +378,7 @@ function IssuedAsset({
           value={availability.buyingLiabilities ?? t('assets.availability.unknown')}
           styles={styles}
         />
+        {line.limit ? <BalanceDetailRow label={t('home.asset.limit')} value={line.limit} styles={styles} /> : null}
         <BalanceDetailRow
           label={t('assets.availability.receivingCapacity')}
           value={availability.receivingCapacity ?? t('assets.availability.unknown')}

@@ -1,12 +1,11 @@
 import React from 'react';
-import { ScrollView, Text } from 'react-native';
+import { Text } from 'react-native';
 
-import { Screen } from '@ui/components';
-import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
+import { ListRow } from '@ui/components';
+import { AppBrandMark } from '@ui/components/AppBrandMark';
+import { SettingsSubpage } from '../SettingsSubpage';
 
-import { defaultTheme } from '../../../ui/theme';
 import { AboutScreen } from '../AboutScreen';
-import { createStyles } from '../AboutScreen.styles';
 
 jest.mock('@fresnica/ui-native', () => ({
   Button: () => null,
@@ -36,7 +35,7 @@ type NodeProps = Readonly<{
   scrollable?: boolean;
   contentInset?: string;
   showsVerticalScrollIndicator?: boolean;
-  value?: string;
+  subtitle?: string;
   style?: unknown;
 }>;
 
@@ -54,49 +53,21 @@ function findAll(
   return matches;
 }
 
-describe('About Settings native Back control', () => {
-  it('uses the centered header and keeps Back and the scroll view', () => {
-    const onBack = jest.fn();
-    const root = AboutScreen({ onBack, appName: 'Fresnica Wallet', projectName: 'Fresnica Mobile', isMainnet: true });
-    const [header] = findAll(root, element => element.type === CenteredPageHeader);
-    expect(header?.props).toMatchObject({ title: 'About', backLabel: 'Back', onBack });
-    header?.props.onBack?.();
-    expect(onBack).toHaveBeenCalledTimes(1);
-    expect(findAll(root, element => element.type === Screen)[0]?.props).toMatchObject({ scrollable: false, contentInset: 'none' });
-    expect(findAll(root, element => element.type === ScrollView)[0]?.props.showsVerticalScrollIndicator).toBe(false);
-  });
-
-  it('preserves supplied names and current network without internal runtime explanations', () => {
-    const root = AboutScreen({
-      onBack: jest.fn(),
-      appName: 'App Display Name',
-      projectName: 'Project Display Name',
-      isMainnet: false,
-    });
-    const infoRows = findAll(root, element => typeof element.props.label === 'string' && !!element.props.value);
-    const rows = infoRows.map(element => [element.props.label, element.props.value]);
-
-    expect(rows).toEqual([
-      ['Project', 'Project Display Name'],
-      ['Network', 'Stellar Testnet'],
-    ]);
-
-    const text = findAll(root, element => element.type === Text).flatMap(element =>
-      React.Children.toArray(element.props.children).filter(child => typeof child === 'string'),
-    );
-    expect(text).toContain('App Display Name');
-    expect(text).toContain('Stellar wallet');
-    expect(text.join(' ')).not.toMatch(/Compatibility|Native SDK|React Native/);
-
-    const styles = createStyles(defaultTheme);
-    expect(styles.header.minHeight).toBe(58);
-    expect(styles.content.paddingBottom).toBe(38);
-    expect(styles.infoRow.minHeight).toBe(56);
-    expect(styles.headerSide.flexShrink).toBe(0);
-  });
+it('uses the shared Settings page and only the actual version row from the design', () => {
+  const onBack = jest.fn();
+  const root = AboutScreen({ onBack, appName: 'App Display Name', appVersion: '1.2.3-test' });
+  const [page] = findAll(root, node => node.type === SettingsSubpage);
+  expect(page.props).toMatchObject({ title: 'About', onBack });
+  page.props.onBack?.();
+  expect(onBack).toHaveBeenCalledTimes(1);
+  expect(findAll(root, node => node.type === ListRow).map(({ props }) => [props.title, props.subtitle]))
+    .toEqual([['App version', '1.2.3-test']]);
+  expect(findAll(root, node => node.type === AppBrandMark)[0]?.props).toMatchObject({ variant: 'actions', size: 72 });
+  expect(findAll(root, node => node.type === Text).map(({ props }) => props.children))
+    .toEqual(['App Display Name', 'Stellar wallet']);
 });
 
-it('shows the current Mainnet profile instead of the old Testnet fixture', () => {
-  const root = AboutScreen({ onBack: jest.fn(), appName: 'Fresnica', projectName: 'Mobile', isMainnet: true });
-  expect(findAll(root, n => n.props.label === 'Network')[0]?.props.value).toBe('Stellar Mainnet');
+it('uses the design placeholder when no real version is supplied', () => {
+  const root = AboutScreen({ onBack: jest.fn(), appName: 'Fresnica' });
+  expect(findAll(root, node => node.type === ListRow)[0]?.props.subtitle).toBe('—');
 });

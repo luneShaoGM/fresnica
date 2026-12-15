@@ -1,5 +1,6 @@
+import { AppSwitch } from '@ui/components/AppSwitch';
 import React, { useState } from 'react';
-import { Pressable, Switch } from 'react-native';
+import { Pressable } from 'react-native';
 import { BottomSheet, SelectField, type SelectFieldProps } from '@ui/components';
 import { SelectableChip } from '@ui/components/SelectableChip';
 import { NativeButton } from '@ui/components/NativeButton';
@@ -98,9 +99,9 @@ it('keeps hidden assets as independent draft checkboxes and applies only on Appl
   all = nodes(h.draw());
   all.find(node => node.props.accessibilityLabel === 'Hide USD · GISSUER')?.props.onPress?.();
   all
-    .find(node => node.type === Switch && node.props.accessibilityLabel === 'Show hidden activity')
+    .find(node => node.type === AppSwitch && node.props.accessibilityLabel === 'Show hidden activity')
     ?.props.onValueChange?.(true);
-  all.find(node => node.type === Switch && node.props.accessibilityLabel === 'Hide dust')?.props.onValueChange?.(false);
+  all.find(node => node.type === AppSwitch && node.props.accessibilityLabel === 'Hide dust')?.props.onValueChange?.(false);
   expect(h.initial.hiddenAssets.size).toBe(0);
   expect(h.onApply).not.toHaveBeenCalled();
   all = nodes(h.draw());

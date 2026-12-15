@@ -6,7 +6,7 @@ import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
 import { NetworkManagement } from './NetworkManagement';
 import { SettingsSubpage } from './SettingsSubpage';
-import { createStyles } from './SettingsSubpage.styles';
+import { createStyles } from './SettingsAdvanced.styles';
 
 export function AdvancedSettingsScreen({
   settings,
@@ -20,20 +20,21 @@ export function AdvancedSettingsScreen({
   const styles = useThemedStyles(createStyles);
   return (
     <SettingsSubpage title={t('settings.advanced')} onBack={onBack}>
-      <ListRow title={t('settings.network')} subtitle={t('settings.networkDetail')} onPress={onOpenNetwork} navigation />
-      <View style={styles.section}>
-        <Text style={styles.label}>{t('settings.releaseInformation')}</Text>
+      <View style={styles.card}>
+        <ListRow appearance="settings" wrapSubtitle last title={t('settings.network')} subtitle={t('settings.networkDetail')} onPress={onOpenNetwork} navigation />
       </View>
-      <ListRow title={t('settings.version')} subtitle={appVersion ?? t('settings.unavailable')} />
-      <View style={styles.section}>
-        <Text style={styles.label}>{t('settings.debug')}</Text>
+      <Text accessibilityRole="header" style={styles.section}>{t('settings.releaseInformation')}</Text>
+      <View style={styles.card}>
+        <ListRow appearance="settings" last title={t('settings.version')} subtitle={appVersion ?? t('settings.unavailable')} />
       </View>
-      {settings ? (
-        <DeveloperSection settings={settings} onOpenLogs={onOpenLogs} sessionId={sessionId} />
-      ) : (
-        <ListRow title={t('settings.developerMode')} subtitle={t('settings.controlsUnavailable')} />
-      )}
-
+      <Text accessibilityRole="header" style={styles.section}>{t('settings.debug')}</Text>
+      <View style={styles.card}>
+        {settings ? (
+          <DeveloperSection settings={settings} onOpenLogs={onOpenLogs} sessionId={sessionId} />
+        ) : (
+          <ListRow appearance="settings" wrapSubtitle last title={t('settings.developerMode')} subtitle={t('settings.controlsUnavailable')} />
+        )}
+      </View>
     </SettingsSubpage>
   );
 }
@@ -45,8 +46,8 @@ function DeveloperSection({ settings, onOpenLogs, sessionId }: Readonly<{ settin
       <NetworkManagement settings={settings} section="developer-mode" />
       {snapshot.preferences.developerMode ? (
         <>
-          <ListRow title={t('preferences.sessionId')} subtitle={sessionId ?? t('settings.unavailable')} />
-          <ListRow title={t('settings.sessionLogs')} onPress={onOpenLogs} navigation />
+          <ListRow appearance="settings" wrapSubtitle title={t('preferences.sessionId')} subtitle={sessionId ?? t('settings.unavailable')} />
+          <ListRow appearance="settings" last title={t('settings.sessionLogs')} onPress={onOpenLogs} navigation />
         </>
       ) : null}
     </>

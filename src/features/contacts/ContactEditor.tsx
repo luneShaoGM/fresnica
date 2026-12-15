@@ -1,10 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { SelectField } from '@ui/components/SelectField';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, TextInput, View } from 'react-native';
 import { saveContact, type ContactDraft } from '@capabilities/contacts/contacts';
 import type { StellarPaymentMemo } from '@capabilities/stellar/types';
 import { BottomSheet, Field } from '@ui/components';
+import { AppIcon } from '@ui/components/AppIcon';
 import { NativeButton } from '@ui/components/NativeButton';
+import { NativeIconButton } from '@ui/components/NativeIconButton';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
 import {
@@ -16,6 +18,9 @@ import {
 } from './contactBook';
 import type { RequestCameraPermissionState } from '@capabilities/request/RequestIngressPort';
 import { createStyles } from './styles';
+import { AccountAvatar } from './AccountAvatar';
+
+export type ContactEditorHandle = Readonly<{ share: () => Promise<void> }>;
 
 type Props = Readonly<{
   book: ContactBook;
@@ -24,9 +29,15 @@ type Props = Readonly<{
   onClose(): void;
   isCurrent?: () => boolean;
   scanner?: ContactScanner;
+  hideTitle?: boolean;
+  presentation?: 'settings-page';
+  shareRef?: React.Ref<ContactEditorHandle>;
 }>;
-export function ContactEditor({ book, initial, id, onClose, isCurrent = () => true, scanner }: Props) {
+export function ContactEditor({
+  book, initial, id, onClose, isCurrent = () => true, scanner, hideTitle = false, presentation, shareRef,
+}: Props) {
   const { t } = useLocalization();
+  const settingsPage = presentation === 'settings-page';
   const styles = useThemedStyles(createStyles);
   const [name, setName] = useState(initial?.name ?? '');
   const [address, setAddress] = useState(initial?.address ?? '');
@@ -37,6 +48,7 @@ export function ContactEditor({ book, initial, id, onClose, isCurrent = () => tr
   const [scanState, setScanState] = useState<'closed' | 'checking' | 'error' | RequestCameraPermissionState>('closed');
   const [scanError, setScanError] = useState<string>();
   const [torchEnabled, setTorchEnabled] = useState(false);
+  const [addressFocused, setAddressFocused] = useState(false);
   const scanSession = useRef(0);
   const scanHandled = useRef(false);
   const live = useRef(true);
@@ -132,12 +144,29 @@ export function ContactEditor({ book, initial, id, onClose, isCurrent = () => tr
       setError(contactError(caught, t));
     }
   };
+  const share = async () => {
+    if (!id || !editorActionAvailable()) return;
+    try {
+      const contact = book.store.list(book.network.id).find(row => row.id === id);
+      if (!contact) throw new Error('contact-not-found');
+      await book.output.shareRequestUri(contactShareUri(book, contact));
+    } catch (caught) {
+      if (editorActionAvailable()) setError(contactError(caught, t));
+    }
+  };
+  useImperativeHandle(shareRef, () => ({ share }));
+
   return (
-    <View style={styles.content}>
-      <Text accessibilityRole="header" style={styles.title}>
-        {t(id ? 'contacts.edit' : 'contacts.add')}
-      </Text>
-      <Text style={styles.hint}>{t('contacts.local')}</Text>
+    <View style={settingsPage ? styles.pageEditor : styles.content}>
+      {!hideTitle && !settingsPage ? (
+        <Text accessibilityRole="header" style={styles.title}>{t(id ? 'contacts.edit' : 'contacts.add')}</Text>
+      ) : null}
+      {!settingsPage ? <Text style={styles.hint}>{t('contacts.local')}</Text> : null}
+      {settingsPage && id && initial?.address ? (
+        <View style={styles.pageAvatar}>
+          <AccountAvatar address={initial.address} active={false} size={58} />
+        </View>
+      ) : null}
       <Field
         label={t('contacts.name')}
         accessibilityLabel={t('contacts.name')}
@@ -145,18 +174,48 @@ export function ContactEditor({ book, initial, id, onClose, isCurrent = () => tr
         value={name}
         onChangeText={setName}
       />
-      <Field
-        label={t('contacts.address')}
-        accessibilityLabel={t('contacts.address')}
-        autoCapitalize="characters"
-        autoCorrect={false}
-        value={address}
-        onChangeText={setAddress}
-      />
-      {scanner ? (
-        <NativeButton label={t('contacts.scan.open')} variant="quiet" onPress={() => void beginScan()} />
-      ) : null}
-      <Text style={styles.hint}>{t('contacts.classicOnly')}</Text>
+      {settingsPage ? (
+        <View style={styles.pageAddressField}>
+          <Text style={styles.pageFieldLabel}>{t('contacts.address')}</Text>
+          <View style={[styles.pageAddressEntry, addressFocused && styles.pageAddressFocused]}>
+            <TextInput
+              accessibilityLabel={t('contacts.address')}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              multiline
+              numberOfLines={2}
+              onFocus={() => setAddressFocused(true)}
+              onBlur={() => setAddressFocused(false)}
+              value={address}
+              onChangeText={setAddress}
+              style={styles.pageAddressInput}
+            />
+            {scanner ? (
+              <NativeIconButton
+                label={t('contacts.scan.open')}
+                icon={<AppIcon name="scan" size={22} />}
+                onPress={() => { void beginScan(); }}
+              />
+            ) : null}
+          </View>
+          <Text style={styles.hint}>{t('contacts.classicOnly')}</Text>
+        </View>
+      ) : (
+        <>
+          <Field
+            label={t('contacts.address')}
+            accessibilityLabel={t('contacts.address')}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            value={address}
+            onChangeText={setAddress}
+          />
+          {scanner ? (
+            <NativeButton label={t('contacts.scan.open')} icon={<AppIcon name="scan" size={18} />} variant="quiet" onPress={() => void beginScan()} />
+          ) : null}
+          <Text style={styles.hint}>{t('contacts.classicOnly')}</Text>
+        </>
+      )}
       <SelectField
         label={t('contacts.memo')}
         value={memoType}
@@ -177,6 +236,7 @@ export function ContactEditor({ book, initial, id, onClose, isCurrent = () => tr
           label={t(`send.memo.input.${memoType}`)}
           accessibilityLabel={t(`send.memo.input.${memoType}`)}
           hint={t(`send.memo.hint.${memoType}`)}
+          placeholder={settingsPage ? t(`send.memo.placeholder.${memoType}`) : undefined}
           autoCapitalize={memoType === 'hash' || memoType === 'return' ? 'characters' : 'none'}
           autoCorrect={false}
           keyboardType={memoType === 'id' ? 'number-pad' : 'default'}
@@ -189,24 +249,13 @@ export function ContactEditor({ book, initial, id, onClose, isCurrent = () => tr
           {error}
         </Text>
       ) : null}
-      <View style={styles.actions}>
-        <NativeButton label={t('contacts.save')} onPress={save} variant="primary" />
-        <NativeButton label={t('common.cancel')} onPress={close} variant="secondary" />
-        {id ? (
-          <NativeButton
-            label={t('contacts.share')}
-            variant="quiet"
-            onPress={async () => {
-              if (!editorActionAvailable()) return;
-              try {
-                const contact = book.store.list(book.network.id).find(row => row.id === id);
-                if (!contact) throw new Error('contact-not-found');
-                await book.output.shareRequestUri(contactShareUri(book, contact));
-              } catch (caught) {
-                if (editorActionAvailable()) setError(contactError(caught, t));
-              }
-            }}
-          />
+      <View style={settingsPage ? styles.pageActions : styles.actions}>
+        <NativeButton label={t('contacts.save')} onPress={save} appearance="interface-flow" variant="primary" />
+        {!settingsPage ? (
+          <NativeButton label={t('common.cancel')} onPress={close} appearance="interface-flow" variant="secondary" />
+        ) : null}
+        {id && !settingsPage ? (
+          <NativeButton label={t('contacts.share')} variant="quiet" onPress={share} />
         ) : null}
         {id && !confirmDelete ? (
           <NativeButton
@@ -225,15 +274,13 @@ export function ContactEditor({ book, initial, id, onClose, isCurrent = () => tr
       {scanner && scanState !== 'closed' ? (
         <BottomSheet
           visible
+          title={t('contacts.scan.title')}
           onClose={() => {
             if (scanGeneration === scanSession.current) closeScanner();
           }}
           closeLabel={t('common.cancel')}
         >
           <ScrollView contentContainerStyle={styles.scanContent}>
-            <Text accessibilityRole="header" style={styles.title}>
-              {t('contacts.scan.title')}
-            </Text>
             <Text style={styles.hint}>{t('contacts.scan.purpose')}</Text>
             {scanState === 'granted' ? (
               <View style={styles.scanFrame}>

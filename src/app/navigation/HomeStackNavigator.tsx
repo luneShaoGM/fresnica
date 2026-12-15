@@ -954,6 +954,7 @@ function HomeWithAssetSheets({
       {active && sheet?.kind === 'receive' && sheet.isCurrent() && receive ? (
         <ReceiveSheet
           address={props.account.address}
+          accountLabel={props.account.label}
           networkId={props.account.networkId}
           copyPublicText={async text => {
             if (!sheet.isCurrent()) throw new Error('receive-account-unavailable');

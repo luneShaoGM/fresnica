@@ -30,6 +30,17 @@ test('reconstructs fresh Settings back navigation without forwarding navigation 
   });
 });
 
+test('resumes Image Theme as a fresh destination without restoring image selection', () => {
+  const oldRoutes = [
+    { name: 'settings-home' }, { name: 'general-settings' }, { name: 'theme-settings' },
+    { name: 'image-theme-settings', params: { imageUri: 'file:///fixture.jpg', selection: 'discard' } },
+  ];
+  const destination = captureForegroundDestination(state('settings', oldRoutes));
+  const path = oldRoutes.map(route => ({ name: route.name }));
+  expect(destination).toEqual({ kind: 'settings', path: path.map(route => route.name) });
+  expect(foregroundInitialState(destination!).routes[0].state?.routes[0].state?.routes).toEqual(path);
+});
+
 test('drops unapproved Settings destinations and anything after them in the old stack', () => {
   const path = captureSettingsResume(state('settings', [
     { name: 'settings-home' }, { name: 'accounts-settings' },

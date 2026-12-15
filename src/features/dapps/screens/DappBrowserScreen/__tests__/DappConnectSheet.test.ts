@@ -1,8 +1,11 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, type StyleProp, type TextStyle } from 'react-native';
+import { Pressable, ScrollView, Text } from 'react-native';
 
 import { BottomSheet } from '@ui/components';
-import { NativeButton } from '@ui/components/NativeButton';
+import { AccountIdentity } from '@ui/components/AccountIdentityCard/AccountIdentity';
+import { AccountAvatar } from '@features/contacts/AccountAvatar';
+import { DappApprovalIntro } from '../../../DappApprovalIntro';
+import { DappCatalogIcon } from '../../../DappCatalogIcon';
 
 import { DappConnectSheet } from '../DappConnectSheet';
 
@@ -19,9 +22,8 @@ type Props = {
   children?: React.ReactNode;
   onClose?: () => void;
   onPress?: () => void;
-  label?: string;
-  style?: StyleProp<TextStyle>;
-  variant?: string;
+  title?: string;
+  closeLabel?: string;
 };
 
 function elements(root: React.ReactNode): React.ReactElement<Props>[] {
@@ -29,7 +31,7 @@ function elements(root: React.ReactNode): React.ReactElement<Props>[] {
   return [root, ...React.Children.toArray(root.props.children).flatMap(elements)];
 }
 
-it('uses the standard rectangular dismiss button without changing the allow actions', () => {
+it('uses the shared sheet title and reject action without changing the allow actions', () => {
   const onReject = jest.fn();
   const onAllowOnce = jest.fn();
   const onAllowAlways = jest.fn();
@@ -37,21 +39,44 @@ it('uses the standard rectangular dismiss button without changing the allow acti
     visible: true,
     origin: 'https://example.org',
     address: 'GACCOUNT',
+    accountName: 'Test wallet',
     networkLabel: 'Mainnet',
     onReject,
     onAllowOnce,
     onAllowAlways,
   }));
 
-  const heading = nodes.find(node => node.type === Text && node.props.children === 'dapps.permission.connectTitle');
-  expect(StyleSheet.flatten(heading?.props.style)).toMatchObject({ minWidth: 0 });
-  expect(StyleSheet.flatten(heading?.props.style)?.textAlign).toBeUndefined();
-  const button = nodes.find(node => node.type === NativeButton && node.props.label === 'dapps.permission.reject');
-  expect(button?.props.variant).toBe('secondary');
-  expect(button?.props.onPress).toBe(nodes.find(node => node.type === BottomSheet)?.props.onClose);
-  button?.props.onPress?.();
+  const sheet = nodes.find(node => node.type === BottomSheet);
+  expect(sheet?.props).toMatchObject({
+    title: 'dapps.permission.connectTitle', closeLabel: 'dapps.permission.reject', variant: 'content',
+  });
+  expect(nodes.find(node => node.type === ScrollView)?.props).toMatchObject({ style: { flexGrow: 0, flexShrink: 1, minHeight: 0 } });
+  const account = nodes.find(node => node.type === AccountIdentity);
+  expect(account?.props).toMatchObject({
+    address: 'GACCOUNT',
+    name: 'Test wallet',
+    avatar: expect.objectContaining({ type: AccountAvatar, props: { address: 'GACCOUNT', active: false, size: 38 } }),
+  });
+  const body = nodes.find(node => node.type === DappApprovalIntro);
+  expect(body?.props).toMatchObject({ origin: 'https://example.org', notice: 'dapps.permission.connectMessage' });
+  expect(nodes.some(node => node.type === Text && node.props.children === 'dapps.permission.connectTitle')).toBe(false);
+  sheet?.props.onClose?.();
   expect(onReject).toHaveBeenCalledTimes(1);
   expect(onAllowOnce).not.toHaveBeenCalled();
   expect(onAllowAlways).not.toHaveBeenCalled();
   expect(nodes.filter(node => node.type === Pressable).map(node => node.props.onPress)).toEqual([onAllowOnce, onAllowAlways]);
+});
+
+it('reuses only the exact site’s cached catalog icon and displays the actual origin', () => {
+  const entry = { id: 'blend', title: 'Blend', websiteUrl: 'https://example.org/catalog', description: '', category: '' };
+  const known = elements(DappApprovalIntro({ origin: 'https://example.org', entry, notice: 'Review' }));
+  expect(known.find(node => node.type === DappCatalogIcon)?.props).toMatchObject({ entry, online: false, loadWhenVisible: true });
+  expect(known.some(node => node.type === Text && node.props.children === 'https://example.org')).toBe(true);
+
+  const origin = 'https://example.org:8443';
+  const url = origin + '/review?id=sample';
+  const unknown = elements(DappApprovalIntro({ origin, url, entry, notice: 'Review' }));
+  expect(unknown.some(node => node.type === DappCatalogIcon)).toBe(false);
+  expect(unknown.filter(node => node.type === Text).map(node => node.props.children))
+    .toEqual(['example.org:8443', origin, url, 'Review']);
 });

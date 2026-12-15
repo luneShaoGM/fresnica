@@ -1,3 +1,4 @@
+import { AppSwitch } from '@ui/components/AppSwitch';
 import { createLocalization } from '../../../locale/localization';
 import { ListSearchField } from '@ui/components/ListQueryHeader';
 import { SelectableChip } from '@ui/components/SelectableChip';
@@ -9,7 +10,7 @@ import { NativeIconButton } from '@ui/components/NativeIconButton';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { PassphrasePrompt } from '../../../ui/components/PassphrasePrompt/PassphrasePrompt';
 import React from 'react';
-import { FlatList, Modal, Pressable, Switch, Text, TextInput } from 'react-native';
+import { FlatList, Modal, Pressable, Text, TextInput } from 'react-native';
 import { listSwapHistory, reconcileSwapPending, submitSwapReview } from '../swapSubmissionProductFlow';
 import type { PendingSubmissionRecord } from '@capabilities/transaction/pendingSubmission';
 import type { AccountRecord } from '@capabilities/account/types';
@@ -206,7 +207,7 @@ function input(root: React.ReactNode, side: 'pay' | 'receive') {
   return found;
 }
 function multiPathSwitch(root: React.ReactNode) {
-  const found = find(root, node => node.type === Switch && node.props.accessibilityLabel === 'swap.form.multiPath');
+  const found = find(root, node => node.type === AppSwitch && node.props.accessibilityLabel === 'swap.form.multiPath');
   if (!found) throw new Error('missing-multi-path-switch');
   return found;
 }

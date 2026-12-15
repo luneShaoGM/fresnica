@@ -1,5 +1,7 @@
 import type { TokenAssetIdentity } from './TokenMetadataCache';
 
+export const TOKEN_ICON_MEMORY_CAPACITY = 32;
+
 export type TokenIconState = Readonly<{ enabled: boolean; revision: number; retryRevision: number }>;
 
 export interface TokenIconPort {
@@ -13,5 +15,7 @@ export interface TokenIconPort {
   readName?(asset: TokenAssetIdentity): string | undefined;
   rejectIcon(asset: TokenAssetIdentity, uri: string): void;
   loadIcon(asset: TokenAssetIdentity, signal: AbortSignal): Promise<string | undefined>;
+  readCachedIcon?(asset: TokenAssetIdentity, signal: AbortSignal): Promise<string | undefined>;
+  prefetchIcon?(asset: TokenAssetIdentity, signal: AbortSignal): Promise<void>;
   close(): void;
 }

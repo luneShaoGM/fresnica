@@ -1,3 +1,4 @@
+import { HeaderActionButton } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import React from 'react';
 import {
   ActivityIndicator,
@@ -91,6 +92,8 @@ const balanceDependencies: BalanceProductDependencies = {
 };
 
 type NodeProps = {
+  action?: React.ComponentProps<typeof HeaderActionButton>['action'];
+  selectable?: boolean;
   children?: React.ReactNode;
   onPress?: () => void;
   nestedScrollEnabled?: boolean;
@@ -171,14 +174,14 @@ describe('native asset sheet content', () => {
         ),
     );
     expect(StyleSheet.flatten(issuerRow?.props.style)).toMatchObject({ flexDirection: 'column', minWidth: 0 });
-    const copyButton = nodes(issuerRow).find(node => node.type === Pressable);
-    expect(copyButton?.props.accessibilityRole).toBe('button');
-    expect(StyleSheet.flatten(copyButton?.props.style)).toMatchObject({ width: '100%', minWidth: 0 });
-    const textNodes = nodes(copyButton).filter(node => node.type === Text);
-    const fullAddress = textNodes.find(node => node.props.children === issuer);
-    expect(fullAddress).toBeDefined();
-    expect(StyleSheet.flatten(fullAddress?.props.style)).toMatchObject({ width: '100%', flexShrink: 1 });
-    expect(textNodes.some(node => node.props.children === 'home.asset.copyIssuer')).toBe(true);
+    const copyButton = nodes(issuerRow).find(node => node.type === HeaderActionButton);
+    expect(copyButton?.props.action).toMatchObject({
+      label: 'home.asset.copyIssuer',
+      icon: expect.objectContaining({ props: expect.objectContaining({ name: 'copy' }) }),
+    });
+    const fullAddress = nodes(issuerRow).find(node => node.type === Text && node.props.children === issuer);
+    expect(fullAddress?.props.selectable).toBe(true);
+    expect(StyleSheet.flatten(fullAddress?.props.style)).toMatchObject({ flex: 1, minWidth: 0 });
   });
 
   it.each(['loading', 'error'])('retains the first-descendant native scroll container during %s', kind => {
@@ -282,6 +285,16 @@ describe('credit asset availability', () => {
     expect(h.value('assets.availability.receivingCapacity')).toBe('6.9999999');
     expect(h.value('assets.availability.buyingLiabilities')).toBe('3.0000000');
     expect(h.value('assets.availability.sellingLiabilities')).toBe('2.0000000');
+    const amountOrder = h.all
+      .filter(node => typeof node.props.label === 'string')
+      .map(node => node.props.label);
+    expect(amountOrder.slice(0, 5)).toEqual([
+      'assets.availability.available',
+      'assets.availability.sellingLiabilities',
+      'assets.availability.buyingLiabilities',
+      'home.asset.limit',
+      'assets.availability.receivingCapacity',
+    ]);
     expect(h.value('assets.availability.authorization')).toBe('assets.availability.authorization.authorized');
     expect(h.value('assets.availability.clawback')).toBe('assets.availability.enabled');
     expect(h.action('home.asset.send')?.props.disabled).toBe(false);

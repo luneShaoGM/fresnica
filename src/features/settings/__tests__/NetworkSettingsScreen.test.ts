@@ -96,7 +96,7 @@ describe('Network Settings native Back and read-only contract', () => {
     expect(header?.props).toMatchObject({ title: 'Network', backLabel: 'Back', onBack });
     header?.props.onBack?.();
     expect(onBack).toHaveBeenCalledTimes(1);
-    expect(findAll(root, element => element.type === NetworkNodeHealth)[0]?.props).toEqual({ monitor });
+    expect(findAll(root, element => element.type === NetworkNodeHealth)[0]?.props).toEqual({ monitor, compact: true });
     expect(findAll(root, element => element.type === Screen)[0]?.props).toMatchObject({ scrollable: false, contentInset: 'none' });
     expect(findAll(root, element => element.type === ScrollView)[0]?.props.showsVerticalScrollIndicator).toBe(false);
   });
@@ -110,18 +110,18 @@ describe('Network Settings native Back and read-only contract', () => {
       const shown = displayedText(root);
       const infoRows = findAll(
         root,
-        element => element.props.label === 'Network ID' || element.props.label === 'Horizon',
+        element => ['Network', 'Network ID', 'Current node'].includes(element.props.label ?? ''),
       );
 
-      expect(shown).toContain(network.isMainnet ? 'Stellar Mainnet' : 'Stellar Testnet');
-      expect(shown).toContain('Active');
+      expect(shown).toContain('Current network');
       expect(shown).toContain('Read-only network profile');
       expect(shown.join(' ')).toContain('read-only');
       expect(infoRows.map(row => [row.props.label, row.props.value])).toEqual([
+        ['Network', network.isMainnet ? 'Stellar Mainnet' : 'Stellar Testnet'],
         ['Network ID', network.id],
-        ['Horizon', network.horizonUrl],
+        ['Current node', network.horizonUrl],
       ]);
-      expect(infoRows[1]?.props.value).toBe(network.horizonUrl);
+      expect(infoRows[2]?.props.value).toBe(network.horizonUrl);
       expect(findAll(root, element => element.type === CenteredPageHeader)).toHaveLength(1);
       expect(findAll(root, element => element.type === Pressable)).toHaveLength(0);
     }

@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { AppState, Platform, Switch, Text, View } from 'react-native';
-import { AppModal, Button, ListRow } from '@ui/components';
+import { AppState, Platform, ScrollView, Text, View } from 'react-native';
+import { AppIcon, type AppIconName } from '@ui/components/AppIcon';
+import { AppSwitch } from '@ui/components/AppSwitch';
+import { BottomSheet, Button, ListRow } from '@ui/components';
 import { SelectField } from '@ui/components/SelectField';
 import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
@@ -13,7 +15,7 @@ import {
 } from '@capabilities/application-security/securitySettings';
 import { useLocalization } from '../../locale';
 import { SettingsSubpage } from '../settings/SettingsSubpage';
-import { createStyles } from './SessionUnlockScreen/styles';
+import { createStyles } from './SecuritySettingsScreen.styles';
 
 const subscribeNothing = () => () => {};
 const defaults = () => DEFAULT_SECURITY_PREFERENCES;
@@ -135,52 +137,67 @@ export function SecuritySettingsScreen({
     const passphrase = input.current?.consume();
     if (passphrase) return save(authorizedDraft.current, passphrase);
   };
+  const biometricLabel = t('security.settings.biometric');
+  const securityIcon = (name: AppIconName) => (
+    <View style={styles.rowIcon}><AppIcon name={name} size={18} color={styles.body.color} /></View>
+  );
   const locked = busy || ticket !== undefined || !settings || !active;
   return (
     <SettingsSubpage title={t('security.policy.title')} onBack={onClose}>
       <Text style={styles.body}>{t('security.policy.keys')}</Text>
-      <ListRow
-        title={t('security.settings.biometric')}
-        subtitle={t('security.settings.biometricNote')}
-        trailing={
-          <Switch
-            accessibilityLabel={t('security.settings.biometric')}
-            value={value.biometricUnlock}
-            disabled={locked}
-            onValueChange={biometricUnlock => setPatch(p => ({ ...p, biometricUnlock }))}
-          />
-        }
-      />
-      <SelectField
-        label={t('security.settings.timeout')}
-        value={String(value.backgroundTimeoutMs)}
-        options={backgroundTimeouts.map(timeout => ({
-          value: String(timeout),
-          label: t(`security.settings.timeout${timeout}`),
-        }))}
-        disabled={locked}
-        onValueChange={timeout => {
-          const selected = backgroundTimeouts.find(option => String(option) === timeout);
-          if (selected !== undefined) setPatch(p => ({ ...p, backgroundTimeoutMs: selected }));
-        }}
-      />
-      {Platform.OS === 'android' || captureOnIos ? (
+      <View style={styles.card}>
         <ListRow
-          title={captureLabel}
-          subtitle={t(captureOnIos ? 'security.settings.captureIOSNote' : 'security.settings.captureNote')}
+          appearance="security"
+          leading={securityIcon('fingerprint')}
+          title={biometricLabel}
+          subtitle={t('security.settings.biometricNote')}
           trailing={
-            <Switch
-              accessibilityLabel={captureLabel}
-              value={!developerMode || value.screenCaptureProtection}
-              disabled={locked || !developerMode}
-              onValueChange={enabled => {
-                if (!enabled) setCaptureWarning(true);
-                else setPatch(p => ({ ...p, screenCaptureProtection: true }));
-              }}
+            <AppSwitch
+              accessibilityLabel={biometricLabel}
+              value={value.biometricUnlock}
+              disabled={locked}
+              onValueChange={biometricUnlock => setPatch(p => ({ ...p, biometricUnlock }))}
             />
           }
         />
-      ) : null}
+        <View style={styles.timeout}>
+          <SelectField
+            appearance="setting"
+            label={t('security.settings.timeout')}
+            leading={securityIcon('clock')}
+            value={String(value.backgroundTimeoutMs)}
+            options={backgroundTimeouts.map(timeout => ({
+              value: String(timeout),
+              label: t(`security.settings.timeout${timeout}`),
+            }))}
+            disabled={locked}
+            onValueChange={timeout => {
+              const selected = backgroundTimeouts.find(option => String(option) === timeout);
+              if (selected !== undefined) setPatch(p => ({ ...p, backgroundTimeoutMs: selected }));
+            }}
+          />
+        </View>
+        {Platform.OS === 'android' || captureOnIos ? (
+          <ListRow
+            appearance="security"
+            leading={securityIcon('shieldCheck')}
+            last
+            title={captureLabel}
+            subtitle={t(captureOnIos ? 'security.settings.captureIOSNote' : 'security.settings.captureNote')}
+            trailing={
+              <AppSwitch
+                accessibilityLabel={captureLabel}
+                value={!developerMode || value.screenCaptureProtection}
+                disabled={locked || !developerMode}
+                onValueChange={enabled => {
+                  if (!enabled) setCaptureWarning(true);
+                  else setPatch(p => ({ ...p, screenCaptureProtection: true }));
+                }}
+              />
+            }
+          />
+        ) : null}
+      </View>
       {changed ? <Button label={t('security.settings.save')} disabled={locked} onPress={beginSave} /> : null}
       <PassphrasePrompt
         visible={ticket !== undefined}
@@ -195,26 +212,34 @@ export function SecuritySettingsScreen({
         error={ticket !== undefined && error ? t('security.settings.error') : undefined}
       />
       {error && ticket === undefined ? (
-        <Text accessibilityRole="alert" style={styles.body}>
+        <Text accessibilityRole="alert" style={styles.error}>
           {t('security.settings.error')}
         </Text>
       ) : null}
-      {onChangePassphrase ? <ListRow title={t('recovery.change')} onPress={onChangePassphrase} navigation /> : null}
-      <AppModal visible={captureWarning} onRequestClose={() => setCaptureWarning(false)} scrollable>
-        <View style={styles.modalContent}>
+      {onChangePassphrase ? (
+        <View style={[styles.card, styles.recoveryLinks]}>
+          <ListRow appearance="security" last leading={securityIcon('lock')} title={t('recovery.change')} onPress={onChangePassphrase} navigation />
+        </View>
+      ) : null}
+      <BottomSheet visible={captureWarning} onClose={() => setCaptureWarning(false)} title={t(captureOnIos ? 'security.settings.allowCaptureIOS' : 'security.settings.allowCapture')} variant="content">
+        <ScrollView contentContainerStyle={styles.modalContent}>
           <Text style={styles.body}>
             {t(captureOnIos ? 'security.settings.captureIOSWarning' : 'security.settings.captureWarning')}
           </Text>
-          <Button
-            label={t(captureOnIos ? 'security.settings.allowCaptureIOS' : 'security.settings.allowCapture')}
-            onPress={() => {
-              setPatch(p => ({ ...p, screenCaptureProtection: false }));
-              setCaptureWarning(false);
-            }}
-          />
-          <Button label={t('common.cancel')} onPress={() => setCaptureWarning(false)} variant="secondary" />
-        </View>
-      </AppModal>
+          <View style={styles.dialogActions}>
+            <View style={styles.dialogAction}><Button label={t('common.cancel')} onPress={() => setCaptureWarning(false)} variant="secondary" /></View>
+            <View style={styles.dialogAction}>
+              <Button
+                label={t(captureOnIos ? 'security.settings.allowCaptureIOS' : 'security.settings.allowCapture')}
+                onPress={() => {
+                  setPatch(p => ({ ...p, screenCaptureProtection: false }));
+                  setCaptureWarning(false);
+                }}
+              />
+            </View>
+          </View>
+        </ScrollView>
+      </BottomSheet>
     </SettingsSubpage>
   );
 }

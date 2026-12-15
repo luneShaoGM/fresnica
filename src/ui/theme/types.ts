@@ -18,6 +18,7 @@ export type ThemeColors = Readonly<{
   actionPrimaryDecoration: string;
   actionPrimaryOutline: string;
   actionPrimaryTrack: string;
+  switchThumb: string;
   onActionPrimary: string;
   onActionPrimarySubtle: string;
   onActionPrimaryMuted: string;

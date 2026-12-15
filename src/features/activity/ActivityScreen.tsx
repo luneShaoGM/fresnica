@@ -11,6 +11,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, RefreshControl, FlatList, Text, View } from 'react-native';
 
 import { AccountIdentityCard, Screen } from '@ui/components';
+import { PrimaryTabHeader, primaryTabScreenProps } from '@ui/components/Header';
 import { AppIcon } from '@ui/components/AppIcon';
 import { WalletAvatarFrame } from '@ui/components/WalletAvatarFrame';
 import { ActivityFiltersSheet } from './ActivityFiltersSheet';
@@ -496,27 +497,24 @@ export function ActivityScreen({
     indicatorColor: theme.colors.actionPrimaryPressed,
   };
   return (
-    <Screen nativeID={lockFrostSurface.activity} scrollable={false} contentInset="none" safeAreaEdges={['top', 'right', 'left']}>
-      <View style={styles.header}>
-        <Text accessibilityRole="header" style={[styles.headerIdentity, styles.title]}>{t('activity.title')}</Text>
-        <View style={styles.headerActions}>
-          <HeaderActionButton action={headerRefreshAction({
-            label: t('activity.refresh'),
-            onPress: manualRefresh,
-            busy: headReadPending || refreshing,
-            disabled: !active || state.kind === 'loading',
-          })} />
-          <Pressable
-            accessibilityLabel={t('activity.filters.title')}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: filtersOpen }}
-            onPress={() => setFiltersOpen(true)}
-            style={({ pressed }) => [styles.headerControl, (pressed || filtersOpen) && styles.headerControlFeedback]}
-          >
-            <AppIcon name="listFilter" size={20} />
-          </Pressable>
-        </View>
-      </View>
+    <Screen nativeID={lockFrostSurface.activity} {...primaryTabScreenProps}>
+      <PrimaryTabHeader title={t('activity.title')}>
+        <HeaderActionButton action={headerRefreshAction({
+          label: t('activity.refresh'),
+          onPress: manualRefresh,
+          busy: headReadPending || refreshing,
+          disabled: !active || state.kind === 'loading',
+        })} />
+        <Pressable
+          accessibilityLabel={t('activity.filters.title')}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: filtersOpen }}
+          onPress={() => setFiltersOpen(true)}
+          style={({ pressed }) => [styles.headerControl, (pressed || filtersOpen) && styles.headerControlFeedback]}
+        >
+          <AppIcon name="listFilter" size={20} />
+        </Pressable>
+      </PrimaryTabHeader>
 
       {renderActivityEntries({
         now: calendarNow, locale, dateFormatter, timeFormatter, identityNames, avatarActive: active,

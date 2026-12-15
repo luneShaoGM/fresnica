@@ -18,23 +18,35 @@ jest.mock('../../../locale', () => {
   return { useLocalization: () => actual.createLocalization('en') };
 });
 
+type ContentProps = { children?: React.ReactNode; accessibilityRole?: string; onPress?: () => void };
+function descendants(node: React.ReactNode): React.ReactElement<ContentProps>[] {
+  if (!React.isValidElement<ContentProps>(node)) return [];
+  return [node, ...React.Children.toArray(node.props.children).flatMap(descendants)];
+}
+function renderedText(node: React.ReactNode) {
+  return descendants(node).filter(element => element.type === Text);
+}
+const t = createLocalization('en').t;
+
 it('shows only pending reference status and never a published legal agreement or acceptance action', () => {
   const node = TermsScreen({ onBack: jest.fn() });
-  const content = node.props.children as React.ReactElement<{ children: React.ReactNode }>;
-  const lines = React.Children.toArray(content.props.children) as React.ReactElement<{ children: React.ReactNode }>[];
   expect(REFERENCE_AGREEMENT_VERSION).toBe('20260713');
-  expect(lines).toHaveLength(3);
-  expect(lines.every(line => line.type === Text)).toBe(true);
-  expect(lines[0].props.children).toContain(REFERENCE_AGREEMENT_VERSION);
-  expect(lines[1].props.children).toBe(createLocalization('en').t('settings.termsPendingApproval'));
+  expect(renderedText(node).map(line => line.props.children)).toEqual([
+    t('settings.termsUnavailable'),
+    t('settings.termsPendingApproval'),
+    [t('settings.termsReferenceVersion'), ': ', REFERENCE_AGREEMENT_VERSION],
+    t('settings.termsNotAccepted'),
+  ]);
+  expect(descendants(node).every(element => !element.props.onPress)).toBe(true);
 });
 
-it('shows a localized support failure message', () => {
-  const node = TermsScreen({ onBack: jest.fn(), supportError: true });
-  expect((node.props.children as React.ReactElement).type).toBe(Text);
-  expect((node.props.children as React.ReactElement<{ children: string }>).props.children).toBe(
-    createLocalization('en').t('settings.supportOpenFailed'),
-  );
+it('shows the official host and retries only when a user taps Open support website', () => {
+  const onRetrySupport = jest.fn();
+  const node = TermsScreen({ onBack: jest.fn(), supportError: true, onRetrySupport });
+  expect(renderedText(node).map(line => line.props.children)).toEqual([t('settings.supportOpenFailed'), 'fchain.io']);
+  expect(onRetrySupport).not.toHaveBeenCalled();
+  descendants(node).find(element => element.props.onPress === onRetrySupport)?.props.onPress?.();
+  expect(onRetrySupport).toHaveBeenCalledTimes(1);
 });
 
 it.each(['en', 'zh', 'zh-TW'] as const)('has localized support and reference copy for %s', language => {
@@ -58,22 +70,21 @@ it('renders approved long-form content as separate accessible read-only paragrap
       ],
     },
   });
-  const content = node.props.children as React.ReactElement<{ children: React.ReactNode }>;
-  const lines = React.Children.toArray(content.props.children) as React.ReactElement<{
-    children: React.ReactNode;
-    accessibilityRole?: string;
-  }>[];
-  expect(lines).toHaveLength(5);
-  expect(lines[0].props.accessibilityRole).toBe('header');
-  expect(lines[2].props.accessibilityRole).toBe('header');
-  expect(lines[3].props.children).toBe(longText);
-  expect(lines[4].props.children).toBe(createLocalization('en').t('settings.termsNotAccepted'));
+  const lines = renderedText(node);
+  expect(lines.filter(line => line.props.accessibilityRole === 'header').map(line => line.props.children))
+    .toEqual(['Approved for test only', 'Scope']);
+  expect(lines.some(line => line.props.accessibilityRole === 'text' && line.props.children === longText)).toBe(true);
+  expect(lines.some(line => line.props.children === t('settings.termsNotAccepted'))).toBe(true);
+  expect(descendants(node).every(element => !element.props.onPress)).toBe(true);
 });
 
 it('keeps malformed documents fail-closed with no legal paragraphs or accept controls', () => {
   const node = TermsScreen({ onBack: jest.fn(), approvedDocument: { version: '20261104', title: '', sections: [] } });
-  const content = node.props.children as React.ReactElement<{ children: React.ReactNode }>;
-  const lines = React.Children.toArray(content.props.children) as React.ReactElement<{ children: React.ReactNode }>[];
-  expect(lines).toHaveLength(3);
-  expect(lines[1].props.children).toBe(createLocalization('en').t('settings.termsInvalidDocument'));
+  expect(renderedText(node).map(line => line.props.children)).toEqual([
+    t('settings.termsUnavailable'),
+    t('settings.termsInvalidDocument'),
+    [t('settings.termsReferenceVersion'), ': ', REFERENCE_AGREEMENT_VERSION],
+    t('settings.termsNotAccepted'),
+  ]);
+  expect(descendants(node).every(element => !element.props.onPress)).toBe(true);
 });

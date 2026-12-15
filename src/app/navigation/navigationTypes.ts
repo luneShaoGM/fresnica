@@ -52,6 +52,7 @@ export type SettingsStackParamList = {
   'network-settings': ProductRouteParams['network-settings'];
   'language-settings': ProductRouteParams['language-settings'];
   'theme-settings': undefined;
+  'image-theme-settings': undefined;
   'session-logs': undefined;
   terms: undefined;
   'support-unavailable': undefined;

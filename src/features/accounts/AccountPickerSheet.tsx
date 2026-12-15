@@ -88,7 +88,7 @@ export function AccountPickerSheet({
     ? findReviewValueCollisions(displayedAccounts.map(account => account.address))
     : undefined;
   return (
-    <BottomSheet variant="content" title={t('accounts.select.title')} closeDisabled={selecting}
+    <BottomSheet animateUserClose variant="content" title={t('accounts.select.title')} closeDisabled={selecting}
       closeLabel={t('common.close')} onClose={close} visible={visible}
       headerActions={onAddAccount ? [{
         icon: 'plus',

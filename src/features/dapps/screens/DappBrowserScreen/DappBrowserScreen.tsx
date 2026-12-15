@@ -1492,6 +1492,10 @@ export function DappBrowserScreen({
         ) : null}
         {pendingPermission ? (
           <DappConnectSheet
+            accountName={networkAccounts?.find(account => account.id === current.selection.accountId)?.label ||
+              t('accounts.defaultLabel')}
+            catalogEntry={pendingPermission.origin === shownOrigin ? launchedCatalog : undefined}
+            catalogMedia={catalogMedia}
             address={current.selection.address}
             networkLabel={networkLabel(current.selection.networkId)}
             onAllowAlways={() => choosePermission(pendingPermission, 'always')}

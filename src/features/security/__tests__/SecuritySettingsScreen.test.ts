@@ -1,7 +1,8 @@
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null }));
 import React from 'react';
-import { AppState, Platform, Switch, type AppStateStatus } from 'react-native';
-import { AppModal } from '@ui/components';
+import { AppSwitch } from '@ui/components/AppSwitch';
+import { AppState, Platform, type AppStateStatus } from 'react-native';
+import { BottomSheet } from '@ui/components';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { SecuritySettingsScreen } from '../SecuritySettingsScreen';
 import {
@@ -36,7 +37,7 @@ jest.mock('react', () => ({
     mockEffects.push(effect);
   },
 }));
-jest.mock('@ui/components', () => ({ AppModal: () => null, Button: () => null, ListRow: () => null }));
+jest.mock('@ui/components', () => ({ BottomSheet: () => null, Button: () => null, ListRow: () => null }));
 jest.mock('@ui/components/PassphrasePrompt/PassphrasePrompt', () => ({ PassphrasePrompt: () => null }));
 jest.mock('../../../locale', () => ({ useLocalization: () => ({ t: (key: string) => key }) }));
 jest.mock('@ui/theme', () => {
@@ -50,7 +51,7 @@ type NodeProps = {
   title?: string;
   onPress?: () => void;
   disabled?: boolean;
-  trailing?: React.ReactElement<React.ComponentProps<typeof Switch>>;
+  trailing?: React.ReactElement<React.ComponentProps<typeof AppSwitch>>;
   visible?: boolean;
 };
 
@@ -94,7 +95,7 @@ function setup({ requiresPassphrase = true, developerMode = false } = {}) {
       prompt,
       save: nodes.find(n => n.props.label === 'security.settings.save')?.props,
       toggle: (name: string) => nodes.find(n => n.props.title === name)?.props.trailing?.props,
-      warning: nodes.find(n => n.type === AppModal)?.props,
+      warning: nodes.find(n => n.type === BottomSheet)?.props,
     };
   }
   render();

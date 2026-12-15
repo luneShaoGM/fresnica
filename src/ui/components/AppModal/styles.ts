@@ -12,6 +12,8 @@ export function createStyles(theme: AppTheme) {
       justifyContent: 'center',
       padding: theme.spacing.lg,
     },
+    compactDialogOverlay: { padding: 24 },
+    compactDialog: { maxWidth: 340, borderRadius: 20 },
     sheetOverlay: { justifyContent: 'flex-end', padding: 0 },
     sheet: {
       height: '88%',
@@ -37,6 +39,7 @@ export function createStyles(theme: AppTheme) {
       borderRadius: 2,
       backgroundColor: theme.colors.border,
     },
+    backdropHit: { flex: 1 },
     backdrop: {
       position: 'absolute',
       top: 0,

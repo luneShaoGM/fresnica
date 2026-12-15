@@ -6,6 +6,7 @@ export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
     pickerPanel: { flex: 1, minHeight: 0, backgroundColor: theme.colors.surface },
     pickerLayout: { flex: 1, minHeight: 0 },
+    titleDivider: { alignSelf: 'stretch', height: StyleSheet.hairlineWidth, backgroundColor: theme.colors.separatorSubtle },
     pickerHeader: {
       paddingHorizontal: theme.spacing.md,
       paddingBottom: theme.spacing.sm,

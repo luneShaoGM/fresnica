@@ -1,3 +1,4 @@
+import { AppSwitch } from '@ui/components/AppSwitch';
 import type { HistoryProductDependencies } from '@capabilities/history/HistoryCacheHydration';
 import { readHistoryCacheSnapshotBestEffort } from '@capabilities/history/HistoryCacheHydration';
 import type { HistoryEntry } from '@capabilities/history/types';
@@ -13,7 +14,7 @@ import { PassphrasePrompt } from '../../ui/components/PassphrasePrompt/Passphras
 import { AssetPicker } from '../assets/AssetPicker';
 import { preferredCounterAsset } from '../assets/assetSelection';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Modal, Pressable, RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Modal, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { BottomSheet, Screen } from '@ui/components';
@@ -1377,7 +1378,7 @@ export function SwapPreviewScreen({
                 <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
                   <View style={[styles.row, styles.quoteSettingRow]}>
                     <Text style={[styles.text, styles.flexibleText]}>{t('swap.form.multiPath')}</Text>
-                    <Switch
+                    <AppSwitch
                       accessibilityLabel={t('swap.form.multiPath')}
                       disabled={directOnlyDisabled}
                       value={!directOnly}

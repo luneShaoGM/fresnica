@@ -4,6 +4,7 @@ import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 
 import { useThemedStyles } from '@ui/theme';
 
+import { SelectOverlayHost } from '../SelectField/SelectOverlay';
 import { createStyles } from './styles';
 
 export type ScreenProps = React.PropsWithChildren<
@@ -61,17 +62,19 @@ export function Screen({
       edges={safeAreaEdges}
       style={safeAreaTone === 'surface' ? [styles.safeArea, styles.safeAreaSurface] : styles.safeArea}
     >
-      {scrollable ? (
-        <ScrollView
-          contentContainerStyle={containerStyle}
-          keyboardShouldPersistTaps={keyboardShouldPersistTaps}
-          style={styles.scrollView}
-        >
-          {content}
-        </ScrollView>
-      ) : (
-        <View style={[styles.staticScreen, ...containerStyle]}>{content}</View>
-      )}
+      <SelectOverlayHost>
+        {scrollable ? (
+          <ScrollView
+            contentContainerStyle={containerStyle}
+            keyboardShouldPersistTaps={keyboardShouldPersistTaps}
+            style={styles.scrollView}
+          >
+            {content}
+          </ScrollView>
+        ) : (
+          <View style={[styles.staticScreen, ...containerStyle]}>{content}</View>
+        )}
+      </SelectOverlayHost>
     </SafeAreaView>
   );
 }

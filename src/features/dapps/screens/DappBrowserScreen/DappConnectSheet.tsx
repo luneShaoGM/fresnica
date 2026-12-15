@@ -2,16 +2,24 @@ import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { BottomSheet } from '@ui/components';
-import { NativeButton } from '@ui/components/NativeButton';
+import type { DappCatalogEntry } from '@capabilities/dapp-catalog/catalog';
+import type { DappPublicMediaPort } from '@capabilities/dapp-catalog/dappPublicMedia';
+import { AccountAvatar } from '@features/contacts/AccountAvatar';
+import { AccountIdentity } from '@ui/components/AccountIdentityCard/AccountIdentity';
 import { useThemedStyles } from '@ui/theme';
 
 import { useLocalization } from '../../../../locale';
+import { DappApprovalIntro } from '../../DappApprovalIntro';
+import { createDappApprovalStyles } from '../../dappApprovalStyles';
 import { createConnectSheetStyles } from './connectStyles';
 
 type Props = Readonly<{
   visible: boolean;
   origin: string;
   address: string;
+  accountName: string;
+  catalogEntry?: DappCatalogEntry;
+  catalogMedia?: DappPublicMediaPort;
   networkLabel: string;
   onAllowOnce: () => void;
   onAllowAlways: () => void;
@@ -22,6 +30,9 @@ export function DappConnectSheet({
   visible,
   origin,
   address,
+  accountName,
+  catalogEntry,
+  catalogMedia,
   networkLabel,
   onAllowOnce,
   onAllowAlways,
@@ -29,43 +40,32 @@ export function DappConnectSheet({
 }: Props): React.JSX.Element {
   const { t } = useLocalization();
   const styles = useThemedStyles(createConnectSheetStyles);
-  let hostname = origin;
-  try {
-    hostname = new URL(origin).hostname;
-  } catch {
-    hostname = origin;
-  }
+  const approval = useThemedStyles(createDappApprovalStyles);
 
   return (
-    <BottomSheet closeLabel={t('dapps.permission.reject')} onClose={onReject} visible={visible}>
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.sheet}>
-        <View style={styles.header}>
-          <Text accessibilityRole="header" style={styles.connectTitle}>{t('dapps.permission.connectTitle')}</Text>
-          <NativeButton label={t('dapps.permission.reject')} onPress={onReject} size="sm" variant="secondary" />
-        </View>
-        <View style={styles.hero}>
-          <Text selectable style={styles.address}>
-            {address}
-          </Text>
-          <View style={styles.avatar}>
-            <Text allowFontScaling={false} style={styles.avatarText}>
-              {hostname.slice(0, 1).toUpperCase()}
-            </Text>
+    <BottomSheet variant="content" title={t('dapps.permission.connectTitle')} closeLabel={t('dapps.permission.reject')}
+      onClose={onReject} visible={visible}>
+      <ScrollView style={approval.scroll} contentContainerStyle={approval.content} keyboardShouldPersistTaps="handled">
+        <DappApprovalIntro origin={origin} entry={catalogEntry} media={catalogMedia}
+          notice={t('dapps.permission.connectMessage')} />
+        <View style={styles.connectAccountCard}>
+          <View style={styles.connectAccount}>
+            <AccountIdentity
+              address={address}
+              name={accountName}
+              avatar={<AccountAvatar address={address} active={false} size={38} />}
+              addressContent={style => <Text selectable style={style}>{address}</Text>}
+            />
           </View>
-          <Text style={styles.name}>{hostname}</Text>
-          <Text selectable style={styles.origin}>
-            {origin}
-          </Text>
-          <Text style={styles.message}>{t('dapps.permission.connectMessage')}</Text>
+          <View style={styles.connectNetwork}>
+            <Text style={styles.cardLabel}>{t('dapps.permission.network')}</Text>
+            <Text style={styles.cardValue}>{networkLabel}</Text>
+          </View>
         </View>
-        <View style={styles.card}>
-          <Text style={styles.cardLabel}>{t('dapps.permission.network')}</Text>
-          <Text style={styles.cardValue}>{networkLabel}</Text>
-        </View>
-        <Text style={styles.hint}>{t('dapps.permission.manageHint')}</Text>
+        <Text style={styles.connectManageHint}>{t('dapps.permission.manageHint')}</Text>
         <View style={styles.actions}>
-          <Pressable accessibilityRole="button" onPress={onAllowOnce} style={[styles.action, styles.secondary]}>
-            <Text style={[styles.actionText, styles.secondaryText]}>{t('dapps.permission.allowOnce')}</Text>
+          <Pressable accessibilityRole="button" onPress={onAllowOnce} style={[styles.action, styles.allowOnce]}>
+            <Text style={[styles.actionText, styles.allowOnceText]}>{t('dapps.permission.allowOnce')}</Text>
           </Pressable>
           <Pressable accessibilityRole="button" onPress={onAllowAlways} style={styles.action}>
             <Text style={styles.actionText}>{t('dapps.permission.allowAlways')}</Text>

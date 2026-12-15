@@ -1,5 +1,6 @@
+import { AppSwitch } from '@ui/components/AppSwitch';
 import React, { useState } from 'react';
-import { Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { BottomSheet, SelectField } from '@ui/components';
 import { SelectableChip } from '@ui/components/SelectableChip';
 import { NativeButton } from '@ui/components/NativeButton';
@@ -134,7 +135,7 @@ export function ActivityFiltersSheet({
             <Text style={styles.settingTitle}>{t('activity.filters.hideDust')}</Text>
             <Text style={styles.settingHint}>{t('activity.filters.dustHint')}</Text>
           </View>
-          <Switch
+          <AppSwitch
             accessibilityLabel={t('activity.filters.hideDust')}
             accessibilityHint={t('activity.filters.dustHint')}
             value={draft.hideDust}
@@ -146,7 +147,7 @@ export function ActivityFiltersSheet({
             <Text style={styles.settingTitle}>{t('activity.visibility.showMarked')}</Text>
             <Text style={styles.settingHint}>{t('activity.filters.hiddenHint')}</Text>
           </View>
-          <Switch
+          <AppSwitch
             accessibilityLabel={t('activity.visibility.showMarked')}
             accessibilityHint={t('activity.filters.hiddenHint')}
             value={draft.showHidden}
@@ -155,7 +156,7 @@ export function ActivityFiltersSheet({
         </View>
         <View style={styles.settingRow}>
           <Text style={[styles.settingTitle, styles.settingCopy]}>{t('activity.filters.showFailed')}</Text>
-          <Switch
+          <AppSwitch
             accessibilityLabel={t('activity.filters.showFailed')}
             value={draft.showFailed}
             onValueChange={value => setDraft(current => ({ ...current, showFailed: value }))}

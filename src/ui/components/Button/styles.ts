@@ -13,6 +13,8 @@ export function createStyles(theme: AppTheme) {
       justifyContent: 'center',
       borderWidth: 1,
     },
+    compact: { minHeight: 44, paddingHorizontal: 12, paddingVertical: 8 },
+    compactText: { fontSize: 12, lineHeight: 18 },
     primary: {
       backgroundColor: theme.colors.actionPrimary,
       borderColor: theme.colors.actionPrimary,

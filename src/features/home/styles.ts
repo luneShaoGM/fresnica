@@ -1,6 +1,7 @@
 import { Platform, StyleSheet } from 'react-native';
 
 import type { AppTheme } from '@ui/theme';
+import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
 
 export const HOME_BRAND_SIZE = 28;
 
@@ -16,21 +17,14 @@ export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
     homeLayout: { flex: 1 },
     headerScroll: { maxHeight: '55%', flexGrow: 0, flexShrink: 1 },
-    nativeFixedWrap: { paddingHorizontal: 16 },
     tokenScroll: { flex: 1 },
     tokenContent: { paddingHorizontal: 16, paddingBottom: theme.spacing.sm },
-    pinnedNative: {
-      marginBottom: theme.spacing.xs,
-      paddingHorizontal: theme.spacing.md,
-      paddingBottom: theme.spacing.sm,
-      borderRadius: 16,
-      backgroundColor: theme.colors.surface,
-    },
-    issuedAssetGroup: { borderRadius: 16, backgroundColor: theme.colors.surface },
+    nativeAssetContent: { paddingHorizontal: 12, paddingBottom: theme.spacing.sm },
+    assetGroup: surfaceGroupChrome(theme).card,
     issuedAssetRow: { paddingHorizontal: 12 },
-    issuedAssetDivider: {
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: theme.colors.separatorSubtle,
+    assetDivider: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: theme.colors.separatorSubtle,
     },
     nativeBreakdownRow: {
       flexDirection: 'row',
@@ -75,34 +69,13 @@ export function createStyles(theme: AppTheme) {
       paddingTop: 0,
       paddingBottom: 0,
     },
-    header: {
-      minHeight: 48,
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      marginHorizontal: -16,
-      marginBottom: 16,
-      paddingTop: 8,
-      paddingHorizontal: 16,
-      paddingBottom: 12,
-      backgroundColor: theme.colors.surface,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: theme.colors.separatorSubtle,
-      gap: theme.spacing.sm,
+    primaryHeader: {
+      marginHorizontal: -theme.spacing.md,
     },
-    brandLockup: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', flexShrink: 1, gap: 8 },
     brandMark: { width: HOME_BRAND_SIZE, height: HOME_BRAND_SIZE, borderRadius: HOME_BRAND_SIZE / 2, overflow: 'hidden', flexShrink: 0 },
-    brand: {
-      fontSize: 16,
-      lineHeight: 22,
-      fontWeight: '700',
-      color: theme.colors.textPrimary,
-      flexShrink: 1,
-    },
     networkButton: {
       minHeight: 44,
-      maxWidth: '58%',
+      maxWidth: '100%',
       flexShrink: 1,
       justifyContent: 'flex-end',
       flexDirection: 'row',
@@ -265,11 +238,22 @@ export function createStyles(theme: AppTheme) {
 
     assetSectionSpacing: { marginBottom: theme.spacing.md },
     assetHeaderIcon: {
-      width: 44,
-      height: 44,
+      minWidth: 44,
+      minHeight: 44,
       borderRadius: theme.radii.md,
       alignItems: 'center',
       justifyContent: 'center',
+    },
+    assetHeaderTextAction: {
+      flexDirection: 'row',
+      gap: theme.spacing.xs,
+      paddingHorizontal: theme.spacing.sm,
+      paddingVertical: theme.spacing.xs,
+    },
+    assetHeaderActionLabel: {
+      ...theme.typography.label,
+      color: theme.colors.actionPrimary,
+      fontWeight: '700',
     },
     assetHeaderIconActive: { backgroundColor: theme.colors.actionPrimarySubtle },
     assetFilterContent: { padding: theme.spacing.md, gap: theme.spacing.sm },
@@ -368,6 +352,7 @@ export function createStyles(theme: AppTheme) {
     nativeAssetRow: { minHeight: 64 },
     nativeIdentityButton: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
     nativeAmountButton: { minHeight: 44, justifyContent: 'center' },
+    revealAmountButton: { minWidth: 44 },
     nativeReserveFiat: {
       ...theme.typography.caption,
       color: theme.colors.textSecondary,

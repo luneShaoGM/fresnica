@@ -6,8 +6,8 @@ import {
   type RecoveryManagementDependencies,
 } from '@capabilities/application-security/recoveryManagement';
 import type { RevealedSigningMaterial } from '@capabilities/ports/fresnicaTypes';
-import { Button, Screen } from '@ui/components';
-import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
+import { Button } from '@ui/components';
+import { SettingsSubpage } from '../../settings/SettingsSubpage';
 import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { useReviewAuthorization } from '@ui/components/PassphrasePrompt/useReviewAuthorization';
@@ -200,18 +200,16 @@ export function RecoveryMaterialScreen({
     }
   };
   return (
-    <Screen>
-      <CenteredPageHeader
-        title={t('recovery.title')}
-        backLabel={t('common.back')}
-        onBack={() => {
-          clear();
-          onBack();
-        }}
-      />
+    <SettingsSubpage
+      title={t('recovery.title')}
+      onBack={() => {
+        clear();
+        onBack();
+      }}
+    >
       <View style={styles.content}>
         <Text style={styles.body}>{accountIdentity}</Text>
-        <Text style={styles.body}>{t('recovery.warning')}</Text>
+        <View style={styles.warningCard}><Text style={styles.body}>{t('recovery.warning')}</Text></View>
         {signers.length === 0 ? (
           <Text style={styles.body}>{t('recovery.unavailable')}</Text>
         ) : (
@@ -286,6 +284,6 @@ export function RecoveryMaterialScreen({
         onExpire={dismissPrompt}
         error={authorizationError ? t('recovery.error') : undefined}
       />
-    </Screen>
+    </SettingsSubpage>
   );
 }

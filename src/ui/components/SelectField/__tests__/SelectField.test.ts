@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { AppState, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { AppIcon } from '../../AppIcon';
 import { ListSearchField } from '../../ListQueryHeader';
+import { SelectPopup } from '../SelectOverlay';
 import { SelectField, type SelectFieldProps } from '../SelectField';
 
 jest.mock('react', () => ({
@@ -10,11 +11,14 @@ jest.mock('react', () => ({
   useState: jest.fn(),
   useRef: jest.fn(),
   useEffect: jest.fn(),
+  useLayoutEffect: jest.fn(),
 }));
 jest.mock('@ui/theme', () => {
   const actual = jest.requireActual('@ui/theme');
   return { ...actual, useThemedStyles: (factory: (theme: unknown) => unknown) => factory(actual.defaultTheme) };
 });
+
+beforeEach(() => { AppState.currentState = 'active'; });
 
 function elements(root: React.ReactNode): React.ReactElement<Record<string, unknown>>[] {
   if (!React.isValidElement<Record<string, unknown>>(root)) return [];
@@ -47,7 +51,7 @@ function harness() {
     if (!(index in slots)) slots[index] = { current: initial };
     return slots[index] as ReturnType<typeof useRef>;
   });
-  jest.mocked(useEffect).mockImplementation((effect, deps) => {
+  const scheduleEffect: typeof useEffect = (effect, deps) => {
     const index = cursor++;
     const previous = slots[index] as readonly unknown[] | undefined;
     if (!previous || deps?.some((value, i) => !Object.is(value, previous[i]))) {
@@ -57,7 +61,9 @@ function harness() {
         if (dispose) cleanup.push(dispose);
       });
     }
-  });
+  };
+  jest.mocked(useEffect).mockImplementation(scheduleEffect);
+  jest.mocked(useLayoutEffect).mockImplementation(scheduleEffect);
   const onValueChange = jest.fn();
   const props: SelectFieldProps<string> = {
     label: 'Asset',
@@ -120,6 +126,22 @@ it('searches full issuer and selects the exact same-code asset once', () => {
   buttons(h.draw())[0].props.onPress?.({} as never);
   root = h.draw();
   expect(buttons(root).filter(button => button.props.accessibilityRole === 'radio')).toHaveLength(3);
+});
+
+it('searches hidden identity text and keeps a normal subtitle to one line', () => {
+  const h = harness();
+  const options = [
+    { value: 'one', label: 'USD', description: 'one.example', searchText: 'GISSUERONE', descriptionNumberOfLines: 1 },
+    { value: 'two', label: 'USD', description: 'two.example', searchText: 'GISSUERTWO', descriptionNumberOfLines: 1 },
+  ];
+  buttons(h.draw({ options }))[0].props.onPress?.({} as never);
+  const search = elements(h.draw()).find(node => node.type === ListSearchField) as React.ReactElement<
+    React.ComponentProps<typeof ListSearchField>
+  >;
+  search.props.onChangeText?.('issuertwo');
+  const root = h.draw();
+  expect(buttons(root).filter(button => button.props.accessibilityRole === 'radio')).toHaveLength(1);
+  expect(elements(root).find(node => node.type === Text && node.props.children === 'two.example')?.props.numberOfLines).toBe(1);
 });
 
 it('reselecting the current option only closes and does not clear a consumer input', () => {
@@ -188,4 +210,42 @@ it('shows shared wallet, chevron and selected Lucide icons for a payer trigger',
   root = h.draw();
   expect(icons(root)).toEqual(['wallet', 'chevronUp', 'check']);
   expect(buttons(root)[0].props.accessibilityState?.expanded).toBe(true);
+});
+
+it('keeps Settings label and compact trigger in one row, with full-width options outside it', () => {
+  const h = harness();
+  let root = h.draw({ appearance: 'setting', label: 'Currency', search: undefined });
+  const row = React.Children.toArray(root.props.children)[0];
+  expect(elements(row).some(node => node.type === Text && node.props.children === 'Currency')).toBe(true);
+  expect(buttons(row)).toHaveLength(1);
+  const hit = buttons(row)[0];
+  const hitStyle = hit.props.style;
+  expect(StyleSheet.flatten(typeof hitStyle === 'function' ? hitStyle({ pressed: false }) : hitStyle)?.minHeight).toBe(44);
+  const surface = React.Children.toArray(hit.props.children as React.ReactNode)[0];
+  expect(React.isValidElement<{style: StyleProp<ViewStyle>}>(surface) && StyleSheet.flatten(surface.props.style)?.minHeight).toBe(36);
+  expect(buttons(row)[0].props.accessibilityLabel).toBe('Currency: USD, GISSUERONE');
+  buttons(row)[0].props.onPress?.({} as never);
+  root = h.draw();
+  expect(buttons(React.Children.toArray(root.props.children)[0])).toHaveLength(1);
+  const options = buttons(root).filter(button => button.props.accessibilityRole === 'radio');
+  expect(options).toHaveLength(3);
+  options[1].props.onPress?.({} as never);
+  expect(h.onValueChange).toHaveBeenCalledWith('two');
+});
+
+it('puts choices only in the popup and retires an old selection after reopening or leaving the foreground', () => {
+  const h = harness();
+  buttons(h.draw())[0].props.onPress?.({} as never);
+  const opened = h.draw();
+  const popup = elements(opened).find(node => node.type === SelectPopup)!;
+  expect(buttons(popup).filter(button => button.props.accessibilityRole === 'radio')).toHaveLength(3);
+  const stale = buttons(popup)[1].props.onPress;
+  (popup.props.dismiss as () => void)();
+  buttons(h.draw())[0].props.onPress?.({} as never);
+  const current = buttons(h.draw())[2].props.onPress;
+  stale?.({} as never);
+  expect(h.onValueChange).not.toHaveBeenCalled();
+  AppState.currentState = 'background';
+  current?.({} as never);
+  expect(h.onValueChange).not.toHaveBeenCalled();
 });

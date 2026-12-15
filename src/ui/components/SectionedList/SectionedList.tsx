@@ -25,7 +25,11 @@ export function SectionedList<T>({
       ListEmptyComponent={empty}
       ListHeaderComponent={header}
       keyExtractor={keyExtractor}
-      renderItem={({ item }) => renderItem(item)}
+      renderItem={({ item, index, section }) => (
+        <View style={[styles.row, index === 0 && styles.first, index === section.data.length - 1 && styles.last]}>
+          {renderItem(item)}
+        </View>
+      )}
       renderSectionHeader={({ section }) => (
         <View style={styles.header}>
           <Text accessibilityRole="header" style={styles.heading}>

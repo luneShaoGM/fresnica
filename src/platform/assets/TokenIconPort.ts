@@ -1,5 +1,5 @@
 import { validTokenAsset, type TokenAssetIdentity } from '../../capabilities/assets/TokenMetadataCache';
-import type { TokenIconPort, TokenIconState } from '../../capabilities/assets/TokenIcons';
+import { TOKEN_ICON_MEMORY_CAPACITY, type TokenIconPort, type TokenIconState } from '../../capabilities/assets/TokenIcons';
 import { CURATED_ASSET_SOURCES, type AssetCatalogPort } from '../../capabilities/trustline/curatedAssetCatalog';
 import { publicAssetFailure, type PublicAssetFailure, type SafePublicTransport } from './NativeSafePublicTransport';
 import type { CachedTokenIcon, TokenIconDiskCache } from './NativeTokenIconCache';
@@ -9,6 +9,13 @@ export const TOKEN_ICON_FRESHNESS_MS = 7 * 24 * 60 * 60 * 1000;
 const FAILED_CANDIDATE_TTL_MS = 60 * 60 * 1000;
 const TRANSIENT_FAILURE_TTL_MS = 30 * 1000;
 const MAX_CONCURRENT_ICON_LOADS = 2;
+type IconLoad = {
+  controller: AbortController;
+  promise: Promise<string | undefined>;
+  consumers: number;
+  display: boolean;
+  latest?: CachedTokenIcon;
+};
 type IconDiagnostic = 'cache-hit' | 'downloaded' | `download-${PublicAssetFailure}`;
 
 // Public display bytes have no account/signing authority. Only mounted asset
@@ -31,14 +38,7 @@ export function createTokenIconPort(
   const listeners = new Set<() => void>();
   const images = new Map<string, CachedTokenIcon>();
   const failed = new Map<string, { until: number; kind: PublicAssetFailure }>();
-  const loads = new Map<
-    string,
-    {
-      controller: AbortController;
-      promise: Promise<string | undefined>;
-      consumers: number;
-    }
-  >();
+  const loads = new Map<string, IconLoad>();
   let state: TokenIconState = Object.freeze({
     enabled: available && input.initialEnabled === true,
     revision: 0,
@@ -50,7 +50,7 @@ export function createTokenIconPort(
   let catalogRefresh: Promise<void> | undefined;
   let catalogController: AbortController | undefined;
   let activeIconLoads = 0;
-  const waitingIconLoads: Array<() => void> = [];
+  const waitingIconLoads: Array<{ start: () => void; load: IconLoad }> = [];
   // An unsupported network/older bridge is not a user privacy opt-out.
   input.diskCache?.setEnabled(consent);
 
@@ -68,7 +68,7 @@ export function createTokenIconPort(
   function remember(key: string, image: CachedTokenIcon): void {
     images.delete(key);
     images.set(key, image);
-    while (images.size > 24) images.delete(images.keys().next().value!);
+    while (images.size > TOKEN_ICON_MEMORY_CAPACITY) images.delete(images.keys().next().value!);
     emit();
   }
   function markFailed(url: string, kind: PublicAssetFailure): void {
@@ -96,10 +96,11 @@ export function createTokenIconPort(
   function releaseIconSlot(): void {
     activeIconLoads -= 1;
     while (activeIconLoads < MAX_CONCURRENT_ICON_LOADS && waitingIconLoads.length > 0) {
-      waitingIconLoads.shift()?.();
+      const firstVisible = waitingIconLoads.findIndex(waiting => waiting.load.display);
+      waitingIconLoads.splice(firstVisible < 0 ? 0 : firstVisible, 1)[0].start();
     }
   }
-  function acquireIconSlot(signal: AbortSignal): Promise<boolean> {
+  function acquireIconSlot(signal: AbortSignal, load: IconLoad): Promise<boolean> {
     return new Promise(resolve => {
       if (closed || !state.enabled || !readable || signal.aborted) {
         resolve(false);
@@ -114,8 +115,9 @@ export function createTokenIconPort(
         activeIconLoads += 1;
         resolve(true);
       };
+      const waiting = { start, load };
       const onAbort = () => {
-        const index = waitingIconLoads.indexOf(start);
+        const index = waitingIconLoads.indexOf(waiting);
         if (index < 0) return;
         waitingIconLoads.splice(index, 1);
         signal.removeEventListener('abort', onAbort);
@@ -123,7 +125,7 @@ export function createTokenIconPort(
       };
       if (activeIconLoads < MAX_CONCURRENT_ICON_LOADS && waitingIconLoads.length === 0) start();
       else {
-        waitingIconLoads.push(start);
+        waitingIconLoads.push(waiting);
         signal.addEventListener('abort', onAbort);
         if (signal.aborted) onAbort();
       }
@@ -151,11 +153,15 @@ export function createTokenIconPort(
     return catalogRefresh;
   }
 
-  async function loadIcon(asset: TokenAssetIdentity, signal: AbortSignal): Promise<string | undefined> {
+  async function loadIcon(asset: TokenAssetIdentity, signal: AbortSignal, load: IconLoad): Promise<string | undefined> {
     const key = keyFor(asset);
     const usable = () => !closed && state.enabled && !signal.aborted;
     const online = () => usable() && readable;
     let acquired = false;
+    const publish = (image: CachedTokenIcon) => {
+      load.latest = image;
+      if (load.display) remember(key, image);
+    };
     try {
       // Disk hydration is independent of connectivity and never waits behind
       // slow network requests. Freshness is separate from display validity.
@@ -163,13 +169,17 @@ export function createTokenIconPort(
         const stored = await input.diskCache?.read(key).catch(() => undefined);
         if (!usable()) return;
         if (stored) {
-          remember(key, stored);
+          publish(stored);
           input.onDiagnostic?.('cache-hit');
         }
       }
       if (!usable()) return;
-      if (fresh(images.get(key)) || !readable) return images.get(key)?.dataUri;
-      acquired = await acquireIconSlot(signal);
+      const cached = load.latest ?? images.get(key);
+      if (fresh(cached) || !readable || (!load.display && cached)) return cached?.dataUri;
+      // Bulk warming uses only already-known, screened icon candidates. It
+      // must not fan out into issuer/TOML lookups for the whole directory.
+      if (!load.display && !input.metadata.peek(asset)?.icons.length) return;
+      acquired = await acquireIconSlot(signal, load);
       if (!acquired || !online()) return;
       if (fresh(images.get(key))) return images.get(key)?.dataUri;
       const attempted = new Set<string>();
@@ -183,7 +193,7 @@ export function createTokenIconPort(
             const result = await input.transport.readIcon(url, signal);
             if (!online()) return;
             failed.delete(url);
-            remember(key, { ...result, sourceUrl: url, savedAtUnixMs: Math.floor(now()) });
+            publish({ ...result, sourceUrl: url, savedAtUnixMs: Math.floor(now()) });
             input.onDiagnostic?.('downloaded');
             // Publication precedes best-effort disk IO and optional enrichment.
             // Native lease revocation prevents a late write after privacy OFF.
@@ -198,10 +208,11 @@ export function createTokenIconPort(
         }
         return;
       }
-      const previous = images.get(key);
+      const previous = load.latest ?? images.get(key);
       const known = [...(previous ? [previous.sourceUrl] : []), ...(input.metadata.peek(asset)?.icons ?? [])];
       let result = await tryCandidates(known);
       if (!online()) return;
+      if (!load.display) return result;
       if (!result) {
         await refreshCuratedCatalog();
         if (!online()) return;
@@ -223,6 +234,54 @@ export function createTokenIconPort(
     } finally {
       if (acquired) releaseIconSlot();
     }
+  }
+
+  async function requestIcon(asset: TokenAssetIdentity, signal: AbortSignal, display: boolean) {
+    if (closed || !state.enabled || !available || signal.aborted || !validTokenAsset(asset, input.networkId)) return;
+    const key = keyFor(asset);
+    const cached = images.get(key);
+    if (fresh(cached)) return cached?.dataUri;
+    let load = loads.get(key);
+    if (!load) {
+      const controller = new AbortController();
+      const current: IconLoad = { controller, display, consumers: 0,
+        promise: Promise.resolve().then(() => loadIcon(asset, controller.signal, current)) };
+      load = current;
+      loads.set(key, current);
+      current.promise = current.promise.finally(() => {
+        if (loads.get(key) === current) loads.delete(key);
+      });
+    } else if (display && !load.display) {
+      load.display = true;
+      if (load.latest && !load.controller.signal.aborted) remember(key, load.latest);
+    }
+    const current = load;
+    current.consumers += 1;
+    return new Promise<string | undefined>((resolve, reject) => {
+      let settled = false;
+      const finish = (value?: string, error?: unknown) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener('abort', abort);
+        current.controller.signal.removeEventListener('abort', abort);
+        current.consumers -= 1;
+        if (current.consumers === 0) {
+          if (loads.get(key) === current) loads.delete(key);
+          current.controller.abort();
+          if (loads.size === 0) cancelCatalog();
+        }
+        if (error !== undefined) reject(error);
+        else resolve(value);
+      };
+      const abort = () => finish();
+      signal.addEventListener('abort', abort);
+      current.controller.signal.addEventListener('abort', abort);
+      current.promise.then(
+        value => finish(value),
+        error => finish(undefined, error),
+      );
+      if (signal.aborted || current.controller.signal.aborted) abort();
+    });
   }
 
   function readDisplayMetadata(asset: TokenAssetIdentity) {
@@ -290,48 +349,17 @@ export function createTokenIconPort(
       input.diskCache?.remove(key).catch(() => undefined);
       emit();
     },
-    async loadIcon(asset, signal) {
+    loadIcon: (asset, signal) => requestIcon(asset, signal, true),
+    async prefetchIcon(asset, signal) {
+      if (input.diskCache && readable) await requestIcon(asset, signal, false);
+    },
+    async readCachedIcon(asset, signal) {
       if (closed || !state.enabled || !available || signal.aborted || !validTokenAsset(asset, input.networkId)) return;
+      const revision = state.retryRevision;
       const key = keyFor(asset);
-      const cached = images.get(key);
-      if (fresh(cached)) return cached?.dataUri;
-      let load = loads.get(key);
-      if (!load) {
-        const controller = new AbortController();
-        load = { controller, promise: loadIcon(asset, controller.signal), consumers: 0 };
-        const current = load;
-        loads.set(key, current);
-        current.promise = current.promise.finally(() => {
-          if (loads.get(key) === current) loads.delete(key);
-        });
-      }
-      const current = load;
-      current.consumers += 1;
-      return new Promise<string | undefined>((resolve, reject) => {
-        let settled = false;
-        const finish = (value?: string, error?: unknown) => {
-          if (settled) return;
-          settled = true;
-          signal.removeEventListener('abort', abort);
-          current.controller.signal.removeEventListener('abort', abort);
-          current.consumers -= 1;
-          if (current.consumers === 0) {
-            if (loads.get(key) === current) loads.delete(key);
-            current.controller.abort();
-            if (loads.size === 0) cancelCatalog();
-          }
-          if (error !== undefined) reject(error);
-          else resolve(value);
-        };
-        const abort = () => finish();
-        signal.addEventListener('abort', abort);
-        current.controller.signal.addEventListener('abort', abort);
-        current.promise.then(
-          value => finish(value),
-          error => finish(undefined, error),
-        );
-        if (signal.aborted || current.controller.signal.aborted) abort();
-      });
+      if (images.has(key)) return images.get(key)?.dataUri;
+      const stored = await input.diskCache?.read(key).catch(() => undefined);
+      if (!closed && state.enabled && state.retryRevision === revision && !signal.aborted) return stored?.dataUri;
     },
     close() {
       if (closed) return;

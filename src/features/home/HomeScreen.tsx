@@ -2,7 +2,7 @@ import { lockFrostSurface } from '@ui/components/Screen/lockFrostSurface';
 import type { XlmQuotePort } from '@capabilities/valuation/xlmQuote';
 import { useXlmQuote } from '@features/valuation/useXlmQuote';
 import { estimateFiat } from '@capabilities/valuation/xlmQuote';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Platform,
@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 
 import { Screen } from '@ui/components';
+import { PrimaryTabHeader, primaryTabScreenProps } from '@ui/components/Header';
 import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { NativeStateView } from '@ui/components/NativeStateView';
 import { useAppTheme, useThemedStyles } from '@ui/theme';
@@ -33,7 +34,7 @@ import { useLocalization } from '../../locale';
 import { AccountPickerSheet } from '@features/accounts/AccountPickerSheet';
 import { discreetAccountLabel } from '@features/accounts/discreetAccountLabel';
 import { AccountSummary } from './components/AccountSummary';
-import { AssetList, PinnedNativeAssetRow } from './components/AssetList';
+import { AssetList, NativeAssetRow, type HomeBalanceReveal } from './components/AssetList';
 import { HomeAssetFiltersSheet } from './components/HomeAssetFiltersSheet';
 import { defaultHomeAssetFilters, filterHomeAssetBalances, type HomeAssetFilters } from './homeAssetFilters';
 import { matchingNativeBalance, useNativeBalanceBreakdown } from './useNativeBalanceBreakdown';
@@ -132,6 +133,19 @@ export function HomeScreen({
   const [friendbotStateByAccount, setFriendbotStateByAccount] = useState<Record<string, FriendbotFundingState>>({});
   const [assetFilters, setAssetFilters] = useState(defaultHomeAssetFilters);
   const [assetFiltersVisible, setAssetFiltersVisible] = useState(false);
+  const [revealedAsset, setRevealedAsset] = useState<{ scope: string; key: string }>();
+  const revealScope = active && discreet && assetCategory === 'tokens'
+    ? JSON.stringify([account.id, account.address, account.networkId])
+    : undefined;
+  useLayoutEffect(() => {
+    setRevealedAsset(undefined);
+  }, [revealScope]);
+  const balanceReveal: HomeBalanceReveal | undefined = revealScope === undefined ? undefined : {
+    key: revealedAsset?.scope === revealScope ? revealedAsset.key : undefined,
+    toggle: key => setRevealedAsset(previous =>
+      previous?.scope === revealScope && previous.key === key ? undefined : { scope: revealScope, key },
+    ),
+  };
   const currentAccountId = useRef(account.id);
   const friendbotRequestAccountIds = useRef<Set<string>>(new Set());
   currentAccountId.current = account.id;
@@ -277,8 +291,9 @@ export function HomeScreen({
     : undefined;
   const nativeRow =
     tokenSection && nativeLine ? (
-      <PinnedNativeAssetRow
+      <NativeAssetRow
         discreet={discreet}
+        balanceReveal={balanceReveal}
         showReserve={displayPreferences?.reserveDisplay}
         formatAmount={formatNumber ? value => formatNumber(value, 7) : undefined}
         line={nativeLine}
@@ -304,23 +319,20 @@ export function HomeScreen({
     ) : null;
 
   return (
-    <Screen nativeID={lockFrostSurface.home} scrollable={false} contentInset="none" safeAreaEdges={['top', 'right', 'left']} safeAreaTone="surface">
+    <Screen nativeID={lockFrostSurface.home} {...primaryTabScreenProps}>
       <View style={styles.homeLayout}>
         <ScrollView
           style={styles.headerScroll}
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.header}>
-            <View style={styles.brandLockup}>
-              <View style={styles.brandMark}>
-                <AppBrandMark variant="actions" size={HOME_BRAND_SIZE} />
-              </View>
-              <Text numberOfLines={1} style={styles.brand}>
-                Fresnica
-              </Text>
-            </View>
-            <NetworkStatus networkLabel={viewModel.networkLabel} onPress={onSwitchNetwork} />
+          <View style={styles.primaryHeader}>
+            <PrimaryTabHeader
+              title="Fresnica"
+              mark={<View style={styles.brandMark}><AppBrandMark variant="actions" size={HOME_BRAND_SIZE} /></View>}
+            >
+              <NetworkStatus networkLabel={viewModel.networkLabel} onPress={onSwitchNetwork} />
+            </PrimaryTabHeader>
           </View>
 
           <AccountSummary
@@ -373,6 +385,23 @@ export function HomeScreen({
             </View>
             {tokenSection || canRefreshCategory ? (
               <View style={styles.sectionActions}>
+                {canAddAsset ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('trustlines.add.title')}
+                    onPress={() => {
+                      if (!assetFiltersVisible) onManageAssets();
+                    }}
+                    style={({ pressed }) => [
+                      styles.assetHeaderIcon,
+                      styles.assetHeaderTextAction,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <AppIcon name="plus" size={18} color={theme.colors.actionPrimary} />
+                    <Text style={styles.assetHeaderActionLabel}>{t('home.assets.add')}</Text>
+                  </Pressable>
+                ) : null}
                 {tokenSection ? (
                   <Pressable
                     accessibilityRole="button"
@@ -408,7 +437,6 @@ export function HomeScreen({
             ) : null}
           </View>
         </ScrollView>
-        {!largeText && nativeRow ? <View style={styles.nativeFixedWrap}>{nativeRow}</View> : null}
         <ScrollView
           style={styles.tokenScroll}
           contentContainerStyle={styles.tokenContent}
@@ -422,7 +450,6 @@ export function HomeScreen({
           showsVerticalScrollIndicator={false}
         >
           {largeText ? freshnessNotice : null}
-          {largeText ? nativeRow : null}
           {assetCategory === 'pools'
             ? poolsContent
             : assetCategory === 'claimable'
@@ -440,9 +467,11 @@ export function HomeScreen({
                   () => manualRefresh('button'),
                   onOpenAsset,
                   visibleBalances,
+                  nativeRow,
                   filtersApplied ? () => setAssetFilters(defaultHomeAssetFilters) : undefined,
                   formatNumber ? value => formatNumber(value, 7) : undefined,
                   discreet,
+                  balanceReveal,
                 )}
         </ScrollView>
         {!largeText ? freshnessNotice : null}
@@ -522,9 +551,11 @@ function renderPortfolio(
   onRefresh: () => void,
   onOpenAsset: (asset: BalanceAsset) => void,
   visibleBalances: readonly BalanceLine[],
+  nativeRow: React.ReactNode,
   onClearFilters?: () => void,
   formatAmount?: (value: string) => string,
   discreet?: boolean,
+  balanceReveal?: HomeBalanceReveal,
 ): React.ReactNode {
   if (state.kind === 'loading') {
     return <ListLoadingPlaceholder title={t('home.loadingAssets')} />;
@@ -565,22 +596,22 @@ function renderPortfolio(
     );
   }
 
-  if (onClearFilters && !visibleBalances.some(line => line.asset.kind === 'credit')) {
-    return (
-      <NativeStateView
-        title={t('home.assetFilters.noMatches')}
-        action={<NativeButton label={t('home.assetFilters.clear')} variant="secondary" onPress={onClearFilters} />}
-      />
-    );
-  }
-
   return (
     <AssetList
       discreet={discreet}
+      balanceReveal={balanceReveal}
       formatAmount={formatAmount}
       balances={visibleBalances}
+      emptyState={onClearFilters ? (
+        <NativeStateView
+          title={t('home.assetFilters.noMatches')}
+          action={<NativeButton label={t('home.assetFilters.clear')} variant="secondary" onPress={onClearFilters} />}
+        />
+      ) : undefined}
       hiddenLiquidityPoolShareCount={state.snapshot.hiddenLiquidityPoolShareCount}
       onOpenAsset={onOpenAsset}
-    />
+    >
+      {nativeRow}
+    </AssetList>
   );
 }

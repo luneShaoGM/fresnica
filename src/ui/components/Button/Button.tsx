@@ -10,13 +10,15 @@ export type ButtonVariant = 'primary' | 'secondary' | 'ghost';
 
 export type ButtonProps = Readonly<{
   label: string;
+  accessibilityLabel?: string;
   onPress: () => void;
   disabled?: boolean;
   loading?: boolean;
   variant?: ButtonVariant;
+  size?: 'compact';
 }>;
 
-export function Button({label, onPress, disabled, loading = false, variant = 'primary'}: ButtonProps) {
+export function Button({label, accessibilityLabel, onPress, disabled, loading = false, variant = 'primary', size}: ButtonProps) {
   const styles = useThemedStyles(createStyles);
   const feedback = useContext(FeedbackContext);
   const blocked = disabled || loading;
@@ -24,19 +26,21 @@ export function Button({label, onPress, disabled, loading = false, variant = 'pr
 
   return (
     <Pressable
+      accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
       accessibilityState={{ disabled: !!blocked, busy: loading }}
       disabled={blocked}
       onPress={blocked ? undefined : feedback ? () => { feedback(); onPress(); } : onPress}
       style={({pressed}) => [
         styles.base,
+        size === 'compact' && styles.compact,
         buttonStyle(styles, variant),
         pressed && !blocked ? styles.pressed : undefined,
         blocked && !loading ? styles.disabled : undefined,
         loading ? styles.loading : undefined,
       ]}>
       {loading ? <ActivityIndicator accessible={false} color={textStyle.color} size="small" /> : null}
-      <Text style={[styles.text, textStyle]}>{label}</Text>
+      <Text style={[styles.text, size === 'compact' && styles.compactText, textStyle]}>{label}</Text>
     </Pressable>
   );
 }

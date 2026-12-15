@@ -6,8 +6,8 @@ import {
   changeWalletPassphrase,
   type RecoveryManagementDependencies,
 } from '@capabilities/application-security/recoveryManagement';
-import { Button, Screen } from '@ui/components';
-import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
+import { Button } from '@ui/components';
+import { SettingsSubpage } from '../../settings/SettingsSubpage';
 import { PassphraseInput, type PassphraseInputHandle } from '@ui/components/PassphraseInput';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { useReviewAuthorization } from '@ui/components/PassphrasePrompt/useReviewAuthorization';
@@ -127,46 +127,46 @@ export function ChangePassphraseScreen({
   };
   const locked = status === 'busy' || ticket !== undefined;
   return (
-    <Screen>
-      <CenteredPageHeader
-        title={t('recovery.change')}
-        backLabel={t('common.back')}
-        onBack={() => {
-          clear();
-          onBack();
-        }}
-      />
+    <SettingsSubpage
+      title={t('recovery.change')}
+      onBack={() => {
+        clear();
+        onBack();
+      }}
+    >
       <View style={styles.content}>
         <Text style={styles.body}>{t('recovery.changeNote')}</Text>
-        {[
-          { ref: next, label: 'recovery.new' },
-          { ref: confirmation, label: 'recovery.confirm' },
-        ].map((field, index) => (
-          <View key={field.label} style={styles.field}>
-            <Text style={styles.label}>{t(field.label)}</Text>
-            <PassphraseInput
-              ref={field.ref}
-              label={t(field.label)}
-              hint={t('recovery.fresh')}
-              disabled={locked}
-              style={styles.input}
-              onTextChange={value => {
-                if (pending.current) closePrompt();
-                if (index === 0) {
-                  setAssessment(assessNewProtectionPassphrase(value));
-                  setShortRiskAccepted(false);
-                }
-              }}
-              onPresenceChange={value => setPresence(previous => previous.map((p, i) => (i === index ? value : p)))}
-            />
-          </View>
-        ))}
-        <NewPassphraseGuidance
-          assessment={assessment}
-          accepted={shortRiskAccepted}
-          disabled={locked}
-          onAccept={setShortRiskAccepted}
-        />
+        <View style={styles.fieldsCard}>
+          {[
+            { ref: next, label: 'recovery.new' },
+            { ref: confirmation, label: 'recovery.confirm' },
+          ].map((field, index) => (
+            <View key={field.label} style={styles.field}>
+              <Text style={styles.label}>{t(field.label)}</Text>
+              <PassphraseInput
+                ref={field.ref}
+                label={t(field.label)}
+                hint={t(index === 0 ? 'accounts.add.newPassphrasePlaceholder' : 'accounts.add.confirmPassphrasePlaceholder')}
+                disabled={locked}
+                style={styles.input}
+                onTextChange={value => {
+                  if (pending.current) closePrompt();
+                  if (index === 0) {
+                    setAssessment(assessNewProtectionPassphrase(value));
+                    setShortRiskAccepted(false);
+                  }
+                }}
+                onPresenceChange={value => setPresence(previous => previous.map((p, i) => (i === index ? value : p)))}
+              />
+            </View>
+          ))}
+          <NewPassphraseGuidance
+            assessment={assessment}
+            accepted={shortRiskAccepted}
+            disabled={locked}
+            onAccept={setShortRiskAccepted}
+          />
+        </View>
         {status === 'error' ? (
           <Text accessibilityRole="alert" style={styles.error}>
             {t('recovery.changeError')}
@@ -193,6 +193,6 @@ export function ChangePassphraseScreen({
         onCancel={closePrompt}
         onExpire={closePrompt}
       />
-    </Screen>
+    </SettingsSubpage>
   );
 }

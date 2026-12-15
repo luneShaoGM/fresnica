@@ -51,6 +51,8 @@ function account(id: string, hidden: boolean, networkId: string): AccountRecord 
 }
 
 type RenderedScreenProps = {
+  onManageConnections?: () => void;
+  networkId?: string;
   children?: React.ReactNode;
   accounts?: readonly AccountRecord[];
   onAccountsChanged?: () => void;
@@ -69,8 +71,10 @@ function emptyShell(accounts: AccountRecord[]) {
   const onAccountsChanged = jest.fn();
   const services = {
     onboarding: { networkId: 'stellar-testnet' },
-    networkProfile: { isMainnet: false },
-  } as AppServices;
+    networkProfile: { id: 'stellar-testnet', isMainnet: false },
+    externalUrl: { open: jest.fn() },
+    send: {},
+  } as unknown as AppServices;
   const result = MainTabsNavigator({ accounts, services, onAccountsChanged });
   const render = result.type as (props: typeof result.props) => React.ReactElement<TabTreeProps>;
   const tree = render(result.props);
@@ -83,6 +87,15 @@ function emptyShell(accounts: AccountRecord[]) {
 }
 
 describe('MainTabsNavigator empty-network recovery', () => {
+  it('reuses the Settings connection manager without making it the root of the stack', () => {
+    const shell = emptyShell([]);
+    const directory = shell.screen('dapps');
+    expect(directory.props.networkId).toBe('stellar-testnet');
+    directory.props.onManageConnections?.();
+    expect(shell.navigation.navigate).toHaveBeenCalledWith('settings', {
+      screen: 'connected-dapps', initial: false,
+    });
+  });
   it.each([{ currentAccounts: [] }, { currentAccounts: [account('hidden-testnet', true, 'stellar-testnet')] }])(
     'keeps all tab roots for an empty or all-hidden partition without borrowing a foreign account',
     ({ currentAccounts }) => {

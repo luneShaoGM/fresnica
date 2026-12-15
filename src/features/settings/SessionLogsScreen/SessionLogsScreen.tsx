@@ -1,20 +1,24 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Text } from 'react-native';
+import { Text, View } from 'react-native';
+import { AppIcon } from '@ui/components/AppIcon';
 import type { NetworkSettings } from '@capabilities/network/createNetworkSettings';
-import { Button } from '@ui/components';
+import { ListRow } from '@ui/components';
+import { NativeButton } from '@ui/components/NativeButton';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../../locale';
 import { SettingsSubpage } from '../SettingsSubpage';
-import { createStyles } from '../SettingsSubpage.styles';
+import { createStyles } from '../SettingsAdvanced.styles';
 export type SessionLogSource = Readonly<{ exportSession(): string; clear(): void }>;
 export function SessionLogsScreen({
   source,
+  sessionId,
   settings,
   share,
   active,
   onBack,
 }: Readonly<{
   source: SessionLogSource;
+  sessionId?: string;
   settings: NetworkSettings;
   share(text: string): Promise<void>;
   active: boolean;
@@ -24,7 +28,7 @@ export function SessionLogsScreen({
   const styles = useThemedStyles(createStyles);
   const network = useSyncExternalStore(settings.subscribe, settings.getSnapshot);
   const enabled = active && network.preferences.developerMode;
-  const [text, setText] = useState('');
+  const [text, setText] = useState<string>();
   const [error, setError] = useState(false);
   const [sharing, setSharing] = useState(false);
   const generation = useRef(0);
@@ -34,6 +38,7 @@ export function SessionLogsScreen({
       setText(source.exportSession());
       setError(false);
     } catch {
+      setText(undefined);
       setError(true);
     }
   };
@@ -42,10 +47,12 @@ export function SessionLogsScreen({
     if (enabled) {
       try {
         setText(source.exportSession());
+        setError(false);
       } catch {
+        setText(undefined);
         setError(true);
       }
-    } else setText('');
+    } else setText(undefined);
     return () => {
       generation.current += 1;
     };
@@ -71,36 +78,44 @@ export function SessionLogsScreen({
     <SettingsSubpage
       title={t('settings.sessionLogs')}
       onBack={onBack}
-      action={enabled ? { label: t('preferences.refresh'), onPress: refresh } : undefined}
+      action={enabled ? { label: t('preferences.refresh'), icon: <AppIcon name="refresh" size={20} />, onPress: refresh } : undefined}
     >
-      <Text style={styles.helper}>{t('preferences.logsNote')}</Text>
       {enabled ? (
         <>
-          <Button label={t('preferences.export')} disabled={sharing} onPress={exportLogs} variant="secondary" />
-          <Button
-            label={t('preferences.clear')}
-            onPress={() => {
-              try {
-                source.clear();
-                refresh();
-              } catch {
-                setError(true);
-              }
-            }}
-            variant="secondary"
-          />
-          <Text selectable style={styles.helper}>
-            {text}
-          </Text>
+          <Text style={styles.note}>{t('preferences.logsNote')}</Text>
+          {sessionId ? (
+            <View style={styles.card}>
+              <ListRow appearance="settings" wrapSubtitle last title={t('preferences.sessionId')} subtitle={sessionId} />
+            </View>
+          ) : null}
+          {error ? <Text accessibilityRole="alert" style={styles.error}>{t('preferences.logsError')}</Text> : null}
+          {text !== undefined ? <Text selectable style={styles.code}>{text}</Text> : null}
+          <View style={styles.actions}>
+            <View style={styles.action}>
+              <NativeButton appearance="interface-flow" label={t('preferences.export')} icon={<AppIcon name="share" size={16} />} loading={sharing} disabled={sharing} onPress={exportLogs} variant="secondary" />
+            </View>
+            <View style={styles.action}>
+              <NativeButton
+                appearance="interface-flow"
+                disabled={sharing}
+                label={t('preferences.clear')}
+                onPress={() => {
+                  try {
+                    source.clear();
+                    refresh();
+                  } catch {
+                    setError(true);
+                  }
+                }}
+                icon={<AppIcon name="trash" size={16} color={styles.error.color} />}
+                variant="danger-outline"
+              />
+            </View>
+          </View>
         </>
       ) : (
-        <Text style={styles.helper}>{t('preferences.logsDisabled')}</Text>
+        <Text style={styles.note}>{t('preferences.logsDisabled')}</Text>
       )}
-      {error ? (
-        <Text accessibilityRole="alert" style={styles.helper}>
-          {t('preferences.logsError')}
-        </Text>
-      ) : null}
     </SettingsSubpage>
   );
 }

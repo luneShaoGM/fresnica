@@ -4,17 +4,24 @@ import React from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 
-import { Screen } from '../../ui/components';
+import { BottomAction, BottomSheet, Button, Screen } from '../../ui/components';
+import { AccountIdentity } from '@ui/components/AccountIdentityCard';
+import { SegmentedControl } from '@ui/components/SegmentedControl';
 import { SelectField } from '@ui/components/SelectField';
 import { useAppTheme, useThemedStyles } from '../../ui/theme';
 import { useLocalization } from '../../locale';
 import type { StellarPaymentAsset, StellarPaymentMemo } from '../../capabilities/stellar/types';
+import { cachedAssetSubtitles } from '../assets/cachedAssetSubtitles';
+import { TokenAssetIcon } from '../assets/TokenAssetIcon';
+import { useTokenIconContext } from '../assets/tokenIconContext';
+import { AccountAvatar } from '../contacts/AccountAvatar';
 import { requestAssetKey } from './requestProductFlow';
 import { createRequestStyles } from './styles';
 
 type Props = Readonly<{
   accountLabel: string;
   accountAddress: string;
+  active?: boolean;
   assets: readonly StellarPaymentAsset[];
   selectedAsset: StellarPaymentAsset;
   assetWarning?: string;
@@ -36,6 +43,9 @@ type Props = Readonly<{
   memoValue: string;
   message: string;
   canonicalUri?: string;
+  linkPreviewOpen: boolean;
+  onOpenLinkPreview: () => void;
+  onCloseLinkPreview: () => void;
   error?: string;
   status?: string;
   busy: boolean;
@@ -55,10 +65,14 @@ const MAX_REQUEST_QR_BYTES = 2953;
 
 export function RequestFormScreen(props: Props) {
   const { t } = useLocalization();
+  const { service: tokenIcons, snapshot: tokenSettings } = useTokenIconContext();
   const theme = useAppTheme();
   const styles = useThemedStyles(createRequestStyles);
   const actionsEnabled = props.canonicalUri !== undefined && !props.busy;
+  const showLink = props.linkPreviewOpen && !!props.canonicalUri;
   const fiat = props.fiatEditor;
+  const token = props.selectedAsset.kind === 'native' ? { kind: 'native' as const, code: 'XLM' } : props.selectedAsset;
+  const subtitle = cachedAssetSubtitles(props.assets, asset => tokenSettings.enabled ? tokenIcons?.readDomain(asset) : undefined);
 
   const content = (
     <Screen scrollable={false} contentInset="none">
@@ -69,29 +83,35 @@ export function RequestFormScreen(props: Props) {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <Text style={styles.accountLabel}>{t('request.receiveTo', { label: props.accountLabel })}</Text>
-        <View style={styles.addressBox}>
-          <Text style={styles.addressTitle}>{t('request.address')}</Text>
-          <Text
-            accessibilityLabel={t('request.addressAccessibility', { address: props.accountAddress })}
-            selectable
-            style={styles.address}
-          >
-            {props.accountAddress}
-          </Text>
+        <View style={styles.accountCard}>
+          <AccountIdentity
+            address={props.accountAddress}
+            addressAccessibilityLabel={t('request.addressAccessibility', { address: props.accountAddress })}
+            avatar={<AccountAvatar address={props.accountAddress} active={props.active} size={38} />}
+            label={t('request.receivingAccount')}
+            name={props.accountLabel}
+          />
         </View>
 
         <SelectField
           label={t('request.asset')}
+          leading={<TokenAssetIcon asset={token} size={34} />}
+          appearance="asset"
           value={requestAssetKey(props.selectedAsset)}
-          options={props.assets.map(asset => ({
-            value: requestAssetKey(asset),
-            label: asset.kind === 'native' ? 'XLM' : asset.code,
-            description: asset.kind === 'native' ? t('assets.picker.native') : asset.issuer,
-            accessibilityLabel: asset.kind === 'native'
-              ? t('request.assetChoice', { asset: 'XLM' })
-              : t('request.assetChoiceIssued', { code: asset.code, issuer: asset.issuer }),
-          }))}
+          options={props.assets.map(asset => {
+            const value = requestAssetKey(asset);
+            if (asset.kind === 'native') return {
+              value, label: 'XLM', description: t('assets.picker.native'),
+              accessibilityLabel: t('request.assetChoice', { asset: 'XLM' }),
+            };
+            const identity = subtitle(asset);
+            return {
+              value, label: asset.code, description: identity.text,
+              descriptionNumberOfLines: identity.numberOfLines,
+              searchText: asset.issuer,
+              accessibilityLabel: t('request.assetChoiceIssued', { code: asset.code, issuer: asset.issuer }),
+            };
+          })}
           disabled={props.busy || props.assets.length < 2}
           search={{ label: t('assets.picker.search'), emptyLabel: t('assets.picker.empty') }}
           onValueChange={key => {
@@ -103,43 +123,31 @@ export function RequestFormScreen(props: Props) {
         {props.assetWarning ? <Text style={styles.warning}>{props.assetWarning}</Text> : null}
 
         <Text style={styles.sectionLabel}>{t('request.amount')}</Text>
-        <View style={styles.optionRow}>
-          {[false, true].map(enabled => {
-            const selected = props.amountEnabled === enabled;
-            return (
-              <Pressable
-                accessibilityLabel={enabled ? t('request.amount.fixed') : t('request.amount.open')}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                disabled={props.busy}
-                key={String(enabled)}
-                onPress={() => props.onSetAmountEnabled(enabled)}
-                style={({ pressed }) => [
-                  styles.optionButton,
-                  selected ? styles.optionButtonSelected : undefined,
-                  pressed ? styles.pressed : undefined,
-                ]}
-              >
-                <Text style={[styles.optionText, selected ? styles.optionTextSelected : undefined]}>
-                  {enabled ? t('request.amount.fixed') : t('request.amount.open')}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <SegmentedControl
+          options={[
+            { value: 'open', label: t('request.amount.open') },
+            { value: 'fixed', label: t('request.amount.fixed') },
+          ]}
+          value={props.amountEnabled ? 'fixed' : 'open'}
+          onValueChange={value => props.onSetAmountEnabled(value === 'fixed')}
+          disabled={props.busy}
+        />
         {props.amountEnabled ? (
           <>
-            <View style={styles.fieldBox}>
-              <TextInput
-                accessibilityLabel={fiat ? t('request.fiat.input', { currency: fiat.currency }) : t('request.amount.input')}
-                editable={!props.busy}
-                keyboardType="decimal-pad"
-                onChangeText={fiat?.onChange ?? props.onChangeAmount}
-                placeholder={t('request.amount.placeholder')}
-                placeholderTextColor={theme.colors.textTertiary}
-                style={styles.fieldInput}
-                value={fiat?.value ?? props.amount}
-              />
+            <View style={styles.amountBox}>
+              <View style={styles.amountEntry}>
+                <TextInput
+                  accessibilityLabel={fiat ? t('request.fiat.input', { currency: fiat.currency }) : t('request.amount.input')}
+                  editable={!props.busy}
+                  keyboardType="decimal-pad"
+                  onChangeText={fiat?.onChange ?? props.onChangeAmount}
+                  placeholder={t('request.amount.placeholder')}
+                  placeholderTextColor={theme.colors.textTertiary}
+                  style={styles.amountInput}
+                  value={fiat?.value ?? props.amount}
+                />
+                <Text style={styles.amountUnit}>{fiat?.currency ?? token.code}</Text>
+              </View>
             </View>
             {fiat ? (
               <>
@@ -229,46 +237,49 @@ export function RequestFormScreen(props: Props) {
         </View>
         <Text style={styles.fieldHint}>{t('request.message.hint')}</Text>
 
-        {props.error ? (
+        {props.error && !showLink ? (
           <Text accessibilityLiveRegion="assertive" style={styles.error}>
             {props.error}
           </Text>
         ) : null}
-        {props.status ? (
-          <Text accessibilityLiveRegion="polite" style={styles.status}>
-            {props.status}
-          </Text>
-        ) : null}
-
-        <View style={styles.actions}>
-          <RequestAction label={t('request.copy')} disabled={!actionsEnabled} onPress={props.onCopy} styles={styles} />
-          <RequestAction
-            label={t('request.share')}
-            disabled={!actionsEnabled}
-            onPress={props.onShare}
-            styles={styles}
-          />
-        </View>
-
-        {props.canonicalUri ? (
-          props.canonicalUri.length <= MAX_REQUEST_QR_BYTES ? (
-            <View
-              accessible
-              accessibilityLabel={t('request.qr.accessibility', {
-                address: props.accountAddress,
-                uri: props.canonicalUri,
-              })}
-              accessibilityRole="image"
-              style={styles.qrPanel}
-            >
-              <QRCode size={210} quietZone={28} ecl="L" value={props.canonicalUri} />
-            </View>
-          ) : (
-            <Text style={styles.fieldHint}>{t('request.qr.tooLong')}</Text>
-          )
-        ) : null}
-
       </ScrollView>
+      <BottomAction>
+        <Button label={t('receive.createRequestLink')} onPress={props.onOpenLinkPreview} disabled={!actionsEnabled} />
+      </BottomAction>
+      {showLink && props.canonicalUri ? (
+        <BottomSheet
+          visible
+          variant="picker"
+          closeLabel={t('common.close')}
+          title={t('request.uri')}
+          pickerFooterLabel={t('common.close')}
+          onClose={props.onCloseLinkPreview}
+        >
+          <ScrollView contentContainerStyle={styles.linkContent} keyboardShouldPersistTaps="handled">
+            {props.canonicalUri.length <= MAX_REQUEST_QR_BYTES ? (
+              <View
+                accessible
+                accessibilityLabel={t('request.qr.accessibility', {
+                  address: props.accountAddress,
+                  uri: props.canonicalUri,
+                })}
+                accessibilityRole="image"
+                style={styles.qrPanel}
+              >
+                <QRCode size={210} quietZone={28} ecl="L" value={props.canonicalUri} />
+              </View>
+            ) : (
+              <Text style={styles.fieldHint}>{t('request.qr.tooLong')}</Text>
+            )}
+            {props.error ? <Text accessibilityRole="alert" style={styles.error}>{props.error}</Text> : null}
+            {props.status ? <Text accessibilityLiveRegion="polite" style={styles.status}>{props.status}</Text> : null}
+            <View style={styles.actions}>
+              <RequestAction label={t('request.copy')} disabled={!actionsEnabled} onPress={props.onCopy} styles={styles} />
+              <RequestAction label={t('request.share')} disabled={!actionsEnabled} onPress={props.onShare} secondary styles={styles} />
+            </View>
+          </ScrollView>
+        </BottomSheet>
+      ) : null}
     </Screen>
   );
 

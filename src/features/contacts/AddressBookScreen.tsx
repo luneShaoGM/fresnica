@@ -1,14 +1,15 @@
 import { AccountAvatar } from './AccountAvatar';
 import React, { useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { ScrollView } from 'react-native';
 import { searchContacts, type Contact } from '@capabilities/contacts/contacts';
 import { AccountIdentityCard, SectionedList, StateView } from '@ui/components';
-import { NativeButton } from '@ui/components/NativeButton';
+import { AppIcon } from '@ui/components/AppIcon';
 import { ListSearchField } from '@ui/components/ListQueryHeader';
+import { findReviewValueCollisions } from '@ui/components/ReviewDetails/ReviewDetails';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
 import { SettingsSubpage } from '../settings/SettingsSubpage';
-import { ContactEditor } from './ContactEditor';
+import { ContactEditor, type ContactEditorHandle } from './ContactEditor';
 import type { ContactBook, ContactScanner } from './contactBook';
 import { groupContactsByInitial } from './contactSections';
 import { createStyles } from './styles';
@@ -26,6 +27,7 @@ export function AddressBookScreen({
   const [query, setQuery] = useState('');
   const [selection, setSelection] = useState<Selection>();
   const selectionRef = useRef<Selection | undefined>(undefined);
+  const editor = useRef<ContactEditorHandle>(null);
   const live = useRef(true);
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -46,6 +48,7 @@ export function AddressBookScreen({
   const { contacts, failed } = useContactList(book);
   const matches = searchContacts(contacts, query);
   const sections = groupContactsByInitial(matches);
+  const collisions = findReviewValueCollisions(matches.map(contact => contact.address));
   const close = () => {
     selectionRef.current = undefined;
     setSelection(undefined);
@@ -57,9 +60,18 @@ export function AddressBookScreen({
     selection?.kind === 'contact' ? contacts.find(contact => contact.id === selection.contact.id) : undefined;
   return (
     <SettingsSubpage
-      title={t('settings.addressBook')}
+      title={t(selection?.kind === 'add' ? 'contacts.add' : selection?.kind === 'contact' ? 'contacts.edit' : 'settings.addressBook')}
       onBack={selection ? close : onBack}
-      scrollable={Boolean(selection)}
+      scrollable={false}
+      action={selection ? (selected ? {
+        label: t('contacts.share'),
+        icon: <AppIcon name="share" size={20} />,
+        onPress: () => { void editor.current?.share(); },
+      } : undefined) : {
+        label: t('contacts.add'),
+        icon: <AppIcon name="plus" size={20} />,
+        onPress: () => choose({ kind: 'add' }),
+      }}
     >
       {selection ? (
         <>
@@ -72,30 +84,36 @@ export function AddressBookScreen({
               onAction={close}
             />
           ) : (
-            <ContactEditor
-              key={selected?.id ?? 'new'}
-              book={book}
-              scanner={scanner}
-              initial={selected}
-              id={selected?.id}
-              onClose={close}
-              isCurrent={() => live.current && activeRef.current && selectionRef.current === selection}
-            />
+            <ScrollView
+              style={styles.pageScroll}
+              contentContainerStyle={styles.pageScrollContent}
+              keyboardShouldPersistTaps="handled"
+              automaticallyAdjustKeyboardInsets
+              showsVerticalScrollIndicator={false}
+            >
+              <ContactEditor
+                key={selected?.id ?? 'new'}
+                book={book}
+                scanner={scanner}
+                initial={selected}
+                id={selected?.id}
+                onClose={close}
+                isCurrent={() => live.current && activeRef.current && selectionRef.current === selection}
+                presentation="settings-page"
+                shareRef={editor}
+              />
+            </ScrollView>
           )}
         </>
       ) : (
         <SectionedList
           sections={failed ? [] : sections}
           header={
-            <View style={styles.actions}>
-              <Text style={styles.hint}>{t('contacts.local')}</Text>
-              <ListSearchField
-                label={t('contacts.search')}
-                value={query}
-                onChangeText={setQuery}
-              />
-              <NativeButton label={t('contacts.add')} variant="primary" onPress={() => choose({ kind: 'add' })} />
-            </View>
+            <ListSearchField
+              label={t('contacts.search')}
+              value={query}
+              onChangeText={setQuery}
+            />
           }
           empty={
             failed ? (
@@ -117,11 +135,13 @@ export function AddressBookScreen({
           keyExtractor={contact => contact.id}
           renderItem={contact => (
             <AccountIdentityCard
-              avatar={<AccountAvatar address={contact.address} active={active} />}
+              avatar={<AccountAvatar address={contact.address} active={active} size={38} />}
               address={contact.address}
               name={contact.name}
               label={t('contacts.local')}
               presentation="selectable"
+              appearance="contacts"
+              fullAddress={collisions.has(contact.address)}
               secondary={t('contacts.source.contact')}
               memoText={contact.memo ? `${t(`send.memo.type.${contact.memo.type}`)}: ${contact.memo.value}` : undefined}
               onPress={() => choose({ kind: 'contact', contact })}

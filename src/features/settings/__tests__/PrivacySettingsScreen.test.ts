@@ -1,6 +1,7 @@
-import { AppModal, Button } from '@ui/components';
+import { BottomSheet, Button } from '@ui/components';
 import React from 'react';
-import { Switch, Text } from 'react-native';
+import { Text } from 'react-native';
+import { SettingsToggleRow } from '../SettingsToggleRow';
 import { createGeneralPreferences, type GeneralPreferenceController } from '@capabilities/preferences/generalPreferences';
 import { createNetworkSettings } from '../../../capabilities/network/createNetworkSettings';
 import { DEFAULT_NETWORK_PREFERENCES } from '../../../capabilities/network/networkPreferences';
@@ -52,13 +53,14 @@ function renderPrivacy(props: Parameters<typeof PrivacySettingsScreen>[0]) {
 
 type NodeProps = Readonly<{
   children?: React.ReactNode;
-  accessibilityLabel?: string;
+  title?: string;
+  subtitle?: string;
   value?: boolean;
   disabled?: boolean;
   visible?: boolean;
   label?: string;
   onPress?: () => void;
-  onRequestClose?: () => void;
+  onClose?: () => void;
   onValueChange?: (value: boolean) => void;
 }>;
 function elements(root: React.ReactNode, type: unknown): React.ReactElement<NodeProps>[] {
@@ -93,11 +95,11 @@ describe('single wallet-wide token image privacy control', () => {
     const { settings, write } = createSettings();
     const render = () => renderPrivacy({ settings, onBack: jest.fn() });
     const first = render();
-    const input = elements(first, Switch)[0];
+    const input = elements(first, SettingsToggleRow)[0];
     expect(input.props.value).toBe(true);
     expect(input.props.disabled).toBe(false);
-    const descriptions = elements(first, Text)
-      .map(element => String(element.props.children))
+    const descriptions = elements(first, SettingsToggleRow)
+      .map(element => element.props.subtitle)
       .join(' ');
     expect(descriptions).toContain('IP address');
     expect(descriptions).toContain('request time');
@@ -105,13 +107,13 @@ describe('single wallet-wide token image privacy control', () => {
     input.props.onValueChange?.(false);
     await new Promise<void>(resolve => setImmediate(resolve));
     expect(write).toHaveBeenCalledWith(expect.objectContaining({ externalTokenImagesEnabled: false }));
-    expect(elements(render(), Switch)[0].props.value).toBe(false);
+    expect(elements(render(), SettingsToggleRow)[0].props.value).toBe(false);
     settings.close();
   });
 
   it('does not show an enabled writable toggle when persistent preferences are unavailable', () => {
     const page = renderPrivacy({ settings: undefined, onBack: jest.fn() });
-    const input = elements(page, Switch)[0];
+    const input = elements(page, SettingsToggleRow)[0];
     expect(input.props.disabled).toBe(true);
     expect(input.props.value).toBe(true);
   });
@@ -120,18 +122,22 @@ describe('single wallet-wide token image privacy control', () => {
 it('requires independent persisted address-avatar consent and explains full address disclosure', async () => {
   const { settings, write } = createSettings();
   const render = () => renderPrivacy({ settings, onBack: jest.fn() });
-  expect(elements(render(), Switch)[1].props.value).toBe(false);
-  const text = elements(render(), Text)
-    .map(element => String(element.props.children))
+  expect(elements(render(), SettingsToggleRow)[1].props.value).toBe(false);
+  const text = elements(render(), SettingsToggleRow)
+    .map(element => element.props.subtitle)
     .join(' ');
   expect(text).toContain('horizon.stellarcn.org');
-  expect(text).toContain('complete public address of any displayed account');
-  expect(text).toContain('cached on this device for up to seven days');
-  expect(text).toContain('local identicons');
-  elements(render(), Switch)[1].props.onValueChange?.(true);
+  expect(text).toContain('full public addresses');
+  expect(text).toContain('clears cached avatars');
+  expect(text).not.toContain('up to seven days');
+  elements(render(), SettingsToggleRow)[1].props.onValueChange?.(true);
   expect(write).not.toHaveBeenCalled();
-  const prompt = elements(render(), AppModal)[0];
+  const prompt = elements(render(), BottomSheet)[0];
   expect(prompt.props.visible).toBe(true);
+  const disclosure = elements(prompt, Text).map(node => node.props.children).join(' ');
+  expect(disclosure).toContain('complete public address of any displayed account');
+  expect(disclosure).toContain('cached on this device for up to seven days');
+  expect(disclosure).toContain('No private keys or App Passphrase are sent');
   elements(prompt, Button)
     .find(node => node.props.label === 'I understand — enable avatars')
     ?.props.onPress?.();
@@ -143,10 +149,10 @@ it('requires independent persisted address-avatar consent and explains full addr
       externalTokenImagesEnabled: true,
     }),
   );
-  elements(render(), Switch)[0].props.onValueChange?.(false);
+  elements(render(), SettingsToggleRow)[0].props.onValueChange?.(false);
   await new Promise<void>(resolve => setImmediate(resolve));
-  expect(elements(render(), Switch)[1].props.value).toBe(true);
-  elements(render(), Switch)[1].props.onValueChange?.(false);
+  expect(elements(render(), SettingsToggleRow)[1].props.value).toBe(true);
+  elements(render(), SettingsToggleRow)[1].props.onValueChange?.(false);
   await new Promise<void>(resolve => setImmediate(resolve));
   expect(settings.getSnapshot().preferences.externalAccountAvatarsEnabled).toBe(false);
   settings.close();
@@ -155,11 +161,11 @@ it('requires independent persisted address-avatar consent and explains full addr
 it('cancels the first disclosure without saving or enabling avatars', () => {
   const { settings, write } = createSettings();
   const render = () => renderPrivacy({ settings, onBack: jest.fn() });
-  elements(render(), Switch)[1].props.onValueChange?.(true);
-  const prompt = elements(render(), AppModal)[0];
+  elements(render(), SettingsToggleRow)[1].props.onValueChange?.(true);
+  const prompt = elements(render(), BottomSheet)[0];
   expect(prompt.props.visible).toBe(true);
-  prompt.props.onRequestClose?.();
-  expect(elements(render(), AppModal)[0].props.visible).toBe(false);
+  prompt.props.onClose?.();
+  expect(elements(render(), BottomSheet)[0].props.visible).toBe(false);
   expect(write).not.toHaveBeenCalled();
   expect(settings.getSnapshot().preferences.externalAccountAvatarsEnabled).toBe(false);
   settings.close();
@@ -169,7 +175,7 @@ it('shows the shared default-on public dApp logo switch and saves opt-out', asyn
   const { settings, write } = createSettings();
   const render = () => renderPrivacy({ settings, dappLogosAvailable: true, onBack: jest.fn() });
   const logoSwitch = () =>
-    elements(render(), Switch).find(node => node.props.accessibilityLabel === 'Show public dApp logos');
+    elements(render(), SettingsToggleRow).find(node => node.props.title === 'Show public dApp logos');
   expect(logoSwitch()?.props.value).toBe(true);
   logoSwitch()?.props.onValueChange?.(false);
   await new Promise<void>(resolve => setImmediate(resolve));
@@ -185,7 +191,7 @@ it('changes Home display privacy through the existing device preference, without
   let saved: unknown;
   mockGeneralPreferences = createGeneralPreferences({ load: () => saved, save: next => { saved = next; } });
   const render = () => renderPrivacy({ settings, onBack: jest.fn() });
-  const input = () => elements(render(), Switch).find(node => node.props.accessibilityLabel === 'Hide balances and addresses on Home')!;
+  const input = () => elements(render(), SettingsToggleRow).find(node => node.props.title === 'Hide balances and addresses on Home')!;
   expect(input().props.value).toBe(false);
   input().props.onValueChange?.(true);
   expect(input().props.value).toBe(true);

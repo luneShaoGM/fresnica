@@ -18,7 +18,7 @@ export function filterHomeAssetBalances(
 ): readonly BalanceLine[] {
   if (!filters.starredOnly && !filters.hideZero) return balances;
   const favorites = filters.starredOnly ? new Set(favoriteAssetKeys) : undefined;
-  // Only known zero ledger balances are hidden. Native XLM remains in the pinned summary.
+  // Only known zero ledger balances are hidden. Native XLM always remains the first portfolio asset.
   return balances.filter(line =>
     line.asset.kind === 'native' || (
       (!favorites || favorites.has(assetKey(line.asset))) &&

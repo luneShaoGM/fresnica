@@ -2,7 +2,14 @@ import { useRef, useState } from 'react';
 import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 
 type Range = Readonly<{ top: number; height: number }>;
-type LayoutSession = { owner: object; scope: string; id: number; rows: Map<string, Range> };
+type RowPosition = Range & Readonly<{ group?: string }>;
+type LayoutSession = {
+  owner: object;
+  scope: string;
+  id: number;
+  rows: Map<string, RowPosition>;
+  groupTops: Map<string, number>;
+};
 
 export function intersectingRows(rows: ReadonlyMap<string, Range>, viewport: Range, contentTop: number): string[] {
   if (viewport.height <= 0) return [];
@@ -13,12 +20,12 @@ export function intersectingRows(rows: ReadonlyMap<string, Range>, viewport: Ran
   ).filter((key): key is string => key !== undefined);
 }
 
-// Rows are direct children of the scroll content view. Measure their actual
-// layout instead of estimating height or downloading every mounted row.
+// Measure actual layout instead of estimating heights or downloading every
+// mounted row. Grouped rows are relative to their grid, not the scroll content.
 export function useCatalogViewport(owner: object, scope: string) {
-  const current = useRef<LayoutSession>({ owner, scope, id: 0, rows: new Map() });
+  const current = useRef<LayoutSession>({ owner, scope, id: 0, rows: new Map(), groupTops: new Map() });
   if (current.current.owner !== owner || current.current.scope !== scope) {
-    current.current = { owner, scope, id: current.current.id + 1, rows: new Map() };
+    current.current = { owner, scope, id: current.current.id + 1, rows: new Map(), groupTops: new Map() };
   }
   const session = current.current;
   const viewport = useRef<Range>({ top: 0, height: 0 });
@@ -30,7 +37,12 @@ export function useCatalogViewport(owner: object, scope: string) {
 
   function publish() {
     if (current.current !== session) return;
-    const keys = intersectingRows(session.rows, viewport.current, contentTop.current);
+    const rows = new Map<string, Range>();
+    for (const [key, row] of session.rows) {
+      const groupTop = row.group === undefined ? 0 : session.groupTops.get(row.group);
+      if (groupTop !== undefined) rows.set(key, { top: groupTop + row.top, height: row.height });
+    }
+    const keys = intersectingRows(rows, viewport.current, contentTop.current);
     setVisible(previous =>
       previous.session === session &&
       previous.keys.length === keys.length &&
@@ -59,10 +71,15 @@ export function useCatalogViewport(owner: object, scope: string) {
       viewport.current = { top: contentOffset.y, height: layoutMeasurement.height };
       publish();
     },
-    onRowLayout: (key: string) => (event: LayoutChangeEvent) => {
+    onGroupLayout: (group: string) => (event: LayoutChangeEvent) => {
+      if (current.current !== session) return;
+      session.groupTops.set(group, event.nativeEvent.layout.y);
+      publish();
+    },
+    onRowLayout: (key: string, group?: string) => (event: LayoutChangeEvent) => {
       if (current.current !== session) return;
       const { y, height } = event.nativeEvent.layout;
-      session.rows.set(key, { top: y, height });
+      session.rows.set(key, { top: y, height, group });
       publish();
     },
   };

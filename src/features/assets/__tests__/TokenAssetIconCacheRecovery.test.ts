@@ -1,4 +1,4 @@
-import type { TokenIconPort } from '../../../capabilities/assets/TokenIcons';
+import { TOKEN_ICON_MEMORY_CAPACITY, type TokenIconPort } from '../../../capabilities/assets/TokenIcons';
 import { createTokenIconPort, TOKEN_ICON_FRESHNESS_MS } from '../../../platform/assets/TokenIconPort';
 import { TokenArtwork, TokenFallbackAvatar } from '../../../ui/components/TokenFallbackAvatar';
 import { TokenAssetIcon } from '../TokenAssetIcon';
@@ -275,7 +275,7 @@ it('does not cancel enrichment when the known image becomes visible', async () =
   mockRuntime.service = undefined;
 });
 
-it('does not start an eviction/reload loop when more than 24 identities are mounted', async () => {
+it('does not start an eviction/reload loop when the memory cache fills', async () => {
   mockRuntime.states = [];
   mockRuntime.refs = [];
   mockRuntime.effects = [];
@@ -299,12 +299,12 @@ it('does not start an eviction/reload loop when more than 24 identities are moun
   render();
   await new Promise<void>(resolve => setImmediate(resolve));
   expect(render().type).toBe(TokenArtwork);
-  await Promise.all(Array.from({ length: 24 }, (_, index) => service.loadIcon({ ...asset, code: 'T' + index }, new AbortController().signal)));
+  await Promise.all(Array.from({ length: TOKEN_ICON_MEMORY_CAPACITY }, (_, index) => service.loadIcon({ ...asset, code: 'T' + index }, new AbortController().signal)));
   expect(render().type).toBe(TokenFallbackAvatar);
   render();
   render();
   await new Promise<void>(resolve => setImmediate(resolve));
-  expect(readIcon).toHaveBeenCalledTimes(25);
+  expect(readIcon).toHaveBeenCalledTimes(TOKEN_ICON_MEMORY_CAPACITY + 1);
   for (const effect of mockRuntime.effects) effect.cleanup?.();
   service.close();
   mockRuntime.service = undefined;
@@ -347,6 +347,83 @@ it('hydrates a mounted icon when offline detection interrupts the initial disk r
   expect(render().props.source.uri).toBe(dataUri);
   expect(diskRead).toHaveBeenCalledTimes(2);
   expect(readIcon).not.toHaveBeenCalled();
+  for (const effect of mockRuntime.effects) effect.cleanup?.();
+  service.close();
+  mockRuntime.service = undefined;
+});
+
+it('shows prewarmed artwork before viewability and promotes an in-flight image without a second download', async () => {
+  mockRuntime.states = [];
+  mockRuntime.refs = [];
+  mockRuntime.effects = [];
+  let finish!: () => void;
+  const readIcon = jest.fn(() => new Promise<{ mimeType: 'image/png'; dataUri: string }>(resolve => {
+    finish = () => resolve({ mimeType: 'image/png', dataUri });
+  }));
+  const service = createTokenIconPort({
+    networkId: 'stellar-testnet', initialEnabled: true,
+    metadata: { peek: () => ({ source: 'issuer-toml', icons: ['https://example.org/icon.png'] }),
+      resolve: jest.fn(async () => ({ fromCache: true, stale: false, refreshFailed: false })), close: jest.fn() },
+    transport: { available: true, readIcon, readText: jest.fn(), close: jest.fn() },
+  });
+  mockRuntime.service = service;
+  const render = (cachedOnly: boolean) => {
+    mockRuntime.resetRender();
+    const element = TokenAssetIcon({ asset, cachedOnly });
+    mockRuntime.runEffects();
+    return element;
+  };
+  expect(render(true).type).toBe(TokenFallbackAvatar);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(readIcon).not.toHaveBeenCalled();
+  const lease = new AbortController();
+  const warming = service.loadIcon(asset, lease.signal);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  render(false);
+  lease.abort();
+  finish();
+  await warming;
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(readIcon).toHaveBeenCalledTimes(1);
+  expect(render(false).type).toBe(TokenArtwork);
+  expect(render(true).props.source.uri).toBe(dataUri); // e.g. scroll back before viewability fires
+  service.setEnabled(false);
+  expect(render(true).type).toBe(TokenFallbackAvatar);
+  for (const effect of mockRuntime.effects) effect.cleanup?.();
+  service.close();
+  mockRuntime.service = undefined;
+});
+
+it('paints an icon already on disk before viewability and keeps it during the visible handoff', async () => {
+  mockRuntime.states = [];
+  mockRuntime.refs = [];
+  mockRuntime.effects = [];
+  const read = jest.fn(async () => ({
+    mimeType: 'image/png' as const, dataUri, sourceUrl: 'https://example.org/icon.png', savedAtUnixMs: Date.now(),
+  }));
+  const readIcon = jest.fn();
+  const service = createTokenIconPort({
+    networkId: 'stellar-testnet', initialEnabled: true,
+    metadata: { peek: jest.fn(), resolve: jest.fn(), close: jest.fn() },
+    transport: { available: true, readIcon, readText: jest.fn(), close: jest.fn() },
+    diskCache: { read, write: jest.fn(), remove: jest.fn(), close: jest.fn(), setEnabled: jest.fn() },
+  });
+  mockRuntime.service = service;
+  const render = (cachedOnly: boolean) => {
+    mockRuntime.resetRender();
+    const element = TokenAssetIcon({ asset, cachedOnly });
+    mockRuntime.runEffects();
+    return element;
+  };
+  expect(render(true).type).toBe(TokenFallbackAvatar);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(render(true).type).toBe(TokenArtwork);
+  expect(service.readIcon(asset)).toBeUndefined();
+  expect(render(false).type).toBe(TokenArtwork);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(readIcon).not.toHaveBeenCalled();
+  service.setEnabled(false);
+  expect(render(false).type).toBe(TokenFallbackAvatar);
   for (const effect of mockRuntime.effects) effect.cleanup?.();
   service.close();
   mockRuntime.service = undefined;

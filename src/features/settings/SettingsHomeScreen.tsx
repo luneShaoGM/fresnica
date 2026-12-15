@@ -1,9 +1,10 @@
 import { lockFrostSurface } from '@ui/components/Screen/lockFrostSurface';
 import { SessionControlsContext } from '../security/sessionControls';
 import React from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
-import { ListRow, Screen } from '@ui/components';
+import { Card, ListRow, PrimaryTabHeader, primaryTabScreenProps, Screen } from '@ui/components';
+import { AppIcon, type AppIconName } from '@ui/components/AppIcon';
 import { NativeScreen } from '@ui/components/NativeScreen';
 
 import { useLocalization } from '../../locale';
@@ -42,54 +43,55 @@ export function SettingsHomeScreen({
   const styles = useThemedStyles(createStyles);
 
   return (
-    <Screen nativeID={lockFrostSurface['settings-home']} scrollable={false} contentInset="none" safeAreaEdges={['top', 'right', 'left']}>
+    <Screen {...primaryTabScreenProps} nativeID={lockFrostSurface['settings-home']}>
+      <PrimaryTabHeader title={t('settings.title')} />
       <NativeScreen padded={false} scroll>
         <View style={styles.content}>
-          <Text style={styles.title}>{t('settings.title')}</Text>
-
-          <SettingsGroup>
-            <ListRow
+          <Card inset={false} style={styles.group}>
+            <ListRow appearance="settings"
               navigation
-              onPress={onOpenAccounts}
+              onPress={onOpenAccounts} leading={<SettingsIcon name="wallet" />}
               subtitle={tPlural('settings.accountCount', accountCount)}
               title={t('settings.accounts')}
             />
-            <ListRow navigation onPress={onOpenAddressBook} title={t('settings.addressBook')} />
-          </SettingsGroup>
+            <ListRow appearance="settings" navigation last onPress={onOpenAddressBook} leading={<SettingsIcon name="bookUser" />} title={t('settings.addressBook')} />
+          </Card>
 
-          <SettingsGroup>
-            <ListRow navigation onPress={onOpenGeneral} subtitle={t('settings.generalDetail')} title={t('settings.general')} />
-            <ListRow navigation onPress={onOpenAdvanced} subtitle={t('settings.advancedDetail')} title={t('settings.advanced')} />
-          </SettingsGroup>
+          <Card inset={false} style={styles.group}>
+            <ListRow appearance="settings" navigation onPress={onOpenGeneral} leading={<SettingsIcon name="settings" />} subtitle={t('settings.generalDetail')} title={t('settings.general')} />
+            <ListRow appearance="settings" navigation last onPress={onOpenAdvanced} leading={<SettingsIcon name="slidersVertical" />} subtitle={t('settings.advancedDetail')} title={t('settings.advanced')} />
+          </Card>
 
-          <SettingsGroup>
+          <Card inset={false} style={styles.group}>
             <SessionControlsContext.Consumer>
-              {session => (session?.canLock ? <ListRow onPress={session.lock} title={t('session.lockNow')} /> : null)}
+              {session => (session?.canLock ? <ListRow appearance="settings" onPress={session.lock} leading={<SettingsIcon name="lock" />} title={t('session.lockNow')} /> : null)}
             </SessionControlsContext.Consumer>
-            <ListRow navigation onPress={onOpenSecurity} title={t('settings.security')} />
-            <ListRow navigation onPress={onOpenPrivacy} title={t('settings.privacy')} />
-            <ListRow
+            <ListRow appearance="settings" navigation onPress={onOpenSecurity} leading={<SettingsIcon name="shieldCheck" />} title={t('settings.security')} />
+            <ListRow appearance="settings" navigation onPress={onOpenPrivacy} leading={<SettingsIcon name="eyeOff" />} title={t('settings.privacy')} />
+            <ListRow appearance="settings"
               navigation
-              onPress={onOpenConnectedDapps}
+              last onPress={onOpenConnectedDapps} leading={<SettingsIcon name="link" />}
               title={t('settings.connectedDapps')}
-              subtitle={t('dapps.connected.summary')}
             />
-          </SettingsGroup>
+          </Card>
 
-          <SettingsGroup>
-            <ListRow navigation onPress={onOpenSupport} title={t('settings.support')} />
-            <ListRow navigation onPress={onOpenTerms} title={t('settings.terms')} />
-            <ListRow navigation onPress={onOpenAbout} title={t('settings.about')} />
-          </SettingsGroup>
-
-          <Text style={styles.footer}>{t('settings.footer')}</Text>
+          <Card inset={false} style={styles.group}>
+            <ListRow appearance="settings" navigation onPress={onOpenSupport} leading={<SettingsIcon name="circleHelp" />} title={t('settings.support')} />
+            <ListRow appearance="settings" navigation onPress={onOpenTerms} leading={<SettingsIcon name="fileText" />} title={t('settings.terms')} />
+            <ListRow appearance="settings" navigation last onPress={onOpenAbout} leading={<SettingsIcon name="info" />} title={t('settings.about')} />
+          </Card>
         </View>
       </NativeScreen>
     </Screen>
   );
 }
 
-function SettingsGroup({ children }: Readonly<{ children?: React.ReactNode }>) {
+
+function SettingsIcon({ name }: Readonly<{ name: AppIconName }>) {
   const styles = useThemedStyles(createStyles);
-  return <View style={styles.group}>{children}</View>;
+  return (
+    <View style={styles.icon}>
+      <AppIcon name={name} size={18} color={styles.iconColor.color} />
+    </View>
+  );
 }

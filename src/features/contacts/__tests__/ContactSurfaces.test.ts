@@ -1,8 +1,11 @@
 import { AccountAvatar } from '../AccountAvatar';
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, Text } from 'react-native';
+import { Pressable, Text, TextInput } from 'react-native';
 import { AccountIdentityCard, BottomSheet, SectionedList } from '@ui/components';
+import { AccountIdentity } from '@ui/components/AccountIdentityCard';
 import { NativeButton } from '@ui/components/NativeButton';
+import { NativeIconButton } from '@ui/components/NativeIconButton';
+import { SettingsSubpage } from '../../settings/SettingsSubpage';
 import { ListSearchField } from '@ui/components/ListQueryHeader';
 import { SelectField } from '@ui/components/SelectField';
 import type { Contact } from '@capabilities/contacts/contacts';
@@ -28,6 +31,7 @@ jest.mock('react', () => ({
   useState: jest.fn(),
   useRef: jest.fn(),
   useEffect: jest.fn(),
+  useImperativeHandle: jest.fn(),
   useSyncExternalStore: () => 0,
 }));
 jest.mock('../../../locale', () => ({ useLocalization: () => ({ t: (key: string) => key }) }));
@@ -43,6 +47,9 @@ type Props = {
   avatar?: React.ReactElement<{ address: string; active?: boolean }>;
   label?: string;
   title?: string;
+  action?: { label: string; onPress: () => void };
+  accessibilityLabel?: string;
+  multiline?: boolean;
   name?: string;
   address?: string;
   id?: string;
@@ -309,6 +316,20 @@ it('shows an address-only saved name for a memo recipient but does not copy that
   expect(book.store.save).not.toHaveBeenCalled();
 });
 
+it('uses a historical memo to choose the displayed name without sharing or editing that memo', () => {
+  const displayMemo = { type: 'id' as const, value: '7' };
+  rows = [{ ...row, name: 'Plain recipient' }, { ...row, id: 'tagged', name: 'Tagged recipient', memo: displayMemo }];
+  const draw = () => render(() => ParticipantCard({
+    book, label: 'Recipient', address: row.address, displayMemo, editable: false,
+  }));
+  expect(nodes(draw(), AccountIdentityCard)[0].props.name).toBe('Tagged recipient');
+  nodes(draw(), Pressable)[0].props.onPress!();
+  const menu = draw();
+  expect(nodes(menu, NativeButton).some(node => ['contacts.add', 'contacts.edit'].includes(node.props.label ?? ''))).toBe(false);
+  button(menu, 'contacts.share')();
+  expect(book.output.shareRequestUri).toHaveBeenCalledWith(contactShareUri(book, { address: row.address }));
+});
+
 it('prefers exact memo contact for display and editor; ambiguous legacy matches do not claim that name', () => {
   const exact = { ...row, id: 'exact', name: 'Memo subaccount', memo: { type: 'id' as const, value: '7' } };
   rows = [row, exact];
@@ -404,6 +425,7 @@ it('shows sorted/searchable global contacts and wires list-to-editor without sav
   const draw = () => render(() => AddressBookScreen({ book, onBack: jest.fn() }));
   let root = draw();
   const sections = nodes(root, SectionedList)[0].props;
+  expect(sections.header).toMatchObject({ type: ListSearchField, props: { label: 'contacts.search' } });
   expect(sections.sections?.map(section => section.title)).toEqual(['A', 'O', 'Z']);
   expect(sections.sections?.flatMap(section => section.data.map(contact => contact.name))).toEqual([
     'Alice',
@@ -413,7 +435,7 @@ it('shows sorted/searchable global contacts and wires list-to-editor without sav
   expect(sections.keyExtractor?.(row)).toBe(row.id);
   const card = sections.renderItem!(row);
   expect(card.type).toBe(AccountIdentityCard);
-  expect(card.props.presentation).toBe('selectable');
+  expect(card.props).toMatchObject({ appearance: 'contacts', presentation: 'selectable', address: row.address });
   nodes(root, ListSearchField)[0].props.onChangeText!('zo');
   root = draw();
   const filtered = nodes(root, SectionedList)[0].props;
@@ -433,6 +455,65 @@ it('shows sorted/searchable global contacts and wires list-to-editor without sav
   expect(editor.props.isCurrent!()).toBe(false);
   expect(book.store.save).not.toHaveBeenCalled();
 });
+it('uses the shared wallet identity for contacts, preserving memo and expanding colliding addresses', () => {
+  const address = 'GAAA' + 'B'.repeat(48) + 'ZZZZ';
+  const second = 'GAAA' + 'C'.repeat(48) + 'ZZZZ';
+  const contact = { ...row, address, memo: { type: 'id' as const, value: '7' } };
+  rows = [contact, { ...row, id: 'second', address: second }];
+  const tree = render(() => AddressBookScreen({ book, onBack: jest.fn() }));
+  const card = nodes(tree, SectionedList)[0].props.renderItem!(contact);
+  const content = AccountIdentityCard(card.props as React.ComponentProps<typeof AccountIdentityCard>);
+  const identity = nodes(content, AccountIdentity)[0];
+  expect(identity.props).toMatchObject({
+    name: contact.name, address, fullAddress: true,
+    avatar: { type: AccountAvatar, props: { address, size: 38 } },
+    nameAccessory: { props: { children: 'send.memo.type.id: 7' } },
+  });
+  expect(nodes(content, Pressable)[0].props.accessibilityLabel).toContain(address);
+});
+it('uses the W47 Add Address header and cancels with Back without saving', () => {
+  const draw = () => render(() => AddressBookScreen({ book, onBack: jest.fn() }));
+  const list = nodes(draw(), SettingsSubpage)[0];
+  expect(list.props.title).toBe('settings.addressBook');
+  list.props.action?.onPress();
+  const adding = nodes(draw(), SettingsSubpage)[0];
+  expect(adding.props.title).toBe('contacts.add');
+  expect(adding.props.action).toBeUndefined();
+  expect(nodes(adding, ContactEditor)[0].props.presentation).toBe('settings-page');
+  adding.props.onBack?.();
+  expect(nodes(draw(), ContactEditor)).toHaveLength(0);
+  expect(book.store.save).not.toHaveBeenCalled();
+});
+
+it('puts the edit Share entry in the Settings header, not in the form footer', () => {
+  const draw = () => render(() => AddressBookScreen({ book, onBack: jest.fn() }));
+  nodes(draw(), SectionedList)[0].props.renderItem?.(row).props.onPress?.();
+  const detail = nodes(draw(), SettingsSubpage)[0];
+  expect(detail.props.title).toBe('contacts.edit');
+  expect(detail.props.action?.label).toBe('contacts.share');
+  const editor = render(() => ContactEditor({
+    book, initial: row, id: row.id, onClose: jest.fn(), presentation: 'settings-page',
+  }));
+  expect(nodes(editor, NativeButton).map(node => node.props.label)).toEqual(['contacts.save', 'contacts.delete']);
+});
+
+it('renders a two-line address with inline scan and just Save in Settings Add Address', () => {
+  const scanner: ContactScanner = {
+    ScannerView: () => null,
+    ingress: {
+      checkCameraPermission: jest.fn(),
+      requestCameraPermission: jest.fn(),
+      openCameraSettings: jest.fn(),
+    },
+  };
+  const page = render(() => ContactEditor({ book, scanner, onClose: jest.fn(), presentation: 'settings-page' }));
+  const address = nodes(page, TextInput).find(node => node.props.accessibilityLabel === 'contacts.address');
+  expect(address?.props.multiline).toBe(true);
+  expect(nodes(page, NativeIconButton).map(node => node.props.label)).toEqual(['contacts.scan.open']);
+  expect(nodes(page, NativeButton).map(node => node.props.label)).toEqual(['contacts.save']);
+  expect(nodes(page, SelectField)[0].props.label).toBe('contacts.memo');
+});
+
 it('scans a validated recipient and memo into the editor without saving or accepting stale scan events', async () => {
   const ScannerView = () => null;
   const scanner: ContactScanner = {

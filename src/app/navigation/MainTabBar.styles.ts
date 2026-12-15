@@ -43,34 +43,15 @@ export function createStyles(theme: AppTheme) {
     pressed: {
       opacity: 0.68,
     },
-    actionsSlot: {
-      flex: 1,
-      minHeight: 48,
+    actionsTile: {
+      width: 44,
+      height: 44,
       alignItems: 'center',
       justifyContent: 'center',
-    },
-    actionsButton: {
-      width: '100%',
-      minWidth: 0,
-      minHeight: 48,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderRadius: theme.radii.md,
+      borderRadius: theme.radii.lg,
       backgroundColor: theme.colors.actionPrimarySubtle,
-      paddingHorizontal: theme.spacing.xs,
-      paddingVertical: theme.spacing.xs,
-    },
-    actionsPlus: {
-      fontSize: 24,
-      lineHeight: 24,
-      color: theme.colors.actionPrimaryPressed,
-      fontWeight: '500',
-    },
-    actionsLabel: {
-      ...theme.typography.caption,
-      textAlign: 'center',
-      color: theme.colors.actionPrimaryPressed,
-      fontWeight: '700',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.colors.border,
     },
     actionsScroll: { flexGrow: 0, flexShrink: 1 },
     actionsContent: {
