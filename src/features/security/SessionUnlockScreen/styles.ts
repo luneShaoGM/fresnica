@@ -23,8 +23,7 @@ export function createStyles(theme: AppTheme) {
 export const lockStyles = StyleSheet.create({
   root: { flex: 1 },
   backdrop: StyleSheet.absoluteFill,
-  rootContent: { flex: 1, paddingTop: 28, paddingBottom: 64 },
-  content: { flexGrow: 1, paddingHorizontal: 24 },
+  content: { flexGrow: 1 },
   hero: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', minHeight: 160, paddingBottom: 108 },
   title: { marginTop: -2, fontSize: 25, lineHeight: 33, fontWeight: '500', textAlign: 'center' },
   subtitle: { fontSize: 13, lineHeight: 20, textAlign: 'center', marginTop: 50 },

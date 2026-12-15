@@ -36,7 +36,16 @@ class SessionAuthenticationModule(
       try {
         val next = BiometricPrompt(activity, callbackExecutor, object : BiometricPrompt.AuthenticationCallback() {
           override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { finish(id, resumed) }
-          override fun onAuthenticationError(code: Int, message: CharSequence) { finish(id, false) }
+          override fun onAuthenticationError(code: Int, message: CharSequence) {
+            val failure = when (code) {
+              BiometricPrompt.ERROR_LOCKOUT, BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> "session-auth-lockout"
+              BiometricPrompt.ERROR_HW_UNAVAILABLE, BiometricPrompt.ERROR_HW_NOT_PRESENT,
+              BiometricPrompt.ERROR_NO_BIOMETRICS -> "session-auth-biometry-unavailable"
+              BiometricPrompt.ERROR_NEGATIVE_BUTTON, BiometricPrompt.ERROR_USER_CANCELED -> "session-auth-cancelled"
+              else -> null
+            }
+            finish(id, false, failure)
+          }
         })
         prompt = next
         next.authenticate(BiometricPrompt.PromptInfo.Builder()
@@ -50,13 +59,13 @@ class SessionAuthenticationModule(
     }
   }
 
-  private fun finish(id: String, success: Boolean) {
+  private fun finish(id: String, success: Boolean, failure: String? = null) {
     if (requestId != id) return
     val result = pending
     requestId = null
     pending = null
     prompt = null
-    result?.resolve(success)
+    if (failure != null) result?.reject(failure, failure) else result?.resolve(success)
   }
   @ReactMethod fun cancel(id: String) { UiThreadUtil.runOnUiThread { cancelCurrent(id) } }
   private fun cancelCurrent(id: String) {

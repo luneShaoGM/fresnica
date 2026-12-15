@@ -21,6 +21,7 @@ final class SessionAuthentication: NSObject {
     context?.invalidate()
   }
   @objc static func requiresMainQueueSetup() -> Bool { true }
+
   @objc(canAuthenticate:rejecter:)
   func canAuthenticate(_ resolve: @escaping RCTPromiseResolveBlock, rejecter reject: @escaping RCTPromiseRejectBlock) {
     let next = LAContext()
@@ -35,37 +36,55 @@ final class SessionAuthentication: NSObject {
         return
       }
       let next = LAContext()
+      // The biometric-only policy never accepts a device PIN or offers a manual fallback.
       next.localizedFallbackTitle = ""
       next.localizedCancelTitle = cancelLabel
       next.touchIDAuthenticationAllowableReuseDuration = 0
-      guard next.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else {
+      var availabilityError: NSError?
+      guard next.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &availabilityError) else {
         next.invalidate()
-        resolve(false)
+        if let reason = self.biometricFailureCode(availabilityError) {
+          reject(reason, reason, nil)
+        } else {
+          resolve(false)
+        }
         return
       }
       self.context = next
       self.requestId = id
       self.resolver = resolve
-      next.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { [weak self] success, _ in
+      next.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { [weak self] success, error in
         DispatchQueue.main.async {
           guard let self, self.requestId == id else { return }
-          self.finish(success && UIApplication.shared.applicationState != .background)
+          if UIApplication.shared.applicationState != .background, let reason = self.biometricFailureCode(error) {
+            self.finish(false, failure: { reject(reason, reason, nil) })
+          } else {
+            self.finish(success && UIApplication.shared.applicationState != .background)
+          }
         }
       }
+    }
+  }
+  private func biometricFailureCode(_ error: Error?) -> String? {
+    switch (error as? LAError)?.code {
+    case .biometryLockout: return "session-auth-lockout"
+    case .biometryNotAvailable, .biometryNotEnrolled: return "session-auth-biometry-unavailable"
+    case .userCancel, .userFallback: return "session-auth-cancelled"
+    default: return nil
     }
   }
   @objc(cancel:)
   func cancel(_ id: String) {
     DispatchQueue.main.async { if self.requestId == id { self.cancelCurrent() } }
   }
-  private func finish(_ success: Bool) {
+  private func finish(_ success: Bool, failure: (() -> Void)? = nil) {
     let completion = resolver
     let current = context
     context = nil
     requestId = nil
     resolver = nil
     current?.invalidate()
-    completion?(success)
+    if let failure { failure() } else { completion?(success) }
   }
   private func cancelCurrent() { finish(false) }
 }

@@ -1,9 +1,12 @@
 import React from 'react';
-import { AppState, Pressable, StatusBar, StyleSheet, TextInput, type AppStateStatus, type ViewStyle } from 'react-native';
+import { AppState, Pressable, ScrollView, StatusBar, StyleSheet, TextInput, type AppStateStatus, type ViewStyle } from 'react-native';
 import { AppBrandMark } from '@ui/components/AppBrandMark';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 
 jest.mock('@ui/components/PassphrasePrompt/PassphrasePrompt', () => ({ PassphrasePrompt: () => null }));
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 32, bottom: 20, left: 4, right: 7 }),
+}));
 jest.mock('../../../locale', () => ({ useLocalization: () => ({ t: (key: string) => key }) }));
 
 const react = jest.requireActual<typeof import('react')>('react');
@@ -107,7 +110,7 @@ test.each([
 ] as const)('lock theme %s uses matching status bar and decorative surface without an inline credential', (status, barStyle, backgroundColor) => {
   mockStatusBarContent = status;
   const f = fixture();
-  expect(f.tree().find(n => n.type === AppBrandMark)?.props).toEqual({ variant: 'lock', size: 86 });
+  expect(f.tree().find(n => n.type === AppBrandMark)?.props).toEqual({ variant: 'actions', size: 86 });
   expect(f.tree().find(n => n.type === StatusBar)?.props).toEqual({ barStyle });
   expect(StyleSheet.flatten(f.tree()[0]!.props.style)).toMatchObject({ backgroundColor });
   expect(f.tree().some(n => n.props.children === 'session.lockSubtitle')).toBe(true);
@@ -130,6 +133,17 @@ test('the native blur is decorative, sits behind the lock and is optional at col
   expect(tree.findIndex(node => node.type === backdrop.type)).toBeLessThan(tree.findIndex(node => node.type === AppBrandMark));
 });
 
+test('the lock scroll viewport fills the window and only its content has safe-area padding', () => {
+  const f = fixture();
+  const viewport = f.tree().find(node => node.type === ScrollView);
+  expect(viewport).toBeDefined();
+  const props = viewport!.props as React.ComponentProps<typeof ScrollView>;
+  expect(StyleSheet.flatten(props.style)).toEqual({ flex: 1 });
+  expect(StyleSheet.flatten(props.contentContainerStyle)).toEqual({
+    flexGrow: 1, paddingTop: 32, paddingBottom: 64, paddingLeft: 28, paddingRight: 31,
+  });
+});
+
 test('entering an active lock automatically requests one biometric check, and rapid taps do not duplicate it', async () => {
   const f = fixture();
   f.unlockWithBiometrics.mockImplementation(() => new Promise(() => {}));
@@ -139,7 +153,7 @@ test('entering an active lock automatically requests one biometric check, and ra
   await flush();
   expect(f.canUseBiometrics).toHaveBeenCalledTimes(1);
   expect(f.unlockWithBiometrics).toHaveBeenCalledTimes(1);
-  expect(f.unlockWithBiometrics).toHaveBeenCalledWith('session.biometricReason', 'session.usePassphrase');
+  expect(f.unlockWithBiometrics).toHaveBeenCalledWith('session.biometricReason', 'common.cancel');
   expect(f.unlock).not.toHaveBeenCalled();
   expect(f.prompt().visible).toBe(false);
 });
@@ -148,6 +162,7 @@ test('unconfigured or unavailable biometrics opens the existing passphrase sheet
   const f = fixture(false);
   await runFrame();
   expect(f.prompt()).toMatchObject({ visible: true, confirmLabel: 'session.unlock', busy: false });
+  expect(f.prompt().description).toBeUndefined();
   expect(f.unlockWithBiometrics).not.toHaveBeenCalled();
   const consume = jest.fn(() => 'fixture phrase');
   const clear = jest.fn();
@@ -210,26 +225,58 @@ test('wrong password remains in the shared sheet with a distinct error', async (
   expect(f.prompt()).toMatchObject({ busy: false, visible: true, error: 'session.failed' });
 });
 
-test('a dismissed legacy biometric prompt stays locked and lets the user select password', async () => {
+test.each(['session-auth-biometry-unavailable', 'session-auth-lockout'])(
+  'native %s opens the shared password fallback without attempting a password',
+  async code => {
+    const f = fixture();
+    f.unlockWithBiometrics.mockRejectedValueOnce(Object.assign(new Error(), { code }));
+    f.press();
+    await flush();
+    expect(f.prompt().visible).toBe(true);
+    expect(f.unlock).not.toHaveBeenCalled();
+    f.prompt().onCancel();
+    f.press();
+    await flush();
+    expect(f.unlockWithBiometrics).toHaveBeenCalledTimes(code === 'session-auth-lockout' ? 1 : 2);
+  },
+);
+test('a reported biometric cancellation leaves only Unlock and the next tap can retry biometrics', async () => {
   const f = fixture();
-  f.unlockWithBiometrics.mockRejectedValue(new Error('session-auth-failed'));
+  f.unlockWithBiometrics.mockRejectedValue(Object.assign(new Error(), { code: 'session-auth-cancelled' }));
   await runFrame();
   changeAppState('inactive');
   changeAppState('active');
   await runFrame();
   expect(f.unlockWithBiometrics).toHaveBeenCalledTimes(1);
+  expect(f.unlock).not.toHaveBeenCalled();
   expect(f.prompt().visible).toBe(false);
+  expect(f.prompt().error).toBeUndefined();
   expect(f.actionCount()).toBe(1);
   f.press();
   await flush();
-  expect(f.prompt().visible).toBe(true);
-  expect(f.unlock).not.toHaveBeenCalled();
+  expect(f.unlockWithBiometrics).toHaveBeenCalledTimes(2);
+  expect(f.prompt().visible).toBe(false);
 });
+
+test.each([undefined, 'session-auth-passphrase', 'session-auth-unavailable'])(
+  'an ambiguous or legacy native result (%s) never changes the preferred unlock method',
+  async code => {
+    const f = fixture();
+    f.unlockWithBiometrics.mockRejectedValueOnce(Object.assign(new Error('session-auth-failed'), { code }));
+    await runFrame();
+    expect(f.actionCount()).toBe(1);
+    expect(f.prompt().visible).toBe(false);
+    f.press();
+    await flush();
+    expect(f.prompt().visible).toBe(false);
+    expect(f.unlock).not.toHaveBeenCalled();
+    expect(f.unlockWithBiometrics).toHaveBeenCalledTimes(2);
+  },
+);
 
 test('unmount before capability check resolves never starts a native prompt', async () => {
   const f = fixture();
-  jest.runOnlyPendingTimers();
-  expect(f.canUseBiometrics).toHaveBeenCalledTimes(1);
+  f.press();
   f.cleanup!();
   await flush();
   expect(f.cancel).toHaveBeenCalledTimes(1);
@@ -247,36 +294,17 @@ test('a password cancellation retires a pending authorization', async () => {
   expect(f.prompt().visible).toBe(false);
 });
 
-test('manual password choice cancels a pending availability check even after dismissal', async () => {
+test.each(['active', 'background'] as const)('an iOS native lockout waits for active and never queues through background (%s)', async state => {
   const f = fixture();
-  let resolve!: (available: boolean) => void;
-  f.canUseBiometrics.mockImplementationOnce(() => new Promise(complete => { resolve = complete; }));
-  await runFrame();
-  expect(f.tree().find(node => node.type === Pressable)?.props).toMatchObject({ disabled: false });
+  f.unlockWithBiometrics.mockImplementationOnce(async () => {
+    AppState.currentState = 'inactive';
+    throw Object.assign(new Error(), { code: 'session-auth-lockout' });
+  });
   f.press();
-  expect(f.prompt().visible).toBe(true);
-  f.prompt().onCancel();
-  resolve(true);
   await flush();
-  expect(f.unlockWithBiometrics).not.toHaveBeenCalled();
   expect(f.prompt().visible).toBe(false);
-});
-test('password fallback survives background remount of a still-locked session', async () => {
-  const f = fixture();
-  f.unlockWithBiometrics.mockRejectedValue(new Error('session-auth-failed'));
-  await runFrame();
-  expect(f.unlockWithBiometrics).toHaveBeenCalledTimes(1);
-  changeAppState('background');
-  f.cleanup();
-  refs.length = 0;
-  states.length = 0;
-  effects.length = 0;
+  changeAppState(state);
   changeAppState('active');
-  f.tree();
-  effects.slice(0, 2).forEach(effect => effect());
-  await runFrame();
-  f.press();
-  await flush();
-  expect(f.unlockWithBiometrics).toHaveBeenCalledTimes(1);
-  expect(f.prompt().visible).toBe(true);
+  expect(f.prompt().visible).toBe(state === 'active');
+  expect(f.unlock).not.toHaveBeenCalled();
 });
