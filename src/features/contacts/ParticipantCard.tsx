@@ -1,3 +1,5 @@
+import { AppIcon } from '@ui/components/AppIcon';
+import { formatPublicAddress } from '@ui/formatPublicAddress';
 import { AccountAvatar } from './AccountAvatar';
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -22,9 +24,10 @@ type Props = Recipient &
     active?: boolean;
     editable?: boolean;
     compact?: boolean;
+    inline?: boolean;
     displayMemo?: Recipient['memo'];
   }>;
-export function ParticipantCard({ book, label, address, memo, displayMemo, accounts = [], scanner, active = true, editable = true, compact = false }: Props) {
+export function ParticipantCard({ book, label, address, memo, displayMemo, accounts = [], scanner, active = true, editable = true, compact = false, inline = false }: Props) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   const { contacts, failed } = useContactList(book);
@@ -82,7 +85,7 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
     }
   };
   return (
-    <View style={styles.card}>
+    <View style={inline ? undefined : styles.card}>
       <Pressable
         accessibilityRole="button"
         accessibilityHint={t('contacts.actionsHint')}
@@ -94,7 +97,13 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
           }
         }}
       >
-        <AccountIdentityCard
+        {inline ? (
+          <View style={styles.partyRow}>
+            <Text style={styles.partyLabel}>{label}</Text>
+            <Text style={styles.partyAddress}>{formatPublicAddress(address)}</Text>
+            <AppIcon name="chevronRight" size={16} color={styles.partyLabel.color} />
+          </View>
+        ) : <AccountIdentityCard
           presentation={compact ? 'compact-card' : 'card'}
           avatar={<AccountAvatar address={address} active={active} />}
           address={address}
@@ -111,7 +120,7 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
               ⋯
             </Text>
           }
-        />
+        />}
       </Pressable>
       {active && sheet ? (
         <BottomSheet

@@ -41,6 +41,12 @@ export function createStyles(theme: AppTheme) {
     address: { ...theme.typography.body, color: theme.colors.textPrimary },
     error: { ...theme.typography.body, color: theme.colors.negative },
     actions: { gap: theme.spacing.sm },
+    partyRow: {
+      minHeight: 48, paddingHorizontal: 12, paddingVertical: theme.spacing.sm, gap: theme.spacing.xs,
+      alignItems: 'center', flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.colors.border,
+    },
+    partyLabel: { ...theme.typography.caption, color: theme.colors.textSecondary, flexShrink: 1, maxWidth: '40%' },
+    partyAddress: { ...theme.typography.label, color: theme.colors.textPrimary, flex: 1, textAlign: 'right' },
     moreActions: { fontSize: 24, lineHeight: 28, color: theme.colors.textSecondary },
     card: { gap: theme.spacing.xs, marginVertical: theme.spacing.sm },
     scanContent: { flexGrow: 1, padding: theme.spacing.md, gap: theme.spacing.md },

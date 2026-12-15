@@ -1298,3 +1298,12 @@ it('hides the exact payer from both lists while leaving another own account sele
   cards[0].props.onPress!();
   expect(onSelect).toHaveBeenCalledWith({ address: other.address });
 });
+
+it('opens the exact address from a compact transaction participant row', () => {
+  const address = 'G' + 'A'.repeat(55);
+  const draw = () => render(() => ParticipantCard({ book, address, label: 'Sender', compact: true, inline: true }));
+  const root = draw();
+  expect(nodes(root, Text).map(node => node.props.children)).toEqual(['Sender', 'GAAA...AAAA']);
+  nodes(root, Pressable)[0].props.onPress!();
+  expect(nodes(draw(), Text).some(node => node.props.children === address)).toBe(true);
+});
