@@ -73,7 +73,7 @@ export function AddAssetSheet({
   const { networkId } = account;
   const networkSources = curatedAssetSourcesForNetwork(networkId);
   const [manual, setManual] = useState(networkSources.length === 0);
-  const { state: balanceState, refresh } = useBalanceDisplay(
+  const { state: balanceState, refresh, revalidating } = useBalanceDisplay(
     account,
     balanceDependencies,
     visible && active,
@@ -216,6 +216,7 @@ export function AddAssetSheet({
     visible &&
     active &&
     balanceReady &&
+    !revalidating &&
     !signing &&
     (manual
       ? manualReady && !held.has(`${manualCode.trim()}:${manualIssuer.trim()}`)
@@ -323,7 +324,7 @@ export function AddAssetSheet({
                 </ListQueryHeader>
               ) : null}
               <BalanceFreshnessNotice state={balanceState} onRefresh={refresh} />
-              {!balanceReady ? (
+              {!balanceReady && !revalidating ? (
                 <Pressable accessibilityRole="button" onPress={() => refresh()}>
                   <Text style={styles.statusText}>{t('trustlines.add.retry')}</Text>
                 </Pressable>
@@ -478,7 +479,7 @@ export function AddAssetSheet({
           ) : null}
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ disabled: !canSubmit }}
+            accessibilityState={{ disabled: !canSubmit, busy: signing || revalidating }}
             disabled={!canSubmit}
             onPress={submit}
             style={({ pressed }) => [
@@ -488,7 +489,7 @@ export function AddAssetSheet({
             ]}
           >
             <Text style={styles.primaryText}>
-              {signing ? t('trustlines.add.loading') : t('trustlines.add.addAndSign')}
+              {signing || revalidating ? t('trustlines.add.loading') : t('trustlines.add.addAndSign')}
             </Text>
           </Pressable>
         </View>

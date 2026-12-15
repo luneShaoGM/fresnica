@@ -248,7 +248,7 @@ beforeEach(() => {
   mockSlots = [];
   mockCursor = 0;
   mockEffects = [];
-  display.mockReturnValue({ hasFreshInactiveSnapshot: () => false, state: ready(), refresh: jest.fn() });
+  display.mockReturnValue({ hasFreshInactiveSnapshot: () => false, revalidating: false, state: ready(), refresh: jest.fn() });
 });
 afterEach(() => {
   mockBlur?.();
@@ -277,19 +277,19 @@ describe('asset sheet current balance integration', () => {
     expect(display).toHaveBeenLastCalledWith(account, dependencies, true, 7);
     expect(issued(root)?.props).toMatchObject({ canSend: false, canRemove: true });
     display.mockReturnValue({
-      hasFreshInactiveSnapshot: () => false,
+      hasFreshInactiveSnapshot: () => false, revalidating: false,
       state: ready('1.0000000', true),
       refresh: jest.fn(),
     });
     root = render(() => AssetDetailsSheet(props));
     expect(issued(root)?.props).toMatchObject({ canSend: false, canRemove: false });
-    display.mockReturnValue({ hasFreshInactiveSnapshot: () => false, state: ready('1.0000000'), refresh: jest.fn() });
+    display.mockReturnValue({ hasFreshInactiveSnapshot: () => false, revalidating: false, state: ready('1.0000000'), refresh: jest.fn() });
     expect(issued(render(() => AssetDetailsSheet({ ...props, canSign: false })))?.props.canSend).toBe(false);
     render(() => AssetDetailsSheet({ ...props, active: false }));
     expect(display).toHaveBeenLastCalledWith(account, dependencies, false, 7);
     const refresh = jest.fn();
     display.mockReturnValue({
-      hasFreshInactiveSnapshot: () => false,
+      hasFreshInactiveSnapshot: () => false, revalidating: false,
       state: { kind: 'error', message: 'offline' },
       refresh,
     });
@@ -774,12 +774,18 @@ describe('asset sheet current balance integration', () => {
     expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(false);
     button(root, 'trustlines.add.addAndSign').props.onPress?.();
     expect(onAddAndSign).toHaveBeenCalledWith({ code: 'Usd', issuer });
+    display.mockReturnValueOnce({ hasFreshInactiveSnapshot: () => false, revalidating: true, state: ready(), refresh: jest.fn() });
+    const pending = button(show(), 'trustlines.add.loading');
+    expect(pending.props.disabled).toBe(true);
+    pending.props.onPress?.();
+    expect(onAddAndSign).toHaveBeenCalledTimes(1);
+    root = show();
     find(
       root,
       node => node.type === TextInput && node.props.placeholder === 'trustlines.add.assetCodePlaceholder',
     )?.props.onChangeText?.('usd');
     expect(button(show(), 'trustlines.add.addAndSign').props.disabled).toBe(true);
-    display.mockReturnValue({ hasFreshInactiveSnapshot: () => false, state: ready('0', true), refresh: jest.fn() });
+    display.mockReturnValue({ hasFreshInactiveSnapshot: () => false, revalidating: false, state: ready('0', true), refresh: jest.fn() });
     expect(button(show(), 'trustlines.add.addAndSign').props.disabled).toBe(true);
     expect(catalog.read).not.toHaveBeenCalled();
   });
