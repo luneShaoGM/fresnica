@@ -19,6 +19,7 @@ import { NativeButton } from '@ui/components/NativeButton';
 type Props = Readonly<{
   account: AccountRecord;
   canHide: boolean;
+  protectsLegacyBackup?: boolean;
   active?: boolean;
   onSend?: () => void;
   onManageAssets?: () => void;
@@ -35,11 +36,12 @@ type Props = Readonly<{
   onBack: () => void;
 }>;
 
-type DeleteError = 'pending' | 'visible-required' | 'generic';
+type DeleteError = 'pending' | 'visible-required' | 'pending-backup' | 'generic';
 
 export function AccountDetailsScreen({
   account,
   canHide,
+  protectsLegacyBackup = false,
   active = true,
   onSend,
   onManageAssets,
@@ -189,7 +191,7 @@ export function AccountDetailsScreen({
         <Text style={styles.sectionLabel}>{t('accounts.localActions')}</Text>
         <View style={styles.actionRow}>
           <Button
-            disabled={visibilityState === 'saving' || (!account.hidden && !canHide)}
+            disabled={visibilityState === 'saving' || (!account.hidden && (!canHide || protectsLegacyBackup))}
             label={
               visibilityState === 'saving'
                 ? t('accounts.visibility.saving')
@@ -200,8 +202,8 @@ export function AccountDetailsScreen({
             onPress={toggleHidden}
             variant="secondary"
           />
-          {!account.hidden && !canHide ? (
-            <Text style={styles.lifecycleNote}>{t('accounts.visibility.lastVisible')}</Text>
+          {!account.hidden && (!canHide || protectsLegacyBackup) ? (
+            <Text style={styles.lifecycleNote}>{t(protectsLegacyBackup ? 'accounts.backup.beforeRemovingSigner' : 'accounts.visibility.lastVisible')}</Text>
           ) : null}
           {visibilityState === 'error' ? (
             <Text accessibilityLiveRegion="polite" style={styles.lifecycleError}>
@@ -212,7 +214,7 @@ export function AccountDetailsScreen({
             appearance="interface-flow"
             size="lg"
             label={t('accounts.delete.open')}
-            disabled={!!onCompleteBackup}
+            disabled={!!onCompleteBackup || protectsLegacyBackup}
             onPress={openDelete}
             variant="danger-outline"
           />
@@ -292,12 +294,14 @@ export function AccountDetailsScreen({
 function resolveDeleteError(error: unknown): DeleteError {
   if (error instanceof Error && error.message === 'account-delete-blocked-by-pending-submission') return 'pending';
   if (error instanceof Error && error.message === 'account-delete-requires-visible-account') return 'visible-required';
+  if (error instanceof Error && error.message === 'account-removal-blocked-by-pending-backup') return 'pending-backup';
   return 'generic';
 }
 
 function deleteErrorKey(error: DeleteError): string {
   if (error === 'pending') return 'accounts.delete.pendingError';
   if (error === 'visible-required') return 'accounts.delete.visibleRequired';
+  if (error === 'pending-backup') return 'accounts.backup.beforeRemovingSigner';
   return 'accounts.delete.error';
 }
 

@@ -1809,6 +1809,7 @@
   "accounts.backup.refreshFailed": "未能重新生成，当前这组没有变化。请核对钱包口令后重试。",
   "accounts.backup.later": "稍后验证",
   "accounts.backup.useWarning": "未备份前，如果无法再访问钱包，可能永久失去此账户。",
+  "accounts.backup.beforeRemovingSigner": "隐藏或删除最后一个可见的签名账户前，请先完成另一账户的待办备份。",
   "accounts.backup.beforeDelete": "删除账户前，请先完成备份验证。",
   "accounts.backup.abandon": "删除已保存的草稿",
   "accounts.backup.exitTitle": "离开恢复短语备份？",

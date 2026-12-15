@@ -237,6 +237,18 @@ describe('AccountsScreen sort controls', () => {
       typeof node.props.onPress === 'function')).toBe(true);
   });
 
+  it('explains and disables removal of the signer protecting a legacy backup', () => {
+    const root = AccountDetailsScreen({
+      account: account('selected'), canHide: true, protectsLegacyBackup: true,
+      onRename: jest.fn(), onToggleHidden: jest.fn(), onDelete: jest.fn(), copyPublicText: jest.fn(), onBack: jest.fn(),
+    });
+    const nodes: React.ReactElement<TestElementProps>[] = [];
+    visit(root, node => nodes.push(node));
+    expect(nodes.find(node => node.props.label === 'accounts.visibility.hide')?.props).toMatchObject({disabled: true});
+    expect(nodes.find(node => node.props.label === 'accounts.delete.open')?.props).toMatchObject({disabled: true});
+    expect(nodes.some(node => node.props.children === 'accounts.backup.beforeRemovingSigner')).toBe(true);
+  });
+
   it('keeps wallet actions on one wrapping row and uses dismissible sheets for local changes', () => {
     const onSend = jest.fn();
     const onManageAssets = jest.fn();

@@ -8,7 +8,7 @@ import React, { useMemo, useSyncExternalStore } from 'react';
 import { useIsFocused } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
-import type { PendingMnemonicDraft } from '@capabilities/account/pendingMnemonicDraft';
+import { canKeepLegacyMnemonicDraft, type PendingMnemonicDraft } from '@capabilities/account/pendingMnemonicDraft';
 import { prepareWatchOnlyConversion, watchOnlyConversionSigner } from '@capabilities/account/watchOnlyConversion';
 import { canUpgradeWatchOnlyAccount } from '@capabilities/account/provisionAccount';
 import { isAccountReadOnly } from '@capabilities/account/isAccountReadOnly';
@@ -178,6 +178,8 @@ export function SettingsStackNavigator({
               wholeTransactionProtection: protection,
               revokeDappAccess: id => services.accountManagement.dappPermissions.revokeAccount(id),
             }, account) : undefined;
+          const protectsLegacyBackup = !account.hidden && !!pendingDraft &&
+            !canKeepLegacyMnemonicDraft(services.onboarding.repository, account.id);
           const canOpenAssets = () => !account.hidden && account.networkId === services.trustline.network.id;
           return (
             <AccountDetailsRoute
@@ -187,6 +189,7 @@ export function SettingsStackNavigator({
               prepareWatchOnlyConversion={prepareConversion}
               onConverted={onAccountsChanged}
               canHide={account.hidden || visibleAccountCount > 1}
+              protectsLegacyBackup={protectsLegacyBackup}
               onCompleteBackup={deferredBackupAccountIds?.includes(account.id)
                 ? () => navigation.navigate('complete-account-backup', { accountId: account.id }) : undefined}
               onOpenRecovery={services.recoveryManagement && recoverySigners(services.recoveryManagement.repository, account.id).length > 0 ? () => navigation.navigate('recovery-material', { accountId: account.id }) : undefined}

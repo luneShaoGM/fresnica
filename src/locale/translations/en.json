@@ -1809,6 +1809,7 @@
   "accounts.backup.refreshFailed": "Could not regenerate. The current phrase is unchanged. Check the wallet passphrase or try again.",
   "accounts.backup.later": "Verify later",
   "accounts.backup.useWarning": "If you lose access to this wallet before backing up, you could permanently lose this account.",
+  "accounts.backup.beforeRemovingSigner": "Complete the other account’s pending backup before hiding or deleting the last visible signing account.",
   "accounts.backup.beforeDelete": "Verify this account’s backup before removing it.",
   "accounts.backup.abandon": "Delete saved draft",
   "accounts.backup.exitTitle": "Leave recovery backup?",

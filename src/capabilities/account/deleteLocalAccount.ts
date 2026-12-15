@@ -4,7 +4,7 @@ import type { ClaimableCacheStore } from '../claimable/createClaimableProduct';
 import type { DappPermissionStore } from '../dapp-interaction/dappPermissionStore';
 import type { HistoryCacheRepository } from '../history/HistoryCacheRepository';
 import type { PendingSubmissionRepository } from '../transaction/pendingSubmission';
-import { isDeferredMnemonicSigner } from './pendingMnemonicDraft';
+import { canKeepLegacyMnemonicDraft, isDeferredMnemonicSigner } from './pendingMnemonicDraft';
 import type { AccountSignerRepository } from './AccountSignerRepository';
 
 export type DeleteLocalAccountDependencies = Readonly<{
@@ -38,6 +38,10 @@ export function deleteLocalAccount(dependencies: DeleteLocalAccountDependencies,
   const remainingAccounts = dependencies.repository.listAccounts().filter(candidate => candidate.id !== accountId);
   if (!account.hidden && remainingAccounts.length > 0 && remainingAccounts.every(candidate => candidate.hidden)) {
     throw new Error('account-delete-requires-visible-account');
+  }
+
+  if (!canKeepLegacyMnemonicDraft(dependencies.repository, accountId)) {
+    throw new Error('account-removal-blocked-by-pending-backup');
   }
 
   const sharesAddress = remainingAccounts.some(
