@@ -17,8 +17,9 @@ before merge under the provenance policy.
 - Home Token lists have no bottom refresh text/button, including the empty
   issued-token state. Pull-to-refresh and automatic silent revalidation remain
   available; real failures retain their existing retry feedback.
-- The category header directly precedes pinned XLM, without an empty footer band.
-- XLM stays outside the independently scrolling issued-token region. Show its
+- The category header directly precedes the asset list, without an empty footer band.
+- XLM is first inside the same scrolling asset group as issued tokens, without a
+  separate card, gap or sticky region. Asset filters never remove XLM. Show its
   logo/name, a prominent available balance when verified, and a muted reserve
   row. Until available is known, label the shown ledger total as account balance.
 - Issued rows show a plain token avatar, code and abbreviated issuer on the
@@ -60,7 +61,7 @@ reference above; implementation is independently written in Fresnica.
   callbacks. Single-line amounts may visually ellipsize on narrow screens.
   Above 1.5x system font scale, move amounts to a full-width next line and
   allow code/amount wrapping; never disable system text scaling.
-- XLM remains pinned with a more prominent, theme-colored name and amount,
+- The leading XLM row has a more prominent, theme-colored name and amount,
   distinct local monochrome XLM amount symbol, and the existing available versus
   account-balance label. Its muted reserve row groups a lock capsule, label,
   small XLM symbol and amount. Unknown reserves remain a dash; do not show zero.
@@ -96,7 +97,7 @@ independently written with no donor implementation or new architecture scope.
 ## Mainnet estimate alignment — 2026-11-19
 
 This S05 Home-only visual adjustment places the existing compact mainnet XLM
-fiat estimate on the right side of the pinned XLM Reserved metadata row, rather
+fiat estimate on the right side of the XLM Reserved metadata row, rather
 than reserving a second row below it. The reserve amount remains independently
 accessible and the estimate retains its own readable text. On narrow screens or
 large text, the two pieces may wrap instead of overlapping or truncating the

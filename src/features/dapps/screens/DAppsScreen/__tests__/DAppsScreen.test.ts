@@ -39,11 +39,10 @@ jest.mock('@ui/theme', () => {
   };
 });
 
-jest.mock('../../../../../locale', () => ({
-  useLocalization: () => ({
-    t: (key: string) => key,
-  }),
-}));
+jest.mock('../../../../../locale', () => {
+  const t = jest.fn((key: string) => key);
+  return { useLocalization: () => ({ t }) };
+});
 
 type StateSlot = { current: unknown };
 type EffectSlot = {
@@ -435,10 +434,11 @@ describe('catalog presentation parity', () => {
 
   it('opens two same-origin favorites at their own public paths only after approval', async () => {
     const origin = 'https://favorite.example.org';
-    const trade = { ...entry, id: 'trade', title: 'Trade', websiteUrl: origin + '/trade?fixture=omit' };
-    const pool = { ...entry, id: 'pool', title: 'Pool', websiteUrl: origin + '/pool' };
+    const trade = { ...entry, id: 'trade', title: 'Exchange', websiteUrl: origin + '/trade?fixture=omit' };
+    const pool = { ...entry, id: 'pool', title: 'Exchange', websiteUrl: origin + '/pool?fixture=omit' };
+    let catalogEntries = [trade, pool];
     const catalog: DappCatalogPort = {
-      load: async () => ({ kind: 'ready', entries: [trade, pool] }),
+      load: async () => ({ kind: 'ready', entries: catalogEntries }),
       isTrustedLiveEntry: () => true,
     };
     const openInApp = jest.fn();
@@ -467,14 +467,35 @@ describe('catalog presentation parity', () => {
     press('label', 'dapps.catalog.addFavorite');
     enterSection(render(), 'myApps');
 
-    press('accessibilityLabel', 'dapps.website.openInApp: Trade · ' + origin);
+    const myAppRows = () => render().filter(node => node.type === DappListRow);
+    const search = (text: string) => {
+      render().find(node => node.type === ListSearchField)?.props.onChangeText?.(text);
+    };
+    const tradeIdentity = 'Exchange · ' + origin + ' · /trade';
+    const poolIdentity = 'Exchange · ' + origin + ' · /pool';
+    const { useLocalization } = jest.requireMock('../../../../../locale');
+    const renderedPaths = () => myAppRows().flatMap(row => elements(row)
+      .filter(node => typeof node.props.children === 'string' && node.props.children.startsWith('/'))
+      .map(node => node.props.children));
+    expect(renderedPaths()).toEqual(['/pool', '/trade']);
+    find('accessibilityLabel', 'dapps.website.openInApp: ' + poolIdentity);
+    find('accessibilityLabel', 'dapps.website.openInApp: ' + tradeIdentity);
+    expect(useLocalization().t).toHaveBeenCalledWith('dapps.catalog.appOptions', { name: tradeIdentity });
+    expect(useLocalization().t).toHaveBeenCalledWith('dapps.catalog.appOptions', { name: poolIdentity });
+    search('fixture');
+    expect(myAppRows()).toHaveLength(0);
+    search('trade');
+    expect(renderedPaths()).toEqual(['/trade']);
+    expect(myAppRows()).toHaveLength(1);
+    press('accessibilityLabel', 'dapps.website.openInApp: ' + tradeIdentity);
     expect(render().some(node => node.props.visible === true && node.props.title === 'dapps.website.unreviewed')).toBe(true);
     expect(openInApp).not.toHaveBeenCalled();
     expect(openCatalogInApp).not.toHaveBeenCalled();
     press('label', 'dapps.website.openInApp');
     expect(openInApp).toHaveBeenLastCalledWith(origin + '/trade');
 
-    press('accessibilityLabel', 'dapps.website.openInApp: Pool · ' + origin);
+    search('');
+    press('accessibilityLabel', 'dapps.website.openInApp: ' + poolIdentity);
     expect(openInApp).toHaveBeenCalledTimes(1);
     press('label', 'dapps.website.openInApp');
     expect(openInApp).toHaveBeenLastCalledWith(origin + '/pool');
@@ -482,14 +503,32 @@ describe('catalog presentation parity', () => {
 
     openOptions(trade.id);
     press('label', 'dapps.catalog.removeFavorite');
-    expect(render().some(node => node.props.accessibilityLabel === 'dapps.website.openInApp: Trade · ' + origin)).toBe(false);
-    find('accessibilityLabel', 'dapps.website.openInApp: Pool · ' + origin);
+    expect(myAppRows().map(node => node.props.entry?.id)).toEqual([pool.id]);
+    find('accessibilityLabel', 'dapps.website.openInApp: Exchange · ' + origin);
 
     enterSection(render(), 'recent');
+    search('pool');
+    expect(myAppRows()).toHaveLength(0);
+    search('');
     press('accessibilityLabel', 'dapps.website.openInApp: ' + origin);
     expect(openInApp).toHaveBeenCalledTimes(2);
     press('label', 'dapps.website.openInApp');
     expect(openInApp).toHaveBeenLastCalledWith(origin + '/');
+
+    // A sibling or a replacement listing at a different path must not brand the bookmark.
+    catalogEntries = [trade, { ...pool, title: 'Replacement', websiteUrl: origin + '/replacement' }];
+    enterSection(render(), 'discover');
+    press('accessibilityLabel', 'dapps.catalog.refresh');
+    render();
+    await settle();
+    enterSection(render(), 'myApps');
+    expect(myAppRows().map(node => node.props.entry)).toEqual([expect.objectContaining({
+      id: pool.id, title: origin, websiteUrl: origin + '/pool', description: '',
+    })]);
+    openOptions(pool.id);
+    const sheet = render().find(node => node.props.visible === true && node.props.title === origin);
+    expect(sheet).toBeDefined();
+    expect(elements(sheet!).some(node => node.props.children === origin + '/pool')).toBe(true);
   });
 
   it('shows only public catalog metadata in the row options sheet without requesting details', async () => {

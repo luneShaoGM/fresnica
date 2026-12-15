@@ -56,7 +56,16 @@ type Section = 'discover' | 'myApps' | 'recent';
 type PersonalApp = Readonly<{ origin: string; title?: string }>;
 type SavedDapp = PersonalApp & Readonly<{ catalogId: string; key: string; launchUrl: string }>;
 type FavoriteScope = Readonly<{ scope: string; section: Section }>;
-type FavoriteMenu = FavoriteScope & Readonly<{ app: SavedDapp; entry?: DappCatalogEntry }>;
+type FavoriteMenu = FavoriteScope & Readonly<{ app: SavedDapp }>;
+
+function savedPublicPath(app: SavedDapp): string {
+  // launchUrl is normalized and stripped of query/fragment by savedCatalogApp.
+  return new URL(app.launchUrl).pathname || '/';
+}
+
+function personalIdentityKey(app: PersonalApp): string {
+  return JSON.stringify([app.origin, app.title?.normalize('NFKC').toLowerCase()]);
+}
 
 function personalAppEntry(app: PersonalApp | SavedDapp): DappCatalogEntry {
   const saved = 'catalogId' in app ? app : undefined;
@@ -91,8 +100,8 @@ function savedCatalogApp(entry: DappCatalogEntry): SavedDapp | undefined {
   }
 }
 
-function matchesPersonalQuery(query: string, origin: string, title?: string): boolean {
-  const searchable = `${title ?? ''} ${origin}`.normalize('NFKC').toLowerCase();
+function matchesPersonalQuery(query: string, origin: string, title?: string, path = ''): boolean {
+  const searchable = `${title ?? ''} ${origin} ${path}`.normalize('NFKC').toLowerCase();
   return query.trim().normalize('NFKC').toLowerCase().split(/\s+/u).every(term => searchable.includes(term));
 }
 
@@ -473,8 +482,8 @@ export function DAppsScreen({
     favoriteScope.current.section === candidate.section
   );
 
-  const openFavoriteMenu = (app: SavedDapp, entry?: DappCatalogEntry) => {
-    const menu = { scope, section, app, entry };
+  const openFavoriteMenu = (app: SavedDapp) => {
+    const menu = { scope, section, app };
     if (!mountedRef.current || !activeRef.current || !focusedRef.current ||
       openingRef.current || !matchesFavoriteScope(menu)) return;
     currentFavoriteMenu.current = menu;
@@ -700,9 +709,19 @@ export function DAppsScreen({
   };
   const favoritesWithKnownTitles = favorites.map(app => ({
     ...app,
-    title: favoriteListing(app)?.title ?? app.title,
+    title: favoriteListing(app)?.title,
   }));
-  const favoriteMatches = favoritesWithKnownTitles.filter(app => matchesPersonalQuery(personalQuery, app.origin, app.title));
+  // Compare all favorites in scope, not just the search results.
+  const pathsByFavoriteIdentity = new Map<string, Set<string>>();
+  for (const app of favoritesWithKnownTitles) {
+    const key = personalIdentityKey(app);
+    const paths = pathsByFavoriteIdentity.get(key) ?? new Set<string>();
+    paths.add(savedPublicPath(app));
+    pathsByFavoriteIdentity.set(key, paths);
+  }
+  const favoriteMatches = favoritesWithKnownTitles.filter(
+    app => matchesPersonalQuery(personalQuery, app.origin, app.title, savedPublicPath(app)),
+  );
   const recentMatches = recentOrigins
     .map(origin => ({ origin, title: catalogEntriesByOrigin.get(origin)?.title }))
     .filter(app => matchesPersonalQuery(personalQuery, app.origin, app.title));
@@ -719,6 +738,9 @@ export function DAppsScreen({
   const renderPersonalRows = (apps: readonly (PersonalApp | SavedDapp)[]) => apps.map((app, index) => {
     const originLabel = app.title ? `${app.title} · ${app.origin}` : app.origin;
     const saved = 'key' in app ? app : undefined;
+    const disambiguatingPath = saved && (pathsByFavoriteIdentity.get(personalIdentityKey(saved))?.size ?? 0) > 1
+      ? savedPublicPath(saved) : undefined;
+    const identity = disambiguatingPath ? `${originLabel} · ${disambiguatingPath}` : originLabel;
     const rowKey = saved?.key ?? app.origin;
     const listing = saved ? favoriteListing(saved) : catalogEntriesByOrigin.get(app.origin);
     return (
@@ -730,7 +752,8 @@ export function DAppsScreen({
         // Reading a private list must not send requests to third-party icon hosts.
         online={false}
         onLayout={iconViewport.onRowLayout(rowKey)}
-        subtitle={app.title ? app.origin : ''}
+        host={app.title && disambiguatingPath ? app.origin : undefined}
+        subtitle={disambiguatingPath ?? (app.title ? app.origin : '')}
         first={index === 0}
         last={index === apps.length - 1}
         styles={styles}
@@ -744,7 +767,7 @@ export function DAppsScreen({
           prepareWebsite(saved?.launchUrl ?? app.origin);
         }}
         openLabel={t('dapps.website.openInApp')}
-        accessibleIdentity={originLabel}
+        accessibleIdentity={identity}
         disabled={opening}
         trailingAction={showingRecent ? recentHistory && !recent.unavailable ? {
           icon: 'trash',
@@ -756,8 +779,8 @@ export function DAppsScreen({
           },
         } : undefined : saved ? {
           icon: 'ellipsis',
-          label: t('dapps.catalog.appOptions', { name: app.title ?? app.origin }),
-          onPress: () => openFavoriteMenu(saved, listing),
+          label: t('dapps.catalog.appOptions', { name: disambiguatingPath ? identity : app.title ?? app.origin }),
+          onPress: () => openFavoriteMenu(saved),
         } : undefined}
         saved={!!saved}
       />
@@ -800,15 +823,16 @@ export function DAppsScreen({
         trailingAction={app ? {
           icon: 'ellipsis',
           label: t('dapps.catalog.appOptions', { name: identity }),
-          onPress: () => openFavoriteMenu(app, entry),
+          onPress: () => openFavoriteMenu(app),
         } : undefined}
         saved={app !== undefined && isSaved(app)}
       />
     );
   });
-  const detailListing = favoriteMenu?.entry && ownsCatalog && state.kind === 'ready' &&
-    state.entries.includes(favoriteMenu.entry) ? favoriteMenu.entry : undefined;
-  const detailEntry = favoriteMenu ? detailListing ?? personalAppEntry(favoriteMenu.app) : undefined;
+  const detailListing = favoriteMenu ? favoriteListing(favoriteMenu.app) : undefined;
+  const detailEntry = favoriteMenu
+    ? detailListing ?? personalAppEntry({ ...favoriteMenu.app, title: undefined })
+    : undefined;
   // The public path shown here is the one stored for launch. The separately
   // labelled origin is the wallet boundary.
   const listedPath = favoriteMenu?.app.launchUrl;
