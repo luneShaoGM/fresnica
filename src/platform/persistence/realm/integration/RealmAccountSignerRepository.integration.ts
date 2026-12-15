@@ -126,7 +126,7 @@ describe('RealmAccountSignerRepository contract', () => {
     expect(() => repository!.discardPendingMnemonicDraft(pending.id, pendingSigner.id, pendingSigner.envelopeJson!))
       .toThrow('account-delete-blocked-by-pending-submission');
     expect(repository.getSigner(pendingSigner.id)).toEqual(pendingSigner);
-    submissions.markRejected('stellar-testnet', 'pending-hash', now);
+    submissions.recordOutcome(submissions.get('stellar-testnet', 'pending-hash')!, { status: 'rejected', transactionHash: 'pending-hash' }, now);
     repository.discardPendingMnemonicDraft(pending.id, pendingSigner.id, pendingSigner.envelopeJson!);
     expect(repository.getAccount(pending.id)).toBeUndefined();
     expect(repository.getSigner(pendingSigner.id)).toBeUndefined();
@@ -269,7 +269,7 @@ describe('RealmPendingSubmissionRepository restart integration', () => {
       ).toThrow('pending-submission-intent-blocked');
 
       const checkedAt = new Date('2026-09-10T00:02:00.000Z');
-      reopened.markRejected(pending.networkId, pending.transactionHash, checkedAt, 'tx_bad_seq');
+      reopened.recordOutcome(pending, { status: 'rejected', transactionHash: pending.transactionHash, resultCode: 'tx_bad_seq' }, checkedAt);
       expect(reopened.listUnresolved()).toEqual([]);
       expect(reopened.get(pending.networkId, pending.transactionHash)).toMatchObject({
         state: 'rejected',
@@ -289,6 +289,59 @@ describe('RealmPendingSubmissionRepository restart integration', () => {
 });
 
 describe('Realm pending-submission reconciliation recovery', () => {
+  it.each(['confirmed', 'rejected'] as const)('preserves %s after reopening and writing stale observations', async state => {
+    const directory = mkdtempSync(join(tmpdir(), 'fresnica-realm-finality-'));
+    const path = join(directory, 'wallet.realm');
+    let activeRealm: Awaited<ReturnType<typeof openWalletRealm>> | undefined;
+    const transactionHash = 'same-hash';
+    const pending: PendingSubmissionRecord = {
+      id: 'stellar-testnet:same-hash',
+      networkId: 'stellar-testnet',
+      accountId: 'account-1',
+      sourceAddress: 'GSOURCE',
+      transactionHash,
+      intentKind: 'payment',
+      intentKey: 'intent-1',
+      state: 'submitting',
+      createdAt: now,
+      updatedAt: now,
+    };
+    const other = { ...pending, networkId: 'stellar-mainnet', id: 'stellar-mainnet:same-hash' };
+    const confirmed = { status: 'confirmed', transactionHash, ledger: 77 } as const;
+    const rejected = { status: 'rejected', transactionHash, resultCode: 'tx_bad_seq' } as const;
+    const outcome = state === 'confirmed' ? confirmed : rejected;
+    const opposite = state === 'confirmed' ? rejected : confirmed;
+    const checkedAt = new Date('2026-09-10T00:01:00Z');
+    try {
+      activeRealm = await openWalletRealm({ path });
+      const writer = new RealmPendingSubmissionRepository(activeRealm);
+      writer.create(pending);
+      writer.create(other);
+      const original = writer.recordOutcome(pending, outcome, checkedAt);
+      expect(original).toMatchObject({ state, lastCheckedAt: checkedAt });
+      activeRealm.close();
+
+      activeRealm = await openWalletRealm({ path });
+      const reopened = new RealmPendingSubmissionRepository(activeRealm);
+      const late = new Date('2026-09-10T00:02:00Z');
+      expect(() => reopened.recordOutcome({ ...pending, accountId: 'other' }, outcome, late))
+        .toThrow('pending-submission-identity-mismatch');
+      expect(reopened.recordOutcome(pending, { status: 'still-unknown', transactionHash }, late)).toEqual(original);
+      expect(reopened.recordOutcome(pending, { status: state, transactionHash }, late)).toEqual(original);
+      expect(reopened.recordOutcome(pending, opposite, late)).toEqual(original);
+      activeRealm.close();
+
+      activeRealm = await openWalletRealm({ path });
+      const finalStore = new RealmPendingSubmissionRepository(activeRealm);
+      expect(finalStore.get(pending.networkId, transactionHash)).toEqual(original);
+      expect(finalStore.findBlockingIntent(pending.networkId, pending.accountId, pending.intentKey)).toBeUndefined();
+      expect(finalStore.listUnresolved()).toEqual([other]);
+    } finally {
+      activeRealm?.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it('keeps a long-unknown intent blocking across restart until the original hash is confirmed', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'fresnica-realm-long-unknown-'));
     const path = join(directory, 'wallet.realm');

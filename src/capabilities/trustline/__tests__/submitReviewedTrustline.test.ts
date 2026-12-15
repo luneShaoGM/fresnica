@@ -1,5 +1,5 @@
+import { InMemoryPendingSubmissionRepository } from '../../../platform/persistence/memory/InMemoryPendingSubmissionRepository';
 import type { FresnicaSdkPort } from '../../ports/FresnicaSdkPort';
-import type { PendingSubmissionRepository } from '../../transaction/pendingSubmission';
 import type { SignerRecord } from '../../signer/types';
 import type { TrustlineGatewayPort } from '../TrustlineGateway';
 import type { TrustlineReview } from '../buildTrustlineReview';
@@ -29,16 +29,10 @@ const review: TrustlineReview = Object.freeze({
 });
 
 function pendingRepository() {
-  return {
-    create: jest.fn(),
-    get: jest.fn(),
-    findBlockingIntent: jest.fn(),
-    listUnresolved: jest.fn().mockReturnValue([]),
-    markUncertain: jest.fn(),
-    markConfirmed: jest.fn(),
-    markRejected: jest.fn(),
-    markStillUnknown: jest.fn(),
-  } satisfies jest.Mocked<PendingSubmissionRepository>;
+  const store = new InMemoryPendingSubmissionRepository();
+  jest.spyOn(store, 'create');
+  jest.spyOn(store, 'findBlockingIntent');
+  return jest.mocked(store);
 }
 
 function guardedSubmission() {
@@ -112,12 +106,15 @@ describe('Trustline shared cancellable and durable boundaries', () => {
 
   it('preserves uncertain recovery if the route retires after the pending record is durable', async () => {
     const f = guardedSubmission();
-    f.pending.create.mockImplementation(() => f.retire());
+    f.pending.create.mockImplementationOnce(record => {
+      InMemoryPendingSubmissionRepository.prototype.create.call(f.pending, record);
+      f.retire();
+    });
     f.gateway.submitTransaction.mockRejectedValue(new Error('connection interrupted'));
     await expect(f.submit()).resolves.toEqual({ status: 'uncertain', transactionHash: 'trustline-hash' });
     expect(f.pending.create).toHaveBeenCalledTimes(1);
     expect(f.gateway.submitTransaction).toHaveBeenCalledTimes(1);
-    expect(f.pending.markUncertain).toHaveBeenCalledWith(NETWORK.id, 'trustline-hash', checkedAt);
+    expect(f.pending.get(NETWORK.id, 'trustline-hash')).toMatchObject({ state: 'uncertain', lastCheckedAt: checkedAt });
     expect(f.readInvalidation.invalidate).toHaveBeenCalledWith({
       networkId: NETWORK.id, accountId: 'account-1', transactionHash: 'trustline-hash',
     });
@@ -185,7 +182,9 @@ describe('submitReviewedTrustline', () => {
     expect(pending.create.mock.invocationCallOrder[0]).toBeLessThan(
       gateway.submitTransaction.mock.invocationCallOrder[0],
     );
-    expect(pending.markConfirmed).toHaveBeenCalledWith(NETWORK.id, 'trustline-hash', checkedAt, 88);
+    expect(pending.get(NETWORK.id, 'trustline-hash')).toMatchObject({
+      state: 'confirmed', ledger: 88, lastCheckedAt: checkedAt,
+    });
   });
   it('blocks an unresolved matching trustline intent before authorization or signing', async () => {
     const pending = pendingRepository();

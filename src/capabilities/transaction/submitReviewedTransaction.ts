@@ -9,6 +9,9 @@ import { assertReviewedTransactionFresh } from './assertReviewedTransactionFresh
 import type { ReviewedTransaction } from './ReviewedTransaction';
 import {
   pendingSubmissionId,
+  persistSubmissionOutcome,
+  terminalAfterFailure,
+  type PendingSubmissionRecord,
   type PendingSubmissionDependencies,
   type TransactionIntentIdentity,
 } from './pendingSubmission';
@@ -128,19 +131,20 @@ export async function submitReviewedTransaction(input: {
   // Last cancellable boundary: after this point the pending intent must
   // remain durable and the existing uncertain/check-only recovery applies.
   assertCurrent();
+  const pending: PendingSubmissionRecord = {
+    id: pendingSubmissionId(input.review.networkId, transactionHash),
+    networkId: input.review.networkId,
+    accountId: input.accountId,
+    sourceAddress: input.review.source,
+    transactionHash,
+    intentKind: input.intent.kind,
+    intentKey: input.intent.key,
+    state: 'submitting',
+    createdAt: startedAt,
+    updatedAt: startedAt,
+  };
   try {
-    input.recovery.repository.create({
-      id: pendingSubmissionId(input.review.networkId, transactionHash),
-      networkId: input.review.networkId,
-      accountId: input.accountId,
-      sourceAddress: input.review.source,
-      transactionHash,
-      intentKind: input.intent.kind,
-      intentKey: input.intent.key,
-      state: 'submitting',
-      createdAt: startedAt,
-      updatedAt: startedAt,
-    });
+    input.recovery.repository.create(pending);
   } catch (error) {
     const concurrentSubmission = input.recovery.repository.findBlockingIntent(
       input.review.networkId,
@@ -158,63 +162,47 @@ export async function submitReviewedTransaction(input: {
     throw error;
   }
 
-  // The original hash is durably stored as 'submitting' before any broadcast.
-  // Once this boundary is crossed, even a local Realm write failure is NOT a
-  // safe-to-retry error. Preserve the original hash for check-only recovery.
+  // Never retry a broadcast. The store may already have a final answer from a concurrent lookup.
+  const unknown = { status: 'still-unknown', transactionHash } as const;
+  let stored: PendingSubmissionRecord;
   try {
     const submission = await input.gateway.submitTransaction(signing.signedTransactionXdrBase64);
     const completedAt = input.recovery.now();
-
-    if (submission.status === 'accepted') {
-      if (submission.hash !== transactionHash) {
-        invalidateLedgerReads(input, transactionHash);
-        input.recovery.repository.markUncertain(input.review.networkId, transactionHash, completedAt);
-        return { status: 'uncertain', transactionHash };
-      }
+    if (submission.status === 'rejected' && submission.transactionHash === transactionHash) {
+      stored = persistSubmissionOutcome(input.recovery, pending, submission, completedAt);
+    } else {
       invalidateLedgerReads(input, transactionHash);
-      input.recovery.repository.markConfirmed(input.review.networkId, transactionHash, completedAt, submission.ledger);
-      return {
-        status: 'submitted',
-        authorization: signing.authorization,
-        hash: transactionHash,
-        ...(submission.ledger === undefined ? {} : { ledger: submission.ledger }),
-      };
+      const outcome = submission.status === 'accepted' && submission.hash === transactionHash
+        ? { status: 'confirmed' as const, transactionHash, ledger: submission.ledger }
+        : unknown;
+      stored = persistSubmissionOutcome(input.recovery, pending, outcome, completedAt);
     }
-
-    if (submission.transactionHash !== transactionHash) {
-      invalidateLedgerReads(input, transactionHash);
-      input.recovery.repository.markUncertain(input.review.networkId, transactionHash, completedAt);
-      return { status: 'uncertain', transactionHash };
-    }
-
-    if (submission.status === 'rejected') {
-      input.recovery.repository.markRejected(
-        input.review.networkId,
-        transactionHash,
-        completedAt,
-        submission.resultCode,
-      );
-      return submission;
-    }
-
-    invalidateLedgerReads(input, transactionHash);
-    input.recovery.repository.markUncertain(input.review.networkId, transactionHash, completedAt);
-    return submission;
   } catch {
-    // Best effort only: if Realm is unavailable, the original 'submitting'
-    // record remains unresolved and continues to block its economic intent.
     try {
-      input.recovery.repository.markUncertain(input.review.networkId, transactionHash, input.recovery.now());
+      stored = persistSubmissionOutcome(input.recovery, pending, unknown, input.recovery.now());
     } catch {
-      // The persisted 'submitting' record is already a blocking state.
+      // The original submitting row already blocks this intent if no final write succeeded.
+      stored = terminalAfterFailure(input.recovery.repository, pending) ?? pending;
     }
     try {
       invalidateLedgerReads(input, transactionHash);
     } catch {
       // An invalidation error cannot justify broadcasting again.
     }
-    return { status: 'uncertain', transactionHash };
   }
+
+  if (stored.state === 'confirmed') {
+    return {
+      status: 'submitted',
+      authorization: signing.authorization,
+      hash: transactionHash,
+      ...(stored.ledger === undefined ? {} : { ledger: stored.ledger }),
+    };
+  }
+  if (stored.state === 'rejected') {
+    return { status: 'rejected', transactionHash, ...(stored.resultCode ? { resultCode: stored.resultCode } : {}) };
+  }
+  return { status: 'uncertain', transactionHash };
 }
 
 function invalidateLedgerReads(

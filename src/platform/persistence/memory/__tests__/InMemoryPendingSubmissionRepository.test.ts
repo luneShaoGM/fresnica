@@ -27,7 +27,7 @@ describe('InMemoryPendingSubmissionRepository', () => {
     repository.create(pending);
     expect(repository.findBlockingIntent(pending.networkId, pending.accountId, pending.intentKey)).toEqual(pending);
 
-    repository.markConfirmed(pending.networkId, pending.transactionHash, checkedAt, 77);
+    repository.recordOutcome(pending, { status: 'confirmed', transactionHash: pending.transactionHash, ledger: 77 }, checkedAt);
 
     expect(repository.findBlockingIntent(pending.networkId, pending.accountId, pending.intentKey)).toBeUndefined();
     expect(repository.get(pending.networkId, pending.transactionHash)).toMatchObject({
@@ -49,7 +49,7 @@ describe('InMemoryPendingSubmissionRepository', () => {
     };
     expect(() => repository.create(replacement)).toThrow('pending-submission-intent-blocked');
 
-    repository.markConfirmed(first.networkId, first.transactionHash, createdAt, 77);
+    repository.recordOutcome(first, { status: 'confirmed', transactionHash: first.transactionHash, ledger: 77 }, createdAt);
     expect(() => repository.create(replacement)).not.toThrow();
   });
 
@@ -61,7 +61,7 @@ describe('InMemoryPendingSubmissionRepository', () => {
     repository.create(pending);
     expect(() => repository.create(pending)).toThrow('pending-submission-already-exists');
 
-    repository.markStillUnknown(pending.networkId, pending.transactionHash, checkedAt);
+    repository.recordOutcome(pending, { status: 'still-unknown', transactionHash: pending.transactionHash }, checkedAt);
     expect(repository.listUnresolved()).toEqual([
       expect.objectContaining({ state: 'uncertain', lastCheckedAt: checkedAt }),
     ]);
@@ -89,7 +89,7 @@ it('includes terminal records in account-scoped recovery history without leaking
   const repository = new InMemoryPendingSubmissionRepository();
   const original = { ...record(), intentKind: 'path-payment' };
   repository.create(original);
-  repository.markConfirmed(original.networkId, original.transactionHash, createdAt, 42);
+  repository.recordOutcome(original, { status: 'confirmed', transactionHash: original.transactionHash, ledger: 42 }, createdAt);
   repository.create({
     ...record(),
     id: 'stellar-testnet:other',
@@ -100,4 +100,42 @@ it('includes terminal records in account-scoped recovery history without leaking
   expect(repository.listByAccount(original.networkId, original.accountId, 'path-payment')).toEqual([
     expect.objectContaining({ state: 'confirmed', ledger: 42 }),
   ]);
+});
+
+describe('atomic outcome binding', () => {
+  const pending = record();
+  const { transactionHash } = pending;
+  const confirmed = { status: 'confirmed', transactionHash, ledger: 123 } as const;
+  const rejected = { status: 'rejected', transactionHash, resultCode: 'tx_failed' } as const;
+
+  it.each([confirmed, rejected])('keeps the first $status metadata on a duplicate report', outcome => {
+    const repository = new InMemoryPendingSubmissionRepository();
+    repository.create(pending);
+    const first = repository.recordOutcome(pending, outcome, createdAt);
+    const duplicate = { transactionHash, status: outcome.status };
+    expect(repository.recordOutcome(pending, duplicate, new Date())).toEqual(first);
+    expect(repository.get(pending.networkId, transactionHash)).toEqual(first);
+    expect(repository.listUnresolved()).toEqual([]);
+  });
+
+  it('requires the exact original identity and cannot finalize another network or account', () => {
+    const repository = new InMemoryPendingSubmissionRepository();
+    const other = { ...pending, networkId: 'stellar-mainnet', id: 'stellar-mainnet:' + transactionHash };
+    const second = { ...pending, id: 'stellar-testnet:other', accountId: 'account-2', transactionHash: 'other' };
+    repository.create(pending);
+    repository.create(other);
+    repository.create(second);
+    for (const wrong of [{ accountId: 'account-2' }, { sourceAddress: 'GOTHER' }, { networkId: other.networkId },
+      { intentKey: 'another' }, { intentKind: 'another' }, { id: second.id }]) {
+      expect(() => repository.recordOutcome({ ...pending, ...wrong }, confirmed, createdAt))
+        .toThrow('pending-submission-identity-mismatch');
+    }
+    expect(() => repository.recordOutcome(pending, { ...confirmed, transactionHash: 'other' }, createdAt))
+      .toThrow('transaction-reconciliation-hash-mismatch');
+    expect(repository.get(pending.networkId, transactionHash)).toEqual(pending);
+    repository.recordOutcome(pending, confirmed, createdAt);
+    expect(repository.listUnresolved()).toEqual([other, second]);
+    expect(repository.findBlockingIntent(other.networkId, other.accountId, other.intentKey)).toEqual(other);
+    expect(repository.findBlockingIntent(second.networkId, second.accountId, second.intentKey)).toEqual(second);
+  });
 });

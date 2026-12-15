@@ -21,10 +21,7 @@ function repository(): jest.Mocked<PendingSubmissionRepository> {
     get: jest.fn(),
     findBlockingIntent: jest.fn(),
     listUnresolved: jest.fn().mockReturnValue([pendingRecord]),
-    markUncertain: jest.fn(),
-    markConfirmed: jest.fn(),
-    markRejected: jest.fn(),
-    markStillUnknown: jest.fn(),
+    recordOutcome: jest.fn().mockReturnValue(pendingRecord),
   };
 }
 describe('TransactionReconciliationCoordinator', () => {

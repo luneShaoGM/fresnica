@@ -27,6 +27,7 @@ import {
   RealmGeneralPreferenceStore,
   RealmSecurityPreferenceStore,
 } from '@platform/persistence/realm/RealmGeneralPreferenceStore';
+import type { TerminalConflict } from '@capabilities/transaction/pendingSubmission';
 import type { RecoveryManagementDependencies } from '../capabilities/application-security/recoveryManagement';
 import { createSessionAuthentication } from '../platform/system/sessionAuthentication';
 import {
@@ -339,6 +340,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
     const ledgerReadInvalidation = createLedgerReadInvalidationStore();
     const ledgerReadRuntime = createLedgerReadRuntime();
     const recovery = Object.freeze({
+      onTerminalConflict: (details: TerminalConflict) => diagnostics.warn('transaction-terminal-conflict', { details }),
       repository: pendingSubmissions,
       readInvalidation: ledgerReadInvalidation,
       now: () => new Date(),
@@ -523,10 +525,8 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
         loadTransactionOutcome: hash =>
           nodeReadSession.run((signal, endpoint) => publicReads.loadTransactionOutcome(endpoint, hash, signal)),
       },
-      repository: pendingSubmissions,
-      readInvalidation: ledgerReadInvalidation,
+      ...recovery,
       networkId: network.id,
-      now: () => new Date(),
       onRunStart: reason =>
         diagnostics.info('transaction-reconciliation-start', { details: { reason, networkId: network.id } }),
       onRunFailure: (reason, error) =>

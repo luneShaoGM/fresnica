@@ -71,10 +71,7 @@ function recovery() {
     get: jest.fn(),
     findBlockingIntent: jest.fn(),
     listUnresolved: jest.fn().mockReturnValue([]),
-    markUncertain: jest.fn(),
-    markConfirmed: jest.fn(),
-    markRejected: jest.fn(),
-    markStillUnknown: jest.fn(),
+    recordOutcome: jest.fn(),
   } satisfies jest.Mocked<PendingSubmissionRepository>;
   return {
     repository,
