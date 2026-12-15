@@ -45,6 +45,7 @@ type Props = Readonly<{
   transaction: ClaimableTransactionDependencies;
   active: boolean;
   discreet?: boolean;
+  hideBalances?: boolean;
   canSign: boolean;
   invalidationRevision: number;
   onRecover: () => Promise<unknown>;
@@ -83,6 +84,7 @@ export function ClaimableScreen({
   transaction,
   active: foreground,
   discreet = false,
+  hideBalances = discreet,
   canSign,
   invalidationRevision,
   onRecover,
@@ -497,7 +499,7 @@ export function ClaimableScreen({
       <Pressable
         key={row.id}
         accessibilityRole="button"
-        accessibilityLabel={[row.asset.code, discreet ? t('home.privacy.balanceHidden') : stripAmountPadding(row.amount), availability, timing]
+        accessibilityLabel={[row.asset.code, hideBalances ? t('home.privacy.balanceHidden') : stripAmountPadding(row.amount), availability, timing]
           .filter(Boolean)
           .join(' ')}
         onPress={() => {
@@ -528,7 +530,7 @@ export function ClaimableScreen({
         </View>
         <View style={styles.amountColumn}>
           <Text numberOfLines={1} style={styles.amount}>
-            {discreet ? '••••' : stripAmountPadding(row.amount)}
+            {hideBalances ? '••••' : stripAmountPadding(row.amount)}
           </Text>
           <Text
             numberOfLines={1}

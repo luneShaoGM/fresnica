@@ -44,7 +44,7 @@ export function PrivacySettingsScreen({
     if (!controller) return;
     setSaveFailed(false);
     try {
-      controller.update({ discreetHome: value });
+      controller.update({ discreetHome: value, hideHomeBalances: value });
     } catch {
       setSaveFailed(true);
     }

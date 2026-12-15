@@ -12,6 +12,24 @@ Only visible roles were studied; source, resources and implementation structure
 are not migration templates. Independent implementation review is required
 before merge under the provenance policy.
 
+## Home balance visibility
+
+- One eye control in the asset header shows or hides existing amounts across
+  Tokens, Claimable, Liquidity Pools and Contracts. It replaces row-by-row
+  reveal; XLM still switches between native amount and a fresh fiat estimate.
+- The persisted amount choice is independent of discreet identity display.
+  Existing discreet installs start hidden until deliberately changed. The
+  Settings privacy toggle still sets both; the Home eye never changes
+  account names, addresses, issuer visibility, or any transaction amount.
+- Hidden amounts are not rendered or announced; zero-balance filtering is
+  suspended while hidden so row presence does not reveal a zero balance.
+  Unavailable data is not a balance and is not cleared by this toggle.
+- Acceptance on both platforms: find the eye without coaching, reveal and hide
+  in one tap each; verify the account picker stays masked, XLM fiat switching
+  remains available when quoted, and no hidden amount appears on refresh,
+  account/network changes, foreground return, or cold restart. Check narrow
+  screens, large type and screen-reader labels. These are device checks.
+
 ## Visible behavior
 
 - Home Token lists have no bottom refresh text/button, including the empty

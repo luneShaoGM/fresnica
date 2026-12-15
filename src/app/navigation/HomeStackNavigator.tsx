@@ -1,7 +1,8 @@
 import { MarketsScreen } from '@features/markets/MarketsScreen';
 import { NetworkSwitchModal } from '@features/settings/NetworkSwitchModal';
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { AppState } from 'react-native';
+import { Alert, AppState } from 'react-native';
+import { homeBalancesHidden } from '@capabilities/preferences/generalPreferences';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -735,7 +736,22 @@ function HomeWithAssetSheets({
 }) {
   const focused = useIsFocused();
   const active = focused && foreground;
-  const discreet = useLocalization().displayPreferences?.discreetHome === true;
+  const { t, displayPreferences } = useLocalization();
+  const discreet = displayPreferences?.discreetHome === true;
+  const hideBalances = useSyncExternalStore(
+    generalPreferences?.subscribe ?? subscribeWithoutPreferences,
+    () => homeBalancesHidden(generalPreferences?.getSnapshot() ?? displayPreferences),
+  );
+  const onToggleBalances = generalPreferences ? () => {
+    if (!active || !navigation.isFocused() || !isSelectedAccount()) return;
+    const current = generalPreferences.getSnapshot();
+    try {
+      generalPreferences.update({ hideHomeBalances: !homeBalancesHidden(current) });
+    } catch {
+      // Preferences publish only after saving; leave privacy unchanged on failure.
+      Alert.alert(t('preferences.saveError'));
+    }
+  } : undefined;
   const favoriteAssetKeys = useSyncExternalStore(
     generalPreferences?.subscribe ?? subscribeWithoutPreferences,
     () => favoriteAssetKeysForAccount(
@@ -839,6 +855,8 @@ function HomeWithAssetSheets({
         favoriteAssetKeys={favoriteAssetKeys}
         active={active}
         discreet={discreet}
+        hideBalances={hideBalances}
+        onToggleBalances={onToggleBalances}
         assetCategory={assetCategory}
         claimableNowCount={safeClaimableNowCount}
         onOpenAssetCategory={() => { categoryPickerOpen.current = true; setCategoryPickerVisible(true); }}
@@ -851,6 +869,7 @@ function HomeWithAssetSheets({
               product={contractAssets}
               active={active}
               discreet={discreet}
+              hideBalances={hideBalances}
               isCurrent={captureContractSession(
                 () =>
                   active &&
@@ -874,6 +893,7 @@ function HomeWithAssetSheets({
               hideListHeading
               active={active}
               discreet={discreet}
+              hideBalances={hideBalances}
               canSign={props.canSign}
               invalidationRevision={props.invalidationRevision}
               refreshSignal={refreshSignal}
@@ -895,6 +915,7 @@ function HomeWithAssetSheets({
               transaction={claimableTransaction}
               active={active}
               discreet={discreet}
+              hideBalances={hideBalances}
               canSign={props.canSign}
               invalidationRevision={props.invalidationRevision}
               refreshSignal={refreshSignal}

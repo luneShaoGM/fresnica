@@ -69,6 +69,7 @@ type Props = Readonly<{
   kind: 'orders' | 'pools';
   active: boolean;
   discreet?: boolean;
+  hideBalances?: boolean;
   canSign: boolean;
   invalidationRevision: number;
   refreshSignal?: number;
@@ -123,6 +124,7 @@ export function MarketsScreen({
   kind,
   active: foreground,
   discreet = false,
+  hideBalances = discreet,
   canSign,
   invalidationRevision,
   refreshSignal = 0,
@@ -629,7 +631,7 @@ export function MarketsScreen({
     }
   }
   const orderBalance = (asset: Asset) => {
-    if (discreet) return t('home.privacy.balanceHidden');
+    if (hideBalances) return t('home.privacy.balanceHidden');
     const line = data?.balances.find(item => assetKey(item.asset) === assetKey(asset));
     if (asset.kind === 'credit' && asset.issuer !== account.address &&
         line?.sellingLiabilities !== undefined && line.isAuthorized === true) {
@@ -896,17 +898,17 @@ export function MarketsScreen({
                 ) : null}
                 {position.underlyingA === undefined || position.underlyingB === undefined ? (
                   <Text style={styles.error}>{t('market.poolUnavailable')}</Text>
-                ) : discreet ? null : (
-                  <Text style={styles.listSubtitle}>
-                    {shownAmount(position.underlyingA) + ' / ' + shownAmount(position.underlyingB)}
+                ) : (
+                  <Text style={styles.listSubtitle} accessibilityLabel={hideBalances ? t('home.privacy.balanceHidden') : undefined}>
+                    {hideBalances ? '•••• / ••••' : shownAmount(position.underlyingA) + ' / ' + shownAmount(position.underlyingB)}
                   </Text>
                 )}
               </View>
               <Text
                 style={[styles.listTitle, styles.poolShares]}
-                accessibilityLabel={discreet ? t('home.privacy.balanceHidden') : undefined}
+                accessibilityLabel={hideBalances ? t('home.privacy.balanceHidden') : undefined}
               >
-                {t('market.shares') + ': ' + (discreet ? '••••' : shownAmount(position.shares))}
+                {t('market.shares') + ': ' + (hideBalances ? '••••' : shownAmount(position.shares))}
               </Text>
               <AppIcon name="chevronRight" size={16} color={theme.colors.textSecondary} />
             </Pressable>

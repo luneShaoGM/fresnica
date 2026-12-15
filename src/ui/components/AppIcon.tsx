@@ -74,13 +74,19 @@ const icons = { eye: Eye, keyRound: KeyRound, gitFork: GitFork, cameraOff: Camer
 export type AppIconName = keyof typeof icons;
 
 // The surrounding control owns its accessible label and hit target.
-export function AppIcon({ name, color, size = 20 }: Readonly<{
+export function AppIcon({
+  name,
+  color,
+  fill,
+  size = 20,
+}: Readonly<{
   name: AppIconName;
   color?: string;
+  fill?: 'none';
   size?: number;
 }>) {
   const theme = useAppTheme();
   const Icon = icons[name];
   const tint = color ?? theme.colors.textPrimary;
-  return <Icon accessible={false} size={size} color={tint} fill={name === 'starFilled' ? tint : undefined} strokeWidth={1.9} />;
+  return <Icon accessible={false} size={size} color={tint} fill={name === 'starFilled' ? tint : fill} strokeWidth={1.9} />;
 }
