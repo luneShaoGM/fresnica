@@ -113,9 +113,9 @@ function setup() {
   const cache = new InMemoryBalanceCacheRepository();
   const gateway = { loadAccountBalances: jest.fn(async (address: string) => active(address)) };
   const deps = { cache, gateway, networkId: 'stellar-testnet', now: () => new Date('2026-10-26T01:00:00Z') };
-  const useRender = (account = accountA, activeScreen = true, revision = 0) => {
+  const useRender = (account = accountA, activeScreen = true, revision = 0, readDeps = deps) => {
     mockCursor = 0;
-    return useBalanceDisplay(account, deps, activeScreen, revision);
+    return useBalanceDisplay(account, readDeps, activeScreen, revision);
   };
   const effects = () => {
     const pending = mockEffects;
@@ -261,10 +261,7 @@ describe('Balance display product lifecycle', () => {
 
     const accountMainnet = { ...accountA, networkId: 'stellar-mainnet' };
     const mainnetDeps = { ...current.deps, networkId: accountMainnet.networkId };
-    const renderMainnet = () => {
-      mockCursor = 0;
-      return useBalanceDisplay(accountMainnet, mainnetDeps, true, 0);
-    };
+    const renderMainnet = () => current.render(accountMainnet, true, 0, mainnetDeps);
     expect(renderMainnet().state).toEqual({ kind: 'loading' });
     current.effects();
     await settle();
