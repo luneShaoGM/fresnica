@@ -352,7 +352,6 @@ export function createStyles(theme: AppTheme) {
     nativeAssetRow: { minHeight: 64 },
     nativeIdentityButton: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
     nativeAmountButton: { minHeight: 44, justifyContent: 'center' },
-    revealAmountButton: { minWidth: 44 },
     nativeReserveFiat: {
       ...theme.typography.caption,
       color: theme.colors.textSecondary,

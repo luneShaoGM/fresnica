@@ -1,7 +1,7 @@
 import { NetworkStatus } from '../components/NetworkStatus';
 import { InMemoryBalanceCacheRepository } from '../../../platform/persistence/memory/InMemoryBalanceCacheRepository';
 import { PrimaryTabHeader } from '@ui/components/Header';
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { StateView } from '@fresnica/ui-native';
 
 import { NativeButton } from '@ui/components/NativeButton';
@@ -48,7 +48,6 @@ jest.mock('react', () => {
     ...actual,
     useCallback: (callback: unknown) => callback,
     useEffect: jest.fn(),
-    useLayoutEffect: jest.fn(),
     useMemo: (factory: () => unknown) => factory(),
     useRef: jest.fn(),
     useState: jest.fn(),
@@ -147,6 +146,8 @@ function renderHome(
     | 'onClaimablePullRefresh'
     | 'onOpenAssetCategory'
     | 'discreet'
+    | 'hideBalances'
+    | 'onToggleBalances'
     | 'favoriteAssetKeys'
     | 'onManageAssets'
     | 'canSign'
@@ -157,7 +158,6 @@ function renderHome(
   >> = {},
   refs: { current: unknown }[] = [],
   filterState: { filters: HomeAssetFilters; open: boolean } = { filters: defaultHomeAssetFilters, open: false },
-  previewState?: { balance?: { scope: string; key: string }; deps?: readonly unknown[] },
 ) {
   let refIndex = 0;
   mockedUseRef.mockImplementation((initial: unknown) => (refs[refIndex++] ??= { current: initial }));
@@ -180,17 +180,7 @@ function renderHome(
       filterState.filters = typeof next === 'function' ? next(filterState.filters) : next;
     }];
     if (index === 5) return [filterState.open, (open: boolean) => { filterState.open = open; }];
-    if (index === 6 && previewState) return [previewState.balance, (
-      next: React.SetStateAction<typeof previewState.balance>,
-    ) => { previewState.balance = typeof next === 'function' ? next(previewState.balance) : next; }];
     return [{}, jest.fn()];
-  });
-
-  jest.mocked(useLayoutEffect).mockImplementation((effect, deps) => {
-    if (previewState && (!previewState.deps || !deps?.every((dep, index) => dep === previewState.deps?.[index]))) {
-      previewState.deps = deps;
-      effect();
-    }
   });
   const root = HomeScreen({
     account: currentAccount,
@@ -231,12 +221,12 @@ describe('Home asset filters', () => {
     kind: 'ready', stale: false, refreshing: false, refreshFailed: false,
     snapshot: { status: 'active', address: account.address, balances: [native, zero, usd], hiddenLiquidityPoolShareCount: 0 },
   };
-  function fixture(favoriteAssetKeys: readonly string[], discreet = false, assetCategory: 'tokens' | 'pools' = 'tokens', canSign = true) {
+  function fixture(favoriteAssetKeys: readonly string[], discreet = false, assetCategory: 'tokens' | 'pools' = 'tokens', canSign = true, hideBalances?: boolean) {
     const filterState = { filters: defaultHomeAssetFilters, open: false };
     const onManageAssets = jest.fn();
     const refs: { current: unknown }[] = [];
     const draw = () => renderHome(state, account, {
-      favoriteAssetKeys, discreet, assetCategory, onManageAssets, canSign,
+      favoriteAssetKeys, discreet, assetCategory, onManageAssets, canSign, hideBalances,
     }, refs, filterState).root;
     const open = () => findElement(draw(), n => n.props.accessibilityLabel === 'home.assetOptions.title')?.props.onPress?.();
     const sheet = () => {
@@ -258,23 +248,23 @@ describe('Home asset filters', () => {
   }
   const assetList = (root: React.ReactNode) => findElement(root, n => n.type === AssetList)?.props as
     React.ComponentProps<typeof AssetList> | undefined;
-  it('does not carry a revealed balance across accounts or a background return', () => {
-    const preview = {};
-    const draw = (current = account, active = true) => assetList(renderHome(
-      state, current, { discreet: true, active }, undefined, undefined, preview,
-    ).root)?.balanceReveal;
-    const other = { ...account, id: 'account-b' };
-    draw()?.toggle('USD:GUSD');
-    expect(draw()?.key).toBe('USD:GUSD');
-    expect(draw(other)?.key).toBeUndefined();
-    expect(draw()?.key).toBeUndefined();
-    draw()?.toggle('XLM');
-    expect(draw()?.key).toBe('XLM');
-    expect(draw(account, false)).toBeUndefined();
-    expect(draw()?.key).toBeUndefined();
-    draw()?.toggle('XLM');
-    draw()?.toggle('XLM');
-    expect(draw()?.key).toBeUndefined();
+  it('offers one Home balance toggle across categories without changing account identity privacy', () => {
+    const onToggleBalances = jest.fn();
+    const draw = (hideBalances: boolean, assetCategory: 'tokens' | 'pools' | 'claimable' | 'contracts' = 'tokens') =>
+      renderHome(state, account, { discreet: true, hideBalances, onToggleBalances, assetCategory }).root;
+    const hidden = draw(true);
+    expect(assetList(hidden)).toMatchObject({ hideBalances: true, discreet: true });
+    const button = findElement(hidden, n => n.props.accessibilityLabel === 'home.privacy.showBalances');
+    expect(button?.type).toBe(Pressable);
+    expect(findElement(button, n => n.type === AppIcon)?.props).toMatchObject({ name: 'eyeOff', fill: 'none' });
+    button?.props.onPress?.();
+    expect(onToggleBalances).toHaveBeenCalledTimes(1);
+    const shown = draw(false);
+    expect(assetList(shown)).toMatchObject({ hideBalances: false, discreet: true });
+    expect(findElement(shown, n => n.type === AccountSummary)?.props).toMatchObject({ maskedAddress: undefined });
+    for (const category of ['pools', 'claimable', 'contracts'] as const) {
+      expect(findElement(draw(false, category), n => n.props.accessibilityLabel === 'home.privacy.hideBalances')).toBeDefined();
+    }
   });
   it('filters issued assets through the single menu and never hides XLM', () => {
     const h = fixture(['USD:GUSD']);
@@ -319,6 +309,13 @@ describe('Home asset filters', () => {
     h.open();
     expect(h.toggle('hideZero')).toMatchObject({ disabled: true, accessibilityState: { checked: false } });
     expect(h.toggle('hideZero').onPress).toBeUndefined();
+  });
+  it.each([false, true])('uses balance privacy, not address privacy, for zero filtering (%s)', (hideBalances) => {
+    const h = fixture([], !hideBalances, 'tokens', true, hideBalances);
+    h.filterState.filters = { ...defaultHomeAssetFilters, hideZero: true };
+    h.open();
+    expect(h.toggle('hideZero').accessibilityState).toMatchObject({ disabled: hideBalances, checked: !hideBalances });
+    expect(assetList(h.draw())?.balances).toEqual(hideBalances ? [native, zero, usd] : [native, usd]);
   });
   it('shows three large buttons with distinct off, on, and primary styles and no sorting controls', () => {
     const h = fixture([]);

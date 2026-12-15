@@ -329,6 +329,21 @@ describe('Home asset identity and exact amount presentation', () => {
     expect(amount?.props).toMatchObject({ numberOfLines: 1, selectable: true });
   });
 
+  it('keeps same-code issuers distinguishable to screen readers when only balances are hidden', () => {
+    const second = { asset: { ...credit.asset, issuer: 'GOTHERISSUER' }, balance: '7' };
+    const root = AssetList({
+      balances: [credit, second],
+      discreet: false,
+      hideBalances: true,
+      hiddenLiquidityPoolShareCount: 0,
+      onOpenAsset: jest.fn(),
+    });
+    expect(elements(root, Pressable)).toMatchObject([
+      { props: { accessibilityLabel: 'USD GISSUER, home.privacy.balanceHidden' } },
+      { props: { accessibilityLabel: 'USD GOTHERISSUER, home.privacy.balanceHidden' } },
+    ]);
+  });
+
   it('allows complete multiline amounts at accessibility font sizes', () => {
     mockDimensions.fontScale = 3;
     const root = AssetList({ balances: [credit], hiddenLiquidityPoolShareCount: 0, onOpenAsset: jest.fn() });
@@ -377,7 +392,7 @@ it('does not render, announce or toggle a saved fiat estimate, reserve or native
       reserveFiat: '1.00',
     });
     const [details, amount] = elements(root, Pressable);
-    expect(texts(root)).toEqual(['XLM', 'home.asset.available', '••••']);
+    expect(texts(root)).toEqual(['XLM', 'home.asset.available', '••••', 'home.asset.reserved', '••••', '••••']);
     expect(amount.props).toMatchObject({ disabled: true, accessibilityLabel: 'home.privacy.balanceHidden', accessibilityHint: undefined });
     (details.props as { onPress: () => void }).onPress();
     expect(onOpenAsset).toHaveBeenCalledWith(native.asset);
@@ -396,43 +411,18 @@ it('keeps token identity on deliberate details navigation but does not render or
   expect(onOpenAsset).toHaveBeenCalledWith(credit.asset);
 });
 
-it('reveals only the chosen issued balance, independently of the asset-details entry', () => {
+it('toggles all issued amounts without revealing an issuer or repurposing row presses', () => {
   const onOpenAsset = jest.fn();
-  const toggle = jest.fn();
   const sibling = { asset: { kind: 'credit', code: 'EUR', issuer: 'GOTHER' }, balance: '9.25' } as const;
-  const draw = (key?: string) => AssetList({
-    balances: [credit, sibling],
-    discreet: true,
-    balanceReveal: { key, toggle },
-    hiddenLiquidityPoolShareCount: 0,
-    onOpenAsset,
+  const draw = (hideBalances: boolean) => AssetList({
+    balances: [credit, sibling], discreet: true, hideBalances, hiddenLiquidityPoolShareCount: 0, onOpenAsset,
   });
-  const [identity, amount] = elements(draw(), Pressable);
-  expect(texts(draw())).toEqual(['USD', '••••', 'EUR', '••••']);
-  expect(amount.props).toMatchObject({ accessibilityHint: 'home.privacy.revealBalance' });
-  (amount.props as { onPress: () => void }).onPress();
-  const key = toggle.mock.calls[0][0] as string;
-  expect(onOpenAsset).not.toHaveBeenCalled();
-  const revealed = draw(key);
-  expect(texts(revealed)).toEqual(['USD', '3', 'EUR', '••••']);
-  expect(elements(revealed, Pressable)[1].props).toMatchObject({ accessibilityHint: 'home.privacy.hideBalance' });
-  (identity.props as { onPress: () => void }).onPress();
+  expect(texts(draw(true))).toEqual(['USD', '••••', 'EUR', '••••']);
+  const visible = draw(false);
+  expect(texts(visible)).toEqual(['USD', '3', 'EUR', '9.25']);
+  const [usd, eur] = elements(visible, Pressable);
+  expect(usd.props).toMatchObject({ accessibilityLabel: expect.not.stringContaining(credit.asset.issuer) });
+  expect(eur.props).toMatchObject({ accessibilityLabel: expect.not.stringContaining('GOTHER') });
+  (usd.props as { onPress: () => void }).onPress();
   expect(onOpenAsset).toHaveBeenCalledWith(credit.asset);
-});
-
-it('lets XLM reveal the available amount without revealing fiat or reserves', () => {
-  const toggle = jest.fn();
-  const draw = (key?: string) => NativeAssetRow({
-    line: native, t: message => message, onOpenAsset: jest.fn(), discreet: true, balanceReveal: { key, toggle },
-    breakdown: { available: '10.0000000', reserved: '2.0000000' } as Parameters<typeof NativeAssetRow>[0]['breakdown'],
-    currency: 'USD', availableFiat: '5.00', reserveFiat: '1.00',
-  });
-  const [, amount] = elements(draw(), Pressable);
-  expect(amount.props).toMatchObject({ disabled: false, accessibilityHint: 'home.privacy.revealBalance' });
-  (amount.props as { onPress: () => void }).onPress();
-  expect(toggle).toHaveBeenCalledWith('XLM');
-  expect(texts(draw('XLM'))).toEqual(['XLM', 'home.asset.available', '10']);
-  expect(elements(draw('XLM'), Pressable)[1].props).toMatchObject({
-    accessibilityLabel: '10 XLM', accessibilityHint: 'home.privacy.hideBalance',
-  });
 });

@@ -11,6 +11,7 @@ export type GeneralPreferences = Readonly<{
   reserveDisplay: boolean;
   activityFexShortcut?: boolean;
   discreetHome?: boolean;
+  hideHomeBalances?: boolean;
   /** Legacy network-only marks have no recorded owner; retain for downgrade, never use as account defaults. */
   favoriteAssetKeys?: FavoriteAssetKeys;
   accountFavoriteAssetKeys?: AccountFavoriteAssetKeys;
@@ -22,6 +23,10 @@ export const DEFAULT_GENERAL_PREFERENCES: GeneralPreferences = Object.freeze({
   systemSeparators: true,
   reserveDisplay: true,
 });
+// Previously saved privacy choices hide both addresses and balances until the user explicitly changes amounts.
+export function homeBalancesHidden(preferences?: Pick<GeneralPreferences, 'hideHomeBalances' | 'discreetHome'>): boolean {
+  return preferences?.hideHomeBalances ?? (preferences?.discreetHome === true);
+}
 export function supportsActivityFexShortcut(locale: string): boolean {
   return locale === 'zh' || locale === 'zh-TW';
 }
@@ -77,6 +82,7 @@ export function validateGeneralPreferences(raw: unknown): GeneralPreferences {
     systemSeparators: value.systemSeparators,
     reserveDisplay: value.reserveDisplay as boolean,
     ...(typeof value.discreetHome === 'boolean' ? { discreetHome: value.discreetHome } : {}),
+    ...(typeof value.hideHomeBalances === 'boolean' ? { hideHomeBalances: value.hideHomeBalances } : {}),
     ...(imagePalette ? { imagePalette } : {}),
     ...(accountFavoriteAssetKeys ? { accountFavoriteAssetKeys } : {}),
     ...(favoriteAssetKeys ? { favoriteAssetKeys } : {}),

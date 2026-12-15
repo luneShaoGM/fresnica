@@ -16,10 +16,11 @@ type Props = Readonly<{
   product: ContractAssets;
   active: boolean;
   discreet?: boolean;
+  hideBalances?: boolean;
   isCurrent: () => boolean;
 }>;
 
-export function ContractAssetsPanel({ account, product, active, discreet = false, isCurrent }: Props) {
+export function ContractAssetsPanel({ account, product, active, discreet = false, hideBalances = discreet, isCurrent }: Props) {
   const { t, formatDate } = useLocalization();
   const styles = useThemedStyles(createContractAssetStyles);
   const [input, setInput] = useState('');
@@ -133,8 +134,8 @@ export function ContractAssetsPanel({ account, product, active, discreet = false
           <Text selectable style={styles.contractId}>
             {record.contractId}
           </Text>
-          <Text style={styles.balance} accessibilityLabel={discreet ? t('home.privacy.balanceHidden') : undefined}>
-            {discreet
+          <Text style={styles.balance} accessibilityLabel={hideBalances ? t('home.privacy.balanceHidden') : undefined}>
+            {hideBalances
               ? '••••'
               : record.balance
                 ? formatContractBalance(record.balance.baseUnits, record.metadata.decimals)
