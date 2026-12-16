@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Platform } from 'react-native';
 import type { AccountRecord } from '@capabilities/account/types';
 import { transactionExplorerUrl } from '@capabilities/network/transactionExplorer';
 import { Screen, TransactionResult, type TransactionResultAction, type TransactionResultDetail, type TransactionResultTone } from '@ui/components';
@@ -6,7 +7,6 @@ import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPa
 import { useLocalization } from '../../locale';
 import type { PaymentReview } from '@capabilities/payment/buildPaymentReview';
 import { ReviewAssetSummary } from '../assets/ReviewAssetSummary';
-import { CopyAddressButton } from '../accounts/CopyAddressButton';
 import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import type { SendSubmissionResult } from './sendProductFlow';
 
@@ -34,7 +34,7 @@ export function SendResultScreen({
   openExternalUrl,
 }: Props) {
   const { t } = useLocalization();
-  const [output, setOutput] = useState<'idle' | 'busy' | 'failed'>('idle');
+  const [output, setOutput] = useState<'idle' | 'busy' | 'copied' | 'failed'>('idle');
   const locked = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -46,19 +46,7 @@ export function SendResultScreen({
   const hash = 'hash' in result ? result.hash : 'transactionHash' in result ? result.transactionHash : undefined;
   const explorer = hash && account ? transactionExplorerUrl(account.networkId, hash) : undefined;
   const details: TransactionResultDetail[] = [];
-  if (hash) details.push({
-    label: t('send.result.hash'),
-    value: hash,
-    ...(copyPublicText && captureSession ? {
-      valueContent: <CopyAddressButton key={hash} address={hash} kind="transaction-hash" fullHash
-        copyPublicText={async () => {
-          const current = captureSession();
-          if (!mounted.current || !current()) throw new Error('result-session-retired');
-          await copyPublicText(hash);
-          if (!mounted.current || !current()) throw new Error('result-session-retired');
-        }} />,
-    } : {}),
-  });
+  if (hash) details.push({ label: t('activity.detail.transactionHash'), value: hash, stacked: true });
   if (result.status === 'submitted') {
     if (result.ledger !== undefined) details.push({ label: t('send.result.ledger'), value: String(result.ledger) });
   }
@@ -67,7 +55,7 @@ export function SendResultScreen({
   if (result.status === 'authorization-blocked') details.push({ label: t('swap.result.reason'), value: result.reason });
   const tone: TransactionResultTone =
     result.status === 'submitted' ? 'success' : result.status === 'uncertain' ? 'unverified' : 'failed';
-  const runOutput = async (action: () => Promise<void>) => {
+  const runOutput = async (action: () => Promise<void>, next: 'idle' | 'copied' = 'idle') => {
     if (locked.current || !mounted.current || !captureSession) return;
     const current = captureSession();
     if (!current()) return;
@@ -75,7 +63,10 @@ export function SendResultScreen({
     setOutput('busy');
     try {
       await action();
-      if (mounted.current && current()) setOutput('idle');
+      if (mounted.current && current()) {
+        setOutput(next);
+        if (next === 'copied' && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(t('activity.detail.hashCopy.success'));
+      }
     } catch {
       if (mounted.current && current()) setOutput('failed');
     } finally {
@@ -85,11 +76,17 @@ export function SendResultScreen({
     }
   };
   const submitted = result.status === 'submitted';
-  const explorerActions: TransactionResultAction[] = explorer && openExternalUrl && captureSession ? [{
+  const actions: TransactionResultAction[] = [];
+  if (hash && copyPublicText && captureSession) actions.push({
+    label: t(output === 'copied' ? 'swap.result.copiedHash' : 'activity.detail.hashCopy.action'),
+    disabled: output === 'busy',
+    onPress: () => runOutput(() => copyPublicText(hash), 'copied'),
+  });
+  if (explorer && openExternalUrl && captureSession) actions.push({
     label: t('activity.detail.explorer.open'),
     disabled: output === 'busy',
     onPress: () => runOutput(() => openExternalUrl(explorer)),
-  }] : [];
+  });
   return (
     <Screen scrollable={false} contentInset="none">
       <CenteredPageHeader title={t('send.result.pageTitle')} backLabel={t('common.back')} onBack={onDone}
@@ -97,17 +94,18 @@ export function SendResultScreen({
       <TransactionResult
         tone={tone}
         layout="inline-status"
+        detailPage
         summary={
           result.status === 'submitted' && payment ? (
             <ReviewAssetSummary amount={stripAmountPadding(payment.amount)} asset={payment.asset} active={false} layout="centered" />
           ) : undefined
         }
         title={t(`send.result.${result.status}.title`)}
-        subtitle={t(`send.result.${result.status}.description`)}
+        subtitle={submitted ? undefined : t(`send.result.${result.status}.description`)}
         details={submitted ? [] : details}
         notice={output === 'failed' ? t('swap.result.outputError') : undefined}
-        actions={explorerActions}
-        disclosure={submitted ? { details, actions: [] } : undefined}
+        actions={submitted ? [] : actions}
+        disclosure={submitted ? { label: t('review.details'), details, actions } : undefined}
         primaryAction={{ label: t('send.navigation.done'), onPress: onDone }}
       >
         {recipientCard}

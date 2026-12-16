@@ -15,7 +15,7 @@ export function SendEntryStatus({
   payerPicker,
   recoveryError,
 }: Readonly<{
-  state: { kind: 'loading' } | { kind: 'blocked'; title: string; description: string };
+  state: { kind: 'loading' } | { kind: 'blocked'; title: string; description?: string };
   onRetry?: () => void;
   payerPicker?: React.ReactNode;
   recoveryError?: string;

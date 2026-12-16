@@ -167,7 +167,7 @@ export function SendFormScreen({
                   keyboardType="decimal-pad"
                   onChangeText={onChangeAmount}
                   placeholder="0"
-                  placeholderTextColor={theme.colors.textTertiary}
+                  placeholderTextColor={theme.colors.textSecondary}
                   style={styles.amountInput}
                   value={amount}
                 />
@@ -211,7 +211,7 @@ export function SendFormScreen({
                 onChangeText={onChangeDestination}
                 onBlur={onBlurRecipient}
                 placeholder={t('send.form.destinationPlaceholder')}
-                placeholderTextColor={theme.colors.textTertiary}
+                placeholderTextColor={theme.colors.textSecondary}
                 style={styles.fieldInput}
                 value={destination}
               />
@@ -266,7 +266,7 @@ export function SendFormScreen({
                     keyboardType={memoType === 'id' ? 'number-pad' : 'default'}
                     onChangeText={onChangeMemoValue}
                     placeholder={t(`send.memo.placeholder.${memoType}`)}
-                    placeholderTextColor={theme.colors.textTertiary}
+                    placeholderTextColor={theme.colors.textSecondary}
                     style={styles.fieldInput}
                     value={memoValue}
                   />

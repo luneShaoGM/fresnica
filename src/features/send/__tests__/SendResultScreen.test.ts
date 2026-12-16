@@ -1,5 +1,4 @@
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
-import { CopyAddressButton } from '../../accounts/CopyAddressButton';
 import type { AccountRecord } from '@capabilities/account/types';
 import { Screen, TransactionResult } from '@ui/components';
 import type { SendTerminalResult } from '../SendResultScreen';
@@ -70,13 +69,6 @@ function resultPanel(screen: ReturnType<typeof SendResultScreen>) {
   if (!react.isValidElement<import('react').ComponentProps<typeof TransactionResult>>(panel)) throw new Error('missing result');
   return panel;
 }
-function hashCopy(detail: import('@ui/components').TransactionResultDetail) {
-  if (!react.isValidElement<import('react').ComponentProps<typeof CopyAddressButton>>(detail.valueContent))
-    throw new Error('missing inline copy');
-  expect(detail.valueContent.type).toBe(CopyAddressButton);
-  expect(detail.valueContent.props).toMatchObject({ address: hash, fullHash: true, kind: 'transaction-hash' });
-  return detail.valueContent.props.copyPublicText;
-}
 async function settle() {
   for (let i = 0; i < 8; i++) await Promise.resolve();
 }
@@ -127,15 +119,18 @@ it.each<[SendTerminalResult, string]>([
   expect(root.props.children).toBe('recipient');
   if (result.status === 'submitted') {
     expect(root.props.details).toEqual([]);
-    expect(root.props.actions.map((action: { label: string }) => action.label)).toEqual(['activity.detail.explorer.open']);
+    expect(root.props.actions).toEqual([]);
+    expect(root.props.subtitle).toBeUndefined();
+    expect(root.props.detailPage).toBe(true);
     expect(root.props.disclosure?.details).toEqual([
-      expect.objectContaining({ label: 'send.result.hash', value: hash }),
+      expect.objectContaining({ label: 'activity.detail.transactionHash', value: hash, stacked: true }),
       { label: 'send.result.ledger', value: '123' },
     ]);
-    hashCopy(root.props.disclosure!.details[0]);
-    expect(root.props.disclosure?.actions).toEqual([]);
+    expect(root.props.disclosure?.actions.map(action => action.label)).toEqual([
+      'activity.detail.hashCopy.action', 'activity.detail.explorer.open',
+    ]);
   } else if ('transactionHash' in result) {
-    expect(root.props.details).toContainEqual(expect.objectContaining({ label: 'send.result.hash', value: hash }));
+    expect(root.props.details).toContainEqual(expect.objectContaining({ label: 'activity.detail.transactionHash', value: hash, stacked: true }));
     expect(root.props.disclosure).toBeUndefined();
   }
   if (result.status === 'rejected')
@@ -149,9 +144,10 @@ it('copies the exact hash and opens only the current network explorer', async ()
   const initial = resultPanel(h.render()).props;
   expect(initial.disclosure).toBeUndefined();
   expect(initial.subtitle).toBe('send.result.uncertain.description');
-  await hashCopy(initial.details[0])(hash);
+  initial.actions[0].onPress();
+  await settle();
   expect(h.copy).toHaveBeenCalledWith(hash);
-  resultPanel(h.render()).props.actions[0].onPress();
+  resultPanel(h.render()).props.actions[1].onPress();
   await settle();
   expect(h.open).toHaveBeenCalledWith(`https://stellar.expert/explorer/testnet/tx/${hash}`);
   expect(resultPanel(h.render()).props.tone).toBe('unverified');
@@ -159,19 +155,38 @@ it('copies the exact hash and opens only the current network explorer', async ()
 
 it('does not start output after session retirement', async () => {
   const h = setup({ status: 'submitted', hash, authorization: 'system-auth' });
-  const copy = hashCopy(resultPanel(h.render()).props.disclosure!.details[0]);
+  const actions = resultPanel(h.render()).props.disclosure!.actions;
   h.expire();
-  await expect(copy(hash)).rejects.toThrow('result-session-retired');
+  actions.forEach(action => action.onPress());
+  await settle();
+  expect(h.open).not.toHaveBeenCalled();
   expect(h.copy).not.toHaveBeenCalled();
 });
 
 it('omits explorer for an invalid hash', () => {
   const h = setup({ status: 'rejected', transactionHash: 'invalid', resultCode: 'tx_bad_seq' });
-  expect(resultPanel(h.render()).props.actions).toHaveLength(0);
+  expect(resultPanel(h.render()).props.actions.map(action => action.label)).not.toContain('activity.detail.explorer.open');
 });
 
 
 it.each([['1.2000000', '1.2'], ['0.0000001', '0.0000001']])('removes only trailing zeros from the submitted amount %s', (exact, displayed) => {
   const h = setup({ status: 'submitted', hash, authorization: 'system-auth' }, exact);
   expect(resultPanel(h.render()).props.summary).toMatchObject({ props: { amount: displayed } });
+});
+
+it('does not update output or start another action after a pending copy loses its session', async () => {
+  const h = setup({ status: 'submitted', hash, authorization: 'system-auth' });
+  let resolveCopy: () => void = () => undefined;
+  h.copy.mockImplementationOnce(() => new Promise<void>(resolve => { resolveCopy = resolve; }));
+  const actions = resultPanel(h.render()).props.disclosure!.actions;
+  actions[0].onPress();
+  expect(h.copy).toHaveBeenCalledWith(hash);
+  actions[1].onPress();
+  expect(h.open).not.toHaveBeenCalled();
+  h.expire();
+  resolveCopy();
+  await settle();
+  expect(resultPanel(h.render()).props.disclosure!.actions[0].label).toBe('activity.detail.hashCopy.action');
+  actions[1].onPress();
+  expect(h.open).not.toHaveBeenCalled();
 });
