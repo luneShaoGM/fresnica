@@ -1,19 +1,20 @@
 import { StyleSheet } from 'react-native';
-import { headerControlStyles } from '@ui/components/CenteredPageHeader/headerControlStyles';
+import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
 
 import type { AppTheme } from '@ui/theme';
 
 export const activityAvatarSize = 40;
 
 export function createStyles(theme: AppTheme) {
+  const groupChrome = surfaceGroupChrome(theme);
   return StyleSheet.create({
-    ...headerControlStyles(theme),
     safeArea: {
       flex: 1,
       backgroundColor: theme.colors.background,
     },
     controls: {
-      paddingBottom: theme.spacing.sm,
+      paddingTop: 10,
+      paddingBottom: 6,
     },
     sheetIndicator: { color: theme.colors.actionPrimaryPressed },
     sheetCheckbox: {
@@ -66,23 +67,15 @@ export function createStyles(theme: AppTheme) {
       marginBottom: 8,
     },
     activityRow: {
+      ...groupChrome.row,
       minHeight: 64,
       padding: 10,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 10,
-      backgroundColor: theme.colors.surface,
-      borderColor: theme.colors.border,
-      borderLeftWidth: 1,
-      borderRightWidth: 1,
-      borderBottomWidth: 1,
     },
-    activityRowFirst: {
-      borderTopWidth: 1,
-      borderTopLeftRadius: 16,
-      borderTopRightRadius: 16,
-    },
-    activityRowLast: { borderBottomLeftRadius: 16, borderBottomRightRadius: 16 },
+    activityRowFirst: groupChrome.first,
+    activityRowLast: groupChrome.last,
     operationGlyph: { color: theme.colors.textSecondary },
     activitySubject: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm },
     assetCaption: {
@@ -137,26 +130,15 @@ export function createStyles(theme: AppTheme) {
       color: theme.colors.negativeStrong,
     },
     statePanel: {
-      minHeight: 280,
       alignItems: 'center',
-      justifyContent: 'center',
-      paddingHorizontal: theme.spacing.xl,
+      paddingHorizontal: 10,
+      paddingVertical: 35,
       gap: theme.spacing.sm,
     },
-    emptyIcon: {
-      width: 56,
-      height: 56,
-      borderRadius: theme.radii.pill,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    emptyGlyph: {
-      fontSize: 26,
-      color: theme.colors.textTertiary,
-    },
     stateTitle: {
-      ...theme.typography.sectionTitle,
+      fontSize: 18,
+      lineHeight: 24,
+      fontWeight: '700',
       color: theme.colors.textPrimary,
       textAlign: 'center',
     },

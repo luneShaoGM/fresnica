@@ -475,11 +475,11 @@ function renderEntry(
       <View style={styles.hero}>
         <Text style={styles.heroTitle}>{presentation.title}</Text>
         {swap ? null : entry.kind === 'payment' ? (
-          <View style={styles.heroIcon}>
+          <View style={styles.heroAssetIcon}>
             <TokenAssetIcon asset={entry.asset} active={detailPresentation.active} size={46} />
           </View>
         ) : (
-          <View style={styles.heroIcon}>
+          <View style={styles.heroAssetIcon}>
             <WalletAvatarFrame size={46}>
               <AppIcon
                 name={local ? 'arrowRightLeft' : entry.kind === 'create-account' ? 'plus' : transfer

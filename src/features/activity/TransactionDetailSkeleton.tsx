@@ -32,7 +32,7 @@ export function TransactionDetailSkeleton({ layout, label }: Readonly<{
             </View>
           ) : (
             <>
-              <SkeletonBlock style={styles.skeletonIcon} />
+              <SkeletonBlock style={styles.skeletonHeroIcon} />
               <SkeletonBlock style={styles.skeletonAmount} />
               <SkeletonBlock style={styles.skeletonLabel} />
             </>

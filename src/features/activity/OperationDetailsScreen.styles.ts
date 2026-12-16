@@ -1,6 +1,7 @@
 import { StyleSheet } from 'react-native';
 
 import type { AppTheme } from '@ui/theme';
+import { walletAvatarGeometry } from '@ui/components/WalletAvatarFrame/styles';
 
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
@@ -50,8 +51,12 @@ export function createStyles(theme: AppTheme) {
       paddingVertical: 8,
       gap: theme.spacing.xs,
     },
-    heroIcon: { marginTop: 12, marginBottom: 4 },
-    skeletonIcon: { width: 46, height: 46, borderRadius: theme.radii.md, marginTop: 12, marginBottom: 4 },
+    heroAssetIcon: { marginTop: 12, marginBottom: 4 },
+    skeletonHeroIcon: {
+      ...walletAvatarGeometry(46, theme.radii.lg),
+      marginTop: 12,
+      marginBottom: 4,
+    },
     skeletonTitle: { width: 92, height: 19 },
     skeletonToken: { width: 24, height: 24, borderRadius: theme.radii.sm },
     skeletonAmount: { width: '32%', maxWidth: 150, height: 25 },
