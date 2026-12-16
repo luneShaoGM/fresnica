@@ -1,7 +1,6 @@
 import { HeaderActionButton } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import React from 'react';
 import {
-  ActivityIndicator,
   Platform,
   Pressable,
   ScrollView,
@@ -14,6 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BottomSheetHeader } from '@ui/components/BottomSheet';
+import { SkeletonBlock } from '@ui/components/SkeletonBlock/SkeletonBlock';
 import type { BalanceAsset, BalanceLine } from '../../../capabilities/balance/types';
 import type { AccountRecord } from '../../../capabilities/account/types';
 import type { BalanceProductDependencies } from '../../../capabilities/balance/BalanceCacheHydration';
@@ -229,11 +229,12 @@ describe('native asset sheet content', () => {
     expect(result.props.children.type).toBe(ScrollView);
     expect(result.props.children.props.nestedScrollEnabled).toBe(true);
     if (kind === 'loading') {
-      const placeholder = nodes(result).find(node => node.type === View
-        && React.isValidElement(node.props.children) && node.props.children.type === ActivityIndicator);
-      expect(StyleSheet.flatten(placeholder?.props.style)).toEqual({
-        width: 64, height: 64, alignItems: 'center', justifyContent: 'center',
-      });
+      const all = nodes(result);
+      expect(all.filter(node => node.props.accessibilityRole === 'progressbar')).toHaveLength(1);
+      const placeholder = all.find(node => node.type === SkeletonBlock);
+      expect(StyleSheet.flatten(placeholder?.props.style)).toMatchObject({ width: 64, height: 64 });
+      expect(all.find(node => node.props.accessibilityRole === 'progressbar')?.props.accessibilityLabel)
+        .toBe('home.asset.loading');
       expect(nodes(result).some(node => node.type === TokenAssetIcon)).toBe(false);
     }
   });

@@ -25,7 +25,7 @@ export function createStyles(theme: AppTheme) {
     issuedAssetRow: { paddingHorizontal: 12 },
     assetDivider: {
       borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: theme.colors.separatorSubtle,
+      borderTopColor: theme.colors.border,
     },
     nativeBreakdownRow: {
       flexDirection: 'row',

@@ -1,6 +1,6 @@
 import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import React, { useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppTheme, useThemedStyles } from '@ui/theme';
@@ -13,6 +13,7 @@ import { TokenAssetIcon } from '../assets/TokenAssetIcon';
 import type { NativeBalanceBreakdown } from '@capabilities/balance/nativeBalanceBreakdown';
 import { BalanceFreshnessNotice } from './components/BalanceFreshnessNotice';
 import { BottomSheetHeader } from '@ui/components/BottomSheet';
+import { SkeletonBlock } from '@ui/components/SkeletonBlock/SkeletonBlock';
 import { AppIcon } from '@ui/components/AppIcon';
 import { HeaderActionButton } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import type { BalanceAsset, BalanceLine } from '../../capabilities/balance/types';
@@ -132,11 +133,27 @@ export function AssetDetailsSheet({
         ) : null}
         <BalanceFreshnessNotice state={balanceState} onRefresh={refresh} showRefreshStatus={false} />
         {state.kind === 'loading' ? (
-          <View style={styles.status}>
-            <View style={styles.loadingArtwork}>
-              <ActivityIndicator color={theme.colors.actionPrimary} />
+          <View
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel={t('home.asset.loading')}
+            accessibilityState={{ busy: true }}
+            style={styles.details}
+          >
+            <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <View style={styles.balanceBlock}>
+                <SkeletonBlock style={styles.loadingArtwork} />
+                {asset.kind !== 'native' ? <SkeletonBlock style={styles.loadingTotal} /> : null}
+              </View>
+              <View style={styles.card}>
+                {[0, 1].map(row => (
+                  <View key={row} style={styles.cardRow}>
+                    <SkeletonBlock style={styles.loadingField} />
+                    <SkeletonBlock style={styles.loadingValue} />
+                  </View>
+                ))}
+              </View>
             </View>
-            <Text style={styles.statusText}>{t('home.asset.loading')}</Text>
           </View>
         ) : state.kind === 'error' ? (
           <View style={styles.status}>
