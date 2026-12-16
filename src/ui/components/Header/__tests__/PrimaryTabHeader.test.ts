@@ -19,6 +19,7 @@ it('uses the safe-area surface and the same minimum header geometry for each tit
     contentInset: 'none',
     safeAreaEdges: ['top', 'right', 'left'],
     safeAreaTone: 'surface',
+    safeAreaFromProvider: true,
   });
   const styles = createPrimaryTabStyles(defaultTheme);
   expect(styles.header).toMatchObject({

@@ -61,6 +61,7 @@ type RenderedScreenProps = {
 };
 type TabTreeProps = {
   children: React.ReactNode;
+  screenOptions?: { headerShown: boolean; popToTopOnBlur: boolean };
   tabBar: (props: BottomTabBarProps) => React.ReactElement<MainTabBarProps>;
 };
 type RouteProps = {
@@ -87,6 +88,10 @@ function emptyShell(accounts: AccountRecord[]) {
 }
 
 describe('MainTabsNavigator empty-network recovery', () => {
+  it('resets child stacks when the user leaves a bottom tab', () => {
+    const shell = emptyShell([]);
+    expect(shell.tree.props.screenOptions).toEqual({ headerShown: false, popToTopOnBlur: true });
+  });
   it('reuses the Settings connection manager without making it the root of the stack', () => {
     const shell = emptyShell([]);
     const directory = shell.screen('dapps');
@@ -120,7 +125,7 @@ describe('MainTabsNavigator empty-network recovery', () => {
         expect(state.type).toBe(StateView);
         expect(state.props.kind).toBe('empty');
         state.props.onAction();
-        expect(shell.navigation.navigate).toHaveBeenLastCalledWith('settings', { screen: 'accounts-settings' });
+        expect(shell.navigation.navigate).toHaveBeenLastCalledWith('settings', { screen: 'accounts-settings', initial: false });
       }
     },
   );
