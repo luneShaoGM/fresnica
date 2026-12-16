@@ -230,7 +230,7 @@ describe('Swap action uses the current account route', () => {
     mockFexPreference = undefined;
   });
 
-  it('places the two flat shortcuts side by side in one row', () => {
+  it('uses preview quick action styling and a dedicated scan button', () => {
     const { overlay } = renderSwap(true);
     function findRow(node: React.ReactNode): React.ReactElement<{ children?: React.ReactNode }> | undefined {
       if (!React.isValidElement<{ children?: React.ReactNode }>(node)) return;
@@ -251,8 +251,9 @@ describe('Swap action uses the current account route', () => {
     const styles = require('../MainTabBar.styles').createStyles(require('../../../ui/theme').defaultTheme);
     expect(styles.actionRow.flexDirection).toBe('row');
     expect(styles.actionItem.flex).toBe(1);
-    expect(styles.scanAction.flex).toBe(1);
-    expect(styles.actionItem.backgroundColor).toBe(styles.scanAction.backgroundColor);
+    expect(styles.actionItem.flexDirection).toBe('row');
+    expect(styles.scanAction.flexDirection).toBe('row');
+    expect(styles.actionItem.backgroundColor).not.toBe(styles.scanAction.backgroundColor);
   });
 
   it('opens the general QR scanner even when the wallet cannot send or swap', () => {
@@ -263,6 +264,7 @@ describe('Swap action uses the current account route', () => {
     expect(mockDismissOverlay).toHaveBeenCalledTimes(1);
     expect(navigate).toHaveBeenCalledWith('home', {
       screen: 'request',
+      initial: false,
       params: { accountId: 'wallet-1', initialScan: true },
     });
   });
@@ -276,7 +278,7 @@ describe('Swap action uses the current account route', () => {
     const { overlay } = renderSwap(false, undefined, {}, 'read-only');
     expect(findPressable(overlay, 'nav.send')).toBeUndefined();
     expect(findPressable(overlay, 'nav.request')).toBeUndefined();
-    expect(findPressable(overlay, 'nav.swap')?.props.disabled).toBe(true);
+    expect(findPressable(overlay, 'nav.swap, nav.accountReadOnly')?.props.disabled).toBe(true);
     expect(textValues(overlay)).toContain('nav.accountReadOnly');
   });
 
@@ -325,13 +327,14 @@ describe('Swap action uses the current account route', () => {
     expect(mockDismissOverlay).toHaveBeenCalledTimes(1);
     expect(navigate).toHaveBeenCalledWith('home', {
       screen: 'swap',
+      initial: false,
       params: { accountId: 'wallet-1', selectSource: true },
     });
   });
 
   it('keeps swap unavailable for ineligible accounts without dispatching navigation', () => {
     const { navigate, overlay } = renderSwap(false);
-    const button = findPressable(overlay, 'nav.swap');
+    const button = findPressable(overlay, 'nav.swap, nav.accountUnavailable');
     expect(button?.props.disabled).toBe(true);
     button?.props.onPress?.();
     expect(navigate).not.toHaveBeenCalled();
@@ -347,10 +350,10 @@ describe('Swap action uses the current account route', () => {
     expect(findPressable(overlay, 'nav.send')).toBeUndefined();
     expect(findPressable(overlay, 'nav.request')).toBeUndefined();
     expect(findPressable(overlay, 'nav.swap')?.props.disabled).toBe(true);
-    expect(textValues(overlay)).toContain('nav.accountInactive');
+    expect(textValues(overlay)).not.toContain('nav.accountInactive');
   });
 
-  it('uses a scrollable sheet with no visible title or close button', () => {
+  it('places the title and close in shared sheet chrome while retaining the scroll handoff', () => {
     const { overlay, navigate } = renderSwap(true);
     expect(React.isValidElement(overlay) && overlay.type).toBe(ActionsScrollView);
     const measuredScroll = ActionsScrollView({ children: null });
@@ -359,6 +362,7 @@ describe('Swap action uses the current account route', () => {
     expect(mockPresentOverlay.mock.lastCall?.[2]).toEqual({
       presentation: 'sheet',
       statusBarContent: 'light',
+      title: 'nav.actions',
       closeLabel: 'nav.actionsClose',
       dragDismissLabel: 'nav.actionsDragClose',
       dismissHandlePanelLabel: 'nav.actions',
@@ -381,6 +385,7 @@ describe('Swap action uses the current account route', () => {
     findPressable(overlay, 'nav.swap')?.props.onPress?.();
     expect(navigate).toHaveBeenCalledWith('home', {
       screen: 'swap',
+      initial: false,
       params: { accountId: 'wallet-2', selectSource: true },
     });
   });

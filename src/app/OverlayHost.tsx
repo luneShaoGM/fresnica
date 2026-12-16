@@ -4,10 +4,12 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import type { ThemeStatusBarContent } from '@ui/theme';
 import { AppModal } from '@ui/components/AppModal';
+import { BottomSheetHeader } from '@ui/components/BottomSheet';
 
 type OverlayOptions = Readonly<{
   statusBarContent?: ThemeStatusBarContent;
   presentation?: 'sheet';
+  title?: string;
   closeLabel?: string;
   dragDismissLabel?: string;
   dismissHandlePanelLabel?: string;
@@ -47,6 +49,7 @@ export function OverlayHost({ children }: React.PropsWithChildren) {
         id,
         content,
         presentation: options?.presentation,
+        title: options?.title,
         closeLabel: options?.closeLabel,
         dragDismissLabel: options?.dragDismissLabel,
         dismissHandlePanelLabel: options?.dismissHandlePanelLabel,
@@ -82,6 +85,9 @@ export function OverlayHost({ children }: React.PropsWithChildren) {
           dragDismissLabel={overlay.dragDismissLabel}
           dismissHandlePanelLabel={overlay.dismissHandlePanelLabel}
           onRequestClose={dismiss}
+          swipeHeader={overlay.title && overlay.closeLabel ? (
+            <BottomSheetHeader title={overlay.title} closeLabel={overlay.closeLabel} onClose={dismiss} />
+          ) : undefined}
         >
           {overlay.statusBarContent ? (
             <StatusBar barStyle={overlay.statusBarContent === 'dark' ? 'dark-content' : 'light-content'} />
