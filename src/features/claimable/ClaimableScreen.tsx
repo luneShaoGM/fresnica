@@ -30,7 +30,8 @@ import {
 import type { SubmitReviewedTransactionResult } from '../../capabilities/transaction/submitReviewedTransaction';
 import { useLocalization } from '../../locale';
 import { createClaimableStyles } from './styles';
-import { maskAddress } from '../home/homeViewModel';
+import { cachedAssetSubtitles } from '../assets/cachedAssetSubtitles';
+import { useTokenIconContext } from '../assets/tokenIconContext';
 
 type Display = ReturnType<typeof displayedClaimable>;
 type Result = SubmitReviewedTransactionResult | { status: 'watch-only' | 'unsupported-account-signers' };
@@ -96,6 +97,7 @@ export function ClaimableScreen({
   const focused = useIsFocused();
   const activeRef = useRef(false);
   const { t } = useLocalization();
+  const { service: tokenIcons, snapshot: tokenSettings } = useTokenIconContext();
   const theme = useAppTheme();
   const styles = useThemedStyles(createClaimableStyles);
   const [data, setData] = useState<ClaimableState | undefined>(() => product.readCached(account));
@@ -237,6 +239,11 @@ export function ClaimableScreen({
   const suspect = sortRows(displayed.filter(row => row.risk === 'SUSPECT'));
   const spam = sortRows(displayed.filter(row => row.risk === 'SPAM'));
   const selected = displayed.find(row => row.id === selectedId);
+  const assetSubtitle = cachedAssetSubtitles(
+    !discreet || selected ? displayed.map(row => row.asset) : [],
+    asset => tokenSettings.enabled ? tokenIcons?.readDomain(asset) : undefined,
+  );
+  const selectedIssuer = selected?.asset.kind === 'credit' ? assetSubtitle(selected.asset) : undefined;
   const dataStale =
     !data || data.stale || clock < data.snapshot.savedAt || clock - data.snapshot.savedAt >= CLAIMABLE_TTL_MS;
   const displayedGeneration = generation.current;
@@ -498,13 +505,18 @@ export function ClaimableScreen({
   const renderRow = (row: Display) => {
     const availability = availabilityText(row, t);
     const timing = timingText(row, t);
+    const issuer = !discreet && row.asset.kind === 'credit' ? assetSubtitle(row.asset) : undefined;
     return (
       <Pressable
         key={row.id}
         accessibilityRole="button"
-        accessibilityLabel={[row.asset.code, hideBalances ? t('home.privacy.balanceHidden') : stripAmountPadding(row.amount), availability, timing]
-          .filter(Boolean)
-          .join(' ')}
+        accessibilityLabel={[
+          row.asset.code,
+          hideBalances ? t('home.privacy.balanceHidden') : stripAmountPadding(row.amount),
+          availability,
+          timing,
+          issuer && row.asset.kind === 'credit' ? row.asset.issuer : undefined,
+        ].filter(Boolean).join(' ')}
         onPress={() => {
           if (active) {
             setOperationError('');
@@ -526,8 +538,8 @@ export function ClaimableScreen({
             {row.asset.code}
           </Text>
           {row.asset.kind === 'credit' && discreet ? null : (
-            <Text numberOfLines={1} style={styles.issuer}>
-              {row.asset.kind === 'credit' ? maskAddress(row.asset.issuer) : t('claimable.nativeIssuer')}
+            <Text numberOfLines={issuer ? issuer.numberOfLines : 1} style={styles.issuer}>
+              {issuer?.text ?? t('claimable.nativeIssuer')}
             </Text>
           )}
         </View>
@@ -630,8 +642,12 @@ export function ClaimableScreen({
             <Text selectable style={styles.detailAmount}>
               {stripAmountPadding(selected.amount)} <Text style={styles.detailUnit}>{selected.asset.code}</Text>
             </Text>
-            <Text numberOfLines={1} style={styles.issuer}>
-              {selected.asset.kind === 'credit' ? maskAddress(selected.asset.issuer) : t('claimable.nativeIssuer')}
+            <Text
+              accessibilityLabel={selected.asset.kind === 'credit' ? selected.asset.issuer : undefined}
+              numberOfLines={selectedIssuer ? selectedIssuer.numberOfLines : 1}
+              style={styles.issuer}
+            >
+              {selectedIssuer?.text ?? t('claimable.nativeIssuer')}
             </Text>
             {selected.risk !== 'SAFE' ? (
               <Text style={styles.warning}>{t('claimable.risk.' + selected.risk)}</Text>
@@ -657,6 +673,7 @@ export function ClaimableScreen({
           </View>
           <View style={styles.claimAction}>
             <NativeButton label={t('claimable.claim')} disabled={!canClaim} onPress={() => void prepare(selected)} />
+            {!canSign ? <Text style={styles.helper}>{t('claimable.readOnly')}</Text> : null}
           </View>
         </View>
         {selectedTiming || selected.availability === 'unknown' ? (

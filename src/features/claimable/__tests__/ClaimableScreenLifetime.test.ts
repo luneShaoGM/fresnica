@@ -33,6 +33,8 @@ let mockFlow: { kind: 'review'; review: ClaimableReview } | { kind: 'list' } | {
 let mockSelectedId: string | undefined;
 let mockRecords: readonly ClaimableRecord[] = [];
 let mockTimingLocale = 'en';
+let mockTokenMetadataEnabled = true;
+const mockReadDomain = jest.fn((_asset: unknown): string | undefined => undefined);
 
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
@@ -73,6 +75,12 @@ jest.mock('@react-navigation/native', () => ({
 }));
 jest.mock('@ui/components', () => ({ Screen: () => null, AppModal: () => null }));
 jest.mock('@ui/components/NativeButton', () => ({ NativeButton: () => null }));
+jest.mock('../../assets/tokenIconContext', () => ({
+  useTokenIconContext: () => ({
+    service: { readDomain: mockReadDomain },
+    snapshot: { enabled: mockTokenMetadataEnabled },
+  }),
+}));
 jest.mock('../../assets/TokenAssetIcon', () => ({ TokenAssetIcon: () => null }));
 jest.mock('@ui/theme', () => {
   const actual = jest.requireActual('@ui/theme');
@@ -131,7 +139,7 @@ const product = {
 const transaction = {} as ClaimableTransactionDependencies;
 
 const recover = jest.fn(async () => undefined);
-function renderReview(isCurrentAccount: () => boolean = () => true, discreet = false, hideBalances?: boolean) {
+function renderReview(isCurrentAccount: () => boolean = () => true, discreet = false, hideBalances?: boolean, canSign = true) {
   mockStateCursor = 0;
   mockRefCursor = 0;
   mockEffectIndex = 0;
@@ -142,7 +150,7 @@ function renderReview(isCurrentAccount: () => boolean = () => true, discreet = f
     active: true,
     discreet,
     hideBalances,
-    canSign: true,
+    canSign,
     invalidationRevision: 0,
     onRecover: recover,
     isCurrentAccount,
@@ -162,6 +170,8 @@ function renderReview(isCurrentAccount: () => boolean = () => true, discreet = f
 describe('S11 Claimable final review and captured route lifetime', () => {
   beforeEach(() => {
     mockTimingLocale = 'en';
+    mockTokenMetadataEnabled = true;
+    mockReadDomain.mockReset();
     jest.clearAllMocks();
     mockFlow = { kind: 'review', review: creditReview };
     mockSelectedId = undefined;
@@ -292,6 +302,51 @@ describe('S11 Claimable final review and captured route lifetime', () => {
     expect(elements.some(element => element.type === AppModal)).toBe(false);
   });
 
+  it('uses cached issuer domains in the list and details without replacing the exact issuer', () => {
+    mockFlow = { kind: 'list' };
+    mockSelectedId = creditReview.id;
+    mockReadDomain.mockReturnValue('issuer.example');
+    mockRecords = [{
+      id: creditReview.id,
+      asset: creditReview.asset,
+      amount: creditReview.amount,
+      sponsor: address,
+      claimant: address,
+      predicate: { unconditional: true },
+      risk: 'SUSPECT',
+      riskFlags: [],
+    }];
+    const read = () => renderReview().map(node => node.props as { children?: React.ReactNode; accessibilityLabel?: string });
+    const shown = read();
+    expect(shown.filter(node => node.children === 'issuer.example')).toHaveLength(2);
+    expect(shown.some(node => node.children === 'issuer.example' && node.accessibilityLabel === issuer)).toBe(true);
+    expect(shown.some(node => node.accessibilityLabel?.startsWith('USD 3 ') && node.accessibilityLabel.endsWith(issuer))).toBe(true);
+    mockReadDomain.mockClear();
+    mockTokenMetadataEnabled = false;
+    expect(read().some(node => node.children === 'issuer.example')).toBe(false);
+    expect(mockReadDomain).not.toHaveBeenCalled();
+  });
+
+  it('explains why Claim is disabled when the account cannot sign', () => {
+    mockFlow = { kind: 'list' };
+    mockSelectedId = creditReview.id;
+    mockRecords = [{
+      id: creditReview.id,
+      asset: creditReview.asset,
+      amount: creditReview.amount,
+      sponsor: address,
+      claimant: address,
+      predicate: { unconditional: true },
+      risk: 'SAFE',
+      riskFlags: [],
+    }];
+    const elements = renderReview(() => true, false, false, false);
+    const claim = elements.find(node => node.type === NativeButton &&
+      (node.props as { label?: string }).label === 'claimable.claim');
+    expect(claim?.props).toMatchObject({ disabled: true });
+    expect(elements.some(node => (node.props as { children?: React.ReactNode }).children === 'claimable.readOnly')).toBe(true);
+  });
+
   it('does not render or announce claimable amounts or issuer addresses in discreet Home lists', () => {
     mockFlow = { kind: 'list' };
     mockRecords = [
@@ -312,6 +367,8 @@ describe('S11 Claimable final review and captured route lifetime', () => {
     });
     expect(props.some(node => node.accessibilityLabel?.startsWith('USD home.privacy.balanceHidden'))).toBe(true);
     expect(props.some(node => node.children === '••••')).toBe(true);
+    expect(props.some(node => node.accessibilityLabel?.includes(issuer))).toBe(false);
+    expect(mockReadDomain).not.toHaveBeenCalled();
     expect(props.some(node => node.accessibilityLabel?.includes(creditReview.amount))).toBe(false);
     expect(props.some(node => typeof node.children === 'string' && node.children.startsWith(issuer.slice(0, 4)))).toBe(false);
     const shown = renderReview(() => true, true, false).map(node => node.props as {

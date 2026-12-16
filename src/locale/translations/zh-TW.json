@@ -1364,6 +1364,7 @@
   "claimable.ledgerTime": "帳本更新時間",
   "claimable.caution": "未知發行資產可能有風險，領取前請核對發行方和授信。",
   "claimable.claim": "領取",
+  "claimable.readOnly": "此帳戶為唯讀，無法簽署領取。",
   "claimable.markSpam": "標記為垃圾",
   "claimable.restore": "恢復正常顯示",
   "claimable.review": "確認領取",
