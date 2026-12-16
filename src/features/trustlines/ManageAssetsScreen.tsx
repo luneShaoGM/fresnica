@@ -97,6 +97,8 @@ export function ManageAssetsScreen({
   onDone,
 }: Props) {
   const focused = useIsFocused();
+  const isReadOnly = useCallback(() => dependencies.repository.isWatchOnly(account.id), [account.id, dependencies.repository]);
+  const readOnly = isReadOnly();
   const { t } = useLocalization();
   const { service: tokenIcons, snapshot: tokenSettings } = useTokenIconContext();
   const theme = useAppTheme();
@@ -163,6 +165,7 @@ export function ManageAssetsScreen({
     dependencies.network.id,
     dependencies.network.networkPassphrase,
     selectionRevision,
+    readOnly,
     retire,
   ]);
   useEffect(() => {
@@ -217,9 +220,10 @@ export function ManageAssetsScreen({
 
   const prepare = useCallback(
     async (action: TrustlineAction, code: string, issuer: string, limit?: string, fromAddSheet = false) => {
-      if (!currentActive.current || running.current) return;
+      if (!currentActive.current || running.current || isReadOnly()) return;
       const version = ++prepareVersion.current;
-      const isCurrent = captureSession(() => currentActive.current && version === prepareVersion.current);
+      const routeIsCurrent = captureSession(() => currentActive.current && version === prepareVersion.current);
+      const isCurrent = () => routeIsCurrent() && !isReadOnly();
       if (!isCurrent()) return;
       running.current = true;
       if (action === 'add' && !fromAddSheet) setFlow({ kind: 'preparing' });
@@ -250,17 +254,17 @@ export function ManageAssetsScreen({
         }
       }
     },
-    [account, captureSession, clearAuthorization, dependencies, t],
+    [account, captureSession, clearAuthorization, dependencies, isReadOnly, t],
   );
 
   useEffect(() => {
-    if (!active || !requestedAdd || consumedAddRef.current === requestedAdd) return;
+    if (!active || readOnly || !requestedAdd || consumedAddRef.current === requestedAdd) return;
     consumedAddRef.current = requestedAdd;
     void prepare(requestedAdd.action ?? 'add', requestedAdd.code, requestedAdd.issuer);
-  }, [active, prepare, requestedAdd]);
+  }, [active, prepare, readOnly, requestedAdd]);
 
   const submit = useCallback(async (authorization?: symbol) => {
-    if (!currentActive.current || running.current || flow.kind !== 'review' || !flow.isCurrent()) {
+    if (isReadOnly() || !currentActive.current || running.current || flow.kind !== 'review' || !flow.isCurrent()) {
       return;
     }
 
@@ -319,7 +323,7 @@ export function ManageAssetsScreen({
         setSubmitting(false);
       }
     }
-  }, [account, clearAuthorization, dependencies, flow, openAuthorization, ownsAuthorization, passphraseRequired, t]);
+  }, [account, clearAuthorization, dependencies, flow, isReadOnly, openAuthorization, ownsAuthorization, passphraseRequired, t]);
 
   const leaveReview = () => {
     prepareVersion.current += 1;
@@ -335,7 +339,19 @@ export function ManageAssetsScreen({
     setFlow({ kind: 'manage' });
   };
 
-  if (flow.kind === 'preparing') {
+  if (readOnly && openedForReviewRef.current && flow.kind !== 'result') {
+    return (
+      <MessageScreen
+        backLabel={t('common.back')}
+        headerTitle={t('trustlines.title')}
+        message={t('trustlines.readOnly')}
+        onBack={leaveReview}
+        title={t('accounts.access.readOnly')}
+      />
+    );
+  }
+
+  if (!readOnly && flow.kind === 'preparing') {
     return (
       <MessageScreen
         backLabel={t('common.back')}
@@ -357,7 +373,7 @@ export function ManageAssetsScreen({
     );
   }
 
-  if (flow.kind === 'review') {
+  if (!readOnly && flow.kind === 'review') {
     const review = flow.review;
     const collisions = findReviewValueCollisions([review.source, review.asset.issuer]);
     return (
@@ -440,7 +456,7 @@ export function ManageAssetsScreen({
             loading={submitting}
             loadingLabel={t('passphrase.review.submitting')}
             onPress={() => {
-              if (!currentActive.current || running.current || !flow.isCurrent()) return;
+              if (isReadOnly() || !currentActive.current || running.current || !flow.isCurrent()) return;
               if (review.expiresAtUnixSeconds !== undefined && Date.now() >= review.expiresAtUnixSeconds * 1000) {
                 setError(t('trustlines.error.reviewExpired'));
                 return;
@@ -537,6 +553,8 @@ export function ManageAssetsScreen({
           presentation="compact-card"
         />
 
+        {readOnly ? <Text style={styles.helperText}>{t('trustlines.readOnly')}</Text> : null}
+
         <Text accessibilityRole="header" style={styles.sectionLabel}>
           {t('trustlines.assets.section')}
         </Text>
@@ -575,49 +593,52 @@ export function ManageAssetsScreen({
                       })}
                     </Text>
                   </View>
-                  <View style={styles.assetActions}>
-                    <Pressable
-                      accessibilityLabel={t('trustlines.asset.setLimitAccessibility', {
-                        code: asset.code,
-                      })}
-                      accessibilityRole="button"
-                      accessibilityState={{ disabled: building }}
-                      disabled={building}
-                      onPress={() => {
-                        setError(undefined);
-                        setLimitEditor({
+                  {!readOnly ? (
+                    <View style={styles.assetActions}>
+                      <Pressable
+                        accessibilityLabel={t('trustlines.asset.setLimitAccessibility', {
                           code: asset.code,
-                          issuer: asset.issuer,
-                          ...(line.limit === undefined ? {} : { currentLimit: line.limit }),
-                          value: stripAmountPadding(line.limit ?? ''),
-                        });
-                      }}
-                      style={({ pressed }) => [
-                        styles.limitButton,
-                        building ? styles.disabled : undefined,
-                        pressed ? styles.pressed : undefined,
-                      ]}
-                    >
-                      <Text style={styles.limitButtonText}>{t('trustlines.asset.setLimit')}</Text>
-                    </Pressable>
-                    <Pressable
-                      accessibilityLabel={t('trustlines.asset.removeAccessibility', {
-                        code: asset.code,
-                      })}
-                      accessibilityRole="button"
-                      accessibilityState={{ disabled: building }}
-                      disabled={building}
-                      onPress={() => void prepare('remove', asset.code, asset.issuer)}
-                      style={({ pressed }) => [
-                        styles.removeButton,
-                        building ? styles.disabled : undefined,
-                        pressed ? styles.pressed : undefined,
-                      ]}
-                    >
-                      <Text style={styles.removeText}>{t('trustlines.asset.remove')}</Text>
-                    </Pressable>
-                  </View>
-                  {editingLimit && limitEditor ? (
+                        })}
+                        accessibilityRole="button"
+                        accessibilityState={{ disabled: building }}
+                        disabled={building}
+                        onPress={() => {
+                          if (isReadOnly()) return;
+                          setError(undefined);
+                          setLimitEditor({
+                            code: asset.code,
+                            issuer: asset.issuer,
+                            ...(line.limit === undefined ? {} : { currentLimit: line.limit }),
+                            value: stripAmountPadding(line.limit ?? ''),
+                          });
+                        }}
+                        style={({ pressed }) => [
+                          styles.limitButton,
+                          building ? styles.disabled : undefined,
+                          pressed ? styles.pressed : undefined,
+                        ]}
+                      >
+                        <Text style={styles.limitButtonText}>{t('trustlines.asset.setLimit')}</Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityLabel={t('trustlines.asset.removeAccessibility', {
+                          code: asset.code,
+                        })}
+                        accessibilityRole="button"
+                        accessibilityState={{ disabled: building }}
+                        disabled={building}
+                        onPress={() => void prepare('remove', asset.code, asset.issuer)}
+                        style={({ pressed }) => [
+                          styles.removeButton,
+                          building ? styles.disabled : undefined,
+                          pressed ? styles.pressed : undefined,
+                        ]}
+                      >
+                        <Text style={styles.removeText}>{t('trustlines.asset.remove')}</Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                  {!readOnly && editingLimit && limitEditor ? (
                     <View style={styles.limitEditor}>
                       <Text accessibilityRole="header" style={styles.limitEditorTitle}>
                         {t('trustlines.limit.title', { code: asset.code })}
@@ -684,19 +705,22 @@ export function ManageAssetsScreen({
 
         {error && !addSheetOpen ? <Text style={styles.error}>{error}</Text> : null}
       </ScrollView>
-      <View style={styles.manageFooter}>
-        <NativeButton
-          appearance="interface-flow"
-          label={t('trustlines.add.title')}
-          disabled={building}
-          onPress={() => {
-            setError(undefined);
-            setAddSheetOpen(true);
-          }}
-          variant="primary"
-        />
-      </View>
-      {addSheetOpen && active ? (
+      {!readOnly ? (
+        <View style={styles.manageFooter}>
+          <NativeButton
+            appearance="interface-flow"
+            label={t('trustlines.add.title')}
+            disabled={building}
+            onPress={() => {
+              if (isReadOnly()) return;
+              setError(undefined);
+              setAddSheetOpen(true);
+            }}
+            variant="primary"
+          />
+        </View>
+      ) : null}
+      {!readOnly && addSheetOpen && active ? (
         <AddAssetSheet
           account={account}
           balanceDependencies={balanceDependencies}

@@ -96,10 +96,11 @@ const account: AccountRecord = {
   updatedAt: now,
 };
 
+const isWatchOnly = jest.fn(() => false);
 const dependencies = {
   gateway: {},
   sdk: {},
-  repository: {},
+  repository: { isWatchOnly },
   recovery: {},
   network: {
     id: 'stellar-testnet',
@@ -234,6 +235,7 @@ function renderedText(root: React.ReactNode): string[] {
 
 describe('ManageAssetsScreen Stage 4 hardening', () => {
   beforeEach(() => {
+    isWatchOnly.mockReset().mockReturnValue(false);
     mockedUseState.mockReset();
     mockedLoadBalanceSnapshot.mockReset();
     mockedSubmitTrustlineProductReview.mockReset();
@@ -309,6 +311,21 @@ describe('ManageAssetsScreen Stage 4 hardening', () => {
     expect(limitInput?.type).toBe(TextInput);
     expect(limitInput?.props.placeholder).toBe('New positive limit');
     expect(limitInput?.props).toHaveProperty('placeholderTextColor', defaultTheme.colors.textSecondary);
+  });
+
+  it('keeps balances and limits visible without write controls for read-only accounts', () => {
+    isWatchOnly.mockReturnValue(true);
+    const { root } = renderWithState({
+      limitEditor: { code: 'USD', issuer: 'GISSUER', currentLimit: '1000', value: '1200' },
+    });
+    const content = renderedText(root).join(' ');
+    expect(content).toContain('You can view assets and limits.');
+    expect(content).toContain('Balance 2.5');
+    expect(content).toContain('Limit 1000');
+    expect(content).not.toContain('Add asset');
+    expect(elementsWithLabel(root, 'Set limit for USD')).toHaveLength(0);
+    expect(elementsWithLabel(root, 'Remove USD trustline')).toHaveLength(0);
+    expect(elementsWithLabel(root, 'New USD trustline limit')).toHaveLength(0);
   });
 
   it('shows Continue and a hidden shared password prompt before authorization', () => {

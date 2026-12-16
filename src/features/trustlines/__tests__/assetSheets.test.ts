@@ -852,6 +852,7 @@ describe('sheet-to-Trustline review lifecycle', () => {
       dependencies: {
         network: { id: account.networkId, networkPassphrase: 'Test SDF Network ; September 2015' },
         gateway: {},
+        repository: { isWatchOnly: jest.fn(() => false) },
       } as unknown as TrustlineProductDependencies,
       balanceDependencies: dependencies,
       catalog: { read: jest.fn() },
@@ -891,6 +892,28 @@ describe('sheet-to-Trustline review lifecycle', () => {
     prompt.onPresenceChange(true);
     return { buffer, confirm: prompt.onConfirm, cancel: prompt.onCancel };
   }
+
+  it('blocks a direct write route for a read-only account without preparing a transaction', async () => {
+    const current = props();
+    jest.mocked(current.dependencies.repository.isWatchOnly).mockReturnValue(true);
+    render(() => ManageAssetsScreen(current));
+    effects();
+    await settle();
+    const root = render(() => ManageAssetsScreen(current));
+    expect(root.props).toMatchObject({ message: 'trustlines.readOnly' });
+    expect(prepareTrustlineProductReview).not.toHaveBeenCalled();
+    expect(find(root, node => node.type === PassphrasePrompt)).toBeUndefined();
+  });
+
+  it('rejects a previously visible confirmation when the account becomes read-only', async () => {
+    const current = props();
+    const approval = authorize(await prepareReview(current), current);
+    jest.mocked(current.dependencies.repository.isWatchOnly).mockReturnValue(true);
+    approval.confirm();
+    await settle();
+    expect(submitTrustlineProductReview).not.toHaveBeenCalled();
+    expect(render(() => ManageAssetsScreen(current)).props).toMatchObject({ message: 'trustlines.readOnly' });
+  });
 
   it('submits once, retires old prompts on blur/refocus, and offers an explicit fresh retry', async () => {
     let resolve!: (value: TrustlineSubmissionResult) => void;
