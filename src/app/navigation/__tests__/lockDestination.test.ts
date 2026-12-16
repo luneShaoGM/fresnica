@@ -52,3 +52,11 @@ it('does not capture pending ingress, incomplete route state or a root other tha
   expect(captureLockDestination({ routes: [{ name: 'main' }] })).toBeUndefined();
   expect(captureLockDestination({ routes: [{ name: 'request-deep-link' }] })).toBeUndefined();
 });
+
+it('restores plain Discover after FEX or scan ingress is cleared, without retaining keys', () => {
+  const cleared = { openFex: undefined, scannedUrl: undefined, fexReturnTab: undefined };
+  const location = captureLockDestination(stack('dapps', 'dapps', cleared));
+  expect(location).toEqual({ tab: 'dapps' });
+  expect(JSON.stringify(lockDestinationInitialState(location!))).not.toMatch(/openFex|scannedUrl|fexReturnTab/);
+  expect(captureLockDestination(stack('dapps', 'dapps', { ...cleared, openFex: true }))).toBeUndefined();
+});
