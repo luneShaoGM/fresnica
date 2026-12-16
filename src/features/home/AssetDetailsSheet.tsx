@@ -1,9 +1,12 @@
 import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import React, { useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+import { BottomSheet } from '@ui/components/BottomSheet';
+import { AppIcon } from '@ui/components/AppIcon';
+import { HeaderActionButton } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 
-import { useAppTheme, useThemedStyles } from '@ui/theme';
+import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
+import { useThemedStyles } from '@ui/theme';
 
 import type { AccountRecord } from '../../capabilities/account/types';
 import type { BalanceProductDependencies } from '@capabilities/balance/BalanceCacheHydration';
@@ -12,10 +15,6 @@ import { matchingNativeBalance, useNativeBalanceBreakdown } from './useNativeBal
 import { TokenAssetIcon } from '../assets/TokenAssetIcon';
 import type { NativeBalanceBreakdown } from '@capabilities/balance/nativeBalanceBreakdown';
 import { BalanceFreshnessNotice } from './components/BalanceFreshnessNotice';
-import { RefreshAction } from '@ui/components/RefreshAction';
-import { AppIcon } from '@ui/components/AppIcon';
-import { HeaderActionButton } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
-import { NativeButton } from '@ui/components/NativeButton';
 import type { BalanceAsset, BalanceLine } from '../../capabilities/balance/types';
 import {
   projectCreditBalanceAvailability,
@@ -61,10 +60,7 @@ export function AssetDetailsSheet({
   onRemove,
 }: Props): React.JSX.Element {
   const { t } = useLocalization();
-  const theme = useAppTheme();
   const styles = useThemedStyles(createAssetDetailsSheetStyles);
-  // Android starts nested scrolling only when content exceeds the viewport.
-  const [bodyHeight, setBodyHeight] = useState(0);
   const { state: balanceState, refresh } = useBalanceDisplay(
     account,
     balanceDependencies,
@@ -89,61 +85,31 @@ export function AssetDetailsSheet({
     line && asset.kind === 'native' ? matchingNativeBalance(nativeDetails, line.balance, !nativeReady) : undefined;
 
   return (
-    <SafeAreaView edges={['bottom']} style={styles.sheet} accessibilityViewIsModal onAccessibilityEscape={onClose}>
-      <ScrollView
-        nestedScrollEnabled
-        onLayout={Platform.OS === 'android' ? event => setBodyHeight(event.nativeEvent.layout.height) : undefined}
-        bounces={Platform.OS === 'ios'}
-        overScrollMode="never"
-        style={styles.body}
-        contentContainerStyle={[
-          styles.bodyContent,
-          Platform.OS === 'android' ? { minHeight: bodyHeight + 1 } : undefined,
-        ]}
-        stickyHeaderIndices={[0]}
-      >
-        <View style={styles.headerContainer}>
-          {Platform.OS === 'android' ? (
-            <View style={styles.dragTarget}>
-              <View style={styles.dragHandle} />
-            </View>
-          ) : null}
-          <View style={styles.header}>
-            <Text numberOfLines={1} style={styles.title}>
-              {asset.kind === 'native' ? t('home.asset.balanceTitle') : asset.code}
-            </Text>
-            {favorite ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t(favorite.selected ? 'home.asset.unfavorite' : 'home.asset.favorite')}
-                accessibilityState={{ disabled: !active, selected: favorite.selected }}
-                disabled={!active}
-                onPress={favorite.onToggle}
-                style={styles.favorite}
-              >
-                <AppIcon name={favorite.selected ? 'starFilled' : 'star'} color={theme.colors.actionPrimary} />
-              </Pressable>
-            ) : null}
-            <RefreshAction
-              label={t('preferences.refresh')}
-              onPress={() => refresh(undefined, true)}
-              busy={balanceState.kind === 'ready' && balanceState.refreshing}
-              disabled={!active || balanceState.kind === 'loading'}
-            />
-            <NativeButton label={t('common.close')} onPress={onClose} size="sm" variant="secondary" />
-          </View>
-        </View>
+    <BottomSheet
+      visible
+      title={asset.kind === 'native' ? t('home.asset.balanceTitle') : asset.code}
+      closeLabel={t('common.close')}
+      onClose={onClose}
+      headerActions={[...(favorite ? [{
+        icon: favorite.selected ? 'starFilled' as const : 'star' as const,
+        label: favorite.selected ? t('home.asset.unfavorite') : t('home.asset.favorite'),
+        onPress: favorite.onToggle,
+        disabled: !active,
+      }] : []), {
+        icon: 'refresh',
+        label: t('preferences.refresh'),
+        onPress: () => refresh(undefined, true),
+        busy: balanceState.kind === 'ready' && balanceState.refreshing,
+        disabled: !active || balanceState.kind === 'loading',
+      }]}
+    >
+      <ScrollView nestedScrollEnabled style={styles.body} contentContainerStyle={styles.bodyContent} showsVerticalScrollIndicator={false}>
         {favorite?.error ? (
           <Text accessibilityRole="alert" style={styles.warning}>{t('home.asset.favoriteError')}</Text>
         ) : null}
         <BalanceFreshnessNotice state={balanceState} onRefresh={refresh} showRefreshStatus={false} />
         {state.kind === 'loading' ? (
-          <View style={styles.status}>
-            <View style={styles.loadingArtwork}>
-              <ActivityIndicator color={theme.colors.actionPrimary} />
-            </View>
-            <Text style={styles.statusText}>{t('home.asset.loading')}</Text>
-          </View>
+          <ListLoadingPlaceholder layout="detail" title={t('home.asset.loading')} />
         ) : state.kind === 'error' ? (
           <View style={styles.status}>
             <Text style={styles.statusText}>{t('home.asset.error')}</Text>
@@ -190,7 +156,7 @@ export function AssetDetailsSheet({
           />
         )}
       </ScrollView>
-    </SafeAreaView>
+    </BottomSheet>
   );
 }
 
