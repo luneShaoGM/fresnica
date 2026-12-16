@@ -43,6 +43,7 @@ public final class ScreenCaptureProtectionNativeTest extends Instrumentation {
         module[0] = new ScreenCaptureProtectionModule(context[0]);
       });
       Promise promise = (Promise) Proxy.newProxyInstance(Promise.class.getClassLoader(), new Class<?>[]{Promise.class}, (proxy, method, args) -> null);
+      verifyRecentsCover(host);
       String frostResult = verifyFrost(host);
       onUi(() -> module[0].setProtected(true, promise));
       assertSecure(host, true, "explicit-protection");
@@ -91,7 +92,7 @@ public final class ScreenCaptureProtectionNativeTest extends Instrumentation {
       assertSecure(dialogWindow, true, "open-dialog-invalidation-protected");
       assertSecure(modal[0].getDialog().getWindow(), true, "new-dialog-invalidation-protected");
       success = true;
-      detail = "Activity and real RN Modal: foreground opt-out, dialog creation/reopen, background refusal, resume, explicit protection and invalidation passed. " + frostResult;
+      detail = "Activity and real RN Modal: foreground opt-out, dialog creation/reopen, background refusal, resume, explicit protection and invalidation passed. Opaque Recents cover and focus restoration passed. " + frostResult;
     } catch (Throwable error) { detail = error.toString(); }
     finally {
       if (modal[0] != null) runOnMainSync(() -> modal[0].onDropInstance());
@@ -101,6 +102,56 @@ public final class ScreenCaptureProtectionNativeTest extends Instrumentation {
       finish(success ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
     }
   }
+  private void verifyRecentsCover(Activity host) {
+    RecentsPrivacyCover[] cover = new RecentsPrivacyCover[1];
+    int neutral = RecentsPrivacyCover.Companion.backgroundColor(host.getResources().getConfiguration());
+    onUi(() -> {
+      View fixture = new View(host);
+      fixture.setBackgroundColor(Color.MAGENTA);
+      host.setContentView(fixture);
+      cover[0] = new RecentsPrivacyCover(host.getWindow());
+    });
+    try {
+      assertWindowColor(host.getWindow(), neutral, "cover-before-resume");
+      onUi(() -> {
+        cover[0].onResume();
+        cover[0].onTopResumedActivityChanged(true);
+      });
+      assertWindowColor(host.getWindow(), Color.MAGENTA, "foreground-page-visible");
+      // Android Overview can transition the Activity out of top-resumed without pausing it.
+      onUi(() -> cover[0].onTopResumedActivityChanged(false));
+      assertWindowColor(host.getWindow(), neutral, "live-overview-without-host-pause");
+      onUi(() -> cover[0].onTopResumedActivityChanged(true));
+      assertWindowColor(host.getWindow(), Color.MAGENTA, "return-without-host-resume");
+      onUi(() -> {
+        cover[0].onPause();
+        cover[0].onTopResumedActivityChanged(false);
+        cover[0].onTopResumedActivityChanged(true);
+      });
+      assertWindowColor(host.getWindow(), neutral, "top-change-does-not-reveal-paused-content");
+      onUi(() -> cover[0].onResume());
+      assertWindowColor(host.getWindow(), Color.MAGENTA, "reveal-when-resumed-and-focused");
+    } finally {
+      onUi(() -> cover[0].close());
+    }
+  }
+
+  private void assertWindowColor(Window window, int expected, String message) {
+    onUi(() -> {
+      // Draw only the test fixture; no wallet pixels or screenshots are taken.
+      View decor = window.getDecorView();
+      Bitmap pixel = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+      try {
+        Canvas canvas = new Canvas(pixel);
+        canvas.translate(-decor.getWidth() / 2f, -decor.getHeight() / 2f);
+        decor.draw(canvas);
+        check(pixel.getPixel(0, 0) == expected, message);
+      } finally {
+        pixel.recycle();
+      }
+    });
+  }
+
   private String verifyFrost(Activity host) {
     final String source = "fresnica-frost-settings-home";
     // An ordinary settings-shaped page with no wallet, readable text or other data.
