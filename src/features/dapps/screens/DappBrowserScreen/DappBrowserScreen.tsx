@@ -8,7 +8,7 @@ import { createStyles as createDetailStyles } from '../DAppsScreen/styles';
 import type { DappContractTracking } from '@capabilities/dapp-interaction/dappContractTracking';
 import { AppIcon, type AppIconName } from '@ui/components/AppIcon';
 import React, { useCallback, useEffect, useRef, useState, type ComponentType, type RefAttributes } from 'react';
-import { BackHandler, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { BackHandler, Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 
 import type {
   DappBrowserNavigation,
@@ -51,6 +51,9 @@ import { useThemedStyles } from '../../../../ui/theme';
 import { DappConnectSheet } from './DappConnectSheet';
 import { DappSignSheet } from './DappSignSheet';
 import { createStyles } from './styles';
+
+const ANDROID_BACK_SETTLE_MS = 3_000;
+type AndroidHistorySnapshot = Readonly<{ navigation: DappBrowserNavigation; epoch: number }>;
 
 type Props = Readonly<{
   url: string;
@@ -216,6 +219,11 @@ export function DappBrowserScreen({
   const messageReplyTarget = useRef<DappMessageReplyTarget | undefined>(undefined);
   const originChanging = useRef(false);
   const documentEpoch = useRef(0);
+  const androidHistory = useRef<AndroidHistorySnapshot | undefined>(undefined);
+  const androidHistoryStartingUrl = useRef<string | undefined>(undefined);
+  const androidHistoryInFlight = useRef<(AndroidHistorySnapshot & { deadline: number }) | undefined>(undefined);
+  const committedClose = useRef(false);
+  const handleAndroidBack = useRef<() => boolean>(() => false);
   const documentOrigin = useRef<string | undefined>(undefined);
   const signGeneration = useRef(0);
   const signing = useRef(false);
@@ -278,14 +286,6 @@ export function DappBrowserScreen({
       // Bad route/entropy/account fails closed without initializing WebView.
     }
   }
-  useEffect(() => {
-    if (!showConnection) return;
-    const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      dismissBrowserMenu();
-      return true;
-    });
-    return () => back.remove();
-  }, [dismissBrowserMenu, showConnection]);
   const current = initial.current;
   const settlePermission = useCallback(
     (approve = false) => {
@@ -1042,6 +1042,14 @@ export function DappBrowserScreen({
   };
 
   const navigateBrowser = (action: 'goBack' | 'goForward' | 'reload') => {
+    // Android system Back must not reuse the pre-traversal history, including
+    // when the first command came from the browser toolbar.
+    if (Platform.OS === 'android' && androidHistory.current) {
+      androidHistoryInFlight.current = {
+        ...androidHistory.current,
+        deadline: performance.now() + ANDROID_BACK_SETTLE_MS,
+      };
+    }
     dismissBrowserMenu();
     setShowAccounts(false);
     setShowAbout(false);
@@ -1128,6 +1136,7 @@ export function DappBrowserScreen({
 
   const onDocumentStart = (nextUrl: string) => {
     if (!current || !currentSession()) return;
+    androidHistory.current = undefined;
     if (nextUrl === 'about:blank') {
       originChanging.current = true;
       dismissBrowserMenu();
@@ -1144,6 +1153,7 @@ export function DappBrowserScreen({
       retireInvalidNavigation();
       return;
     }
+    androidHistoryStartingUrl.current = target.url;
     dismissBrowserMenu();
     setShowAccounts(false);
     setShowAbout(false);
@@ -1180,6 +1190,7 @@ export function DappBrowserScreen({
   const onNavigation = (next: DappBrowserNavigation) => {
     if (!current || !active || stale) return;
     if (next.url === 'about:blank') {
+      androidHistory.current = undefined;
       retirePermissionDocument();
       return;
     }
@@ -1190,6 +1201,7 @@ export function DappBrowserScreen({
     }
     // Cross-origin navigation can arrive before the document-start event.
     if (target.origin !== documentOrigin.current) {
+      androidHistory.current = undefined;
       originChanging.current = true;
       dismissBrowserMenu();
       setShowAccounts(false);
@@ -1204,6 +1216,25 @@ export function DappBrowserScreen({
       permissionHistoryPending.current = false;
       permissionDocumentActive.current = true;
     }
+    if (
+      Platform.OS === 'android' &&
+      target.origin === documentOrigin.current &&
+      !originChanging.current &&
+      (!androidHistoryStartingUrl.current || androidHistoryStartingUrl.current === target.url) &&
+      currentSession()
+    ) {
+      androidHistoryStartingUrl.current = undefined;
+      const epoch = documentEpoch.current;
+      const previous = androidHistoryInFlight.current;
+      // Some providers report only visited history, without the stronger
+      // same-document confirmation which alone may reopen manual consent.
+      if (!previous || next.sameDocumentHistory || previous.epoch !== epoch ||
+        previous.navigation.url !== next.url || previous.navigation.canGoBack !== next.canGoBack ||
+        previous.navigation.canGoForward !== next.canGoForward) {
+        androidHistoryInFlight.current = undefined;
+        androidHistory.current = { navigation: next, epoch };
+      }
+    }
     if (target.origin !== current.origin) curatedDocument.current = 'retired';
     const title = next.title
       ?.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '')
@@ -1213,12 +1244,52 @@ export function DappBrowserScreen({
   };
 
   const close = () => {
+    if (committedClose.current) return;
+    committedClose.current = true;
     clearContract();
     current?.session.revoke();
     retirePermissionDocument();
     clearNotification();
     onClose();
   };
+
+  handleAndroidBack.current = () => {
+    if (!live.current) return false;
+    if (committedClose.current) return true;
+    if (!currentSession()) {
+      close();
+      return true;
+    }
+    // Native Modal handles Back in its own window. These checks also cover the
+    // interval before a just-opened consent or review owns that window.
+    if (showAccounts || showAbout || signing.current || signingNow) return true;
+    if (permissionRequest.current) {
+      choosePermission(permissionRequest.current, 'reject');
+    } else if (pendingSign || pendingMessage || pendingContract) {
+      rejectSignature();
+    } else if (notificationRequest.current) {
+      answerNotification(notificationRequest.current, false);
+    } else if (menuLifetime.current.open) {
+      dismissBrowserMenu();
+    } else {
+      const pendingHistory = androidHistoryInFlight.current;
+      if (pendingHistory) {
+        if (performance.now() < pendingHistory.deadline) return true;
+        // No qualifying result: a new deliberate Back may exit, but must
+        // neither retry against stale native state nor restore old consent.
+        androidHistoryInFlight.current = undefined;
+        androidHistory.current = undefined;
+      }
+      if (androidHistory.current?.navigation.canGoBack && surface.current) navigateBrowser('goBack');
+      else close();
+    }
+    return true;
+  };
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !active) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => handleAndroidBack.current());
+    return () => back.remove();
+  }, [active]);
 
   if (!current || stale || !active) {
     return (

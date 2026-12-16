@@ -215,8 +215,10 @@ it('keeps public website handoffs guarded at the system boundary', async () => {
 });
 
 const originalOS = Platform.OS;
+const originalGuard = NativeModules.DappNetworkGuard;
 afterEach(() => {
   Object.defineProperty(Platform, 'OS', { value: originalOS, configurable: true });
+  NativeModules.DappNetworkGuard = originalGuard;
   mockNavigate.mockClear();
   mockCopyPublicText.mockClear();
   mockOpenExternalUrl.mockClear();
@@ -320,8 +322,15 @@ describe('dApps navigation availability by platform', () => {
     expect(manual.browserSurface().props.trustedCatalogOrigin).toBeUndefined();
   });
 
-  it.each(['GO_BACK', 'POP'])('restores the actual FEX entry tab on %s without changing the browser proof', type => {
-    Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
+  it.each([
+    ['ios', 'GO_BACK'],
+    ['ios', 'POP'],
+    ['android', 'GO_BACK'],
+  ])('restores the actual FEX entry tab on %s %s without changing the browser proof', (platform, type) => {
+    Object.defineProperty(Platform, 'OS', { value: platform, configurable: true });
+    if (platform === 'android') {
+      NativeModules.DappNetworkGuard = { available: true, sameDocumentNavigation: true };
+    }
     const url = 'https://fex.fresnica.com/';
     const params = { url, fromFexShortcut: true, fexReturnTab: 'home' } as const;
     const { renderListing, browserSurface, dispatch, navigateParent, closeBrowser, popTo } = catalogRoute(

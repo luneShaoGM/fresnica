@@ -12,7 +12,7 @@ import type { DappCatalogEntry } from '@capabilities/dapp-catalog/catalog';
 import type { AccountRecord } from '@capabilities/account/types';
 import type { DappAssetRequest } from '../../../../../capabilities/dapp-interaction/dappAssetRequest';
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, type TextStyle, type StyleProp } from 'react-native';
+import { BackHandler, Platform, Pressable, ScrollView, StyleSheet, type TextStyle, type StyleProp } from 'react-native';
 
 import type {
   DappBrowserSurfaceProps,
@@ -275,6 +275,220 @@ beforeEach(() => {
   permissionEvents.clear();
   rejectPermissionWrite = false;
   permissionRevision = 0;
+});
+
+describe('Android dApp system Back', () => {
+  const origin = 'https://demo.example.org';
+  const currentUrl = origin + '/current';
+  const firstUrl = origin + '/start';
+  const routePlatform = Platform.OS;
+  const remove = jest.fn();
+  let systemBack: (() => boolean | null | undefined) | undefined;
+
+  beforeEach(() => {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    systemBack = undefined;
+    remove.mockClear();
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, listener) => {
+      systemBack = () => listener({ type: 'hardwareBackPress', timeStamp: 0 });
+      return { remove };
+    });
+  });
+  afterEach(() => {
+    jest.mocked(BackHandler.addEventListener).mockRestore();
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: routePlatform });
+  });
+
+  const setup = (draw = render) => {
+    const browser = find(draw(), node => node.type === BrowserSurface)!;
+    const cleanups = effects.map(effect => effect());
+    const cleanup = () => cleanups.forEach(dispose => dispose?.());
+    expect(BackHandler.addEventListener).toHaveBeenCalledWith('hardwareBackPress', expect.any(Function));
+    refs[1].current = { reply: replies, goBack, goForward, reload };
+    browser.props.onDocumentStart?.(currentUrl);
+    browser.props.onNavigation?.({ url: currentUrl, canGoBack: true, canGoForward: false });
+    return { browser, cleanup };
+  };
+
+  it('traverses a current WebView entry once, ignores duplicate native history and closes at the first entry', () => {
+    const { browser, cleanup } = setup();
+    expect(systemBack?.()).toBe(true);
+    expect(systemBack?.()).toBe(true);
+    browser.props.onNavigation?.({ url: currentUrl, canGoBack: true, canGoForward: false });
+    expect(systemBack?.()).toBe(true);
+    expect(goBack).toHaveBeenCalledTimes(1);
+    expect(navigateClose).not.toHaveBeenCalled();
+
+    browser.props.onDocumentStart?.(firstUrl);
+    browser.props.onNavigation?.({ url: currentUrl, canGoBack: true, canGoForward: false });
+    expect(systemBack?.()).toBe(true);
+    expect(goBack).toHaveBeenCalledTimes(1);
+    browser.props.onNavigation?.({ url: firstUrl, canGoBack: false, canGoForward: true });
+    expect(systemBack?.()).toBe(true);
+    expect(systemBack?.()).toBe(true);
+    expect(navigateClose).toHaveBeenCalledTimes(1);
+    expect(goForward).not.toHaveBeenCalled();
+    cleanup?.();
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['system back', 'back', 'forward', 'reload'])(
+    'recovers from %s with no native completion, without replaying stale history',
+    action => {
+      const { browser } = setup();
+      const unchanged = { url: currentUrl, canGoBack: true, canGoForward: true };
+      browser.props.onNavigation?.(unchanged);
+      jest.useFakeTimers();
+      try {
+        if (action === 'system back') expect(systemBack?.()).toBe(true);
+        else find(browserMenu(), node => node.props.label === 'dapps.browser.' + action)?.props.onPress?.();
+        const expectedBackCalls = action === 'back' || action === 'system back' ? 1 : 0;
+        expect(goBack).toHaveBeenCalledTimes(expectedBackCalls);
+        expect(goForward).toHaveBeenCalledTimes(action === 'forward' ? 1 : 0);
+        expect(reload).toHaveBeenCalledTimes(action === 'reload' ? 1 : 0);
+
+        jest.advanceTimersByTime(2_999);
+        browser.props.onNavigation?.(unchanged);
+        expect(systemBack?.()).toBe(true);
+        expect(goBack).toHaveBeenCalledTimes(expectedBackCalls);
+        expect(navigateClose).not.toHaveBeenCalled();
+
+        jest.advanceTimersByTime(2);
+        // Expiry alone does not leave the dApp. A deliberate subsequent Back does.
+        expect(navigateClose).not.toHaveBeenCalled();
+        expect(systemBack?.()).toBe(true);
+        expect(goBack).toHaveBeenCalledTimes(expectedBackCalls);
+        expect(navigateClose).toHaveBeenCalledTimes(1);
+        expect(systemBack?.()).toBe(true);
+        expect(navigateClose).toHaveBeenCalledTimes(1);
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
+  it('uses a late valid native update if it arrives before the next Back', () => {
+    const { browser } = setup();
+    jest.useFakeTimers();
+    try {
+      expect(systemBack?.()).toBe(true);
+      jest.advanceTimersByTime(4_000);
+      browser.props.onNavigation?.({
+        url: origin + '/previous', canGoBack: true, canGoForward: true, sameDocumentHistory: true,
+      });
+      expect(systemBack?.()).toBe(true);
+      expect(goBack).toHaveBeenCalledTimes(2);
+      expect(navigateClose).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not let expiry close a backgrounded or unmounted route', () => {
+    const { cleanup } = setup();
+    jest.useFakeTimers();
+    try {
+      expect(systemBack?.()).toBe(true);
+      render(false);
+      jest.advanceTimersByTime(4_000);
+      expect(systemBack?.()).toBe(false);
+      expect(navigateClose).not.toHaveBeenCalled();
+      cleanup();
+      expect(remove).toHaveBeenCalledTimes(1);
+      expect(navigateClose).not.toHaveBeenCalled();
+      expect(goBack).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('dismisses the browser menu before handling history', () => {
+    setup();
+    browserMenu();
+    expect(systemBack?.()).toBe(true);
+    expect(goBack).not.toHaveBeenCalled();
+    expect(navigateClose).not.toHaveBeenCalled();
+    expect(find(render(), node => node.props.label === 'dapps.browser.back')).toBeUndefined();
+    expect(systemBack?.()).toBe(true);
+    expect(goBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects consent first and preserves the toolbar document guard during same-document Back', () => {
+    const { browser } = setup();
+    browser.props.onMessage?.(request('REQUEST_ACCESS', 401), origin);
+    const approveOld = find(render(), node => node.type === DappConnectSheet)?.props.onAllowAlways;
+    expect(approveOld).toBeDefined();
+    expect(systemBack?.()).toBe(true);
+    approveOld?.();
+    expect(hasDappReadGrant(origin, selection.accountId, selection.networkId)).toBe(false);
+    expect(goBack).not.toHaveBeenCalled();
+    expect(navigateClose).not.toHaveBeenCalled();
+
+    expect(systemBack?.()).toBe(true);
+    expect(goBack).toHaveBeenCalledTimes(1);
+    browser.props.onNavigation?.({ url: firstUrl, canGoBack: false, canGoForward: true });
+    browser.props.onMessage?.(request('REQUEST_ACCESS', 402), origin);
+    expect(find(render(), node => node.type === DappConnectSheet)).toBeUndefined();
+    browser.props.onNavigation?.({ url: firstUrl, canGoBack: false, canGoForward: true, sameDocumentHistory: true });
+    browser.props.onMessage?.(request('REQUEST_ACCESS', 403), origin);
+    expect(find(render(), node => node.type === DappConnectSheet)).toBeDefined();
+  });
+
+  it('cancels a reviewed request before navigating and ignores its old confirm callback', () => {
+    const sign = jest.fn(async () => 'fixture-signature');
+    const draw = () => render(true, undefined, undefined, undefined, sign);
+    const { browser } = setup(draw);
+    browser.props.onMessage?.(request('REQUEST_ACCESS', 404), origin);
+    find(draw(), node => node.type === DappConnectSheet)?.props.onAllowOnce?.();
+    browser.props.onMessage?.(JSON.stringify({
+      source: 'FREIGHTER_EXTERNAL_MSG_REQUEST',
+      token,
+      messageId: 405,
+      type: 'SUBMIT_BLOB',
+      apiVersion: '4.0.0',
+      blob: 'Review test fixture',
+    }), origin, '74f3db5b-10b8-4abd-8198-cfc869980745');
+    const confirm = find(draw(), node => node.type === DappSignSheet)?.props.onConfirm;
+    expect(confirm).toBeDefined();
+    expect(systemBack?.()).toBe(true);
+    confirm?.('test-only');
+    expect(find(draw(), node => node.type === DappSignSheet)).toBeUndefined();
+    expect(sign).not.toHaveBeenCalled();
+    expect(goBack).not.toHaveBeenCalled();
+    expect(systemBack?.()).toBe(true);
+    expect(goBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not reuse old document history during a cross-origin handoff', () => {
+    const { browser } = setup();
+    browser.props.onNavigation?.({ url: 'https://next.example.org/', canGoBack: true, canGoForward: false });
+    expect(systemBack?.()).toBe(true);
+    expect(goBack).not.toHaveBeenCalled();
+    expect(navigateClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('exits instead of using a hidden menu or history from a replaced wallet selection', () => {
+    setup();
+    browserMenu();
+    subscriber?.();
+    render();
+    expect(systemBack?.()).toBe(true);
+    expect(goBack).not.toHaveBeenCalled();
+    expect(navigateClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not act on foreground loss, and does not register on iOS', () => {
+    setup();
+    render(false);
+    expect(systemBack?.()).toBe(false);
+    expect(goBack).not.toHaveBeenCalled();
+    expect(navigateClose).not.toHaveBeenCalled();
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
+    jest.mocked(BackHandler.addEventListener).mockClear();
+    render();
+    effects.at(-1)?.();
+    expect(BackHandler.addEventListener).not.toHaveBeenCalled();
+  });
 });
 
 describe('S15 browser product bridge is real but explicitly consent-gated', () => {
