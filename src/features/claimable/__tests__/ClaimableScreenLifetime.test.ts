@@ -1,3 +1,5 @@
+import { TokenAssetIcon } from '@features/assets/TokenAssetIcon';
+import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { ReviewAssetSummary } from '@features/assets/ReviewAssetSummary';
 import { ReviewDetails } from '@ui/components/ReviewDetails/ReviewDetails';
 import React from 'react';
@@ -188,6 +190,21 @@ describe('S11 Claimable final review and captured route lifetime', () => {
     expect(submitClaimableReview).not.toHaveBeenCalled();
   });
 
+  it('shows a cold skeleton only until an initial read finishes or fails', async () => {
+    mockFlow = { kind: 'list' };
+    jest.spyOn(product, 'readCached').mockReturnValueOnce(undefined);
+    jest.mocked(product.refresh).mockRejectedValueOnce(new Error('offline'));
+    const first = renderReview();
+    expect(first.some(node => node.type === ListLoadingPlaceholder)).toBe(true);
+    expect(first.some(node => node.type === ActivityIndicator)).toBe(false);
+    const cleanup = mockActiveEffect?.();
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+    const failed = renderReview();
+    expect(failed.some(node => node.type === ListLoadingPlaceholder)).toBe(false);
+    expect(failed.some(node => (node.props as { children?: string }).children === 'claimable.loadError')).toBe(true);
+    if (typeof cleanup === 'function') cleanup();
+  });
+
   it('keeps retained rows silent but non-actionable during passive refresh, then signals a real failure', async () => {
     mockFlow = { kind: 'list' };
     mockSelectedId = creditReview.id;
@@ -211,6 +228,22 @@ describe('S11 Claimable final review and captured route lifetime', () => {
     expect(claim(failed).disabled).toBe(true);
     expect(failed.some(node => (node.props as { children?: string }).children === 'claimable.stale')).toBe(true);
     if (typeof cleanup === 'function') cleanup();
+  });
+
+  it('leaves shape to the token icon in both the claimable row and its detail', () => {
+    mockFlow = { kind: 'list' };
+    mockSelectedId = creditReview.id;
+    mockRecords = [{ ...creditReview, claimant: address, riskFlags: [] }] as unknown as ClaimableRecord[];
+    const frames = renderReview().flatMap(node => {
+      const { children, style } = node.props as { children?: React.ReactNode; style?: unknown };
+      return React.isValidElement<React.ComponentProps<typeof TokenAssetIcon>>(children) && children.type === TokenAssetIcon
+        ? [{ size: children.props.size, style }]
+        : [];
+    });
+    expect(frames).toEqual(expect.arrayContaining([
+      { size: 36, style: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' } },
+      { size: 52, style: { width: 52, height: 52 } },
+    ]));
   });
 
   it('clears retired submission controls on a new foreground/focus activation', () => {
