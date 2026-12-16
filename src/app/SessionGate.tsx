@@ -8,6 +8,7 @@ import { SessionUnlockScreen } from '../features/security/SessionUnlockScreen/Se
 import { SessionControlsContext } from '../features/security/sessionControls';
 import { readNativePrivacyState, revealForegroundSurface } from '../platform/system/privacyShield';
 import type { ForegroundResume } from './navigation/foregroundResume';
+import type { LockResume } from './navigation/lockDestination';
 import type { ApplicationSessionSnapshot } from './applicationSession';
 
 const unguarded: ApplicationSessionSnapshot = {
@@ -30,6 +31,7 @@ export function SessionGate({
     runtime: AppRuntimeState;
     onLockSurface?: (source?: LockFrostSurfaceId) => void;
     foregroundResume?: ForegroundResume;
+    lockResume?: LockResume;
   }>;
 }>) {
   const acknowledged = useRef({ native: 0, js: 0 });
@@ -41,6 +43,13 @@ export function SessionGate({
     () => !session || snapshot.locked ? undefined : { current: undefined as ForegroundResume['destination'] },
     [session, snapshot.locked],
   );
+  const lockDestination = useMemo(
+    () => ({ session, current: undefined as LockResume['destination'], awaitingRestore: false }),
+    [session],
+  );
+  useLayoutEffect(() => {
+    if (lockDestination.session && snapshot.locked) lockDestination.awaitingRestore = true;
+  }, [lockDestination, snapshot.locked]);
   // Frost has a separate lifetime: only the surface identifier survives lock.
   const frost = useMemo(() => ({ session, source: undefined as LockFrostSurfaceId | undefined }), [session]);
   const claimAutomaticUnlock = useMemo(() => {
@@ -127,6 +136,14 @@ export function SessionGate({
         {React.cloneElement(children, {
           runtime: leasedRuntime,
           onLockSurface,
+          lockResume: session ? {
+            destination: lockDestination.awaitingRestore ? lockDestination.current : undefined,
+            capture: destination => {
+              if (!isCurrent()) return;
+              lockDestination.awaitingRestore = false;
+              lockDestination.current = destination;
+            },
+          } : undefined,
           foregroundResume: foregroundDestination ? {
             destination: foregroundDestination.current,
             capture: destination => {

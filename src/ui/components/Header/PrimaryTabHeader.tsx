@@ -12,7 +12,8 @@ export const primaryTabScreenProps = {
   contentInset: 'none',
   safeAreaEdges: ['top', 'right', 'left'],
   safeAreaTone: 'surface',
-} as const satisfies Pick<ScreenProps, 'scrollable' | 'contentInset' | 'safeAreaEdges' | 'safeAreaTone'>;
+  safeAreaFromProvider: true,
+} as const satisfies Pick<ScreenProps, 'scrollable' | 'contentInset' | 'safeAreaEdges' | 'safeAreaTone' | 'safeAreaFromProvider'>;
 
 export function PrimaryTabHeader({
   title,

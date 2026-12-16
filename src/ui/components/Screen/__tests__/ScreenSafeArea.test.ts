@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaInsetsContext, SafeAreaView } from 'react-native-safe-area-context';
 
 import { Screen } from '../Screen';
 import { createAppearanceTheme } from '../../../theme/appearanceTheme';
@@ -45,4 +45,27 @@ describe('shared Screen safe area contract', () => {
     expect(root.type).toBe(SafeAreaView);
     expect(root.props.edges).toEqual(['top', 'right', 'left']);
   });
+});
+
+test('uses the existing window insets on the first tab frame without adding a second bottom inset', () => {
+  mockTheme = createAppearanceTheme(false);
+  const render = () => Screen({
+    scrollable: false, safeAreaFromProvider: true, safeAreaTone: 'surface',
+    safeAreaEdges: ['top', 'right', 'left'],
+  });
+  try {
+    const initial = render();
+    expect(initial.props.children(null).type).toBe(SafeAreaView);
+    const insets = { top: 59, right: 2, bottom: 34, left: 3 };
+    for (const root of [render(), render()]) {
+      expect(root.type).toBe(SafeAreaInsetsContext.Consumer);
+      const frame = root.props.children(insets);
+      expect(StyleSheet.flatten(frame.props.style)).toMatchObject({
+        paddingTop: 59, paddingRight: 2, paddingBottom: 0, paddingLeft: 3,
+        backgroundColor: mockTheme.colors.surface,
+      });
+    }
+  } finally {
+    mockTheme = undefined;
+  }
 });

@@ -1,6 +1,6 @@
 import React from 'react';
 import { ScrollView, Text, View, type StyleProp, type ViewStyle } from 'react-native';
-import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
+import { SafeAreaInsetsContext, SafeAreaView, type Edge } from 'react-native-safe-area-context';
 
 import { useThemedStyles } from '@ui/theme';
 
@@ -19,6 +19,7 @@ export type ScreenProps = React.PropsWithChildren<
     contentInset?: 'default' | 'none';
     safeAreaEdges?: readonly Edge[];
     safeAreaTone?: 'background' | 'surface';
+    safeAreaFromProvider?: boolean;
     contentContainerStyle?: StyleProp<ViewStyle>;
   }>
 >;
@@ -35,6 +36,7 @@ export function Screen({
   contentInset = 'default',
   safeAreaEdges = ['top', 'right', 'bottom', 'left'],
   safeAreaTone = 'background',
+  safeAreaFromProvider = false,
   contentContainerStyle,
 }: ScreenProps) {
   const styles = useThemedStyles(createStyles);
@@ -55,26 +57,38 @@ export function Screen({
     contentContainerStyle,
   ];
 
+  const safeAreaStyle = safeAreaTone === 'surface' ? [styles.safeArea, styles.safeAreaSurface] : styles.safeArea;
+  const body = (
+    <SelectOverlayHost>
+      {scrollable ? (
+        <ScrollView
+          contentContainerStyle={containerStyle}
+          keyboardShouldPersistTaps={keyboardShouldPersistTaps}
+          style={styles.scrollView}
+        >
+          {content}
+        </ScrollView>
+      ) : (
+        <View style={[styles.staticScreen, ...containerStyle]}>{content}</View>
+      )}
+    </SelectOverlayHost>
+  );
+
+  const nativeArea = <SafeAreaView nativeID={nativeID} testID={nativeID} edges={safeAreaEdges} style={safeAreaStyle}>{body}</SafeAreaView>;
+  if (!safeAreaFromProvider) return nativeArea;
+
+  // Tab roots remount after backgrounding. Use the existing window insets on
+  // their first layout instead of waiting for a new native view to measure.
   return (
-    <SafeAreaView
-      nativeID={nativeID}
-      testID={nativeID}
-      edges={safeAreaEdges}
-      style={safeAreaTone === 'surface' ? [styles.safeArea, styles.safeAreaSurface] : styles.safeArea}
-    >
-      <SelectOverlayHost>
-        {scrollable ? (
-          <ScrollView
-            contentContainerStyle={containerStyle}
-            keyboardShouldPersistTaps={keyboardShouldPersistTaps}
-            style={styles.scrollView}
-          >
-            {content}
-          </ScrollView>
-        ) : (
-          <View style={[styles.staticScreen, ...containerStyle]}>{content}</View>
-        )}
-      </SelectOverlayHost>
-    </SafeAreaView>
+    <SafeAreaInsetsContext.Consumer>
+      {insets => insets ? (
+        <View nativeID={nativeID} testID={nativeID} style={[safeAreaStyle, {
+          paddingTop: safeAreaEdges.includes('top') ? insets.top : 0,
+          paddingRight: safeAreaEdges.includes('right') ? insets.right : 0,
+          paddingBottom: safeAreaEdges.includes('bottom') ? insets.bottom : 0,
+          paddingLeft: safeAreaEdges.includes('left') ? insets.left : 0,
+        }]}>{body}</View>
+      ) : nativeArea}
+    </SafeAreaInsetsContext.Consumer>
   );
 }

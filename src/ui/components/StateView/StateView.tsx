@@ -1,8 +1,9 @@
 import React from 'react';
-import {ActivityIndicator, Text, View} from 'react-native';
+import {Text, View} from 'react-native';
 
 import {Button} from '@ui/components/Button';
-import {useAppTheme, useThemedStyles} from '@ui/theme';
+import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
+import {useThemedStyles} from '@ui/theme';
 
 import {createStyles} from './styles';
 
@@ -17,21 +18,22 @@ export type StateViewProps = Readonly<{
 }>;
 
 export function StateView({kind, title, message, actionLabel, onAction}: StateViewProps) {
-  const theme = useAppTheme();
   const styles = useThemedStyles(createStyles);
   const glyph = kind === 'error' ? '!' : '◎';
 
   return (
     <View style={styles.container}>
       {kind === 'loading' ? (
-        <ActivityIndicator color={theme.colors.actionPrimary} />
+        <ListLoadingPlaceholder layout="detail" title={title} message={message} />
       ) : (
-        <View style={[styles.icon, kind === 'error' ? styles.errorIcon : undefined]}>
-          <Text style={[styles.glyph, kind === 'error' ? styles.errorGlyph : undefined]}>{glyph}</Text>
-        </View>
+        <>
+          <View style={[styles.icon, kind === 'error' ? styles.errorIcon : undefined]}>
+            <Text style={[styles.glyph, kind === 'error' ? styles.errorGlyph : undefined]}>{glyph}</Text>
+          </View>
+          <Text style={styles.title}>{title}</Text>
+          {message ? <Text style={styles.message}>{message}</Text> : null}
+        </>
       )}
-      <Text style={styles.title}>{title}</Text>
-      {message ? <Text style={styles.message}>{message}</Text> : null}
       {actionLabel && onAction ? (
         <View style={styles.action}>
           <Button label={actionLabel} onPress={onAction} variant="secondary" />

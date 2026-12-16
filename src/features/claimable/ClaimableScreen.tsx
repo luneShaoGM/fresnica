@@ -13,7 +13,8 @@ import { useAppTheme, useThemedStyles } from '@ui/theme';
 import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { useReviewAuthorization } from '@ui/components/PassphrasePrompt/useReviewAuthorization';
-import { SmallChevron } from '../../ui/components/SmallIcons';
+import { AppIcon } from '@ui/components/AppIcon';
+import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { TokenAssetIcon } from '../assets/TokenAssetIcon';
 import type { AccountRecord } from '../../capabilities/account/types';
 import { CLAIMABLE_TTL_MS, displayedClaimable } from '../../capabilities/claimable/records';
@@ -477,7 +478,9 @@ export function ClaimableScreen({
     };
     return wrapFlow(
       <Screen scrollable={false} contentInset="none">
+        <CenteredPageHeader title={t('send.result.pageTitle')} backLabel={t('common.back')} onBack={leave} />
         <TransactionResult
+          layout="inline-status"
           tone={status === 'submitted' ? 'success' : status === 'uncertain' ? 'unverified' : 'failed'}
           title={t('claimable.result.' + status)}
           subtitle={t('claimable.resultAdvice')}
@@ -516,7 +519,7 @@ export function ClaimableScreen({
         ]}
       >
         <View style={styles.avatar}>
-          <TokenAssetIcon asset={row.asset} active={active} />
+          <TokenAssetIcon asset={row.asset} active={active} size={36} />
         </View>
         <View style={styles.rowBody}>
           <Text numberOfLines={1} style={styles.assetCode}>
@@ -554,7 +557,10 @@ export function ClaimableScreen({
     <>
       {dataStale && data ? <Text style={styles.error}>{t('claimable.stale')}</Text> : null}
       {loadError && !data ? <Text style={styles.error}>{t('claimable.loadError')}</Text> : null}
-      {loading && (loading === 'manual' || !displayed.length) ? <ActivityIndicator color={theme.colors.actionPrimary} /> : null}
+      {active && data && loading === 'manual' ? (
+        <ActivityIndicator accessibilityLabel={t('common.loading')} color={theme.colors.actionPrimary} />
+      ) : null}
+      {active && !data && (loading || !loadError) ? <ListLoadingPlaceholder title={t('common.loading')} /> : null}
       {data && displayed.length === 0 ? <Text style={styles.helper}>{t('claimable.empty')}</Text> : null}
       {safe.map(renderRow)}
       {suspect.length ? (
@@ -567,7 +573,7 @@ export function ClaimableScreen({
           <Text style={[styles.sectionTitle, styles.suspectSectionText]}>
             {t('claimable.suspect') + ' (' + suspect.length + ')'}
           </Text>
-          <SmallChevron color={theme.colors.warning} up={suspectsOpen} />
+          <AppIcon name={suspectsOpen ? 'chevronUp' : 'chevronDown'} size={16} color={theme.colors.warning} />
         </Pressable>
       ) : null}
       {suspectsOpen ? suspect.map(renderRow) : null}
@@ -579,7 +585,7 @@ export function ClaimableScreen({
           onPress={() => setSpamOpen(value => !value)}
         >
           <Text style={styles.sectionTitle}>{t('claimable.spam') + ' (' + spam.length + ')'}</Text>
-          <SmallChevron color={theme.colors.textSecondary} up={spamOpen} />
+          <AppIcon name={spamOpen ? 'chevronUp' : 'chevronDown'} size={16} color={theme.colors.textSecondary} />
         </Pressable>
       ) : null}
       {spamOpen ? spam.slice(0, spamCount).map(renderRow) : null}
@@ -612,29 +618,24 @@ export function ClaimableScreen({
             setTechnicalOpen(false);
           }}
         >
-          <Text style={styles.buttonText}>{t('common.close')}</Text>
+          <AppIcon name="close" size={20} />
         </Pressable>
       </View>
       <ScrollView style={styles.dialogScroll} contentContainerStyle={styles.dialogContent}>
         <View style={styles.detailPrimary}>
-          <View style={styles.claimableRow}>
-            <View style={styles.avatar}>
-              <TokenAssetIcon asset={selected.asset} active={active} />
+          <View style={styles.detailHero}>
+            <View style={styles.detailAvatar}>
+              <TokenAssetIcon asset={selected.asset} active={active} size={52} />
             </View>
-            <View style={styles.rowBody}>
-              <Text numberOfLines={1} style={styles.assetCode}>
-                {selected.asset.code}
-              </Text>
-              <Text numberOfLines={1} style={styles.issuer}>
-                {selected.asset.kind === 'credit' ? maskAddress(selected.asset.issuer) : t('claimable.nativeIssuer')}
-              </Text>
-              {selected.risk !== 'SAFE' ? (
-                <Text style={styles.warning}>{t('claimable.risk.' + selected.risk)}</Text>
-              ) : null}
-            </View>
-            <Text selectable style={[styles.amount, styles.detailAmount]}>
-              {stripAmountPadding(selected.amount)}
+            <Text selectable style={styles.detailAmount}>
+              {stripAmountPadding(selected.amount)} <Text style={styles.detailUnit}>{selected.asset.code}</Text>
             </Text>
+            <Text numberOfLines={1} style={styles.issuer}>
+              {selected.asset.kind === 'credit' ? maskAddress(selected.asset.issuer) : t('claimable.nativeIssuer')}
+            </Text>
+            {selected.risk !== 'SAFE' ? (
+              <Text style={styles.warning}>{t('claimable.risk.' + selected.risk)}</Text>
+            ) : null}
           </View>
           <View
             style={[
@@ -648,9 +649,10 @@ export function ClaimableScreen({
                     : styles.statusUnknown,
             ]}
           >
-            <Text style={styles.statusIcon}>
-              {selected.availability === 'claimable' ? '✓' : selected.availability === 'locked' ? '⌛' : '!'}
-            </Text>
+            <AppIcon
+              name={selected.availability === 'claimable' ? 'check' : selected.availability === 'locked' ? 'clock' : 'warning'}
+              size={16}
+            />
             <Text style={styles.statusChipText}>{availabilityText(selected, t)}</Text>
           </View>
           <View style={styles.claimAction}>
@@ -681,7 +683,7 @@ export function ClaimableScreen({
           style={styles.technicalToggle}
         >
           <Text style={styles.sectionTitle}>{t('claimable.technicalDetails')}</Text>
-          <SmallChevron color={theme.colors.textSecondary} up={technicalOpen} />
+          <AppIcon name={technicalOpen ? 'chevronUp' : 'chevronDown'} size={16} color={theme.colors.textSecondary} />
         </Pressable>
         {technicalOpen ? (
           <View style={styles.technicalDetails}>

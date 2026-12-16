@@ -41,6 +41,7 @@ import type { ProductAction } from './productRoutes';
 import { SettingsStackNavigator } from './SettingsStackNavigator';
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
+const TAB_SCREEN_OPTIONS = { headerShown: false, popToTopOnBlur: true };
 
 type Props = Readonly<{
   accounts: readonly AccountRecord[];
@@ -125,7 +126,7 @@ function EmptyNetworkTabs({ accounts, pendingDraft, deferredBackupAccountIds, se
     <Tab.Navigator
       initialRouteName={dappNetworkNavigation?.resume ? 'dapps' : 'settings'}
       backBehavior="history"
-      screenOptions={{ headerShown: false }}
+      screenOptions={TAB_SCREEN_OPTIONS}
       tabBar={renderEmptyTabBar}
     >
       {(['home', 'activity'] as const).map(name => (
@@ -145,7 +146,7 @@ function EmptyNetworkTabs({ accounts, pendingDraft, deferredBackupAccountIds, se
                 title={t('nav.emptyNetworkTitle')}
                 message={t('nav.emptyNetworkMessage')}
                 actionLabel={t('settings.accounts')}
-                onAction={() => navigation.navigate('settings', { screen: 'accounts-settings' })}
+                onAction={() => navigation.navigate('settings', { screen: 'accounts-settings', initial: false })}
               />
             </Screen>
           )}
@@ -382,6 +383,7 @@ function MainTabsWithSelection({
         networkId={services.networkProfile.id}
         onManageConnections={() => navigation.navigate('settings', { screen: 'connected-dapps', initial: false })}
         openExternalUrl={services.externalUrl.open}
+        copyPublicText={services.copyPublicText}
         runtime={services.ledgerReadRuntime}
         currentSelection={currentDappSelection}
         subscribeSelection={swapSelectionStore.subscribe}
@@ -403,6 +405,7 @@ function MainTabsWithSelection({
       services.dappRecent,
       services.networkProfile.id,
       services.externalUrl,
+      services.copyPublicText,
       services.ledgerReadRuntime,
       currentDappSelection,
       dappNetworkNavigation,
@@ -479,7 +482,7 @@ function MainTabsWithSelection({
     <Tab.Navigator
       backBehavior="history"
       initialRouteName={dappNetworkNavigation?.resume ? 'dapps' : 'home'}
-      screenOptions={{ headerShown: false }}
+      screenOptions={TAB_SCREEN_OPTIONS}
       tabBar={props => (
         <MainTabBar
           {...props}
@@ -535,9 +538,9 @@ function MainTabsWithSelection({
             services={services}
             onAccountsChanged={onAccountsChanged}
             onCreatedAccountReady={completeCreatedAccount}
-            onSend={accountId => navigation.navigate('home', { screen: 'send-form', params: { accountId } })}
+            onSend={accountId => navigation.navigate('home', { screen: 'send-form', initial: false, params: { accountId } })}
             onManageAssets={accountId =>
-              navigation.navigate('home', { screen: 'manage-assets', params: { accountId } })
+              navigation.navigate('home', { screen: 'manage-assets', initial: false, params: { accountId } })
             }
           />
         )}

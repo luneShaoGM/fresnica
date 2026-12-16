@@ -1,6 +1,6 @@
 import { createSelectRouteSignal, SelectRouteSignal } from '@ui/components/SelectField/SelectOverlay';
 import { AccountAvatarContext } from '@features/contacts/accountAvatarContext';
-import React, {useMemo, useRef, useState} from 'react';
+import React, {useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {ActivityIndicator, Text, View} from 'react-native';
 import { lockFrostSurface, type LockFrostSurfaceId } from '@ui/components/Screen/lockFrostSurface';
 import {DefaultTheme, NavigationContainer, type NavigationContainerRef} from '@react-navigation/native';
@@ -26,12 +26,14 @@ import {MainTabsNavigator} from './MainTabsNavigator';
 import {selectPersistedAccountAndDefault} from './accountSelection';
 import type {RootStackParamList} from './navigationTypes';
 import { captureForegroundDestination, foregroundInitialState, type ForegroundResume } from './foregroundResume';
+import { captureLockDestination, lockDestinationInitialState, type LockResume } from './lockDestination';
 import { canMountDappWebView } from '../../platform/dapp-browser/browserAvailability';
 
 const RootStack = createNativeStackNavigator<RootStackParamList>();
 
 type Props = Readonly<{
   foregroundResume?: ForegroundResume;
+  lockResume?: LockResume;
   onLockSurface?: (source?: LockFrostSurfaceId) => void;
   runtime: AppRuntimeState;
   onRefreshBootstrap: () => void;
@@ -46,6 +48,7 @@ export function AppNavigator({
   runtime,
   onLockSurface,
   foregroundResume,
+  lockResume,
   onRefreshBootstrap,
   deepLink,
   onDismissDeepLink,
@@ -70,16 +73,21 @@ export function AppNavigator({
     onDismissDeepLink();
   };
 
+  const canResume = runtime.kind === 'ready' && runtime.bootstrap.kind === 'ready' &&
+    runtime.services.networkSettings?.getSnapshot().preferences.selectionConfirmed !== false &&
+    deepLink === undefined && !dappNetworkNavigation?.resume;
+  const captureLock = lockResume?.capture;
+  useLayoutEffect(() => {
+    if (!canResume) captureLock?.(undefined);
+  }, [canResume, captureLock]);
   // Do not reconcile a new network through the native stack that is being detached.
   if (runtime.kind !== 'ready') return <BootstrapScreen runtime={runtime} />;
 
-  const canResume = runtime.bootstrap.kind === 'ready' &&
-    runtime.services.networkSettings?.getSnapshot().preferences.selectionConfirmed !== false &&
-    deepLink === undefined && !dappNetworkNavigation?.resume;
   const destination = canResume ? foregroundResume?.destination : undefined;
+  const lockDestination = canResume ? lockResume?.destination : undefined;
   const initialState = destination && (destination.kind !== 'fex' || canMountDappWebView())
     ? foregroundInitialState(destination)
-    : undefined;
+    : lockDestination ? lockDestinationInitialState(lockDestination) : undefined;
 
   const routes = (
     <AccountAvatarContext.Provider value={runtime.services.accountAvatars}>
@@ -89,6 +97,7 @@ export function AppNavigator({
         initialState={initialState}
         onReady={() => {
           updateLockSurface();
+          captureLock?.(canResume ? captureLockDestination(navigation.current?.getRootState()) : undefined);
           // A higher-priority route or unavailable WebView can replace a saved
           // destination without an initial state-change event.
           if (!initialState) foregroundResume?.capture(undefined);
@@ -97,6 +106,7 @@ export function AppNavigator({
           selectRouteSignal.dismiss();
           updateLockSurface();
           foregroundResume?.capture(canResume ? captureForegroundDestination(state) : undefined);
+          captureLock?.(canResume ? captureLockDestination(state) : undefined);
         }}
       >
         <RootStack.Navigator screenOptions={{headerShown: false, animation: 'none'}}>

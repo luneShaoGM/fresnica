@@ -200,7 +200,7 @@ export function MainTabBar({
         return;
       actionsSession.current = { ...current, actionsOpen: false };
       dismiss();
-      navigation.navigate('home', { screen: 'swap', params: { accountId: selectedAccountId, selectSource: true } });
+      navigation.navigate('home', { screen: 'swap', initial: false, params: { accountId: selectedAccountId, selectSource: true } });
     };
     const openScanner = () => {
       const current = actionsSession.current;
@@ -213,6 +213,7 @@ export function MainTabBar({
       dismiss();
       navigation.navigate('home', {
         screen: 'request',
+        initial: false,
         params: { accountId: selectedAccountId, initialScan: true },
       });
     };
@@ -249,77 +250,82 @@ export function MainTabBar({
             }}
           />
         ) : null}
-        <Text accessibilityRole="header" style={styles.sectionTitle}>
-          {t('nav.quickActions')}
-        </Text>
-        <View style={styles.actionRow}>
-          {PRODUCT_ACTIONS.map(action => {
-            const enabled = !!selectedAccountId && actionAvailability[action];
-            const label = t('nav.swap');
-            return (
+        <View style={styles.quickActionsSection}>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>
+            {t('nav.quickActions')}
+          </Text>
+          <View style={styles.actionRow}>
+            {PRODUCT_ACTIONS.map(action => {
+              const enabled = !!selectedAccountId && actionAvailability[action];
+              const label = t('nav.swap');
+              const status = enabled || actionState === 'inactive'
+                ? undefined
+                : t(
+                    actionState === 'read-only'
+                      ? 'nav.accountReadOnly'
+                      : actionState === 'checking'
+                        ? 'nav.accountChecking'
+                        : 'nav.accountUnavailable',
+                  );
+              return (
+                <Pressable
+                  accessibilityLabel={status ? `${label}, ${status}` : label}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: !enabled }}
+                  disabled={!enabled}
+                  key={action}
+                  onPress={selectSwap}
+                  style={({ pressed }) => [styles.actionItem, !enabled && styles.actionItemDisabled, pressed && styles.pressed]}
+                >
+                  <AppIcon name="arrowRightLeft" size={21} color={!enabled ? styles.disabledActionLabel.color : styles.selectedTabText.color} />
+                  <View style={styles.actionCopy}>
+                    <Text style={[styles.actionLabel, !enabled ? styles.disabledActionLabel : undefined]}>{label}</Text>
+                    {status ? <Text style={styles.actionReason}>{status}</Text> : null}
+                  </View>
+                </Pressable>
+              );
+            })}
+            {showFex ? (
               <Pressable
-                accessibilityLabel={label}
+                accessibilityLabel={t('nav.activity')}
                 accessibilityRole="button"
-                accessibilityState={{ disabled: !enabled }}
-                disabled={!enabled}
-                key={action}
-                onPress={selectSwap}
+                onPress={() => {
+                  const current = actionsSession.current;
+                  if (
+                    !currentPresentation ||
+                    !current?.showFex ||
+                    !current.foreground ||
+                    !current.actionsOpen ||
+                    current.accountId !== selectedAccountId ||
+                    current.catalog !== catalog
+                  )
+                    return;
+                  actionsSession.current = { ...current, actionsOpen: false };
+                  dismiss();
+                  navigation.navigate('activity', { screen: 'activity' });
+                }}
                 style={({ pressed }) => [styles.actionItem, pressed ? styles.pressed : undefined]}
               >
-                <Text style={[styles.actionLabel, !enabled ? styles.disabledActionLabel : undefined]}>{label}</Text>
-                {!enabled ? (
-                  <Text style={styles.actionStatus}>
-                    {t(
-                      actionState === 'read-only'
-                        ? 'nav.accountReadOnly'
-                        : actionState === 'inactive'
-                          ? 'nav.accountInactive'
-                          : actionState === 'checking'
-                            ? 'nav.accountChecking'
-                            : 'nav.accountUnavailable',
-                    )}
-                  </Text>
-                ) : null}
+                <AppIcon name="history" size={21} color={styles.selectedTabText.color} />
+                <Text style={styles.actionLabel}>{t('nav.activity')}</Text>
               </Pressable>
-            );
-          })}
-          {showFex ? (
-            <Pressable
-              accessibilityLabel={t('nav.activity')}
-              accessibilityRole="button"
-              onPress={() => {
-                const current = actionsSession.current;
-                if (
-                  !currentPresentation ||
-                  !current?.showFex ||
-                  !current.foreground ||
-                  !current.actionsOpen ||
-                  current.accountId !== selectedAccountId ||
-                  current.catalog !== catalog
-                )
-                  return;
-                actionsSession.current = { ...current, actionsOpen: false };
-                dismiss();
-                navigation.navigate('activity', { screen: 'activity' });
-              }}
-              style={({ pressed }) => [styles.actionItem, pressed ? styles.pressed : undefined]}
-            >
-              <Text style={styles.actionLabel}>{t('nav.activity')}</Text>
-            </Pressable>
-          ) : null}
+            ) : null}
+          </View>
           <Pressable
             accessibilityLabel={t('actions.scan')}
             accessibilityRole="button"
             onPress={openScanner}
-            style={({ pressed }) => [styles.scanAction, pressed ? styles.pressed : undefined]}
+            style={({ pressed }) => [styles.scanAction, pressed && styles.pressed]}
           >
-            <Text style={styles.actionLabel}>{t('actions.scan')}</Text>
+            <AppIcon name="scan" size={21} color={styles.scanLabel.color} />
+            <Text style={styles.scanLabel}>{t('actions.scan')}</Text>
           </Pressable>
         </View>
       </ActionsScrollView>,
       {
         statusBarContent: 'light',
         presentation: 'sheet',
+        title: t('nav.actions'),
         closeLabel: t('nav.actionsClose'),
         dismissHandlePanelLabel: t('nav.actions'),
         dragDismissLabel: t('nav.actionsDragClose'),

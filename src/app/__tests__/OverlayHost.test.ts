@@ -1,6 +1,7 @@
 import React from 'react';
 import { Modal, Text } from 'react-native';
 import { AppModal } from '@ui/components/AppModal';
+import { BottomSheetHeader } from '@ui/components/BottomSheet';
 import { OverlayHost } from '../OverlayHost';
 
 const mockState: unknown[] = [];
@@ -43,6 +44,7 @@ it('closes the sheet without unmounting its native transition and reopens with f
   initial.props.value.present('actions', firstContent, {
     presentation: 'sheet',
     statusBarContent: 'light',
+    title: 'Actions',
     closeLabel: 'Close',
     dragDismissLabel: 'Drag',
     dismissHandlePanelLabel: 'Actions',
@@ -64,6 +66,9 @@ it('closes the sheet without unmounting its native transition and reopens with f
     dragDismissLabel: 'Drag',
     dismissHandlePanelLabel: 'Actions',
   });
+  const header = sheet.props.swipeHeader;
+  expect(React.isValidElement(header) && header.type).toBe(BottomSheetHeader);
+  expect(header).toMatchObject({ props: { title: 'Actions', closeLabel: 'Close', onClose: sheet.props.onRequestClose } });
   sheet.props.onRequestClose();
   expect(retire).toHaveBeenCalledTimes(1);
   sheet.props.onRequestClose();

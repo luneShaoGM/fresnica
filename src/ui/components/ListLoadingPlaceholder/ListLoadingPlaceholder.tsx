@@ -2,6 +2,7 @@ import React from 'react';
 import { Text, View } from 'react-native';
 
 import { useThemedStyles } from '@ui/theme';
+import { SkeletonBlock } from '../SkeletonBlock/SkeletonBlock';
 import { createStyles } from './styles';
 
 const LIST_ROWS = [0, 1, 2] as const;
@@ -27,12 +28,12 @@ export function ListLoadingPlaceholder({
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         {(layout === 'list' ? LIST_ROWS : DETAIL_ROWS).map(row => (
           <View key={row} style={styles.row}>
-            {layout === 'list' ? <View style={styles.icon} /> : null}
+            {layout === 'list' ? <SkeletonBlock style={styles.icon} /> : null}
             <View style={styles.lines}>
-              <View style={styles.primaryLine} />
-              <View style={styles.secondaryLine} />
+              <SkeletonBlock style={styles.primaryLine} />
+              <SkeletonBlock style={styles.secondaryLine} />
             </View>
-            <View style={styles.value} />
+            <SkeletonBlock style={styles.value} />
           </View>
         ))}
       </View>

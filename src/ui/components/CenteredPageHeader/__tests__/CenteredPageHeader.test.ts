@@ -32,10 +32,10 @@ it('reserves equal slots around a flexible title and keeps localized Back access
   const styles = createStyles(defaultTheme);
   expect(left.type).toBe(Pressable);
   expect(left.props).toMatchObject({ accessibilityLabel: '返回上一页', onPress: back });
-  expect(left.props.style).toEqual([styles.headerControl, styles.side, false]);
+  expect(left.props.style).toEqual([styles.headerControl, styles.side, styles.alignStart]);
   expect(title.type).toBe(Text);
   expect(title.props.style).toMatchObject({ flex: 1, minWidth: 0, textAlign: 'center' });
-  expect(right.props.style).toEqual(styles.side);
+  expect(right.props.style).toEqual([styles.side, styles.alignEnd]);
   const trailing = React.Children.toArray(right.props.children)[0] as React.ReactElement<React.ComponentProps<typeof HeaderActionButton>>;
   expect(trailing.type).toBe(HeaderActionButton);
   const cancel = HeaderActionButton(trailing.props);
@@ -66,7 +66,6 @@ it('aligns both control slots to the content gutter while keeping the title cent
     backLabel: 'Back',
     onBack: jest.fn(),
     action: { label: 'Cancel', onPress: jest.fn() },
-    contentAligned: true,
   });
   expect(StyleSheet.flatten(root.props.style).paddingHorizontal).toBe(defaultTheme.spacing.lg);
   const [left, title, right] = React.Children.toArray(root.props.children) as React.ReactElement<{
@@ -82,7 +81,7 @@ it('aligns both control slots to the content gutter while keeping the title cent
 // The address-book header uses this exact combination: Back on the left, Add on the right.
 it('centers only the small pressed surface on the arrow and plus without moving either glyph', () => {
   const root = CenteredPageHeader({
-    title: 'Address book', backLabel: 'Back', onBack: jest.fn(), contentAligned: true, iconStyle: 'lucide',
+    title: 'Address book', backLabel: 'Back', onBack: jest.fn(),
     action: { label: 'Add contact', onPress: jest.fn(), icon: React.createElement(AppIcon, { name: 'plus', size: 20 }) },
   });
   const [back, , right] = React.Children.toArray(root.props.children) as React.ReactElement<{ children: unknown }>[];

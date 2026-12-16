@@ -3,6 +3,7 @@ import React from 'react';
 import type { InitialState } from '@react-navigation/native';
 import { canMountDappWebView } from '../../../platform/dapp-browser/browserAvailability';
 import { settingsResumeInitialState } from '../foregroundResume';
+import { lockDestinationInitialState } from '../lockDestination';
 import { AppNavigator } from '../AppNavigator';
 import type { AppRuntimeState } from '../../runtimeState';
 import { selectPersistedAccountAndDefault } from '../accountSelection';
@@ -24,6 +25,7 @@ jest.mock('@platform/system/requestIngress', () => ({
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
   useMemo: (fn: () => unknown) => fn(),
+  useLayoutEffect: (fn: () => unknown) => fn(),
   useRef: (current: unknown) => ({ current }),
   useState: () => [mockContinued, (value: typeof mockContinued) => { mockContinued = value; }],
 }));
@@ -310,4 +312,19 @@ it('drops the FEX destination rather than mounting an unavailable browser', () =
   expect(unavailable.props.initialState).toBeUndefined();
   unavailable.props.onReady?.();
   expect(capture).toHaveBeenCalledWith(undefined);
+});
+
+it('hydrates a fresh post-lock destination and discards it when a new deep link wins', () => {
+  const capture = jest.fn();
+  const destination = { tab: 'dapps' } as const;
+  const fields = {
+    runtime: state(true), onRefreshBootstrap: jest.fn(), onDismissDeepLink: jest.fn(),
+    lockResume: { destination, capture },
+  };
+  const normal = elements(AppNavigator(fields)).find(node => node.type === 'navigation')!;
+  expect(normal.props.initialState).toEqual(lockDestinationInitialState(destination));
+  const deep = elements(AppNavigator({ ...fields, deepLink: { kind: 'blocked', reason: 'account-ineligible' } }))
+    .find(node => node.type === 'navigation')!;
+  expect(deep.props.initialState).toBeUndefined();
+  expect(capture).toHaveBeenLastCalledWith(undefined);
 });

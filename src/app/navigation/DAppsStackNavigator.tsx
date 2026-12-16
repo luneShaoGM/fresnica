@@ -1,3 +1,4 @@
+import { readPublicDappNavigation } from '@capabilities/dapp-interaction/externalDappUrl';
 import { reactNativeRequestIngress } from '@platform/system/requestIngress';
 import type { DappContractTracking } from '@capabilities/dapp-interaction/dappContractTracking';
 import { readDappNotificationTime, showDappNotification } from '../../platform/dapp-browser/dappNotification';
@@ -45,6 +46,7 @@ export function DAppsStackNavigator({
   networkId,
   onManageConnections,
   openExternalUrl,
+  copyPublicText,
   runtime,
   currentSelection,
   subscribeSelection,
@@ -66,6 +68,7 @@ export function DAppsStackNavigator({
   networkId?: NetworkId;
   onManageConnections?: () => void;
   openExternalUrl: (url: string) => Promise<void>;
+  copyPublicText?: (text: string) => Promise<void>;
   runtime: LedgerReadRuntime;
   currentSelection: () => DappPublicSelection | undefined;
   subscribeSelection: (listener: () => void) => () => void;
@@ -124,6 +127,8 @@ export function DAppsStackNavigator({
               fromFexShortcut={route.params.fromFexShortcut}
               browserNavigation={navigation}
               onVisit={recentHistory?.record}
+              openExternalOrigin={openExternalUrl}
+              copyPublicText={copyPublicText}
               currentSelection={currentSelection}
               subscribeSelection={subscribeSelection}
               signTransaction={signTransaction}
@@ -279,6 +284,8 @@ function DappBrowserRoute({
   fromFexShortcut,
   browserNavigation,
   onVisit,
+  openExternalOrigin,
+  copyPublicText,
   currentSelection,
   subscribeSelection,
   signTransaction,
@@ -305,6 +312,8 @@ function DappBrowserRoute({
   fexReturnTab?: FexReturnTab;
   fromFexShortcut?: true;
   browserNavigation: NativeStackNavigationProp<DAppsStackParamList, 'dapp-browser'>;
+  openExternalOrigin: (url: string) => Promise<void>;
+  copyPublicText?: (text: string) => Promise<void>;
   onVisit?: (url: string) => void;
   currentSelection: () => DappPublicSelection | undefined;
   subscribeSelection: (listener: () => void) => () => void;
@@ -411,6 +420,14 @@ function DappBrowserRoute({
         }}
         onTransportUnavailable={reopened ? undefined : onTransportUnavailable}
         onVisit={onVisit}
+        copyWebsite={copyPublicText ? async origin => {
+          if (readPublicDappNavigation(origin)?.origin !== origin) throw new Error('dapp-invalid-copy-origin');
+          await copyPublicText(origin);
+        } : undefined}
+        openExternalOrigin={async origin => {
+          if (readPublicDappNavigation(origin)?.origin !== origin) throw new Error('dapp-invalid-external-origin');
+          await openExternalOrigin(origin);
+        }}
         shareWebsite={async origin => {
           const share = { origin, interrupted: false };
           if (Platform.OS === 'ios') iosShare.current = share;
