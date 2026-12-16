@@ -1,11 +1,13 @@
+import { defaultTheme } from '@ui/theme';
 import { AppIcon } from '../AppIcon';
 import { SmallChevron, SmallClock, SmallCopy, SmallLock, WalletActionIcon } from '../SmallIcons';
 
-jest.mock('@ui/theme', () => ({
-  useAppTheme: () => ({ colors: { textPrimary: '#111111' } }),
-}));
+jest.mock('@ui/theme', () => {
+  const actual = jest.requireActual('@ui/theme');
+  return { ...actual, useAppTheme: () => actual.defaultTheme };
+});
 
-const color = '#123456';
+const color = defaultTheme.colors.actionPrimary;
 
 it('uses the shared preview icon outlines without changing the decorative icon footprint', () => {
   expect(SmallChevron({ color })).toMatchObject({ type: AppIcon, props: { name: 'chevronDown', color, size: 20 } });
