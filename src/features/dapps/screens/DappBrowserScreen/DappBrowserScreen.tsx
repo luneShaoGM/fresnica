@@ -52,6 +52,9 @@ import { DappConnectSheet } from './DappConnectSheet';
 import { DappSignSheet } from './DappSignSheet';
 import { createStyles } from './styles';
 
+const ANDROID_BACK_SETTLE_MS = 3_000;
+type AndroidHistorySnapshot = Readonly<{ navigation: DappBrowserNavigation; epoch: number }>;
+
 type Props = Readonly<{
   url: string;
   active: boolean;
@@ -216,9 +219,9 @@ export function DappBrowserScreen({
   const messageReplyTarget = useRef<DappMessageReplyTarget | undefined>(undefined);
   const originChanging = useRef(false);
   const documentEpoch = useRef(0);
-  const androidHistory = useRef<{ navigation: DappBrowserNavigation; epoch: number } | undefined>(undefined);
+  const androidHistory = useRef<AndroidHistorySnapshot | undefined>(undefined);
   const androidHistoryStartingUrl = useRef<string | undefined>(undefined);
-  const androidHistoryInFlight = useRef<typeof androidHistory.current>(undefined);
+  const androidHistoryInFlight = useRef<(AndroidHistorySnapshot & { deadline: number }) | undefined>(undefined);
   const committedClose = useRef(false);
   const handleAndroidBack = useRef<() => boolean>(() => false);
   const documentOrigin = useRef<string | undefined>(undefined);
@@ -1041,7 +1044,12 @@ export function DappBrowserScreen({
   const navigateBrowser = (action: 'goBack' | 'goForward' | 'reload') => {
     // Android system Back must not reuse the pre-traversal history, including
     // when the first command came from the browser toolbar.
-    if (Platform.OS === 'android') androidHistoryInFlight.current = androidHistory.current;
+    if (Platform.OS === 'android' && androidHistory.current) {
+      androidHistoryInFlight.current = {
+        ...androidHistory.current,
+        deadline: performance.now() + ANDROID_BACK_SETTLE_MS,
+      };
+    }
     dismissBrowserMenu();
     setShowAccounts(false);
     setShowAbout(false);
@@ -1263,7 +1271,15 @@ export function DappBrowserScreen({
       answerNotification(notificationRequest.current, false);
     } else if (menuLifetime.current.open) {
       dismissBrowserMenu();
-    } else if (!androidHistoryInFlight.current) {
+    } else {
+      const pendingHistory = androidHistoryInFlight.current;
+      if (pendingHistory) {
+        if (performance.now() < pendingHistory.deadline) return true;
+        // No qualifying result: a new deliberate Back may exit, but must
+        // neither retry against stale native state nor restore old consent.
+        androidHistoryInFlight.current = undefined;
+        androidHistory.current = undefined;
+      }
       if (androidHistory.current?.navigation.canGoBack && surface.current) navigateBrowser('goBack');
       else close();
     }

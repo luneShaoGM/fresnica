@@ -332,6 +332,76 @@ describe('Android dApp system Back', () => {
     expect(remove).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['system back', 'back', 'forward', 'reload'])(
+    'recovers from %s with no native completion, without replaying stale history',
+    action => {
+      const { browser } = setup();
+      const unchanged = { url: currentUrl, canGoBack: true, canGoForward: true };
+      browser.props.onNavigation?.(unchanged);
+      jest.useFakeTimers();
+      try {
+        if (action === 'system back') expect(systemBack?.()).toBe(true);
+        else find(browserMenu(), node => node.props.label === 'dapps.browser.' + action)?.props.onPress?.();
+        const expectedBackCalls = action === 'back' || action === 'system back' ? 1 : 0;
+        expect(goBack).toHaveBeenCalledTimes(expectedBackCalls);
+        expect(goForward).toHaveBeenCalledTimes(action === 'forward' ? 1 : 0);
+        expect(reload).toHaveBeenCalledTimes(action === 'reload' ? 1 : 0);
+
+        jest.advanceTimersByTime(2_999);
+        browser.props.onNavigation?.(unchanged);
+        expect(systemBack?.()).toBe(true);
+        expect(goBack).toHaveBeenCalledTimes(expectedBackCalls);
+        expect(navigateClose).not.toHaveBeenCalled();
+
+        jest.advanceTimersByTime(2);
+        // Expiry alone does not leave the dApp. A deliberate subsequent Back does.
+        expect(navigateClose).not.toHaveBeenCalled();
+        expect(systemBack?.()).toBe(true);
+        expect(goBack).toHaveBeenCalledTimes(expectedBackCalls);
+        expect(navigateClose).toHaveBeenCalledTimes(1);
+        expect(systemBack?.()).toBe(true);
+        expect(navigateClose).toHaveBeenCalledTimes(1);
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
+  it('uses a late valid native update if it arrives before the next Back', () => {
+    const { browser } = setup();
+    jest.useFakeTimers();
+    try {
+      expect(systemBack?.()).toBe(true);
+      jest.advanceTimersByTime(4_000);
+      browser.props.onNavigation?.({
+        url: origin + '/previous', canGoBack: true, canGoForward: true, sameDocumentHistory: true,
+      });
+      expect(systemBack?.()).toBe(true);
+      expect(goBack).toHaveBeenCalledTimes(2);
+      expect(navigateClose).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not let expiry close a backgrounded or unmounted route', () => {
+    const { cleanup } = setup();
+    jest.useFakeTimers();
+    try {
+      expect(systemBack?.()).toBe(true);
+      render(false);
+      jest.advanceTimersByTime(4_000);
+      expect(systemBack?.()).toBe(false);
+      expect(navigateClose).not.toHaveBeenCalled();
+      cleanup();
+      expect(remove).toHaveBeenCalledTimes(1);
+      expect(navigateClose).not.toHaveBeenCalled();
+      expect(goBack).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('dismisses the browser menu before handling history', () => {
     setup();
     browserMenu();
