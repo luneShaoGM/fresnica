@@ -6,6 +6,7 @@ import { useLocalization } from '../../../locale';
 
 import { AppIcon, type AppIconName } from '../AppIcon';
 import { AppModal } from '../AppModal';
+import { BottomSheetTitleDivider } from './BottomSheetTitleDivider';
 import { createStyles } from './styles';
 import { SheetExitMotion, type SheetExitPresentation } from './SheetExitMotion';
 
@@ -51,22 +52,25 @@ export function BottomSheet({
     const header = title ? (
       <View style={styles.pickerHeader}>
         <Text accessibilityRole="header" style={styles.pickerTitle}>{title}</Text>
-        {[
-          ...headerActions,
-          { icon: 'close' as const, label: closeLabel, onPress: dismiss, disabled: closeDisabled, busy: false },
-        ].map(action => (
-          <Pressable
-            key={action.label}
-            accessibilityRole="button"
-            accessibilityLabel={action.label}
-            accessibilityState={{ disabled: Boolean(action.disabled || action.busy), busy: Boolean(action.busy) }}
-            disabled={action.disabled || action.busy}
-            onPress={action.onPress}
-            style={({ pressed }) => [styles.pickerClose, pressed && styles.pickerPressed]}
-          >
-            {action.busy ? <ActivityIndicator size="small" /> : <AppIcon name={action.icon} size={20} />}
-          </Pressable>
-        ))}
+        <View style={styles.headerActions}>
+          {[
+            ...headerActions,
+            { icon: 'close' as const, label: closeLabel, onPress: dismiss, disabled: closeDisabled, busy: false },
+          ].map(action => (
+            <Pressable
+              key={action.label}
+              accessibilityRole="button"
+              accessibilityLabel={action.label}
+              accessibilityState={{ disabled: Boolean(action.disabled || action.busy), busy: Boolean(action.busy) }}
+              disabled={action.disabled || action.busy}
+              onPress={action.onPress}
+              style={({ pressed }) => [styles.pickerClose, pressed && styles.pickerPressed]}
+            >
+              {action.busy ? <ActivityIndicator size="small" /> : <AppIcon name={action.icon} size={20} />}
+            </Pressable>
+          ))}
+        </View>
+        <BottomSheetTitleDivider style={styles.headerDivider} />
       </View>
     ) : undefined;
 
@@ -103,6 +107,7 @@ export function BottomSheet({
                   >
                     <AppIcon name="close" />
                   </Pressable>
+                  <BottomSheetTitleDivider style={styles.headerDivider} />
                 </View>
               ) : null}
               {children}
