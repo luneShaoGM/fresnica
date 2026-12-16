@@ -25,6 +25,7 @@ type Props = Readonly<{
   visible: boolean;
   active?: boolean;
   hideAddresses?: boolean;
+  onToggleAddresses?: () => void;
   isWatchOnlyAccount: (accountId: string) => boolean;
   onAddAccount?: () => void;
   onRequestClose: () => void;
@@ -39,6 +40,7 @@ export function AccountPickerSheet({
   visible,
   active = true,
   hideAddresses = false,
+  onToggleAddresses,
   isWatchOnlyAccount,
   onAddAccount,
   onRequestClose,
@@ -87,15 +89,30 @@ export function AccountPickerSheet({
   const collisions = visible && !hideAddresses
     ? findReviewValueCollisions(displayedAccounts.map(account => account.address))
     : undefined;
+  const headerActions: NonNullable<React.ComponentProps<typeof BottomSheet>['headerActions']>[number][] = [];
+  if (onToggleAddresses) {
+    headerActions.push({
+      icon: hideAddresses ? 'eyeOff' : 'eye',
+      label: t(hideAddresses ? 'accounts.select.showAddresses' : 'settings.privacy.discreetHome'),
+      disabled: !visible || !active || selecting,
+      selected: hideAddresses,
+      onPress: () => {
+        if (visible && active && !closingOrSelecting.current) onToggleAddresses();
+      },
+    });
+  }
+  if (onAddAccount) {
+    headerActions.push({
+      icon: 'plus',
+      label: t('accounts.add.title'),
+      disabled: selecting,
+      onPress: () => { if (close()) onAddAccount(); },
+    });
+  }
   return (
     <BottomSheet animateUserClose variant="content" title={t('accounts.select.title')} closeDisabled={selecting}
       closeLabel={t('common.close')} onClose={close} visible={visible}
-      headerActions={onAddAccount ? [{
-        icon: 'plus',
-        label: t('accounts.add.title'),
-        disabled: selecting,
-        onPress: () => { if (close()) onAddAccount(); },
-      }] : undefined}>
+      headerActions={headerActions.length ? headerActions : undefined}>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
         <View>
           {visible

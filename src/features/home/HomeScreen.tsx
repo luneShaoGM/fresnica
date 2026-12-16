@@ -82,6 +82,7 @@ type Props = Readonly<{
   discreet?: boolean;
   hideBalances?: boolean;
   onToggleBalances?: () => void;
+  onToggleAddresses?: () => void;
 }>;
 
 export function HomeScreen({
@@ -118,6 +119,7 @@ export function HomeScreen({
   discreet = false,
   hideBalances = discreet,
   onToggleBalances,
+  onToggleAddresses,
 }: Props) {
   const theme = useAppTheme();
   const { t, formatNumber, displayPreferences } = useLocalization();
@@ -494,6 +496,7 @@ export function HomeScreen({
       <AccountPickerSheet
         active={active}
         hideAddresses={discreet}
+        onToggleAddresses={onToggleAddresses}
         accounts={selectableAccounts}
         pendingBackupAccount={pendingBackupAccount}
         deferredBackupAccountIds={deferredBackupAccountIds}

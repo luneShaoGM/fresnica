@@ -232,6 +232,34 @@ describe('AccountPickerSheet', () => {
     expect(onRequestClose).toHaveBeenCalledTimes(1);
   });
 
+  it.each([false, true])('shows an address-only eye in the shared header and keeps the picker open (%s)', hideAddresses => {
+    const onToggleAddresses = jest.fn();
+    const { root, onRequestClose, onSelectAccount } = renderPicker({ hideAddresses, onToggleAddresses });
+    const eye = root.props.headerActions?.[0];
+    expect(eye).toMatchObject({
+      icon: hideAddresses ? 'eyeOff' : 'eye',
+      label: hideAddresses ? 'Show account addresses' : 'Hide account addresses',
+      disabled: false,
+      selected: hideAddresses,
+    });
+    expect(headerAdd(root)).toBeDefined();
+    eye?.onPress();
+    expect(onToggleAddresses).toHaveBeenCalledTimes(1);
+    expect(onRequestClose).not.toHaveBeenCalled();
+    expect(onSelectAccount).not.toHaveBeenCalled();
+    const row = findByLabel(root, hideAddresses ? 'one' : 'one, Gone');
+    expect(row.props.accessibilityState).toMatchObject({ selected: true });
+  });
+
+  it('does not reveal addresses from a retired picker', () => {
+    const onToggleAddresses = jest.fn();
+    const { root } = renderPicker({ hideAddresses: true, visible: false, onToggleAddresses });
+    const eye = root.props.headerActions?.[0];
+    expect(eye?.disabled).toBe(true);
+    eye?.onPress();
+    expect(onToggleAddresses).not.toHaveBeenCalled();
+  });
+
   it('uses the shared header action instead of a second button below the list', () => {
     const contract = { ...account('three', 2), address: 'CTHREE', identityKind: 'contract' } as const;
     const { root } = renderPicker({ accounts: [account('one', 0), account('two', 1), contract] });

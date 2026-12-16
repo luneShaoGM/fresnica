@@ -1,5 +1,5 @@
 import React from 'react';
-import { createGeneralPreferences, DEFAULT_GENERAL_PREFERENCES } from '@capabilities/preferences/generalPreferences';
+import { createGeneralPreferences, DEFAULT_GENERAL_PREFERENCES, setHomeAddressesHidden } from '@capabilities/preferences/generalPreferences';
 import type { AccountRecord } from '../../../capabilities/account/types';
 import {
   createClaimableProduct,
@@ -438,4 +438,32 @@ it('toggles amount visibility through the Home route, preserving the old address
   f.renderHome().home.onToggleBalances?.();
   expect(f.renderHome().home).toMatchObject({ discreet: true, hideBalances: true });
   expect(createGeneralPreferences(store).getSnapshot()).toMatchObject({ discreetHome: true, hideHomeBalances: true });
+});
+
+it.each([false, true])('reads the shared address setting on every update and never toggles balances (%s)', balancesHidden => {
+  let saved: unknown = { ...DEFAULT_GENERAL_PREFERENCES, discreetHome: false, hideHomeBalances: balancesHidden };
+  const store = { load: () => saved, save: (value: unknown) => { saved = value; } };
+  const controller = createGeneralPreferences(store);
+  const f = fixture(true, false, controller);
+  const notified = jest.fn();
+  const unsub = controller.subscribe(notified);
+  setHomeAddressesHidden(controller, true); // Same write used by Settings.
+  const open = f.renderHome().home;
+  expect(open).toMatchObject({ discreet: true, hideBalances: balancesHidden });
+  open.onToggleAddresses?.();
+  expect(f.renderHome().home).toMatchObject({ discreet: false, hideBalances: balancesHidden });
+  expect(createGeneralPreferences(store).getSnapshot()).toMatchObject({
+    discreetHome: false, hideHomeBalances: balancesHidden,
+  });
+  expect(notified).toHaveBeenCalledTimes(2);
+  unsub();
+});
+
+it('keeps a legacy hidden balance hidden when the picker reveals addresses for the first time', () => {
+  let saved: unknown = { ...DEFAULT_GENERAL_PREFERENCES, discreetHome: true };
+  const controller = createGeneralPreferences({ load: () => saved, save: next => { saved = next; } });
+  const f = fixture(true, false, controller);
+  f.renderHome().home.onToggleAddresses?.();
+  expect(f.renderHome().home).toMatchObject({ discreet: false, hideBalances: true });
+  expect(saved).toMatchObject({ discreetHome: false, hideHomeBalances: true });
 });
