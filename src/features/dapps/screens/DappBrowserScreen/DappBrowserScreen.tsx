@@ -1,6 +1,8 @@
+import { AccountAvatar } from '@features/contacts/AccountAvatar';
+import { AccountIdentity } from '@ui/components/AccountIdentityCard';
 import { AccountPickerSheet } from '@features/accounts/AccountPickerSheet';
 import type { DappCatalogEntry, DappCatalogPort } from '@capabilities/dapp-catalog/catalog';
-import { DappCatalogIcon } from '../../DappCatalogIcon';
+import { DappCatalogIcon, DappInitialsIcon } from '../../DappCatalogIcon';
 import { DappDetailSheet } from '../../DappDetailSheet';
 import { createStyles as createDetailStyles } from '../DAppsScreen/styles';
 import type { DappContractTracking } from '@capabilities/dapp-interaction/dappContractTracking';
@@ -1261,6 +1263,15 @@ export function DappBrowserScreen({
   const browserMenuOpen = showConnection && currentSession();
   const connectionOpen = browserMenuOpen && ownsPanel();
   const connected = ownsPanel() && current.session.isReadConnected();
+  const networkName = current.selection.networkId === 'stellar-mainnet' || current.selection.networkId === 'stellar-testnet'
+    ? t(`networkManage.name.${current.selection.networkId}`)
+    : networkLabel(current.selection.networkId);
+  const accountLabel = connected
+    ? networkAccounts?.find(account => account.id === current.selection.accountId)?.label?.trim() ||
+      t('accounts.defaultLabel')
+    : t('accounts.defaultLabel');
+  const menuIconStyles = { appIcon: styles.menuAppIcon, appArtwork: styles.menuAppArtwork, appInitials: styles.menuAppInitials };
+
   const menuRevision = menuLifetime.current.revision;
   const approvalRevision = signGeneration.current;
   const handoffOrigin = hasDocumentStarted.current && page.origin === shownOrigin &&
@@ -1386,9 +1397,11 @@ export function DappBrowserScreen({
             />
             <ScrollView style={styles.menu} contentContainerStyle={styles.menuContent}>
               <View style={styles.menuIdentity}>
-                {launchedCatalog ? <DappCatalogIcon entry={launchedCatalog} media={catalogMedia} styles={{
-                  appIcon: styles.menuAppIcon, appArtwork: styles.menuAppArtwork, appInitials: styles.menuAppInitials,
-                }} /> : null}
+                {launchedCatalog ? (
+                  <DappCatalogIcon entry={launchedCatalog} media={catalogMedia} styles={menuIconStyles} />
+                ) : (
+                  <DappInitialsIcon title={shownOrigin.replace(/^https:\/\//, '')} styles={menuIconStyles} />
+                )}
                 <View style={styles.menuIdentityCopy}>
                   {launchedCatalog ? <Text numberOfLines={1} style={styles.menuName}>{launchedCatalog.title}</Text> : null}
                   <Text selectable style={styles.recoveryValue}>{shownOrigin}</Text>
@@ -1421,69 +1434,79 @@ export function DappBrowserScreen({
               </View>
               {connectionOpen ? (
                 <>
-                  <View style={styles.menuConnectionCard}>
-                    <View style={styles.menuConnectionRow}>
-                      <View style={[styles.networkDot, connected ? styles.mainnetDot : styles.disconnectedDot]} />
-                      <Text style={styles.menuName}>
-                        {t(connected ? 'dapps.browser.connectedRead' : 'dapps.browser.disconnected')}
-                      </Text>
-                    </View>
-                    <Text style={styles.recoveryValue}>
-                      {t('dapps.permission.network')}: {networkLabel(current.selection.networkId)}
+                  <View style={styles.menuConnectionRow}>
+                    <View style={[styles.networkDot, connected ? styles.mainnetDot : styles.disconnectedDot]} />
+                    <Text style={styles.menuStatusText}>
+                      {t(connected ? 'dapps.browser.connectedRead' : 'dapps.browser.disconnected')}
                     </Text>
-                    {connected ? (
-                      <Text selectable style={styles.recoveryValue}>{current.selection.address}</Text>
-                    ) : null}
                   </View>
-                  {onSwitchAccount && networkAccounts?.some(account => account.id !== current.selection.accountId) ? (
-                    <NativeButton
+                  <View style={styles.menuGroup}>
+                    <BrowserMenuRow
+                      icon="wallet"
                       label={t('dapps.browser.switchAccount')}
-                      onPress={() => {
-                        if (!ownsPanel() || signing.current || contractAbort.current) return;
-                        dismissBrowserMenu();
-                        setShowAccounts(true);
-                      }}
-                      variant="quiet"
+                      title={accountLabel}
+                      identity={connected ? (
+                        <AccountIdentity
+                          address={current.selection.address}
+                          name={accountLabel}
+                          avatar={<AccountAvatar address={current.selection.address} active={false} size={38} />}
+                          showAddress={false}
+                        />
+                      ) : undefined}
+                      divider={!connected}
+                      onPress={onSwitchAccount && networkAccounts?.some(account => account.id !== current.selection.accountId)
+                        ? () => {
+                            if (!ownsPanel() || signing.current || contractAbort.current) return;
+                            dismissBrowserMenu();
+                            setShowAccounts(true);
+                          }
+                        : undefined}
+                      styles={styles}
                     />
-                  ) : null}
-                  {onSwitchNetwork ? (
-                    <NativeButton
+                    {connected ? (
+                      <View style={[styles.menuAccountAddress, styles.menuRowDivider]}>
+                        <Text selectable style={styles.recoveryValue}>{current.selection.address}</Text>
+                      </View>
+                    ) : null}
+                    <BrowserMenuRow
+                      icon="globe"
                       label={t('dapps.browser.switchNetwork')}
-                      onPress={() => {
+                      title={networkName}
+                      onPress={onSwitchNetwork ? () => {
                         if (!ownsPanel() || signing.current || contractAbort.current) return;
                         dismissBrowserMenu();
                         onSwitchNetwork(launchedCatalog ? { catalogId: launchedCatalog.id } : { origin: shownOrigin });
-                      }}
-                      variant="quiet"
+                      } : undefined}
+                      styles={styles}
                     />
-                  ) : null}
-                  {launchedCatalog ? (
-                    <NativeButton
-                      label={t('dapps.browser.about')}
-                      onPress={() => {
-                        if (!ownsPanel()) return;
-                        dismissBrowserMenu();
-                        setShowAbout(true);
-                      }}
-                      variant="quiet"
-                    />
-                  ) : null}
-                  {shareWebsite ? (
-                    <NativeButton
-                      label={t('dapps.browser.shareOrigin')}
-                      onPress={() => {
-                        void shareOrigin();
-                      }}
-                      variant="quiet"
-                    />
-                  ) : null}
-                  {copyWebsite ? (
-                    <NativeButton label={t('dapps.browser.copyOrigin')} disabled={!handoffOrigin || handoffBlocked}
-                      onPress={() => handoff('copy')} variant="quiet" />
-                  ) : null}
-                  {openExternalOrigin ? (
-                    <NativeButton label={t('dapps.browser.openExternalOrigin')} disabled={!handoffOrigin || handoffBlocked}
-                      onPress={() => handoff('external')} variant="quiet" />
+                  </View>
+                  {launchedCatalog || copyWebsite || shareWebsite || openExternalOrigin ? (
+                    <View style={styles.menuGroup}>
+                      {launchedCatalog ? (
+                        <BrowserMenuRow icon="info" label={t('dapps.browser.about')}
+                          divider={Boolean(copyWebsite || shareWebsite || openExternalOrigin)}
+                          onPress={() => {
+                            if (!ownsPanel()) return;
+                            dismissBrowserMenu();
+                            setShowAbout(true);
+                          }}
+                          styles={styles} />
+                      ) : null}
+                      {copyWebsite ? (
+                        <BrowserMenuRow icon="copy" label={t('dapps.browser.copyOrigin')}
+                          disabled={!handoffOrigin || handoffBlocked} divider={Boolean(shareWebsite || openExternalOrigin)}
+                          onPress={() => handoff('copy')} styles={styles} />
+                      ) : null}
+                      {shareWebsite ? (
+                        <BrowserMenuRow icon="share" label={t('dapps.browser.shareOrigin')}
+                          divider={Boolean(openExternalOrigin)} onPress={() => shareOrigin()} styles={styles} />
+                      ) : null}
+                      {openExternalOrigin ? (
+                        <BrowserMenuRow icon="arrowUpRight" label={t('dapps.browser.openExternalOrigin')}
+                          disabled={!handoffOrigin || handoffBlocked}
+                          onPress={() => handoff('external')} styles={styles} />
+                      ) : null}
+                    </View>
                   ) : null}
                   {handoffStatus === 'copied' ? (
                     <Text accessibilityLiveRegion="polite" style={styles.recoveryValue}>{t('common.copied')}</Text>
@@ -1715,6 +1738,46 @@ export function DappBrowserScreen({
       </View>
     </Screen>
   );
+}
+
+function BrowserMenuRow({
+  icon, label, title = label, identity, divider, disabled, onPress, styles,
+}: Readonly<{
+  icon: AppIconName;
+  label: string;
+  title?: string;
+  identity?: React.ReactNode;
+  divider?: boolean;
+  disabled?: boolean;
+  onPress?: () => void;
+  styles: ReturnType<typeof createStyles>;
+}>) {
+  const rowStyle = [styles.menuRow, divider && styles.menuRowDivider, disabled && styles.toolDisabled];
+  const content = (
+    <>
+      {identity ?? (
+        <>
+          <AppIcon name={icon} size={18} color={styles.menuGlyph.color} />
+          <View style={styles.menuRowCopy}>
+            <Text style={styles.menuRowTitle}>{title}</Text>
+          </View>
+        </>
+      )}
+      {onPress ? <AppIcon name="chevronRight" size={16} color={styles.menuGlyph.color} /> : null}
+    </>
+  );
+  return onPress ? (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={[label, title !== label ? title : undefined].filter(Boolean).join(', ')}
+      accessibilityState={{ disabled: !!disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [...rowStyle, pressed && !disabled && styles.headerControlFeedback]}
+    >
+      {content}
+    </Pressable>
+  ) : <View style={rowStyle}>{content}</View>;
 }
 
 function ToolButton({

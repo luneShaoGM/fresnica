@@ -1,5 +1,8 @@
 package com.fresnica.wallet
 
+import android.app.ActivityManager
+import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import com.facebook.react.ReactActivity
@@ -27,6 +30,21 @@ class MainActivity : ReactActivity() {
     // Dispatch host pause (including session retirement) before cosmetic work.
     super.onPause()
     AppLockFrost.capture(window.decorView)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      // Recents uses a system-generated blank card under FLAG_SECURE.
+      // Match its bars to the card without changing the live window.
+      val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+      val previewColor = getColor(
+        if (night == Configuration.UI_MODE_NIGHT_YES) android.R.color.black else android.R.color.white
+      )
+      setTaskDescription(ActivityManager.TaskDescription.Builder()
+        .setLabel(getString(R.string.app_name))
+        .setIcon(R.mipmap.ic_launcher)
+        .setBackgroundColor(previewColor)
+        .setStatusBarColor(previewColor)
+        .setNavigationBarColor(previewColor)
+        .build())
+    }
   }
 
   /**

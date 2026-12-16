@@ -1,5 +1,6 @@
 import { StyleSheet } from 'react-native';
 import { headerControlStyles } from '@ui/components/CenteredPageHeader/headerControlStyles';
+import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
 import type { AppTheme } from '../../../../ui/theme';
 
 export function createStyles(theme: AppTheme) {
@@ -66,13 +67,15 @@ export function createStyles(theme: AppTheme) {
     menuName: { fontSize: 16, fontWeight: '700', color: theme.colors.textPrimary },
     menuDisconnect: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: theme.radii.md },
     menuDisconnectLabel: { ...theme.typography.label, color: theme.colors.negative },
-    menuConnectionCard: {
-      padding: theme.spacing.md,
-      gap: theme.spacing.xs,
-      backgroundColor: theme.colors.surfaceMuted,
-      borderRadius: theme.radii.md,
-    },
     menuConnectionRow: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs },
+    menuStatusText: { ...theme.typography.caption, color: theme.colors.textSecondary },
+    menuGroup: { ...surfaceGroupChrome(theme).card, overflow: 'hidden' },
+    menuRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10 },
+    menuAccountAddress: { paddingHorizontal: 10, paddingBottom: 10 },
+    menuRowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.colors.border },
+    menuRowCopy: { flex: 1, minWidth: 0, gap: theme.spacing.xs },
+    menuRowTitle: { ...theme.typography.label, color: theme.colors.textPrimary },
+    menuGlyph: { color: theme.colors.textSecondary },
     disconnectedDot: { backgroundColor: theme.colors.textTertiary },
     menuNavigation: {
       flexDirection: 'row',

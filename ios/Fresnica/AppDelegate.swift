@@ -64,6 +64,47 @@ class ReactNativeDelegate: RCTDefaultReactNativeFactoryDelegate {
   }
 }
 
+// A decorative surface, not a blur or capture of the wallet underneath it.
+private final class PrivacyFrostCover: UIView {
+  override func draw(_ rect: CGRect) {
+    guard let context = UIGraphicsGetCurrentContext() else { return }
+    let dark = traitCollection.userInterfaceStyle == .dark
+    let base = dark
+      ? UIColor(white: 0.075, alpha: 1)
+      : UIColor(red: 0.984, green: 0.988, blue: 0.984, alpha: 1)
+    context.setFillColor(base.cgColor)
+    context.fill(bounds)
+
+    let upperGlow = dark
+      ? UIColor(red: 0.21, green: 0.34, blue: 0.29, alpha: 0.55)
+      : UIColor(red: 0.84, green: 0.92, blue: 0.88, alpha: 0.64)
+    let lowerGlow = dark
+      ? UIColor(white: 0.47, alpha: 0.23)
+      : UIColor(red: 0.85, green: 0.88, blue: 0.86, alpha: 0.48)
+    let width = bounds.width
+    let height = bounds.height
+    let radius = max(width, height)
+    drawGlow(upperGlow, from: CGPoint(x: width * 0.55, y: height * 0.19), radius: radius * 0.53, in: context)
+    drawGlow(lowerGlow, from: CGPoint(x: width * 0.16, y: height * 0.78), radius: radius * 0.40, in: context)
+  }
+
+  override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    super.traitCollectionDidChange(previousTraitCollection)
+    if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) { setNeedsDisplay() }
+  }
+
+  private func drawGlow(_ color: UIColor, from center: CGPoint, radius: CGFloat, in context: CGContext) {
+    guard radius > 0,
+          let gradient = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: [color.cgColor, color.withAlphaComponent(0).cgColor] as CFArray,
+            locations: [0, 1]
+          ) else { return }
+    context.drawRadialGradient(gradient, startCenter: center, startRadius: 0,
+                               endCenter: center, endRadius: radius, options: [])
+  }
+}
+
 // Native-only backing for the lock overlay. Render just the marked page, never
 // its window, and finish the Gaussian pass before retaining anything.
 private enum AppLockFrost {
@@ -182,8 +223,12 @@ class PrivacyShield: NSObject {
       let cover = UIWindow(frame: UIScreen.main.bounds)
       cover.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 1)
       let controller = UIViewController()
-      controller.view.backgroundColor = UIColor.systemBackground
-      controller.view.accessibilityViewIsModal = true
+      let surface = PrivacyFrostCover(frame: cover.bounds)
+      surface.backgroundColor = .systemBackground // Opaque even before the first draw.
+      surface.isOpaque = true
+      surface.contentMode = .redraw
+      surface.accessibilityViewIsModal = true
+      controller.view = surface
       cover.rootViewController = controller
       shield = cover
     }

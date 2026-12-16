@@ -1,4 +1,5 @@
 import { StyleSheet } from 'react-native';
+import { walletAvatarGeometry } from '@ui/components/WalletAvatarFrame/styles';
 import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
 
 import type { AppTheme } from '../../ui/theme';
@@ -82,12 +83,10 @@ export function createAssetDetailsSheetStyles(theme: AppTheme) {
     removeText: { ...theme.typography.label, color: theme.colors.negativeStrong },
     helper: { ...theme.typography.caption, color: theme.colors.textSecondary, textAlign: 'center' },
     status: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: theme.spacing.sm },
-    loadingArtwork: {
-      width: assetDetailsArtworkSize,
-      height: assetDetailsArtworkSize,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
+    loadingArtwork: walletAvatarGeometry(assetDetailsArtworkSize, theme.radii.lg),
+    loadingTotal: { width: '36%', height: 24, marginTop: theme.spacing.xs },
+    loadingField: { width: '38%', height: 10, marginEnd: 'auto' },
+    loadingValue: { width: '20%', height: 10 },
     statusText: { ...theme.typography.body, color: theme.colors.textSecondary, textAlign: 'center' },
     disabled: { opacity: 0.45 },
   });
