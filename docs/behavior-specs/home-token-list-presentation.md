@@ -14,20 +14,21 @@ before merge under the provenance policy.
 
 ## Home balance visibility
 
-- One eye control in the asset header shows or hides existing amounts across
-  Tokens, Claimable, Liquidity Pools and Contracts. It replaces row-by-row
+- The eye switch in Asset Options shows or hides existing amounts across
+  Tokens, Claimable, Liquidity Pools and Contracts. The sheet stays open on
+  toggle and displays the setting's On or Off state. It replaces row-by-row
   reveal; XLM still switches between native amount and a fresh fiat estimate.
 - The persisted amount choice is independent of discreet identity display.
   A legacy record with no amount preference initially follows its stored
-  discreet choice. The Home eye is the only balance control. Settings exposes
+  discreet choice. The Asset Options eye is the only balance control. Settings exposes
   only “Hide account addresses”; its first edit preserves any inherited
-  balance choice before changing address visibility. The Home eye never
+  balance choice before changing address visibility. The amount switch never
   changes address or issuer visibility or any transaction amount.
 - Hidden amounts are not rendered or announced; zero-balance filtering is
   suspended while hidden so row presence does not reveal a zero balance.
   Unavailable data is not a balance and is not cleared by this toggle.
-- Acceptance on both platforms: find the eye without coaching, reveal and hide
-  in one tap each; verify the account picker stays masked, XLM fiat switching
+- Acceptance on both platforms: open Asset Options and toggle the eye in both
+  directions without dismissing the sheet; verify the account picker stays masked, XLM fiat switching
   remains available when quoted, and no hidden amount appears on refresh,
   account/network changes, foreground return, or cold restart. Check narrow
   screens, large type and screen-reader labels. These are device checks.
