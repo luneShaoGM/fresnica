@@ -260,3 +260,29 @@ it('uses the visual contract Lucide copy icon without changing the full address'
   await button.props.onPress();
   expect(copyPublicText).toHaveBeenCalledWith(address);
 });
+
+it('copies the exact address from a separate compact control and announces its result', async () => {
+  const address = 'G' + 'A'.repeat(55);
+  const copyPublicText = jest.fn(async () => undefined);
+  const button = CopyAddressButton({ address, copyPublicText, iconOnly: true });
+  expect(button.type).toBe(Pressable);
+  expect(button.props.accessibilityLabel).toBe('accounts.copy.action');
+  expect(button.props.children).toMatchObject({ type: AppIcon, props: { name: 'copy' } });
+  expect(copyPublicText).not.toHaveBeenCalled();
+  await button.props.onPress();
+  expect(copyPublicText).toHaveBeenCalledWith(address);
+  expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith('accounts.copy.success');
+});
+
+it('keeps a failed compact copy retryable without exposing platform error details', async () => {
+  const copyPublicText = jest.fn().mockRejectedValueOnce(new Error('native details')).mockResolvedValueOnce(undefined);
+  const props = { address: 'GADDRESS', copyPublicText, iconOnly: true };
+  await CopyAddressButton(props).props.onPress();
+  expect(setStatus).toHaveBeenLastCalledWith('error');
+  mockedUseState.mockReturnValue(['error', setStatus]);
+  const retry = CopyAddressButton(props);
+  expect(retry.props.accessibilityHint).toBe('accounts.copy.error');
+  expect(retry.props.children).toMatchObject({ type: AppIcon, props: { name: 'warning' } });
+  await retry.props.onPress();
+  expect(setStatus).toHaveBeenLastCalledWith('copied');
+});

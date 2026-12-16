@@ -20,6 +20,7 @@ type Props = Readonly<{
   kind?: 'address' | 'transaction-hash' | 'order-id';
   appearance?: 'interface-flow';
   buttonOnly?: boolean;
+  iconOnly?: boolean;
 }>;
 
 export function CopyAddressButton({
@@ -31,6 +32,7 @@ export function CopyAddressButton({
   fullHash = false,
   appearance,
   buttonOnly = false,
+  iconOnly = false,
 }: Props) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
@@ -64,10 +66,30 @@ export function CopyAddressButton({
     if (!mounted.current) return;
     setStatus(result);
     // Android announces the visible live region; iOS needs an explicit announcement.
-    if (Platform.OS === 'ios') {
+    if (Platform.OS === 'ios' || iconOnly) {
       AccessibilityInfo.announceForAccessibility(messages[result]);
     }
   };
+
+  if (iconOnly) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t(copyKey + '.action')}
+        accessibilityHint={status === 'copied' || status === 'error' ? messages[status] : undefined}
+        accessibilityState={{ disabled: status === 'copying', busy: status === 'copying' }}
+        disabled={status === 'copying'}
+        onPress={copy}
+        style={({ pressed }) => [styles.copyButton, styles.copyButtonFlow, pressed && styles.pressed]}
+      >
+        <AppIcon
+          name={status === 'copied' ? 'check' : status === 'error' ? 'warning' : 'copy'}
+          size={18}
+          color={status === 'error' ? theme.colors.negativeStrong : theme.colors.textSecondary}
+        />
+      </Pressable>
+    );
+  }
 
   if (buttonOnly) {
     return (
