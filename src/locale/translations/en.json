@@ -1364,6 +1364,7 @@
   "claimable.ledgerTime": "Ledger updated",
   "claimable.caution": "Unknown credit assets may be spam. Verify issuer and trustline before claiming.",
   "claimable.claim": "Claim",
+  "claimable.readOnly": "This account is read-only and cannot sign a claim.",
   "claimable.markSpam": "Mark spam",
   "claimable.restore": "Restore normal",
   "claimable.review": "Review claim",

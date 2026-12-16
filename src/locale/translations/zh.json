@@ -1364,6 +1364,7 @@
   "claimable.ledgerTime": "账本更新时间",
   "claimable.caution": "未知发行资产可能有风险，领取前请核对发行方和授信。",
   "claimable.claim": "领取",
+  "claimable.readOnly": "此账户为只读，无法签名领取。",
   "claimable.markSpam": "标记为垃圾",
   "claimable.restore": "恢复正常展示",
   "claimable.review": "确认领取",
