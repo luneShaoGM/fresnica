@@ -6,6 +6,21 @@ import { SelectableChip } from '@ui/components/SelectableChip';
 import { NativeButton } from '@ui/components/NativeButton';
 import { ActivityFiltersSheet, type ActivityDisplayFilters } from '../ActivityFiltersSheet';
 
+const mockTokenMetadata = {
+  enabled: false,
+  readDomain: jest.fn<string | undefined, [{ issuer: string }]>(),
+};
+jest.mock('../../assets/tokenIconContext', () => ({
+  useTokenIconContext: () => ({
+    service: { readDomain: mockTokenMetadata.readDomain },
+    snapshot: { enabled: mockTokenMetadata.enabled },
+  }),
+}));
+beforeEach(() => {
+  mockTokenMetadata.enabled = false;
+  mockTokenMetadata.readDomain.mockReset();
+});
+
 jest.mock('react', () => ({ ...jest.requireActual('react'), useState: jest.fn() }));
 jest.mock('../../../ui/theme', () => {
   const actual = jest.requireActual('../../../ui/theme');
@@ -20,6 +35,7 @@ type Props = {
   children?: React.ReactNode;
   label?: string;
   variant?: string;
+  appearance?: string;
   accessibilityLabel?: string;
   onPress?: () => void;
   onClose?: () => void;
@@ -75,14 +91,19 @@ function harness(initial: ActivityDisplayFilters = defaults, assets: readonly st
 
 it('keeps choices compact and cancelling discards draft changes', () => {
   const h = harness();
-  let all = nodes(h.draw());
+  const all = nodes(h.draw());
   expect(all.filter(node => node.type === SelectField)).toHaveLength(3);
+  expect(all.filter(node => node.type === SelectableChip).map(node => node.props.appearance))
+    .toEqual(['filter', 'filter', 'filter', 'filter']);
+  expect(all.findIndex(node => node.type === SelectField && node.props.label === 'Type'))
+    .toBeLessThan(all.findIndex(node => node.type === SelectableChip));
   expect(all.some(node => node.props.accessibilityLabel === 'Hide USD · GISSUER')).toBe(false);
   h.select('Type', 'payments');
   h.select('Asset', usd);
-  all = nodes(h.draw());
-  const cancel = all.find(node => node.type === NativeButton && node.props.label === 'Cancel');
-  expect(cancel?.props.variant).toBe('secondary');
+  const sheet = h.draw();
+  const header = BottomSheet(sheet.props).props.swipeHeader;
+  const cancel = nodes(header).find(node => node.type === Pressable && node.props.accessibilityLabel === 'Close');
+  expect(cancel).toBeDefined();
   expect(cancel?.props.onPress).toBe(all.find(node => node.type === BottomSheet)?.props.onClose);
   cancel?.props.onPress?.();
   expect(h.onClose).toHaveBeenCalledTimes(1);
@@ -143,10 +164,22 @@ it('preserves same-code issuer identity and shows a selected asset even after lo
   expect(field.props.options).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ value: usd, label: 'USD', description: 'GISSUER' }),
-      expect.objectContaining({ value: otherUsd, label: 'USD', description: 'GOTHERISSUER' }),
+      expect.objectContaining({ value: otherUsd, label: 'USD', description: 'GOTH...SUER' }),
       expect.objectContaining({ value: '' }),
     ]),
   );
   field.props.onValueChange(otherUsd);
   expect(h.draft().quantity.asset).toBe(otherUsd);
+});
+
+
+it('uses a cached domain in the quantity option while preserving full issuer and the exact filter key', () => {
+  mockTokenMetadata.enabled = true;
+  mockTokenMetadata.readDomain.mockReturnValue('issuer.example');
+  const h = harness({ ...defaults, quantity: { asset: usd } });
+  const field = selectField(h.draw(), 'Asset');
+  expect(field.props.options).toContainEqual(expect.objectContaining({
+    value: usd, description: 'issuer.example', descriptionNumberOfLines: 1,
+    searchText: 'GISSUER', accessibilityLabel: 'USD, GISSUER',
+  }));
 });

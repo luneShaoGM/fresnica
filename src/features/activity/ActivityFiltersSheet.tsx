@@ -2,12 +2,15 @@ import { AppSwitch } from '@ui/components/AppSwitch';
 import React, { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { BottomSheet, SelectField } from '@ui/components';
+import { AppIcon } from '@ui/components/AppIcon';
 import { SelectableChip } from '@ui/components/SelectableChip';
 import { NativeButton } from '@ui/components/NativeButton';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
 import type { ActivityQuantityFilter } from './activityQuantityFilter';
 import type { ActivityFilter } from './activityList';
+import { cachedAssetSubtitles } from '../assets/cachedAssetSubtitles';
+import { useTokenIconContext } from '../assets/tokenIconContext';
 import { createStyles } from './styles';
 
 export type ActivityDisplayFilters = Readonly<{
@@ -42,24 +45,34 @@ export function ActivityFiltersSheet({
   onApply: (filters: ActivityDisplayFilters) => void;
 }>) {
   const { t } = useLocalization();
+  const { service: tokenIcons, snapshot: tokenSettings } = useTokenIconContext();
   const styles = useThemedStyles(createStyles);
   const [draft, setDraft] = useState(initial);
   const [assetControlsExpanded, setAssetControlsExpanded] = useState(false);
-  const assetChoices = [...new Set([...assets, ...(draft.quantity.asset ? [draft.quantity.asset] : [])])].map(
-    identity => {
-      const [code, issuer] = identity === 'native:XLM' ? ['XLM', ''] : (JSON.parse(identity) as [string, string]);
-      return { value: identity, label: code, ...(issuer ? { description: issuer } : {}) };
-    },
-  );
+  const identities = [...new Set([...assets, ...(draft.quantity.asset ? [draft.quantity.asset] : [])])];
+  const issued = new Map(identities.filter(identity => identity !== 'native:XLM').map(identity => {
+    const [code, issuer] = JSON.parse(identity) as [string, string];
+    return [identity, { kind: 'credit', code, issuer } as const] as const;
+  }));
+  const subtitle = cachedAssetSubtitles([...issued.values()], asset => tokenSettings.enabled ? tokenIcons?.readDomain(asset) : undefined);
+  const assetChoices = identities.map(identity => {
+    const asset = issued.get(identity);
+    if (!asset) return { value: identity, label: 'XLM' };
+    const details = subtitle(asset);
+    return {
+      value: identity, label: asset.code, description: details.text, descriptionNumberOfLines: details.numberOfLines,
+      searchText: asset.issuer, accessibilityLabel: `${asset.code}, ${asset.issuer}`,
+    };
+  });
   return (
-    <BottomSheet avoidAndroidKeyboard visible onClose={onClose} closeLabel={t('common.close')}>
-      <View style={styles.sheetHeading}>
-        <NativeButton label={t('common.cancel')} onPress={onClose} size="sm" variant="secondary" />
-        <Text accessibilityRole="header" style={styles.sheetTitle}>
-          {t('activity.filters.title')}
-        </Text>
-      </View>
+    <BottomSheet avoidAndroidKeyboard visible title={t('activity.filters.title')} onClose={onClose} closeLabel={t('common.close')}>
       <ScrollView contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled">
+        <SelectField
+          label={t('activity.filters.type')}
+          value={draft.type}
+          options={TYPES.map(type => ({ value: type, label: t(`activity.filter.${type}`) }))}
+          onValueChange={type => setDraft(value => ({ ...value, type }))}
+        />
         <Text style={styles.sheetSection}>{t('activity.filters.direction')}</Text>
         <View style={styles.filterOptions}>
           {(['incoming', 'outgoing'] as const).map(direction => (
@@ -81,12 +94,6 @@ export function ActivityFiltersSheet({
             />
           ))}
         </View>
-        <SelectField
-          label={t('activity.filters.type')}
-          value={draft.type}
-          options={TYPES.map(type => ({ value: type, label: t(`activity.filter.${type}`) }))}
-          onValueChange={type => setDraft(value => ({ ...value, type }))}
-        />
         <SelectField
           label={t('activity.filters.asset')}
           value={draft.quantity.asset ?? ''}
@@ -175,9 +182,11 @@ export function ActivityFiltersSheet({
               {t('activity.filters.hiddenCount', { count: String(draft.hiddenAssets.size) })}
             </Text>
           </View>
-          <Text accessible={false} allowFontScaling={false} style={styles.sheetLink}>
-            {assetControlsExpanded ? '⌃' : '⌄'}
-          </Text>
+          <AppIcon
+            name={assetControlsExpanded ? 'chevronUp' : 'chevronDown'}
+            size={16}
+            color={styles.sheetIndicator.color}
+          />
         </Pressable>
         {assetControlsExpanded ? (
           <View style={styles.assetVisibilityPanel}>
@@ -188,7 +197,10 @@ export function ActivityFiltersSheet({
             {assets
               .filter(identity => identity !== 'native:XLM')
               .map(identity => {
-                const [code, issuer] = JSON.parse(identity) as [string, string];
+                const asset = issued.get(identity);
+                if (!asset) return null;
+                const { code, issuer } = asset;
+                const details = subtitle(asset);
                 const hidden = draft.hiddenAssets.has(identity);
                 return (
                   <Pressable
@@ -213,11 +225,11 @@ export function ActivityFiltersSheet({
                   >
                     <View style={styles.settingCopy}>
                       <Text style={styles.settingTitle}>{code}</Text>
-                      <Text style={styles.issuer}>{issuer}</Text>
+                      <Text numberOfLines={details.numberOfLines} style={styles.issuer}>{details.text}</Text>
                     </View>
-                    <Text accessible={false} style={styles.sheetLink}>
-                      {hidden ? '☑' : '☐'}
-                    </Text>
+                    <View style={[styles.sheetCheckbox, hidden && styles.sheetCheckboxSelected]}>
+                      {hidden ? <AppIcon name="check" size={14} color={styles.sheetIndicator.color} /> : null}
+                    </View>
                   </Pressable>
                 );
               })}
