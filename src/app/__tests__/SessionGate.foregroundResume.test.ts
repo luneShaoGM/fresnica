@@ -1,4 +1,5 @@
 import type { ForegroundResume } from '../navigation/foregroundResume';
+import type { LockResume } from '../navigation/lockDestination';
 import React from 'react';
 import type { AppRuntimeState } from '../runtimeState';
 
@@ -15,9 +16,11 @@ function Child(_props: Readonly<{ runtime: AppRuntimeState }>) {
   return null;
 }
 
-test('rebuilds the session on background, holds a safe location when unlocked, and drops it on lock', () => {
+test('retires foreground resume on lock and restores only a same-session plain route after unlock', () => {
   const destination = { kind: 'fex', returnTab: 'home' } as const;
+  const plainDestination = { tab: 'settings', page: 'theme-settings' } as const;
   let useMemoCall = 0;
+  const layoutEffects: Array<() => void | (() => void)> = [];
   const memos: Array<{ dependencies: React.DependencyList; value: unknown }> = [];
   const spies = [
     jest.spyOn(React, 'useRef').mockImplementation(initial => ({ current: initial })),
@@ -31,7 +34,7 @@ test('rebuilds the session on background, holds a safe location when unlocked, a
     }),
     jest.spyOn(React, 'useSyncExternalStore').mockImplementation((_subscribe, read) => read()),
     jest.spyOn(React, 'useEffect').mockImplementation(() => {}),
-    jest.spyOn(React, 'useLayoutEffect').mockImplementation(() => {}),
+    jest.spyOn(React, 'useLayoutEffect').mockImplementation(effect => { layoutEffects.push(effect); }),
   ];
   const { SessionGate } = require('../SessionGate') as typeof import('../SessionGate');
   try {
@@ -44,15 +47,22 @@ test('rebuilds the session on background, holds a safe location when unlocked, a
     let runtime = { kind: 'ready', services: { applicationSession: session } } as unknown as AppRuntimeState;
     const render = () => {
       useMemoCall = 0;
-      return SessionGate({ runtime, refresh: jest.fn(), children: React.createElement(Child, { runtime }) });
+      layoutEffects.length = 0;
+      const tree = SessionGate({ runtime, refresh: jest.fn(), children: React.createElement(Child, { runtime }) });
+      // Commit only the lock-lifecycle bookkeeping, not the native cover effect.
+      layoutEffects[0]?.();
+      return tree;
     };
     const readChild = (tree: React.ReactElement | null) => {
       const fragment = (tree?.props as { children?: React.ReactElement } | undefined)?.children;
       const child = (fragment?.props as { children?: React.ReactElement } | undefined)?.children;
-      return { key: fragment?.key, resume: (child?.props as { foregroundResume?: ForegroundResume } | undefined)?.foregroundResume };
+      const props = child?.props as { foregroundResume?: ForegroundResume; lockResume?: LockResume } | undefined;
+      return { key: fragment?.key, resume: props?.foregroundResume, lockResume: props?.lockResume };
     };
     const fresh = readChild(render());
     fresh.resume?.capture(destination);
+    fresh.lockResume?.capture(plainDestination);
+    expect(readChild(render()).lockResume?.destination).toBeUndefined();
     snapshot = { ...snapshot, foreground: false, revision: 1, backgroundRevision: 1 };
     expect(render()).toBeNull();
     fresh.resume?.capture(undefined);
@@ -60,6 +70,7 @@ test('rebuilds the session on background, holds a safe location when unlocked, a
     const resumed = readChild(render());
     expect(resumed.key).not.toBe(fresh.key);
     expect(resumed.resume?.destination).toEqual(destination);
+    expect(resumed.lockResume?.destination).toBeUndefined();
     fresh.resume?.capture(undefined);
     expect(readChild(render()).resume?.destination).toEqual(destination);
     snapshot = { ...snapshot, foreground: false, revision: 2, backgroundRevision: 2 };
@@ -67,14 +78,27 @@ test('rebuilds the session on background, holds a safe location when unlocked, a
     snapshot = { ...snapshot, foreground: true };
     expect(readChild(render()).resume?.destination).toEqual(destination);
 
-    snapshot = { ...snapshot, locked: true, revision: 2 };
-    expect(readChild(render()).resume).toBeUndefined();
-    snapshot = { ...snapshot, locked: false, revision: 3 };
-    expect(readChild(render()).resume?.destination).toBeUndefined();
+    snapshot = { ...snapshot, foreground: false, locked: true, revision: 3, backgroundRevision: 3 };
+    expect(render()).toBeNull();
+    snapshot = { ...snapshot, foreground: true };
+    const locked = readChild(render());
+    expect(locked.resume).toBeUndefined();
+    expect(locked.lockResume).toBeUndefined();
+    fresh.lockResume?.capture({ tab: 'activity' });
+    snapshot = { ...snapshot, locked: false, revision: 4 };
+    const unlocked = readChild(render());
+    expect(unlocked.resume?.destination).toBeUndefined();
+    expect(unlocked.lockResume?.destination).toEqual(plainDestination);
+    unlocked.lockResume?.capture(plainDestination);
+    expect(readChild(render()).lockResume?.destination).toBeUndefined();
     readChild(render()).resume?.capture(destination);
     expect(readChild(render()).resume?.destination).toEqual(destination);
+    snapshot = { ...snapshot, locked: true, revision: 5 };
+    render();
+    snapshot = { ...snapshot, locked: false, revision: 6 };
     runtime = { kind: 'ready', services: { applicationSession: { ...session } } } as unknown as AppRuntimeState;
     expect(readChild(render()).resume?.destination).toBeUndefined();
+    expect(readChild(render()).lockResume?.destination).toBeUndefined();
   } finally {
     spies.forEach(spy => spy.mockRestore());
   }
