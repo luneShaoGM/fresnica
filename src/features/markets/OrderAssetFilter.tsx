@@ -41,8 +41,8 @@ export function OrderAssetFilter({ offers, asset, onSelect }: Readonly<{
         accessibilityLabel={t('activity.filters.asset') + ': ' + (key ?? all)}
         onPress={() => { Keyboard.dismiss(); setOpen(true); }} />
       {open ? (
-        <BottomSheet variant="picker" visible onClose={close} closeLabel={t('common.close')} avoidAndroidKeyboard
-          pickerChrome={{ title: t('activity.filters.asset'), cancelLabel: t('common.cancel') }}>
+        <BottomSheet variant="picker" visible title={t('activity.filters.asset')} onClose={close}
+          closeLabel={t('common.close')} pickerFooterLabel={t('common.cancel')} avoidAndroidKeyboard>
           <FlatList
             style={styles.orderAssetFilterList}
             contentContainerStyle={styles.orderAssetFilterContent}

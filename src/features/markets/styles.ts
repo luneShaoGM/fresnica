@@ -1,4 +1,5 @@
 import { StyleSheet } from 'react-native';
+import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
 import { assetAmountPanelStyles } from '@ui/components/AssetAmountPanel/styles';
 import type { AppTheme } from '@ui/theme';
 
@@ -21,12 +22,9 @@ export function createStyles(theme: AppTheme) {
     label: { fontSize: 13, lineHeight: 19, color: theme.colors.textSecondary },
     error: { fontSize: 14, lineHeight: 21, color: theme.colors.negativeStrong },
     card: {
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      borderRadius: 16,
+      ...surfaceGroupChrome(theme).card,
       padding: 12,
       gap: 10,
-      backgroundColor: theme.colors.surface,
     },
     listRow: {
       flexDirection: 'row',

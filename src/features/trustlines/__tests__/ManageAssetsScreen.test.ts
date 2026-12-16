@@ -1,4 +1,5 @@
 import { TokenAssetIcon } from '@features/assets/TokenAssetIcon';
+import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { TransactionResult } from '@ui/components/TransactionResult/TransactionResult';
 import { NativeButton } from '@ui/components/NativeButton';
@@ -423,7 +424,7 @@ describe('ManageAssetsScreen Stage 4 hardening', () => {
 
   it('uses the design’s card frame and horizontally paired asset amounts', () => {
     const styles = createManageAssetsStyles(defaultTheme);
-    expect(StyleSheet.flatten(styles.assetCard)).toMatchObject({ borderWidth: 1, borderRadius: 16 });
+    expect(StyleSheet.flatten(styles.assetCard)).toMatchObject(surfaceGroupChrome(defaultTheme).card);
     expect(StyleSheet.flatten(styles.assetSummary)).toMatchObject({ flexDirection: 'row', paddingHorizontal: 14 });
     expect(StyleSheet.flatten(styles.limitText)).toMatchObject({ textAlign: 'right' });
   });
