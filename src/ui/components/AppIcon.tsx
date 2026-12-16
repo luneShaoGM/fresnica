@@ -26,6 +26,7 @@ import Ellipsis from 'lucide-react-native/icons/ellipsis';
 import React from 'react';
 import ArrowDownLeft from 'lucide-react-native/icons/arrow-down-left';
 import ArrowRightLeft from 'lucide-react-native/icons/arrow-right-left';
+import ArrowLeftRight from 'lucide-react-native/icons/arrow-left-right';
 import ArrowUpRight from 'lucide-react-native/icons/arrow-up-right';
 import FileText from 'lucide-react-native/icons/file-text';
 import History from 'lucide-react-native/icons/history';
@@ -100,7 +101,7 @@ const icons = { house: House, navigationDapps: NavigationDapps, navigationSettin
   clipboard: Clipboard,
   listX: ListX,
   copy: Copy, chevronRight: ChevronRight, chevronLeft: ChevronLeft, ellipsis: Ellipsis,
-  arrowDownLeft: ArrowDownLeft, arrowRightLeft: ArrowRightLeft, arrowUpRight: ArrowUpRight, fileText: FileText, history: History, plus: Plus, refresh: RefreshCw, settings: SlidersHorizontal, switchAssets: ArrowDownUp,
+  arrowDownLeft: ArrowDownLeft, arrowLeftRight: ArrowLeftRight, arrowRightLeft: ArrowRightLeft, arrowUpRight: ArrowUpRight, fileText: FileText, history: History, plus: Plus, refresh: RefreshCw, settings: SlidersHorizontal, switchAssets: ArrowDownUp,
   check: Check, chevronDown: ChevronDown, arrowLeft: ArrowLeft, chevronUp: ChevronUp, wallet: Wallet, close: X, contact: ContactRound,
   search: Search, scan: ScanLine, warning: CircleAlert, clock: Clock, keyboard: Keyboard, list: List, listFilter: ListFilter, star: Star, starFilled: Star } as const;
 
@@ -125,5 +126,5 @@ export function AppIcon({
   }
   const Icon = icons[name];
   const tint = color ?? theme.colors.textPrimary;
-  return <Icon accessible={false} size={size} color={tint} fill={name === 'starFilled' ? tint : fill} strokeWidth={1.9} />;
+  return <Icon accessible={false} size={size} color={tint} fill={name === 'starFilled' ? tint : (fill ?? 'none')} strokeWidth={1.9} />;
 }
