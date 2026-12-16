@@ -68,7 +68,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Fresnica/fresnica
-          ref: 44dd42ca58891b2d0764fe098b4f88b0a4a1006b
+          ref: 5c5d52e53212fa269cf9de55895b517fb7aa605e
           path: .fresnica-upstream
 
       - name: Set up Node
@@ -86,20 +86,20 @@ jobs:
       - name: Install JavaScript dependencies
         run: npm ci
 
-      - name: Download and verify Fresnica Native SDK 0.5.1
+      - name: Download and verify Fresnica Native SDK 0.5.2
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p vendor/fresnica/native vendor/fresnica/adapter/react-native
-          curl --fail --location --retry 3 --output "$RUNNER_TEMP/FresnicaSDK-0.5.1-apple.zip" https://github.com/Fresnica/fresnica/releases/download/native-sdk-v0.5.1/FresnicaSDK-0.5.1-apple.zip
-          curl --fail --location --retry 3 --output "$RUNNER_TEMP/SHA256SUMS" https://github.com/Fresnica/fresnica/releases/download/native-sdk-v0.5.1/SHA256SUMS
-          expected="$(grep 'FresnicaSDK-0.5.1-apple.zip' "$RUNNER_TEMP/SHA256SUMS" | awk '{print $1}')"
-          test "$expected" = "8c12dc8ad70cb02b1b37b6c215b1f3b58890af55c463dd8fb463472ad3cfab3b"
-          actual="$(shasum -a 256 "$RUNNER_TEMP/FresnicaSDK-0.5.1-apple.zip" | awk '{print $1}')"
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/FresnicaSDK-0.5.2-apple.zip" https://github.com/Fresnica/fresnica/releases/download/native-sdk-v0.5.2/FresnicaSDK-0.5.2-apple.zip
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/SHA256SUMS" https://github.com/Fresnica/fresnica/releases/download/native-sdk-v0.5.2/SHA256SUMS
+          expected="$(grep 'FresnicaSDK-0.5.2-apple.zip' "$RUNNER_TEMP/SHA256SUMS" | awk '{print $1}')"
+          test "$expected" = "f7ef106d66aa0586c8fac3a26501c2d6f3c4101b1686883468586a0e226cfaa2"
+          actual="$(shasum -a 256 "$RUNNER_TEMP/FresnicaSDK-0.5.2-apple.zip" | awk '{print $1}')"
           test "$actual" = "$expected"
           extract_dir="$RUNNER_TEMP/fresnica-apple-sdk"
           rm -rf "$extract_dir" && mkdir -p "$extract_dir"
-          unzip -q "$RUNNER_TEMP/FresnicaSDK-0.5.1-apple.zip" -d "$extract_dir"
+          unzip -q "$RUNNER_TEMP/FresnicaSDK-0.5.2-apple.zip" -d "$extract_dir"
           sdk="$(find "$extract_dir" -type d -name FresnicaSDK.xcframework -print -quit)"
           ffi="$(find "$extract_dir" -type d -name FresnicaSDKFFI.xcframework -print -quit)"
           test -n "$sdk" && test -n "$ffi"
@@ -121,7 +121,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C .fresnica-upstream rev-parse HEAD)" = "$(node -p "require('./config/native-sdk-integrity.json').adapterSourceRevision")"
-          test "$(node -p "require('./.fresnica-upstream/adapters/react-native/package.json').version")" = "0.5.1"
+          test "$(node -p "require('./.fresnica-upstream/adapters/react-native/package.json').version")" = "0.5.2"
           grep -F '@interface RCT_EXTERN_REMAP_MODULE(FresnicaCore, FresnicaCoreModule, NSObject)' \
             .fresnica-upstream/adapters/react-native/apple/FresnicaCoreModule.m
           grep -F 'RCT_EXTERN_METHOD(verifyProtectedSignerPassphrase:' \

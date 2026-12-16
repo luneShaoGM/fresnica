@@ -1,10 +1,10 @@
 export const FRESNICA_SDK_COMPATIBILITY = Object.freeze({
-  nativeSdkVersion: '0.5.1',
+  nativeSdkVersion: '0.5.2',
   nativeBindingApiVersion: 5,
   universalSdkApiVersion: 5,
   coreClientApiVersion: 5,
-  adapterSourceVersion: '0.5.1',
-  adapterSourceRevision: '44dd42ca58891b2d0764fe098b4f88b0a4a1006b',
+  adapterSourceVersion: '0.5.2',
+  adapterSourceRevision: '5c5d52e53212fa269cf9de55895b517fb7aa605e',
   reactNativeVersion: '0.87.0',
 } as const);
 

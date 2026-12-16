@@ -4,7 +4,7 @@ import type { ReviewedTransaction } from '../transaction/ReviewedTransaction';
 
 export function mayOfferWalletPassphrase(error: unknown): boolean {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
-  return code === 'system-auth-unavailable' || code === 'system-auth-not-enrolled' || code === 'system-auth-lockout';
+  return code === 'system-auth-unavailable' || code === 'system-auth-not-enrolled' || code === 'system-auth-locked-out';
 }
 
 export type SigningAuthorizationPolicy = 'routine' | 'passphrase-required';

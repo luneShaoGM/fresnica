@@ -223,7 +223,7 @@ describe('native wallet: reviewed, preference-bound biometrics', () => {
     expect(f.gateway.submitTransaction).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['system-auth-lockout', 'system-auth-not-enrolled', 'system-auth-unavailable'])(
+  it.each(['system-auth-locked-out', 'system-auth-not-enrolled', 'system-auth-unavailable'])(
     '%s only requests fallback; an explicit wallet password is a separate submit', async code => {
       const f = approved();
       f.strict.mockRejectedValueOnce(Object.assign(new Error(code), { code }));

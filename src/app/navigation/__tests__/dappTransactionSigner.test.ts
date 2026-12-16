@@ -766,7 +766,7 @@ describe('dApp Classic order signing', () => {
     expect(f.signWithPassphrase).not.toHaveBeenCalled();
   });
 
-  it.each(['system-auth-unavailable', 'system-auth-not-enrolled', 'system-auth-lockout'])(
+  it.each(['system-auth-unavailable', 'system-auth-not-enrolled', 'system-auth-locked-out'])(
     'offers a new wallet password step on typed %s only; re-runs offer preflight on password submit',
     async code => {
       const f = await biometricOrder();
@@ -783,7 +783,7 @@ describe('dApp Classic order signing', () => {
 
   it('permits an explicit retry of a wrong wallet password, never a second biometric attempt or duplicate successful fallback', async () => {
     const f = await biometricOrder();
-    f.signWithSystemAuth.mockRejectedValueOnce({ code: 'system-auth-lockout' });
+    f.signWithSystemAuth.mockRejectedValueOnce({ code: 'system-auth-locked-out' });
     expect(await f.sign(f.approval)).toEqual({ status: 'passphrase-required' });
     f.signWithPassphrase.mockRejectedValueOnce({ code: 'invalid-passcode' });
     await expect(f.sign({ ...f.approval, appPassphrase: 'wrong' })).rejects.toMatchObject({ code: 'invalid-passcode' });
