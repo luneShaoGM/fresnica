@@ -146,6 +146,8 @@ let testCatalogEntry: DappCatalogEntry | undefined;
 let testTracking: DappContractTracking | undefined;
 let testSwitch: ((id: string, origin: string) => Promise<void>) | undefined;
 let testAccounts: readonly AccountRecord[] | undefined;
+const copyWebsite = jest.fn(async (_origin: string) => undefined);
+const openExternalOrigin = jest.fn(async (_origin: string) => undefined);
 const shareWebsite = jest.fn(async (_origin: string) => undefined);
 let subscriber: (() => void) | undefined;
 
@@ -167,6 +169,8 @@ function render(
     onClose: navigateClose,
     onTransportUnavailable,
     onVisit,
+    copyWebsite,
+    openExternalOrigin,
     shareWebsite,
     trackContract: testTracking,
     catalogEntry: testCatalogEntry,
@@ -260,6 +264,8 @@ beforeEach(() => {
   navigateClose.mockClear();
   onTransportUnavailable.mockClear();
   onVisit.mockClear();
+  copyWebsite.mockClear();
+  openExternalOrigin.mockClear();
   shareWebsite.mockClear();
   subscriber = undefined;
   grantKeys.clear();
@@ -2956,6 +2962,51 @@ describe('browser connection controls', () => {
     } finally {
       revoke.mockRestore();
     }
+  });
+
+  it.each([
+    ['dapps.browser.copyOrigin', copyWebsite],
+    ['dapps.browser.openExternalOrigin', openExternalOrigin],
+  ] as const)('hands off only a verified public origin via %s', async (label, action) => {
+    const initialMenu = openControls();
+    const initialAction = find(initialMenu, node => node.props.label === label);
+    expect(initialAction?.props.disabled).toBe(true);
+    await initialAction?.props.onPress?.();
+    expect(action).not.toHaveBeenCalled();
+
+    const browser = find(render(), node => node.type === BrowserSurface);
+    const url = origin + '/private-path?private=fixture#fragment';
+    browser?.props.onDocumentStart?.(url);
+    browser?.props.onNavigation?.({ url, canGoBack: false, canGoForward: false });
+    const menu = openControls();
+    const onPress = find(menu, node => node.props.label === label)?.props.onPress;
+    expect(onPress).toBeDefined();
+    await onPress?.();
+    expect(action).toHaveBeenCalledWith(origin);
+    expect(navigateClose).not.toHaveBeenCalled();
+    browser?.props.onDocumentStart?.('https://other.example.org/next');
+    await onPress?.();
+    expect(action).toHaveBeenCalledTimes(1);
+  });
+
+  it('blocks callbacks from retired menus and suppresses a handoff during a newly arrived wallet approval', async () => {
+    const browser = find(render(), node => node.type === BrowserSurface);
+    browser?.props.onDocumentStart?.(origin + '/fixture');
+    const first = openControls();
+    const staleOpen = find(first, node => node.props.label === 'dapps.browser.openExternalOrigin')?.props.onPress;
+    find(first, node => node.props.accessibilityLabel === 'common.close')?.props.onPress?.();
+    const second = openControls();
+    const newOpen = find(second, node => node.props.label === 'dapps.browser.openExternalOrigin')?.props.onPress;
+    expect(staleOpen).toBeDefined();
+    expect(newOpen).toBeDefined();
+    await staleOpen?.();
+    expect(openExternalOrigin).not.toHaveBeenCalled();
+
+    // The request arrives after drawing the menu and before its prior callback is used.
+    browser?.props.onMessage?.(request('REQUEST_ACCESS', 821), origin);
+    expect(find(render(), node => node.type === DappConnectSheet)).toBeDefined();
+    await newOpen?.();
+    expect(openExternalOrigin).not.toHaveBeenCalled();
   });
 
   it('shares only the current site origin and ignores stale controls after navigation', () => {

@@ -63,6 +63,8 @@ type Props = Readonly<{
   catalogEntry?: DappCatalogEntry;
   catalogMedia?: DappCatalogPort['publicMedia'];
   online?: boolean;
+  copyWebsite?: (origin: string) => Promise<void>;
+  openExternalOrigin?: (origin: string) => Promise<void>;
   shareWebsite?: (origin: string) => Promise<unknown>;
   notificationNow?: () => number;
   showNotification?: (origin: string, title: string, body: string, expiresAt: number) => boolean;
@@ -122,6 +124,8 @@ export function DappBrowserScreen({
   onClose,
   onTransportUnavailable,
   onVisit,
+  copyWebsite,
+  openExternalOrigin,
   shareWebsite,
   catalogEntry,
   catalogMedia,
@@ -218,6 +222,15 @@ export function DappBrowserScreen({
   const [signError, setSignError] = useState(false);
   const [uncertainAssetHashes, setUncertainAssetHashes] = useState<string[]>([]);
   const [permissionStorageError, setPermissionStorageError] = useState<'grant' | 'revoke'>();
+  const menuLifetime = useRef({ open: false, revision: 0 });
+  const handoffInFlight = useRef(false);
+  const [handoffStatus, setHandoffStatus] = useState<'copied' | 'copy-failed' | 'open-failed'>();
+  const dismissBrowserMenu = useCallback(() => {
+    menuLifetime.current = { open: false, revision: menuLifetime.current.revision + 1 };
+    setShowConnection(false);
+    setHandoffStatus(undefined);
+  }, []);
+
   const currentSession = () => live.current && !stale && !locallyRevoking.current && current?.session.isLive() === true;
 
   if (!initial.current) {
@@ -266,11 +279,11 @@ export function DappBrowserScreen({
   useEffect(() => {
     if (!showConnection) return;
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      setShowConnection(false);
+      dismissBrowserMenu();
       return true;
     });
     return () => back.remove();
-  }, [showConnection]);
+  }, [dismissBrowserMenu, showConnection]);
   const current = initial.current;
   const settlePermission = useCallback(
     (approve = false) => {
@@ -1027,7 +1040,7 @@ export function DappBrowserScreen({
   };
 
   const navigateBrowser = (action: 'goBack' | 'goForward' | 'reload') => {
-    setShowConnection(false);
+    dismissBrowserMenu();
     setShowAccounts(false);
     setShowAbout(false);
     setShareFailed(false);
@@ -1115,7 +1128,7 @@ export function DappBrowserScreen({
     if (!current || !currentSession()) return;
     if (nextUrl === 'about:blank') {
       originChanging.current = true;
-      setShowConnection(false);
+      dismissBrowserMenu();
       setShowAccounts(false);
       setShowAbout(false);
       setShareFailed(false);
@@ -1129,7 +1142,7 @@ export function DappBrowserScreen({
       retireInvalidNavigation();
       return;
     }
-    setShowConnection(false);
+    dismissBrowserMenu();
     setShowAccounts(false);
     setShowAbout(false);
     setShareFailed(false);
@@ -1176,7 +1189,7 @@ export function DappBrowserScreen({
     // Cross-origin navigation can arrive before the document-start event.
     if (target.origin !== documentOrigin.current) {
       originChanging.current = true;
-      setShowConnection(false);
+      dismissBrowserMenu();
       setShowAccounts(false);
       setShowAbout(false);
       setShareFailed(false);
@@ -1248,6 +1261,33 @@ export function DappBrowserScreen({
   const browserMenuOpen = showConnection && currentSession();
   const connectionOpen = browserMenuOpen && ownsPanel();
   const connected = ownsPanel() && current.session.isReadConnected();
+  const menuRevision = menuLifetime.current.revision;
+  const approvalRevision = signGeneration.current;
+  const handoffOrigin = hasDocumentStarted.current && page.origin === shownOrigin &&
+    readPublicDappNavigation(shownOrigin)?.origin === shownOrigin ? shownOrigin : undefined;
+  const handoffBlocked = Boolean(pendingPermission || pendingNotification || pendingMessage || pendingSign ||
+    pendingContract || signingNow);
+  const ownsHandoff = () => Boolean(handoffOrigin && menuLifetime.current.open &&
+    menuLifetime.current.revision === menuRevision && ownsPanel() && signGeneration.current === approvalRevision);
+  const handoff = async (kind: 'copy' | 'external') => {
+    const action = kind === 'copy' ? copyWebsite : openExternalOrigin;
+    if (!action || !handoffOrigin || !ownsHandoff() || handoffInFlight.current || handoffBlocked ||
+      permissionRequest.current || notificationRequest.current || messageReplyTarget.current ||
+      transactionTarget.current || contractAbort.current || signing.current) return;
+    handoffInFlight.current = true;
+    setHandoffStatus(undefined);
+    try {
+      // Only the active, verified public origin crosses into the clipboard or system browser.
+      await action(handoffOrigin);
+      if (!ownsHandoff()) return;
+      if (kind === 'copy') setHandoffStatus('copied');
+      else dismissBrowserMenu();
+    } catch {
+      if (ownsHandoff()) setHandoffStatus(kind === 'copy' ? 'copy-failed' : 'open-failed');
+    } finally {
+      handoffInFlight.current = false;
+    }
+  };
   const disconnect = () => {
     if (!ownsPanel() || !current.session.isReadConnected()) return;
     const scope = {
@@ -1269,7 +1309,7 @@ export function DappBrowserScreen({
     );
     current.session.disconnectAccess();
     retireDocumentRequests();
-    setShowConnection(false);
+    dismissBrowserMenu();
     try {
       permissions.revoke(scope);
     } catch {
@@ -1324,7 +1364,12 @@ export function DappBrowserScreen({
               label={t('dapps.browser.connection')}
               onPress={() => {
                 setShowAccounts(false);
-                setShowConnection(visible => !visible);
+                if (menuLifetime.current.open) {
+                  dismissBrowserMenu();
+                } else if (currentSession()) {
+                  menuLifetime.current = { open: true, revision: menuLifetime.current.revision + 1 };
+                  setShowConnection(true);
+                }
               }}
               styles={styles}
             />
@@ -1336,7 +1381,7 @@ export function DappBrowserScreen({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t('common.close')}
-              onPress={() => setShowConnection(false)}
+              onPress={dismissBrowserMenu}
               style={styles.menuBackdrop}
             />
             <ScrollView style={styles.menu} contentContainerStyle={styles.menuContent}>
@@ -1395,7 +1440,7 @@ export function DappBrowserScreen({
                       label={t('dapps.browser.switchAccount')}
                       onPress={() => {
                         if (!ownsPanel() || signing.current || contractAbort.current) return;
-                        setShowConnection(false);
+                        dismissBrowserMenu();
                         setShowAccounts(true);
                       }}
                       variant="quiet"
@@ -1406,7 +1451,7 @@ export function DappBrowserScreen({
                       label={t('dapps.browser.switchNetwork')}
                       onPress={() => {
                         if (!ownsPanel() || signing.current || contractAbort.current) return;
-                        setShowConnection(false);
+                        dismissBrowserMenu();
                         onSwitchNetwork(launchedCatalog ? { catalogId: launchedCatalog.id } : { origin: shownOrigin });
                       }}
                       variant="quiet"
@@ -1417,7 +1462,7 @@ export function DappBrowserScreen({
                       label={t('dapps.browser.about')}
                       onPress={() => {
                         if (!ownsPanel()) return;
-                        setShowConnection(false);
+                        dismissBrowserMenu();
                         setShowAbout(true);
                       }}
                       variant="quiet"
@@ -1431,6 +1476,21 @@ export function DappBrowserScreen({
                       }}
                       variant="quiet"
                     />
+                  ) : null}
+                  {copyWebsite ? (
+                    <NativeButton label={t('dapps.browser.copyOrigin')} disabled={!handoffOrigin || handoffBlocked}
+                      onPress={() => handoff('copy')} variant="quiet" />
+                  ) : null}
+                  {openExternalOrigin ? (
+                    <NativeButton label={t('dapps.browser.openExternalOrigin')} disabled={!handoffOrigin || handoffBlocked}
+                      onPress={() => handoff('external')} variant="quiet" />
+                  ) : null}
+                  {handoffStatus === 'copied' ? (
+                    <Text accessibilityLiveRegion="polite" style={styles.recoveryValue}>{t('common.copied')}</Text>
+                  ) : handoffStatus ? (
+                    <Text accessibilityRole="alert" style={styles.error}>
+                      {t(handoffStatus === 'copy-failed' ? 'dapps.browser.copyFailed' : 'dapps.website.failed')}
+                    </Text>
                   ) : null}
                   {shareFailed ? (
                     <Text accessibilityRole="alert" style={styles.error}>

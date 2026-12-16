@@ -13,6 +13,8 @@ import type { DappPublicSelection } from '../../../capabilities/dapp-interaction
 import type { LedgerReadRuntime } from '../../readModels/LedgerReadRuntime';
 
 const mockNavigate = jest.fn();
+const mockCopyPublicText = jest.fn(async (_value: string) => undefined);
+const mockOpenExternalUrl = jest.fn(async (_value: string) => undefined);
 const mockReadClipboardText = jest.fn(async () => 'example.org');
 jest.mock('@platform/system/requestIngress', () => ({
   reactNativeRequestIngress: { readClipboardText: () => mockReadClipboardText() },
@@ -101,7 +103,8 @@ function catalogRoute(
     chooseBrowserAccount,
     browserNetworks: network?.settings,
     dappNetworkNavigation: network?.navigation,
-    openExternalUrl: async () => undefined,
+    openExternalUrl: mockOpenExternalUrl,
+    copyPublicText: mockCopyPublicText,
     runtime: {
       subscribe: () => () => undefined,
       getSnapshot: () => ({ foreground: true, connectivity: 'online' }),
@@ -163,6 +166,8 @@ function catalogRoute(
     onSwitchNetwork?: (target: { catalogId: string } | { origin: string }) => void;
     onSwitchAccount?: (id: string, origin: string) => Promise<void>;
     url: string;
+    copyWebsite: (origin: string) => Promise<void>;
+    openExternalOrigin: (origin: string) => Promise<void>;
   };
   const browserRefs: Array<{ current: unknown }> = [];
   const browserChildren = () => {
@@ -195,10 +200,26 @@ function catalogRoute(
   };
 }
 
+it('keeps public website handoffs guarded at the system boundary', async () => {
+  const fixture = catalogRoute(true);
+  const browser = fixture.browserSurface();
+  const { copyWebsite, openExternalOrigin } = browser.props;
+  const origin = 'https://dex.example.org';
+  for (const action of [copyWebsite, openExternalOrigin]) {
+    await expect(action(origin + '/private?token=test#hidden')).rejects.toThrow('dapp-invalid');
+    await expect(action('http://dex.example.org')).rejects.toThrow('dapp-invalid');
+    await action(origin);
+  }
+  expect(mockCopyPublicText.mock.calls).toEqual([[origin]]);
+  expect(mockOpenExternalUrl.mock.calls).toEqual([[origin]]);
+});
+
 const originalOS = Platform.OS;
 afterEach(() => {
   Object.defineProperty(Platform, 'OS', { value: originalOS, configurable: true });
   mockNavigate.mockClear();
+  mockCopyPublicText.mockClear();
+  mockOpenExternalUrl.mockClear();
   mockPreventRemove.mockClear();
 });
 afterAll(() => jest.restoreAllMocks());

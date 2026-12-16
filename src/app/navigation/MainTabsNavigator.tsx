@@ -383,6 +383,7 @@ function MainTabsWithSelection({
         networkId={services.networkProfile.id}
         onManageConnections={() => navigation.navigate('settings', { screen: 'connected-dapps', initial: false })}
         openExternalUrl={services.externalUrl.open}
+        copyPublicText={services.copyPublicText}
         runtime={services.ledgerReadRuntime}
         currentSelection={currentDappSelection}
         subscribeSelection={swapSelectionStore.subscribe}
@@ -404,6 +405,7 @@ function MainTabsWithSelection({
       services.dappRecent,
       services.networkProfile.id,
       services.externalUrl,
+      services.copyPublicText,
       services.ledgerReadRuntime,
       currentDappSelection,
       dappNetworkNavigation,
