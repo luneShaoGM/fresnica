@@ -385,15 +385,14 @@ export function AddAccountScreen({
 
   async function saveNewBackup(option: NewMnemonicOption, later: boolean): Promise<boolean> {
     const draft = choices.read(option);
-    if (!draft || (later && !canDeferMnemonicDraft(dependencies.repository))) return false;
+    if (!draft) return false;
     const owner = lifetime.begin();
     if (!owner) return false;
     setError(undefined);
     let saved: Awaited<ReturnType<typeof commitGeneratedMnemonicDraft>> | undefined;
     try {
       saved = await commitGeneratedMnemonicDraft(dependencies, draft, dependencies.networkId, () => {
-        if (!lifetime.isCurrent(owner) || choices.read(option) !== draft ||
-          (later && !canDeferMnemonicDraft(dependencies.repository))) throw new Error('user-cancel');
+        if (!lifetime.isCurrent(owner) || choices.read(option) !== draft) throw new Error('user-cancel');
       }, later ? 'deferred' : 'confirmed');
       if (!lifetime.isCurrent(owner)) {
         needsAccountRefresh.current = true;
@@ -465,7 +464,6 @@ export function AddAccountScreen({
         readPhrase={choices.readPhrase}
         onRefresh={(option, credential) => choices.refresh(dependencies, lifetime, option, credential)}
         onSave={saveNewBackup}
-        canSaveForLater={canDeferMnemonicDraft(dependencies.repository)}
       />
     );
   }

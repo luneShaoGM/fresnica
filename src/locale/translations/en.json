@@ -1816,7 +1816,7 @@
   "accounts.backup.refreshDescription": "This replaces only the displayed phrase. Do not use any copy of the phrase you replace. Enter your wallet passphrase to continue.",
   "accounts.backup.refreshFailed": "Could not regenerate. The current phrase is unchanged. Check the wallet passphrase or try again.",
   "accounts.backup.later": "Verify later",
-  "accounts.backup.useWarning": "If you lose access to this wallet before backing up, you could permanently lose this account.",
+  "accounts.backup.useWarning": "If you lose this wallet, you need the recovery phrase to restore this account. Your App Passphrase and biometrics are not a backup.",
   "accounts.backup.beforeRemovingSigner": "Complete the other account’s pending backup before hiding or deleting the last visible signing account.",
   "accounts.backup.beforeDelete": "Verify this account’s backup before removing it.",
   "accounts.backup.abandon": "Delete saved draft",

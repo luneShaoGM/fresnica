@@ -227,11 +227,13 @@ async function verifyExistingWalletCreateRuntime() {
     services = await createAppServices({ fixedNetwork: 'stellar-testnet', realmPath });
     const pending = resolveOnboardingBootstrap(services.onboarding);
     if (
-      pending.kind !== 'pending-mnemonic-backup' ||
-      pending.accountId !== createdAccountId ||
-      pending.signerId !== createdSignerId
+      pending.kind !== 'ready' ||
+      pending.pendingDraft?.accountId !== createdAccountId ||
+      pending.pendingDraft?.signerId !== createdSignerId ||
+      pending.accounts.length !== 1 ||
+      pending.accounts[0]?.id !== initialAccountId
     ) {
-      throw new Error(`Existing-wallet Create restart did not restore pending backup: ${pending.kind}`);
+      throw new Error(`Existing-wallet Create restart did not quarantine its legacy pending backup: ${pending.kind}`);
     }
 
     const recovered = await recoverPendingMnemonicBackup(services.onboarding, createdSignerId, VERIFICATION_PASSPHRASE);

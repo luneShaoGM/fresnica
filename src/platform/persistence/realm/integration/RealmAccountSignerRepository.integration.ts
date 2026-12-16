@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Realm from 'realm';
 import { createNetworkAccountRepository } from '../../../../capabilities/account/createNetworkAccountRepository';
-import { findDeferredMnemonicBackup } from '../../../../capabilities/account/pendingMnemonicDraft';
+import { findDeferredMnemonicBackup, findPendingMnemonicDraft } from '../../../../capabilities/account/pendingMnemonicDraft';
 import type { AccountRecord } from '../../../../capabilities/account/types';
 import type { SignerRecord } from '../../../../capabilities/signer/types';
 import type { PendingSubmissionRecord } from '../../../../capabilities/transaction/pendingSubmission';
@@ -157,6 +157,8 @@ describe('RealmAccountSignerRepository restart integration', () => {
       realm = undefined;
       realm = await openWalletRealm({ path });
       const reopened = new RealmAccountSignerRepository(realm);
+      expect(reopened.listAccounts()).toEqual([record]);
+      expect(findPendingMnemonicDraft(reopened)).toBeUndefined();
       expect(reopened.getSigner(saved.id)).toEqual(saved);
       expect(reopened.isWatchOnly(record.id)).toBe(false);
       expect(() => reopened.discardPendingMnemonicDraft(record.id, saved.id, saved.envelopeJson!))
@@ -181,6 +183,8 @@ describe('RealmAccountSignerRepository restart integration', () => {
         { ...saved, backupState: 'confirmed', updatedAt: verifiedAt },
       ]);
       expect(findDeferredMnemonicBackup(verified, record)).toBeUndefined();
+      expect(verified.listAccounts()).toEqual([record]);
+      expect(findPendingMnemonicDraft(verified)).toBeUndefined();
     } finally {
       realm?.close();
       rmSync(directory, { recursive: true, force: true });

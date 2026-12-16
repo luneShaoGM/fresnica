@@ -35,6 +35,7 @@ export function findPendingMnemonicDraft(repository: AccountSignerRepository, ac
   return { accountId: attached[0].id, signerId: signer.id, signerPublicKey: signer.publicKey };
 }
 
+/** A legacy persisted pending draft needs another eligible signer. Fresh opted-in drafts use the generated draft commit path. */
 export function canDeferMnemonicDraft(
   repository: AccountSignerRepository,
   draft?: Pick<PendingMnemonicDraft, 'accountId'>,

@@ -20,7 +20,6 @@ export function DraftMnemonicBackup({
   readPhrase,
   onRefresh,
   onSave,
-  canSaveForLater = false,
   onBack,
   footer,
 }: Readonly<{
@@ -30,7 +29,6 @@ export function DraftMnemonicBackup({
   readPhrase: (option: NewMnemonicOption) => string | undefined;
   onRefresh: (option: NewMnemonicOption, appPassphrase: string) => Promise<boolean>;
   onSave: (option: NewMnemonicOption, later: boolean) => Promise<boolean>;
-  canSaveForLater?: boolean;
   onBack: () => void;
   footer?: React.ReactNode;
 }>) {
@@ -84,7 +82,7 @@ export function DraftMnemonicBackup({
   }
 
   async function save(later: boolean) {
-    if (locked || revision.current !== renderedRevision || selected.current !== option) return;
+    if (locked || revision.current !== renderedRevision || selected.current !== option || (later && !phrasePhase.current)) return;
     const saved = await onSave(option, later);
     if (!saved && !later && revision.current === renderedRevision) display(option);
   }
@@ -140,7 +138,7 @@ export function DraftMnemonicBackup({
             </View>
           }
           onVerified={() => save(false)}
-          onVerifyLater={canSaveForLater ? () => save(true) : undefined}
+          onVerifyLater={() => save(true)}
           onPhrasePhaseChange={onPhrasePhaseChange}
         />
         {footer}

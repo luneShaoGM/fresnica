@@ -28,7 +28,7 @@ Core operation arguments and imperative native load/clear calls are transient
 delivery boundaries, not render data. React state carries public identity,
 presence, policy results, challenge positions and flow status only.
 
-Unsaved 24/12-word choices are temporary and disappear on process restart. Initial generation shows a disabled word-grid skeleton. The length label sits above the selector, and the shared header's refresh action requires the wallet passphrase before regenerating only the current length. The two safety instructions share a block; Verify backup and Verify later share sizing. Replacing a displayed phrase gives its native fields a fresh generation identity so old field cleanup cannot erase a newly rendered word. Only successful backup verification or explicit eligible Verify later writes the selected protected signer envelope and public backup metadata. The existing fresh-App-Passphrase Fresnica Core `reveal` path is the only way to recover plaintext for an interrupted pending or explicitly deferred backup. Verify later is offered only on the new recovery-phrase backup screen of an eligible existing wallet. It saves and selects the new account, with an unverified backup marker. Password-entry and existing backup-recovery screens do not offer early skipping.
+Unsaved 24/12-word choices are temporary and disappear on process restart. Initial generation shows a disabled word-grid skeleton. The length label sits above the selector, and the shared header's refresh action requires the wallet passphrase before regenerating only the current length. The two safety instructions share a block; Verify backup and Verify later share sizing. Replacing a displayed phrase gives its native fields a fresh generation identity so old field cleanup cannot erase a newly rendered word. Only successful backup verification or explicit eligible Verify later writes the selected protected signer envelope and public backup metadata. The existing fresh-App-Passphrase Fresnica Core `reveal` path is the only way to recover plaintext for an interrupted pending or explicitly deferred backup. Verify later is offered after displaying a newly generated recovery phrase, for both the first wallet and later accounts. A warning explains that a wallet passphrase or biometrics cannot recover the account without its phrase. It saves the exact protected account and opens the wallet with an unverified backup marker; Settings allows completing verification later with the existing protected reveal flow. Password-entry and existing backup-recovery screens do not offer early skipping.
 
 Challenge indices, answer-presence flags and mismatch state are ephemeral
 public UI state. Entered answers remain in native uncontrolled fields and
@@ -99,6 +99,9 @@ For first-run Create:
 
 For Existing-wallet Add Account → Create:
 `phrase → verification success → complete backup → persist network default → refresh/current selection`.
+
+For either fresh creation when the user taps Verify later:
+`phrase and risk notice → explicit Verify later → save protected account as deferred → usable wallet with backup reminder`.
 
 For process-death recovery:
 `fresh App Passphrase → Core reveal → phrase → verification success → complete backup → resume product shell`.

@@ -226,6 +226,7 @@ function MnemonicBackupVerification({
           />
           {onVerifyLater ? (
             <>
+              {wordCount > 0 && !loading ? <Text style={styles.guidance}>{t('accounts.backup.useWarning')}</Text> : null}
               <NativeButton
                 appearance="interface-flow"
                 size="lg"
@@ -234,7 +235,6 @@ function MnemonicBackupVerification({
                 label={t('accounts.backup.later')}
                 onPress={onVerifyLater}
               />
-              <Text style={styles.guidance}>{t('accounts.backup.useWarning')}</Text>
             </>
           ) : null}
         </View>

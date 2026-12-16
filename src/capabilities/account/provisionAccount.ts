@@ -409,8 +409,6 @@ export async function commitGeneratedMnemonicDraft(
     const assertSafe = () => {
       assertMnemonicDraftContext(owner, assertCurrent, assertProtectionCurrent);
       requireActiveMnemonicDraft(dependencies, draft);
-      if (backupState === 'deferred' && !canDeferMnemonicDraft(repository))
-        throw new Error('pending-mnemonic-backup-not-deferrable');
     };
     assertSafe();
 

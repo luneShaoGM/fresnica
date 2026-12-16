@@ -163,12 +163,17 @@ describe('transient generated mnemonic drafts', () => {
     });
   });
 
-  it('cannot directly commit a first-wallet draft as usable without verification', async () => {
-    const { create, deps, prepare } = makeFixture();
+  it('commits only the exact current first-wallet draft as deferred when the user skips verification', async () => {
+    const { create, deps, prepare, repository } = makeFixture();
     const drafts = await prepare();
+    expect(repository.listSigners()).toEqual([]);
     await expect(commitGeneratedMnemonicDraft(deps, drafts.english['24'], networkId, current, 'deferred'))
-      .rejects.toThrow('pending-mnemonic-backup-not-deferrable');
-    expect(create).not.toHaveBeenCalled();
+      .resolves.toMatchObject({ signer: {
+        publicKey: 'GTEST1', envelopeJson: 'encrypted-fixture-1', backupState: 'deferred',
+      } });
+    await expect(commitGeneratedMnemonicDraft(deps, drafts.english['12'], networkId, current, 'deferred'))
+      .rejects.toThrow('mnemonic-draft-no-longer-current');
+    expect(create).toHaveBeenCalledTimes(1);
   });
 
   it('requires the first-wallet passphrase confirmation before any draft generation', async () => {
