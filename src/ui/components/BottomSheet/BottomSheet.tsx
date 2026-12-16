@@ -91,7 +91,7 @@ export function BottomSheet({
   closeDisabled = false,
   animateUserClose = false,
   headerActions = [],
-  closeLabel = 'Close',
+  closeLabel,
   avoidAndroidKeyboard = false,
   variant = 'standard',
   swipeHeader,
@@ -101,17 +101,18 @@ export function BottomSheet({
 }: BottomSheetProps): React.JSX.Element {
   const styles = useThemedStyles(createStyles);
   const { t } = useLocalization();
+  const dismissLabel = closeLabel ?? t('common.close');
   const render = (motion?: SheetExitPresentation) => {
     const dismiss = motion?.dismiss ?? onClose;
     const header = title
-      ? renderBottomSheetHeader({ title, closeLabel, onClose: dismiss, closeDisabled, headerActions }, styles)
+      ? renderBottomSheetHeader({ title, closeLabel: dismissLabel, onClose: dismiss, closeDisabled, headerActions }, styles)
       : undefined;
 
     return (
       <AppModal
         animationType="slide"
         avoidAndroidKeyboard={avoidAndroidKeyboard}
-        closeLabel={closeLabel}
+        closeLabel={dismissLabel}
         contentSized={variant === 'content'}
         dragDismissLabel={t('common.dragDownToClose')}
         onRequestClose={dismiss}
@@ -134,7 +135,7 @@ export function BottomSheet({
                   </Text>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={closeLabel}
+                    accessibilityLabel={dismissLabel}
                     onPress={dismiss}
                     style={({ pressed }) => [styles.pickerClose, pressed && styles.pickerPressed]}
                   >

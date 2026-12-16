@@ -235,6 +235,7 @@ describe('native asset sheet content', () => {
       expect(StyleSheet.flatten(placeholder?.props.style)).toMatchObject({ width: 64, height: 64 });
       expect(all.find(node => node.props.accessibilityRole === 'progressbar')?.props.accessibilityLabel)
         .toBe('home.asset.loading');
+      expect(all.some(node => node.type === Text && node.props.children === 'home.asset.loading')).toBe(true);
       expect(nodes(result).some(node => node.type === TokenAssetIcon)).toBe(false);
     }
   });
@@ -326,6 +327,8 @@ describe('credit asset availability', () => {
     expect(h.value('assets.availability.authorization')).toBe('assets.availability.authorization.authorized');
     expect(h.value('assets.availability.clawback')).toBe('assets.availability.enabled');
     expect(h.action('home.asset.send')?.props.disabled).toBe(false);
+    expect(StyleSheet.flatten(h.action('home.asset.send')?.props.style)).toMatchObject({ borderRadius: 12, minHeight: 48 });
+    expect(StyleSheet.flatten(h.action('home.asset.remove')?.props.style)).toMatchObject({ borderRadius: 12, minHeight: 44 });
     h.action('home.asset.send')?.props.onPress?.();
     expect(h.onSend).toHaveBeenCalledWith(h.asset);
   });

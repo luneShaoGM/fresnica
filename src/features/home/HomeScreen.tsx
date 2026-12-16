@@ -250,18 +250,31 @@ export function HomeScreen({
   const tokenSection = assetCategory === 'tokens';
   const canFilterAssets = active && tokenSection && balanceState.kind === 'ready' && balanceState.snapshot.status === 'active';
   const canAddAsset = canFilterAssets && viewModel.canManageAssets;
+  const canOpenAssetOptions = active && (canFilterAssets || Boolean(onToggleBalances));
+  const menuPresentation = useRef<object | undefined>(undefined);
+  const openAssetOptions = () => {
+    if (!canOpenAssetOptions) return;
+    menuPresentation.current = {};
+    addingFromFilters.current = false;
+    setAssetFiltersVisible(true);
+  };
+  const closeAssetOptions = () => {
+    menuPresentation.current = undefined;
+    setAssetFiltersVisible(false);
+  };
   const addingFromFilters = useRef(false);
   useEffect(() => {
-    if (!canFilterAssets) {
+    if (!canOpenAssetOptions) {
       addingFromFilters.current = false;
+      menuPresentation.current = undefined;
       setAssetFiltersVisible(false);
     }
-  }, [canFilterAssets]);
+  }, [canOpenAssetOptions]);
 
   const addFromFilters = () => {
     if (!assetFiltersVisible || !canAddAsset || addingFromFilters.current) return;
     addingFromFilters.current = true;
-    setAssetFiltersVisible(false);
+    closeAssetOptions();
     // iOS presents both sheets from one controller; wait for the first native dismiss.
     if (Platform.OS !== 'ios') onManageAssets();
   };
@@ -271,6 +284,11 @@ export function HomeScreen({
     if (canAddAsset) onManageAssets();
   };
 
+  const presentedMenu = menuPresentation.current;
+  const toggleBalancesFromMenu = () => {
+    if (canOpenAssetOptions && assetFiltersVisible && presentedMenu &&
+        presentedMenu === menuPresentation.current && !addingFromFilters.current) onToggleBalances?.();
+  };
   const hideZero = !hideBalances && assetFilters.hideZero;
   const filtersApplied = assetFilters.starredOnly || hideZero;
   const visibleBalances = balanceState.kind === 'ready' && balanceState.snapshot.status === 'active'
@@ -375,20 +393,8 @@ export function HomeScreen({
                   <Text style={styles.claimableHintText}>{claimableNowCount}</Text>
                 </Pressable>
               ) : null}
-              {onToggleBalances ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t(hideBalances ? 'home.privacy.showBalances' : 'home.privacy.hideBalances')}
-                  accessibilityState={{ disabled: !active }}
-                  disabled={!active}
-                  onPress={onToggleBalances}
-                  style={({ pressed }) => [styles.assetHeaderIcon, pressed && styles.pressed]}
-                >
-                  <AppIcon name={hideBalances ? 'eyeOff' : 'eye'} fill="none" size={19} color={theme.colors.textSecondary} />
-                </Pressable>
-              ) : null}
             </View>
-            {tokenSection || canRefreshCategory ? (
+            {tokenSection || onToggleBalances || canRefreshCategory ? (
               <View style={styles.sectionActions}>
                 {canAddAsset ? (
                   <Pressable
@@ -407,24 +413,21 @@ export function HomeScreen({
                     <Text style={styles.assetHeaderActionLabel}>{t('home.assets.add')}</Text>
                   </Pressable>
                 ) : null}
-                {tokenSection ? (
+                {tokenSection || onToggleBalances ? (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={t('home.assetOptions.title')}
-                    accessibilityState={{ disabled: !canFilterAssets, expanded: canFilterAssets && assetFiltersVisible }}
-                    disabled={!canFilterAssets}
-                    onPress={() => {
-                      addingFromFilters.current = false;
-                      setAssetFiltersVisible(true);
-                    }}
+                    accessibilityState={{ disabled: !canOpenAssetOptions, expanded: canOpenAssetOptions && assetFiltersVisible }}
+                    disabled={!canOpenAssetOptions}
+                    onPress={openAssetOptions}
                     style={({ pressed }) => [
                       styles.assetHeaderIcon,
-                      filtersApplied && styles.assetHeaderIconActive,
+                      tokenSection && filtersApplied && styles.assetHeaderIconActive,
                       pressed && styles.pressed,
                     ]}
                   >
                     <AppIcon name="listFilter" size={18}
-                      color={filtersApplied ? theme.colors.actionPrimary : theme.colors.textSecondary} />
+                      color={tokenSection && filtersApplied ? theme.colors.actionPrimary : theme.colors.textSecondary} />
                   </Pressable>
                 ) : null}
                 {canRefreshCategory ? (
@@ -481,13 +484,14 @@ export function HomeScreen({
         </ScrollView>
         {!largeText ? freshnessNotice : null}
       </View>
-      {canFilterAssets ? (
+      {canOpenAssetOptions ? (
         <HomeAssetFiltersSheet
           visible={assetFiltersVisible}
-          onClose={() => setAssetFiltersVisible(false)}
+          onClose={closeAssetOptions}
           onDismiss={onFiltersDismissed}
-          filters={assetFilters}
+          filters={canFilterAssets ? assetFilters : undefined}
           hideBalances={hideBalances}
+          onToggleBalances={onToggleBalances ? toggleBalancesFromMenu : undefined}
           onChange={updateFilters}
           canAddAsset={canAddAsset}
           onAddAsset={addFromFilters}

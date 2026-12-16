@@ -58,7 +58,7 @@ export function createStyles(theme: AppTheme) {
       marginBottom: 4,
     },
     skeletonTitle: { width: 92, height: 19 },
-    skeletonToken: { width: 24, height: 24, borderRadius: theme.radii.sm },
+    skeletonToken: { width: 24, height: 24 },
     skeletonAmount: { width: '32%', maxWidth: 150, height: 25 },
     skeletonLabel: { alignSelf: 'center', width: '23%', maxWidth: 88, height: 12 },
     skeletonValue: { width: '35%', maxWidth: 130, height: 14 },

@@ -5,6 +5,7 @@ import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
 import type { AppTheme } from '../../ui/theme';
 
 export const assetDetailsArtworkSize = 64;
+const assetActionRadius = 12;
 
 export function createAssetDetailsSheetStyles(theme: AppTheme) {
   return StyleSheet.create({
@@ -66,7 +67,7 @@ export function createAssetDetailsSheetStyles(theme: AppTheme) {
     action: {
       flex: 1,
       minHeight: 48,
-      borderRadius: theme.radii.md,
+      borderRadius: assetActionRadius,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: theme.colors.actionPrimary,
@@ -75,7 +76,7 @@ export function createAssetDetailsSheetStyles(theme: AppTheme) {
     actionText: { ...theme.typography.button, color: theme.colors.onActionPrimary },
     remove: {
       minHeight: 44,
-      borderRadius: theme.radii.md,
+      borderRadius: assetActionRadius,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: theme.colors.surfaceMuted,
@@ -83,6 +84,7 @@ export function createAssetDetailsSheetStyles(theme: AppTheme) {
     removeText: { ...theme.typography.label, color: theme.colors.negativeStrong },
     helper: { ...theme.typography.caption, color: theme.colors.textSecondary, textAlign: 'center' },
     status: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: theme.spacing.sm },
+    loadingTitle: { ...theme.typography.label, color: theme.colors.textPrimary, marginTop: theme.spacing.sm },
     loadingArtwork: walletAvatarGeometry(assetDetailsArtworkSize, theme.radii.lg),
     loadingTotal: { width: '36%', height: 24, marginTop: theme.spacing.xs },
     loadingField: { width: '38%', height: 10, marginEnd: 'auto' },

@@ -391,6 +391,12 @@ describe('ActivityScreen filter/search closure', () => {
     expect(onAction).toHaveBeenCalledTimes(1);
   });
 
+  it('does not reserve room for a missing state description', () => {
+    const panel = StatePanel({ title: 'No activity yet', styles: createStyles(defaultTheme) });
+    expect(React.Children.toArray(panel.props.children)).toHaveLength(1);
+    expect(React.Children.toArray(panel.props.children)[0]).toMatchObject({ props: { children: 'No activity yet' } });
+  });
+
   it('uses a shared list placeholder for cold history reads, but not for list footer chrome', () => {
     const localization = createLocalization('en');
     const common = {

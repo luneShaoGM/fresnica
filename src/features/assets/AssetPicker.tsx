@@ -190,7 +190,8 @@ export function AssetPicker({
           onClose={close}
           closeLabel={t('common.close')}
           avoidAndroidKeyboard
-          pickerChrome={{ title: label, cancelLabel: t('common.cancel') }}
+          title={label}
+          pickerFooterLabel={t('common.cancel')}
         >
           {pickerSearch}
           <FlatList

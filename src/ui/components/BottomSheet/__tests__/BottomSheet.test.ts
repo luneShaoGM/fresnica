@@ -85,6 +85,18 @@ describe('shared BottomSheet dismissal', () => {
     mockLocale = 'en';
   });
 
+  it('uses the localized close label for both the visible header and modal backdrop', () => {
+    mockLocale = 'zh';
+    try {
+      const root = BottomSheet({ visible: true, title: '资产选项', onClose: jest.fn() });
+      const modal = find(root, AppModal);
+      expect(modal?.props).toMatchObject({ closeLabel: '关闭' });
+      expect(find(modal?.props.swipeHeader, Pressable)?.props).toMatchObject({ accessibilityLabel: '关闭' });
+    } finally {
+      mockLocale = 'en';
+    }
+  });
+
   it('matches the legacy panel background on both appearance themes', () => {
     for (const dark of [false, true]) {
       const theme = createAppearanceTheme(dark);

@@ -249,24 +249,59 @@ describe('Home asset filters', () => {
   }
   const assetList = (root: React.ReactNode) => findElement(root, n => n.type === AssetList)?.props as
     React.ComponentProps<typeof AssetList> | undefined;
-  it('offers one Home balance toggle across categories without changing account identity privacy', () => {
-    const onToggleBalances = jest.fn();
-    const draw = (hideBalances: boolean, assetCategory: 'tokens' | 'pools' | 'claimable' | 'contracts' = 'tokens') =>
-      renderHome(state, account, { discreet: true, hideBalances, onToggleBalances, assetCategory }).root;
-    const hidden = draw(true);
-    expect(assetList(hidden)).toMatchObject({ hideBalances: true, discreet: true });
-    const button = findElement(hidden, n => n.props.accessibilityLabel === 'home.privacy.showBalances');
-    expect(button?.type).toBe(Pressable);
-    expect(findElement(button, n => n.type === AppIcon)?.props).toMatchObject({ name: 'eyeOff', fill: 'none' });
-    button?.props.onPress?.();
-    expect(onToggleBalances).toHaveBeenCalledTimes(1);
-    const shown = draw(false);
-    expect(assetList(shown)).toMatchObject({ hideBalances: false, discreet: true });
-    expect(findElement(shown, n => n.type === AccountSummary)?.props).toMatchObject({ maskedAddress: undefined });
-    for (const category of ['pools', 'claimable', 'contracts'] as const) {
-      expect(findElement(draw(false, category), n => n.props.accessibilityLabel === 'home.privacy.hideBalances')).toBeDefined();
-    }
-  });
+  it.each(['tokens', 'pools', 'claimable', 'contracts'] as const)(
+    'keeps balance privacy in one Asset Options switch across Home categories (%s)', assetCategory => {
+      let hidden = true;
+      const filters = { ...defaultHomeAssetFilters, starredOnly: true, hideZero: true };
+      const filterState = { filters, open: false };
+      const refs: { current: unknown }[] = [];
+      const onToggleBalances = jest.fn(() => { hidden = !hidden; });
+      const draw = () => renderHome(state, account,
+        { discreet: true, hideBalances: hidden, onToggleBalances, assetCategory }, refs, filterState).root;
+      const sheet = () => {
+        const rendered = findElement(draw(), n => n.type === HomeAssetFiltersSheet);
+        return rendered!.props as React.ComponentProps<typeof HomeAssetFiltersSheet>;
+      };
+      const balanceSwitch = () => {
+        const entry = findElement(HomeAssetFiltersSheet(sheet()), n => n.props.label === 'home.privacy.hideBalances')!;
+        const render = entry.type as (props: NodeProps) => React.ReactElement<React.ComponentProps<typeof Pressable>>;
+        return render(entry.props);
+      };
+      for (const label of ['home.privacy.hideBalances', 'home.privacy.showBalances']) {
+        expect(findElement(draw(), n => n.props.accessibilityLabel === label)).toBeUndefined();
+      }
+      if (assetCategory === 'tokens') expect(assetList(draw())).toMatchObject({ hideBalances: true, discreet: true });
+      const trigger = findElement(draw(), n => n.props.accessibilityLabel === 'home.assetOptions.title');
+      trigger?.props.onPress?.();
+      expect(sheet().visible).toBe(true);
+      const first = balanceSwitch();
+      expect(first.props).toMatchObject({
+        accessibilityRole: 'switch',
+        accessibilityLabel: 'home.privacy.hideBalances',
+        accessibilityState: { checked: true, disabled: false },
+      });
+      expect(findElement(first, n => n.type === AppIcon)?.props).toMatchObject({ name: 'eyeOff' });
+      expect(findElement(first, n => n.type === Text && n.props.children === 'home.assetFilters.on')).toBeDefined();
+      first.props.onPress?.({} as never);
+      expect(sheet()).toMatchObject({ visible: true, hideBalances: false });
+      expect(sheet().filters).toEqual(assetCategory === 'tokens' ? filters : undefined);
+      const second = balanceSwitch();
+      expect(second.props.accessibilityState?.checked).toBe(false);
+      expect(findElement(second, n => n.type === AppIcon)?.props).toMatchObject({ name: 'eye' });
+      expect(findElement(second, n => n.type === Text && n.props.children === 'home.assetFilters.off')).toBeDefined();
+      if (assetCategory === 'tokens') expect(assetList(draw())).toMatchObject({ hideBalances: false, discreet: true });
+      expect(findElement(draw(), n => n.type === AccountSummary)?.props).toMatchObject({ maskedAddress: undefined });
+      second.props.onPress?.({} as never);
+      expect(sheet()).toMatchObject({ visible: true, hideBalances: true });
+      expect(filterState.filters).toEqual(filters);
+      sheet().onClose();
+      expect(sheet().visible).toBe(false);
+      first.props.onPress?.({} as never);
+      trigger?.props.onPress?.();
+      first.props.onPress?.({} as never);
+      expect(onToggleBalances).toHaveBeenCalledTimes(2);
+    },
+  );
   it('filters issued assets through the single menu and never hides XLM', () => {
     const h = fixture(['USD:GUSD']);
     expect(findElement(h.draw(), n => n.type === NativeAssetRow)).toBeDefined();
@@ -323,7 +358,9 @@ describe('Home asset filters', () => {
     h.open();
     const menu = HomeAssetFiltersSheet(h.sheet());
     const scroll = findElement(menu, n => n.type === ScrollView);
-    expect(React.Children.count(scroll?.props.children)).toBe(3);
+    const entries = React.Children.toArray(scroll?.props.children);
+    expect(entries).toHaveLength(1); // The balance switch is omitted if no shared preference callback was supplied.
+    expect(React.Children.count((entries[0] as React.ReactElement<NodeProps>).props.children)).toBe(3);
     const background = (props: React.ComponentProps<typeof Pressable>) =>
       StyleSheet.flatten(typeof props.style === 'function' ? props.style({ pressed: false }) : props.style);
     expect(background(h.toggle('starredOnly'))).toMatchObject({ minHeight: 52, backgroundColor: defaultTheme.colors.surface });

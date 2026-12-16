@@ -104,7 +104,8 @@ export function createClaimableStyles(theme: AppTheme) {
     suspectSection: {
       borderColor: theme.colors.border,
     },
-    suspectSectionText: { color: theme.colors.textPrimary },
+    // The light-theme warning swatch is suitable for decoration, not small text.
+    suspectSectionText: { color: theme.statusBarContent === 'light' ? theme.colors.warning : theme.colors.textPrimary },
     spamSection: { borderColor: theme.colors.border },
     detailHeading: {
       flexDirection: 'row',

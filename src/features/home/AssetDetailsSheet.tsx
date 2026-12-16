@@ -141,6 +141,7 @@ export function AssetDetailsSheet({
             style={styles.details}
           >
             <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <Text style={styles.loadingTitle}>{t('home.asset.loading')}</Text>
               <View style={styles.balanceBlock}>
                 <SkeletonBlock style={styles.loadingArtwork} />
                 {asset.kind !== 'native' ? <SkeletonBlock style={styles.loadingTotal} /> : null}

@@ -14,6 +14,7 @@ export function HomeAssetFiltersSheet({
   onDismiss,
   filters,
   hideBalances,
+  onToggleBalances,
   onChange,
   canAddAsset,
   onAddAsset,
@@ -21,8 +22,9 @@ export function HomeAssetFiltersSheet({
   visible: boolean;
   onClose: () => void;
   onDismiss: () => void;
-  filters: HomeAssetFilters;
+  filters?: HomeAssetFilters;
   hideBalances: boolean;
+  onToggleBalances?: () => void;
   onChange: (change: Partial<HomeAssetFilters>) => void;
   canAddAsset: boolean;
   onAddAsset: () => void;
@@ -32,21 +34,34 @@ export function HomeAssetFiltersSheet({
   return (
     <BottomSheet animateUserClose variant="content" visible={visible} onClose={onClose} onDismiss={onDismiss} title={t('home.assetOptions.title')}>
       <ScrollView style={styles.categoryScroll} contentContainerStyle={styles.assetFilterContent}>
-        <AssetMenuButton
-          icon={filters.starredOnly ? 'starFilled' : 'star'}
-          label={t('home.assetFilters.starredOnly')}
-          checked={filters.starredOnly}
-          onPress={() => onChange({ starredOnly: !filters.starredOnly })}
-        />
-        <AssetMenuButton
-          icon="wallet"
-          label={t('home.assetFilters.hideZero')}
-          hint={hideBalances ? t('home.privacy.balanceHidden') : undefined}
-          checked={!hideBalances && filters.hideZero}
-          disabled={hideBalances}
-          onPress={() => onChange({ hideZero: !filters.hideZero })}
-        />
-        <AssetMenuButton icon="plus" label={t('trustlines.add.title')} disabled={!canAddAsset} onPress={onAddAsset} />
+        {onToggleBalances ? (
+          <AssetMenuButton
+            icon={hideBalances ? 'eyeOff' : 'eye'}
+            label={t('home.privacy.hideBalances')}
+            checked={hideBalances}
+            disabled={!visible}
+            onPress={onToggleBalances}
+          />
+        ) : null}
+        {filters ? (
+          <>
+            <AssetMenuButton
+              icon={filters.starredOnly ? 'starFilled' : 'star'}
+              label={t('home.assetFilters.starredOnly')}
+              checked={filters.starredOnly}
+              onPress={() => onChange({ starredOnly: !filters.starredOnly })}
+            />
+            <AssetMenuButton
+              icon="wallet"
+              label={t('home.assetFilters.hideZero')}
+              hint={hideBalances ? t('home.privacy.balanceHidden') : undefined}
+              checked={!hideBalances && filters.hideZero}
+              disabled={hideBalances}
+              onPress={() => onChange({ hideZero: !filters.hideZero })}
+            />
+            <AssetMenuButton icon="plus" label={t('trustlines.add.title')} disabled={!canAddAsset} onPress={onAddAsset} />
+          </>
+        ) : null}
       </ScrollView>
     </BottomSheet>
   );

@@ -176,6 +176,7 @@ async function renderCatalog(
 type NodeProps = Readonly<{
   children?: React.ReactNode;
   title?: string;
+  notice?: string;
   icon?: string;
   label?: string;
   value?: string;
@@ -1430,6 +1431,26 @@ describe('S15 untrusted URL risk confirmation and shared Recent', () => {
     expect(readClipboardText).toHaveBeenCalledTimes(1);
   });
 
+  it('does not borrow a catalog brand for an unreviewed same-origin URL', async () => {
+    const liveCatalog: DappCatalogPort = { load: jest.fn().mockResolvedValue({
+      kind: 'ready', entries: [{ ...entry, websiteUrl: 'https://example.org/listed' }],
+    }) };
+    const nodes = () => {
+      beginRender();
+      return elements(DAppsScreen({ catalog: liveCatalog, openExternalUrl, showInterfaceSample: false }));
+    };
+    const initial = elements(await renderCatalog(liveCatalog));
+    expect(initial.some(node => node.props.children === entry.title)).toBe(true);
+    openUrlSheetFrom(nodes());
+    nodes().find(node => node.props.accessibilityLabel === 'dapps.website.input')?.props.onChangeText?.('https://example.org/manual');
+    nodes().find(node => node.props.label === 'dapps.website.preview')?.props.onPress?.();
+    const reviewed = nodes();
+    const intro = reviewed.find(node => node.props.notice === 'dapps.website.trustBoundary');
+    expect(intro?.props).toMatchObject({ origin: 'https://example.org', url: 'https://example.org/manual' });
+    expect(intro?.props.entry).toBeUndefined();
+    expect(openExternalUrl).not.toHaveBeenCalled();
+  });
+
   it('ignores a late paste after typing or reopening, and does not display unrelated clipboard text', async () => {
     let resolve!: (value: string) => void;
     const readClipboardText = () => new Promise<string>(done => { resolve = done; });
@@ -1612,7 +1633,9 @@ describe('S15 untrusted URL risk confirmation and shared Recent', () => {
     const nodes = elements(
       DAppsScreen({ catalog, openExternalUrl, inAppUnavailable: true, showInterfaceSample: false }),
     );
-    expect(nodes.some(node => node.props.children === 'dapps.browser.androidUnavailable')).toBe(true);
+    const warning = nodes.findIndex(node => node.props.children === 'dapps.browser.androidUnavailable');
+    expect(warning).toBeGreaterThanOrEqual(0);
+    expect(warning).toBeLessThan(nodes.findIndex(node => node.props.label === 'dapps.website.confirm'));
     expect(nodes.some(node => node.props.label === 'dapps.website.openInApp')).toBe(false);
     const external = nodes.find(node => node.props.label === 'dapps.website.confirm');
     expect(external).toBeDefined();
