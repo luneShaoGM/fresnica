@@ -3,6 +3,9 @@ import { StyleSheet } from 'react-native';
 import type { AppTheme } from '@ui/theme';
 
 export function createStyles(theme: AppTheme) {
+  const dark = theme.statusBarContent === 'light';
+  const scanBackground = dark ? theme.colors.background : theme.colors.textPrimary;
+
   return StyleSheet.create({
     nodeNotice: { alignItems: 'center', backgroundColor: theme.colors.surface, paddingBottom: theme.spacing.xs },
     syncNotice: {
@@ -12,33 +15,38 @@ export function createStyles(theme: AppTheme) {
       padding: theme.spacing.sm,
       textAlign: 'center',
     },
-    tabBar: {
-      minHeight: 64,
-      flexDirection: 'row',
-      alignItems: 'stretch',
+    tabBarFrame: {
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: theme.colors.border,
       backgroundColor: theme.colors.surface,
-      paddingHorizontal: theme.spacing.xs,
-      paddingTop: theme.spacing.xs,
-      paddingBottom: theme.spacing.xs,
+    },
+    tabBar: {
+      minHeight: 78,
+      flexDirection: 'row',
+      alignItems: 'stretch',
+      gap: 2,
+      paddingHorizontal: 5,
+      paddingTop: 7,
+      paddingBottom: 11,
     },
     tab: {
       flex: 1,
-      minHeight: 48,
+      minWidth: 0,
+      minHeight: 54,
       alignItems: 'center',
       justifyContent: 'center',
-      paddingHorizontal: theme.spacing.xs,
+      gap: 5,
     },
     tabText: {
-      ...theme.typography.caption,
+      fontSize: 11,
+      lineHeight: 13,
       color: theme.colors.textSecondary,
-      fontWeight: '600',
+      fontWeight: '500',
       textAlign: 'center',
     },
     selectedTabText: {
-      color: theme.colors.actionPrimaryPressed,
-      fontWeight: '800',
+      color: theme.colors.actionPrimary,
+      fontWeight: '600',
     },
     pressed: {
       opacity: 0.68,
@@ -49,9 +57,9 @@ export function createStyles(theme: AppTheme) {
       alignItems: 'center',
       justifyContent: 'center',
       borderRadius: theme.radii.lg,
-      backgroundColor: theme.colors.actionPrimarySubtle,
+      backgroundColor: scanBackground,
       borderWidth: StyleSheet.hairlineWidth,
-      borderColor: theme.colors.border,
+      borderColor: dark ? theme.colors.border : scanBackground,
     },
     actionsScroll: { flexGrow: 0, flexShrink: 1 },
     actionsContent: {

@@ -1,3 +1,5 @@
+import Svg, { Path, Rect } from 'react-native-svg';
+import House from 'lucide-react-native/icons/house';
 import LockKeyhole from 'lucide-react-native/icons/lock-keyhole';
 import Fingerprint from 'lucide-react-native/icons/fingerprint-pattern';
 import Share2 from 'lucide-react-native/icons/share-2';
@@ -50,7 +52,38 @@ import Star from 'lucide-react-native/icons/star';
 import X from 'lucide-react-native/icons/x';
 import { useAppTheme } from '@ui/theme';
 
-const icons = { eye: Eye, keyRound: KeyRound, gitFork: GitFork, cameraOff: CameraOff, hash: Hash, languages: Languages,
+type NavigationGlyphProps = Readonly<{
+  accessible: boolean;
+  color: string;
+  size: number;
+  strokeWidth: number;
+}>;
+
+// Interface Flow 1.1 specifies these outlines independently of Lucide's
+// same-named glyphs, which have different geometry in the installed release.
+function NavigationDapps({ accessible, color, size, strokeWidth }: NavigationGlyphProps) {
+  return (
+    <Svg accessible={accessible} width={size} height={size} viewBox="0 0 24 24"
+      fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Rect x={3} y={3} width={7} height={7} rx={1.5} />
+      <Rect x={14} y={3} width={7} height={7} rx={1.5} />
+      <Rect x={3} y={14} width={7} height={7} rx={1.5} />
+      <Rect x={14} y={14} width={7} height={7} rx={1.5} />
+    </Svg>
+  );
+}
+
+function NavigationSettings({ accessible, color, size, strokeWidth }: NavigationGlyphProps) {
+  return (
+    <Svg accessible={accessible} width={size} height={size} viewBox="0 0 24 24"
+      fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M4 7h9m4 0h3M4 17h3m4 0h9" />
+      <Path d="M13 4v6M7 14v6" />
+    </Svg>
+  );
+}
+
+const icons = { house: House, navigationDapps: NavigationDapps, navigationSettings: NavigationSettings, eye: Eye, keyRound: KeyRound, gitFork: GitFork, cameraOff: CameraOff, hash: Hash, languages: Languages,
   bookUser: BookUser,
   slidersVertical: SlidersVertical,
   lock: Lock,
@@ -86,6 +119,10 @@ export function AppIcon({
   size?: number;
 }>) {
   const theme = useAppTheme();
+  if (name === 'navigationDapps' || name === 'navigationSettings') {
+    const Glyph = icons[name];
+    return <Glyph accessible={false} size={size} color={color ?? theme.colors.textPrimary} strokeWidth={1.9} />;
+  }
   const Icon = icons[name];
   const tint = color ?? theme.colors.textPrimary;
   return <Icon accessible={false} size={size} color={tint} fill={name === 'starFilled' ? tint : fill} strokeWidth={1.9} />;
