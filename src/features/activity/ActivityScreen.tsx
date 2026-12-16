@@ -799,7 +799,6 @@ export function ActivityContent({
     case 'inactive':
       return (
         <StatePanel
-          message={t('activity.state.inactiveMessage')}
           styles={styles}
           title={t('activity.state.inactiveTitle')}
         />
@@ -1056,7 +1055,7 @@ export function StatePanel({
   styles,
 }: Readonly<{
   title: string;
-  message: string;
+  message?: string;
   action?: string;
   onAction?: () => void;
   styles: Styles;
@@ -1064,7 +1063,7 @@ export function StatePanel({
   return (
     <View style={styles.statePanel}>
       <Text style={styles.stateTitle}>{title}</Text>
-      <Text style={styles.stateMessage}>{message}</Text>
+      {message ? <Text style={styles.stateMessage}>{message}</Text> : null}
       {action && onAction ? <NativeButton label={action} onPress={onAction} size="sm" variant="secondary" /> : null}
     </View>
   );
