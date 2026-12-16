@@ -1087,12 +1087,14 @@ export function DAppsScreen({
                     origin={preparedWebsite.origin}
                     url={preparedWebsite.url}
                     notice={t(openInApp ? 'dapps.website.trustBoundaryInApp' : 'dapps.website.trustBoundary')}
-                    entry={catalogEntriesByOrigin.get(preparedWebsite.origin)} media={catalog.publicMedia}
                   />
                   {websiteError === 'openFailed' ? (
                     <Text accessibilityLiveRegion="assertive" style={styles.websiteError}>
                       {t('dapps.website.failed')}
                     </Text>
+                  ) : null}
+                  {inAppUnavailable ? (
+                    <Text style={styles.websiteDetail}>{t('dapps.browser.androidUnavailable')}</Text>
                   ) : null}
                   {openInApp ? (
                     <NativeButton
@@ -1117,9 +1119,6 @@ export function DAppsScreen({
                     }}
                     variant={openInApp ? 'secondary' : 'primary'}
                   />
-                  {inAppUnavailable ? (
-                    <Text style={styles.websiteDetail}>{t('dapps.browser.androidUnavailable')}</Text>
-                  ) : null}
                   <NativeButton
                     label={t('dapps.website.cancel')}
                     disabled={opening}
