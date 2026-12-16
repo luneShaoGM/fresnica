@@ -57,6 +57,7 @@ type Props = Readonly<{
   onBack?: () => void;
   backDisabled?: boolean;
   close?: boolean;
+  /** Legacy caller options; aligned Lucide controls are now the shared default. */
   iconStyle?: 'lucide';
   contentAligned?: boolean;
   compact?: boolean;
@@ -71,8 +72,6 @@ export function CenteredPageHeader({
   backDisabled = false,
   close = false,
   compact = false,
-  iconStyle,
-  contentAligned = false,
   action,
   actions,
 }: Props) {
@@ -88,24 +87,20 @@ export function CenteredPageHeader({
       accessibilityState={{ disabled: backDisabled }}
       disabled={backDisabled}
       onPress={onBack}
-      style={[styles.headerControl, side, (compact || contentAligned) && styles.alignStart]}
+      style={[styles.headerControl, side, styles.alignStart]}
     >
       {({ pressed }) => iconWithFeedback(
-        compact || iconStyle === 'lucide' ? (
-          <AppIcon name={close ? 'close' : 'arrowLeft'} color={styles.backGlyph.color} size={24} />
-        ) : (
-          <Text accessible={false} allowFontScaling={false} style={styles.backGlyph}>{close ? '×' : '‹'}</Text>
-        ), pressed && !backDisabled, styles,
+        <AppIcon name={close ? 'close' : 'arrowLeft'} size={24} />, pressed && !backDisabled, styles,
       )}
     </Pressable>
   ) : <View style={side} />;
   return (
-    <View style={compact ? [styles.header, styles.compactHeader] : contentAligned ? [styles.header, styles.contentAligned] : styles.header}>
+    <View style={compact ? [styles.header, styles.compactHeader] : styles.header}>
       {slots ? <View style={[side, slots, styles.alignStart]}>{back}</View> : back}
       <Text accessibilityRole="header" style={compact ? [styles.title, styles.compactTitle] : styles.title}>
         {title}
       </Text>
-      <View style={slots ? [side, slots, styles.inlineActions] : compact || contentAligned ? [side, styles.alignEnd] : side}>
+      <View style={slots ? [side, slots, styles.inlineActions] : [side, styles.alignEnd]}>
         {actions
           ? actions.map(item => <HeaderActionButton key={item.label} action={item} />)
           : action ? <HeaderActionButton action={action} /> : null}
