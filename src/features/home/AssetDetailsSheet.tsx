@@ -12,10 +12,9 @@ import { matchingNativeBalance, useNativeBalanceBreakdown } from './useNativeBal
 import { TokenAssetIcon } from '../assets/TokenAssetIcon';
 import type { NativeBalanceBreakdown } from '@capabilities/balance/nativeBalanceBreakdown';
 import { BalanceFreshnessNotice } from './components/BalanceFreshnessNotice';
-import { RefreshAction } from '@ui/components/RefreshAction';
+import { BottomSheetHeader } from '@ui/components/BottomSheet';
 import { AppIcon } from '@ui/components/AppIcon';
 import { HeaderActionButton } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
-import { NativeButton } from '@ui/components/NativeButton';
 import type { BalanceAsset, BalanceLine } from '../../capabilities/balance/types';
 import {
   projectCreditBalanceAvailability,
@@ -108,30 +107,25 @@ export function AssetDetailsSheet({
               <View style={styles.dragHandle} />
             </View>
           ) : null}
-          <View style={styles.header}>
-            <Text numberOfLines={1} style={styles.title}>
-              {asset.kind === 'native' ? t('home.asset.balanceTitle') : asset.code}
-            </Text>
-            {favorite ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t(favorite.selected ? 'home.asset.unfavorite' : 'home.asset.favorite')}
-                accessibilityState={{ disabled: !active, selected: favorite.selected }}
-                disabled={!active}
-                onPress={favorite.onToggle}
-                style={styles.favorite}
-              >
-                <AppIcon name={favorite.selected ? 'starFilled' : 'star'} color={theme.colors.actionPrimary} />
-              </Pressable>
-            ) : null}
-            <RefreshAction
-              label={t('preferences.refresh')}
-              onPress={() => refresh(undefined, true)}
-              busy={balanceState.kind === 'ready' && balanceState.refreshing}
-              disabled={!active || balanceState.kind === 'loading'}
-            />
-            <NativeButton label={t('common.close')} onPress={onClose} size="sm" variant="secondary" />
-          </View>
+          <BottomSheetHeader
+            title={asset.kind === 'native' ? t('home.asset.balanceTitle') : asset.code}
+            closeLabel={t('common.close')}
+            onClose={onClose}
+            headerActions={[...(favorite ? [{
+              icon: favorite.selected ? 'starFilled' as const : 'star' as const,
+              label: t(favorite.selected ? 'home.asset.unfavorite' : 'home.asset.favorite'),
+              onPress: favorite.onToggle,
+              disabled: !active,
+              selected: favorite.selected,
+              color: theme.colors.actionPrimary,
+            }] : []), {
+              icon: 'refresh',
+              label: t('preferences.refresh'),
+              onPress: () => refresh(undefined, true),
+              busy: balanceState.kind === 'ready' && balanceState.refreshing,
+              disabled: !active || balanceState.kind === 'loading',
+            }]}
+          />
         </View>
         {favorite?.error ? (
           <Text accessibilityRole="alert" style={styles.warning}>{t('home.asset.favoriteError')}</Text>

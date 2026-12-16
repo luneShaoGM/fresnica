@@ -121,7 +121,6 @@ export function AccountsScreen({
                     avatar={backupAction
                       ? <AccountAvatarImage seed={account.address} size={38} />
                       : <AccountAvatar address={account.address} active={active && !account.hidden} size={38} />}
-                    showAddress={!!backupAction}
                     fullAddress={fullAddress}
                     name={label}
                     nameAccessory={(
@@ -150,14 +149,12 @@ export function AccountsScreen({
                   <AppIcon name="chevronRight" size={17} color={styles.accountChevron.color} />
                 </Pressable>
                 {!backupAction ? (
-                  <View style={styles.accountCopy}>
-                    <CopyAddressButton
-                      key={account.address}
-                      address={account.address}
-                      numberOfLines={fullAddress ? 0 : 1}
-                      copyPublicText={copyPublicText}
-                    />
-                  </View>
+                  <CopyAddressButton
+                    key={account.address}
+                    address={account.address}
+                    iconOnly
+                    copyPublicText={copyPublicText}
+                  />
                 ) : null}
               </View>
               {sorting && !backupAction ? (

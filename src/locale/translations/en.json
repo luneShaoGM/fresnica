@@ -286,6 +286,7 @@
   "settings.privacy.dappLogos": "Show public dApp logos",
   "settings.privacy.dappLogosInfo": "External logo servers may see your IP address and request time. Turning this off uses local initials on both networks.",
   "settings.privacy.discreetHome": "Hide account addresses",
+  "accounts.select.showAddresses": "Show account addresses",
   "home.privacy.balanceHidden": "Balance hidden",
   "home.privacy.showBalances": "Show Home balances",
   "home.privacy.hideBalances": "Hide Home balances",

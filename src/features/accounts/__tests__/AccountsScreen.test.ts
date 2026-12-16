@@ -421,12 +421,12 @@ describe('AccountsScreen sort controls', () => {
     const nodes: React.ReactElement<TestElementProps>[] = [];
     visit(root, node => nodes.push(node));
     expect(nodes.filter(node => node.type === CopyAddressButton).map(node => node.props))
-      .toEqual(accounts.map(({ address }) => expect.objectContaining({ address, copyPublicText, numberOfLines: 1 })));
+      .toEqual(accounts.map(({ address }) => expect.objectContaining({ address, copyPublicText, iconOnly: true })));
     for (const button of nodes.filter(node => node.type === Pressable)) {
       visit(button, child => expect(child.type).not.toBe(CopyAddressButton));
     }
     for (const identity of nodes.filter(node => node.type === AccountIdentity)) {
-      expect(identity.props).toMatchObject({ showAddress: false });
+      expect(identity.props).not.toMatchObject({ showAddress: false });
     }
     expect(onOpenAccount).not.toHaveBeenCalled();
     expect(copyPublicText).not.toHaveBeenCalled();
@@ -446,9 +446,9 @@ describe('AccountsScreen sort controls', () => {
     });
     const rows: React.ReactElement<TestElementProps>[] = [];
     visit(root, node => rows.push(node));
-    expect(rows.filter(node => node.type === CopyAddressButton).map(node => node.props)).toEqual([
-      expect.objectContaining({ numberOfLines: 0, address: first }),
-      expect.objectContaining({ numberOfLines: 0, address: second }),
+    expect(rows.filter(node => node.type === AccountIdentity).map(node => node.props)).toEqual([
+      expect.objectContaining({ fullAddress: true, address: first }),
+      expect.objectContaining({ fullAddress: true, address: second }),
     ]);
   });
 

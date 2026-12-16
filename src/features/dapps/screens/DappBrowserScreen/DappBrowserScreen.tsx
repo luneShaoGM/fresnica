@@ -1230,11 +1230,10 @@ export function DappBrowserScreen({
       ? catalogEntry
       : undefined;
   const siteTitle = page.title || launchedCatalog?.title;
-  // Keep room for the actual origin, not just its icon: 5 touch targets,
-  // gaps and padding, optional catalog artwork, then a scaled text column.
-  const chromeWidth = 2 * styles.header.paddingHorizontal + 5 * styles.headerControl.minWidth +
-    4 * styles.tools.gap + styles.header.gap;
-  const identityMin = (launchedCatalog ? detailStyles.appIcon.width + styles.identity.gap : 0) +
+  // Navigation lives in the menu; keep the verified origin visible beside its two controls.
+  const chromeWidth = 2 * styles.header.paddingHorizontal + 2 * styles.headerControl.minWidth +
+    styles.tools.gap + styles.header.gap;
+  const identityMin = (launchedCatalog ? styles.appIcon.width + styles.identity.gap : 0) +
     150 * Math.max(1, window.fontScale);
   const stackHeader = (headerSize.width || window.width) < chromeWidth + identityMin;
 
@@ -1246,7 +1245,8 @@ export function DappBrowserScreen({
     documentEpoch.current === panelEpoch &&
     documentOrigin.current === shownOrigin;
   const networkAccounts = accountChoices?.filter(account => account.networkId === current.selection.networkId);
-  const connectionOpen = showConnection && ownsPanel();
+  const browserMenuOpen = showConnection && currentSession();
+  const connectionOpen = browserMenuOpen && ownsPanel();
   const connected = ownsPanel() && current.session.isReadConnected();
   const disconnect = () => {
     if (!ownsPanel() || !current.session.isReadConnected()) return;
@@ -1305,38 +1305,19 @@ export function DappBrowserScreen({
             ? previous : { width: layout.width, height: layout.height });
         }}>
           <View style={[styles.identity, stackHeader && styles.identityStacked]}>
-            {launchedCatalog ? (
-              <DappCatalogIcon entry={launchedCatalog} media={catalogMedia} styles={detailStyles} />
-            ) : null}
-            <ScrollView key={shownOrigin} style={[styles.identityText, { maxHeight: Math.max(44, window.height / 3) }]}
-              keyboardShouldPersistTaps="handled">
-              <Text selectable style={styles.origin}>{shownOrigin}</Text>
-              {siteTitle && siteTitle !== shownOrigin ? (
-                <Text numberOfLines={1} style={styles.title}>{siteTitle}</Text>
+            {launchedCatalog ? <DappCatalogIcon entry={launchedCatalog} media={catalogMedia} styles={styles} /> : null}
+            <View style={styles.identityText}>
+              {launchedCatalog ? <Text numberOfLines={1} style={styles.title}>{launchedCatalog.title}</Text> : null}
+              <ScrollView key={shownOrigin} style={[styles.originScroll, { maxHeight: Math.max(44, window.height / 3) }]}
+                keyboardShouldPersistTaps="handled">
+                <Text selectable style={styles.origin}>{shownOrigin}</Text>
+              </ScrollView>
+              {siteTitle && siteTitle !== shownOrigin && siteTitle !== launchedCatalog?.title ? (
+                <Text numberOfLines={1} style={styles.originSecondary}>{siteTitle}</Text>
               ) : null}
-            </ScrollView>
+            </View>
           </View>
           <View style={[styles.tools, stackHeader && styles.toolsStacked]}>
-            <ToolButton
-              disabled={!page.canGoBack}
-              icon="chevronLeft"
-              label={t('dapps.browser.back')}
-              onPress={() => navigateBrowser('goBack')}
-              styles={styles}
-            />
-            <ToolButton
-              disabled={!page.canGoForward}
-              icon="chevronRight"
-              label={t('dapps.browser.forward')}
-              onPress={() => navigateBrowser('goForward')}
-              styles={styles}
-            />
-            <ToolButton
-              icon="refresh"
-              label={t('dapps.browser.reload')}
-              onPress={() => navigateBrowser('reload')}
-              styles={styles}
-            />
             <ToolButton
               icon="ellipsis"
               networkDot={current.selection.networkId === 'stellar-testnet' ? 'testnet' : 'mainnet'}
@@ -1350,7 +1331,7 @@ export function DappBrowserScreen({
             <ToolButton icon="close" label={t('dapps.browser.close')} onPress={close} styles={styles} />
           </View>
         </View>
-        {connectionOpen ? (
+        {browserMenuOpen ? (
           <View style={[styles.menuOverlay, { top: headerSize.height }]} accessibilityViewIsModal>
             <Pressable
               accessibilityRole="button"
@@ -1359,69 +1340,110 @@ export function DappBrowserScreen({
               style={styles.menuBackdrop}
             />
             <ScrollView style={styles.menu} contentContainerStyle={styles.menuContent}>
-              <Text style={styles.heading}>
-                {t(connected ? 'dapps.browser.connectedRead' : 'dapps.browser.disconnected')}
-              </Text>
-              <Text selectable style={styles.recoveryValue}>
-                {shownOrigin}
-              </Text>
-              <Text style={styles.recoveryValue}>
-                {t('dapps.permission.network')}: {networkLabel(current.selection.networkId)}
-              </Text>
-              {connected ? (
+              <View style={styles.menuIdentity}>
+                {launchedCatalog ? <DappCatalogIcon entry={launchedCatalog} media={catalogMedia} styles={{
+                  appIcon: styles.menuAppIcon, appArtwork: styles.menuAppArtwork, appInitials: styles.menuAppInitials,
+                }} /> : null}
+                <View style={styles.menuIdentityCopy}>
+                  {launchedCatalog ? <Text numberOfLines={1} style={styles.menuName}>{launchedCatalog.title}</Text> : null}
+                  <Text selectable style={styles.recoveryValue}>{shownOrigin}</Text>
+                </View>
+              </View>
+              <View style={styles.menuNavigation}>
+                <ToolButton
+                  inMenu
+                  disabled={!page.canGoBack}
+                  icon="chevronLeft"
+                  label={t('dapps.browser.back')}
+                  onPress={() => navigateBrowser('goBack')}
+                  styles={styles}
+                />
+                <ToolButton
+                  inMenu
+                  disabled={!page.canGoForward}
+                  icon="chevronRight"
+                  label={t('dapps.browser.forward')}
+                  onPress={() => navigateBrowser('goForward')}
+                  styles={styles}
+                />
+                <ToolButton
+                  inMenu
+                  icon="refresh"
+                  label={t('dapps.browser.reload')}
+                  onPress={() => navigateBrowser('reload')}
+                  styles={styles}
+                />
+              </View>
+              {connectionOpen ? (
                 <>
-                  <Text selectable style={styles.recoveryValue}>
-                    {current.selection.address}
-                  </Text>
-                  <NativeButton label={t('dapps.browser.disconnect')} onPress={disconnect} variant="quiet" />
+                  <View style={styles.menuConnectionCard}>
+                    <View style={styles.menuConnectionRow}>
+                      <View style={[styles.networkDot, connected ? styles.mainnetDot : styles.disconnectedDot]} />
+                      <Text style={styles.menuName}>
+                        {t(connected ? 'dapps.browser.connectedRead' : 'dapps.browser.disconnected')}
+                      </Text>
+                    </View>
+                    <Text style={styles.recoveryValue}>
+                      {t('dapps.permission.network')}: {networkLabel(current.selection.networkId)}
+                    </Text>
+                    {connected ? (
+                      <Text selectable style={styles.recoveryValue}>{current.selection.address}</Text>
+                    ) : null}
+                  </View>
+                  {onSwitchAccount && networkAccounts?.some(account => account.id !== current.selection.accountId) ? (
+                    <NativeButton
+                      label={t('dapps.browser.switchAccount')}
+                      onPress={() => {
+                        if (!ownsPanel() || signing.current || contractAbort.current) return;
+                        setShowConnection(false);
+                        setShowAccounts(true);
+                      }}
+                      variant="quiet"
+                    />
+                  ) : null}
+                  {onSwitchNetwork ? (
+                    <NativeButton
+                      label={t('dapps.browser.switchNetwork')}
+                      onPress={() => {
+                        if (!ownsPanel() || signing.current || contractAbort.current) return;
+                        setShowConnection(false);
+                        onSwitchNetwork(launchedCatalog ? { catalogId: launchedCatalog.id } : { origin: shownOrigin });
+                      }}
+                      variant="quiet"
+                    />
+                  ) : null}
+                  {launchedCatalog ? (
+                    <NativeButton
+                      label={t('dapps.browser.about')}
+                      onPress={() => {
+                        if (!ownsPanel()) return;
+                        setShowConnection(false);
+                        setShowAbout(true);
+                      }}
+                      variant="quiet"
+                    />
+                  ) : null}
+                  {shareWebsite ? (
+                    <NativeButton
+                      label={t('dapps.browser.shareOrigin')}
+                      onPress={() => {
+                        void shareOrigin();
+                      }}
+                      variant="quiet"
+                    />
+                  ) : null}
+                  {shareFailed ? (
+                    <Text accessibilityRole="alert" style={styles.error}>
+                      {t('dapps.browser.shareFailed')}
+                    </Text>
+                  ) : null}
+                  {connected ? (
+                    <Pressable accessibilityRole="button" accessibilityLabel={t('dapps.browser.disconnect')}
+                      onPress={disconnect} style={styles.menuDisconnect}>
+                      <Text style={styles.menuDisconnectLabel}>{t('dapps.browser.disconnect')}</Text>
+                    </Pressable>
+                  ) : null}
                 </>
-              ) : null}
-              {onSwitchAccount && networkAccounts?.some(account => account.id !== current.selection.accountId) ? (
-                <NativeButton
-                  label={t('dapps.browser.switchAccount')}
-                  onPress={() => {
-                    if (!ownsPanel() || signing.current || contractAbort.current) return;
-                    setShowConnection(false);
-                    setShowAccounts(true);
-                  }}
-                  variant="quiet"
-                />
-              ) : null}
-              {onSwitchNetwork ? (
-                <NativeButton
-                  label={t('dapps.browser.switchNetwork')}
-                  onPress={() => {
-                    if (!ownsPanel() || signing.current || contractAbort.current) return;
-                    setShowConnection(false);
-                    onSwitchNetwork(launchedCatalog ? { catalogId: launchedCatalog.id } : { origin: shownOrigin });
-                  }}
-                  variant="quiet"
-                />
-              ) : null}
-              {launchedCatalog ? (
-                <NativeButton
-                  label={t('dapps.browser.about')}
-                  onPress={() => {
-                    if (!ownsPanel()) return;
-                    setShowConnection(false);
-                    setShowAbout(true);
-                  }}
-                  variant="quiet"
-                />
-              ) : null}
-              {shareWebsite ? (
-                <NativeButton
-                  label={t('dapps.browser.shareOrigin')}
-                  onPress={() => {
-                    void shareOrigin();
-                  }}
-                  variant="quiet"
-                />
-              ) : null}
-              {shareFailed ? (
-                <Text accessibilityRole="alert" style={styles.error}>
-                  {t('dapps.browser.shareFailed')}
-                </Text>
               ) : null}
             </ScrollView>
           </View>
@@ -1481,8 +1503,8 @@ export function DappBrowserScreen({
         ) : null}
         <View
           style={styles.browser}
-          accessibilityElementsHidden={connectionOpen}
-          importantForAccessibility={connectionOpen ? 'no-hide-descendants' : 'auto'}
+          accessibilityElementsHidden={browserMenuOpen}
+          importantForAccessibility={browserMenuOpen ? 'no-hide-descendants' : 'auto'}
         >
           <BrowserSurface
             ref={surface}
@@ -1637,6 +1659,7 @@ export function DappBrowserScreen({
 
 function ToolButton({
   disabled,
+  inMenu = false,
   networkDot,
   icon,
   label,
@@ -1644,6 +1667,7 @@ function ToolButton({
   styles,
 }: Readonly<{
   disabled?: boolean;
+  inMenu?: boolean;
   networkDot?: 'testnet' | 'mainnet';
   icon: AppIconName;
   label: string;
@@ -1657,13 +1681,14 @@ function ToolButton({
       accessibilityState={{ disabled: disabled === true }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.headerControl, networkDot && styles.networkTool, disabled && styles.toolDisabled,
+      style={({ pressed }) => [styles.headerControl, inMenu && styles.menuNavigationButton, networkDot && styles.networkTool, disabled && styles.toolDisabled,
         pressed && !disabled && styles.headerControlFeedback]}
     >
       {networkDot ? (
         <View style={[styles.networkDot, networkDot === 'testnet' ? styles.testnetDot : styles.mainnetDot]} />
       ) : null}
       <AppIcon name={icon} size={20} />
+      {inMenu ? <Text style={styles.menuNavigationLabel}>{label}</Text> : null}
     </Pressable>
   );
 }

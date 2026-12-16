@@ -1373,7 +1373,8 @@ export function SwapPreviewScreen({
                 onClose={() => setSettingsVisible(false)}
                 closeLabel={t('common.close')}
                 avoidAndroidKeyboard
-                pickerChrome={{ title: t('swap.settings.title'), cancelLabel: t('swap.settings.done') }}
+                title={t('swap.settings.title')}
+                pickerFooterLabel={t('swap.settings.done')}
               >
                 <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
                   <View style={[styles.row, styles.quoteSettingRow]}>
@@ -1561,7 +1562,7 @@ export function SwapPreviewScreen({
             label={t('swap.preview.getQuotes')}
             loading={busy && !requoting}
             loadingLabel={t('swap.preview.loading')}
-            disabled={busy || maxLoading || loading || assets.length < 2 || !isQuotableSwapAmount(amount)}
+            disabled={busy || maxLoading || loading || destinationIndex < 0 || assets.length < 2 || !isQuotableSwapAmount(amount)}
             onPress={() => startQuote()}
             size="lg"
             variant="primary"

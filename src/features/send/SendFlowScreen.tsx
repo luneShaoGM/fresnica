@@ -38,7 +38,7 @@ import { resolveRequestSendPrefill } from './requestSendPrefill';
 
 type LoadState =
   | Readonly<{ kind: 'loading' }>
-  | Readonly<{ kind: 'blocked'; title: string; description: string; canRetry?: boolean }>
+  | Readonly<{ kind: 'blocked'; title: string; description?: string; canRetry?: boolean }>
   | Readonly<{ kind: 'ready'; balances: readonly BalanceLine[]; nativeAvailable: string; canPayFee: boolean }>;
 
 type FlowState =
@@ -175,7 +175,6 @@ export function SendFlowScreen({
           setLoadState({
             kind: 'blocked',
             title: t('send.blocked.inactiveTitle'),
-            description: t('send.blocked.inactiveDescription'),
           });
           return;
         }

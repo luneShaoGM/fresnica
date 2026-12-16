@@ -191,9 +191,17 @@ function render(
     BrowserSurface,
   });
 }
+function browserMenu(draw = () => render()) {
+  const tree = draw();
+  if (find(tree, node => node.props.label === 'dapps.browser.reload')) return tree;
+  find(tree, node => node.props.label === 'dapps.browser.connection')?.props.onPress?.();
+  return draw();
+}
+
 type NodeProps = Readonly<{
   children?: React.ReactNode;
   label?: string;
+  accessibilityLabel?: string;
   selectable?: boolean;
   style?: StyleProp<TextStyle>;
   onPress?: () => void;
@@ -324,7 +332,8 @@ describe('S15 browser product bridge is real but explicitly consent-gated', () =
     expect(webview?.props.shouldLoad?.('https://fake.demo.example.org/')).toBe(true);
     expect(webview?.props.shouldLoad?.('http://demo.example.org/')).toBe(false);
     expect(webview?.props.shouldLoad?.('https://127.0.0.1/')).toBe(false);
-    const back = find(tree, node => node.props.label === 'dapps.browser.back');
+    expect(find(tree, node => node.props.label === 'dapps.browser.back')).toBeUndefined();
+    const back = find(browserMenu(), node => node.props.label === 'dapps.browser.back');
     expect(back?.props.disabled).toBe(true);
     refs[1].current = { reply: replies, goBack, goForward, reload };
     webview?.props.onNavigation?.({
@@ -335,9 +344,9 @@ describe('S15 browser product bridge is real but explicitly consent-gated', () =
     const moved = render();
     expect(find(moved, node => node.type === BrowserSurface)).toBeDefined();
     expect(find(moved, node => node.props.children === 'https://other.example.org')).toBeDefined();
-    find(moved, node => node.props.label === 'dapps.browser.back')?.props.onPress?.();
-    find(moved, node => node.props.label === 'dapps.browser.reload')?.props.onPress?.();
-    expect(find(moved, node => node.props.label === 'dapps.browser.forward')?.props.disabled).toBe(true);
+    find(browserMenu(), node => node.props.label === 'dapps.browser.back')?.props.onPress?.();
+    find(browserMenu(), node => node.props.label === 'dapps.browser.reload')?.props.onPress?.();
+    expect(find(browserMenu(), node => node.props.label === 'dapps.browser.forward')?.props.disabled).toBe(true);
     expect(goBack).toHaveBeenCalledTimes(1);
     expect(reload).toHaveBeenCalledTimes(1);
     expect(goForward).not.toHaveBeenCalled();
@@ -608,7 +617,7 @@ describe('S15 browser product bridge is real but explicitly consent-gated', () =
     const oldApprove = find(render(), node => node.type === DappConnectSheet)?.props.onAllowAlways;
     expect(oldApprove).toBeDefined();
 
-    find(render(), node => node.props.label === `dapps.browser.${action}`)?.props.onPress?.();
+    find(browserMenu(), node => node.props.label === `dapps.browser.${action}`)?.props.onPress?.();
     expect(action === 'back' ? goBack : goForward).toHaveBeenCalledTimes(1);
     oldApprove?.();
     webview?.props.onNavigation?.(navigation);
@@ -636,8 +645,8 @@ describe('S15 browser product bridge is real but explicitly consent-gated', () =
     const navigation = { url: origin + '/next', canGoBack: true, canGoForward: true };
     webview?.props.onDocumentStart?.(origin + '/start');
     webview?.props.onNavigation?.(navigation);
-    find(render(), node => node.props.label === 'dapps.browser.back')?.props.onPress?.();
-    if (action === 'reload') find(render(), node => node.props.label === 'dapps.browser.reload')?.props.onPress?.();
+    find(browserMenu(), node => node.props.label === 'dapps.browser.back')?.props.onPress?.();
+    if (action === 'reload') find(browserMenu(), node => node.props.label === 'dapps.browser.reload')?.props.onPress?.();
     else webview?.props.onNavigation?.({ ...navigation, url: 'https://next.example.org/' });
     webview?.props.onNavigation?.({ ...navigation, sameDocumentHistory: true });
     webview?.props.onMessage?.(request('REQUEST_ACCESS', 83), origin);
@@ -657,7 +666,7 @@ describe('S15 browser product bridge is real but explicitly consent-gated', () =
     const oldApprove = find(render(), node => node.type === DappConnectSheet)?.props.onAllowAlways;
     expect(oldApprove).toBeDefined();
 
-    find(render(), node => node.props.label === 'dapps.browser.reload')?.props.onPress?.();
+    find(browserMenu(), node => node.props.label === 'dapps.browser.reload')?.props.onPress?.();
     expect(reload).toHaveBeenCalledTimes(1);
     oldApprove?.();
     expect(hasDappReadGrant(origin, selection.accountId, selection.networkId)).toBe(false);
@@ -1249,7 +1258,7 @@ it.each([
   }
   if (action === 'background') draw(false);
   if (action === 'back' || action === 'forward' || action === 'reload') {
-    const navigate = find(draw(), node => node.props.label === 'dapps.browser.' + action)?.props.onPress;
+    const navigate = find(browserMenu(draw), node => node.props.label === 'dapps.browser.' + action)?.props.onPress;
     expect(navigate).toBeDefined();
     navigate?.();
     expect({ back: goBack, forward: goForward, reload }[action]).toHaveBeenCalledTimes(1);
@@ -1499,7 +1508,7 @@ it.each([
   sheet?.props.onConfirm?.('');
   expect(signer).not.toHaveBeenCalled();
   if (action === 'cancel') find(draw(), node => node.type === DappSignSheet)?.props.onReject?.();
-  if (action === 'reload') find(draw(), node => node.props.label === 'dapps.browser.reload')?.props.onPress?.();
+  if (action === 'reload') find(browserMenu(draw), node => node.props.label === 'dapps.browser.reload')?.props.onPress?.();
   if (action === 'document') browser?.props.onDocumentStart?.(origin + '/new');
   sheet?.props.onConfirm?.('fresh passphrase');
   if (action === 'late-result') browser?.props.onDocumentStart?.(origin + '/new');
@@ -1571,7 +1580,7 @@ it.each(['approve', 'reload', 'signature-expiry'] as const)(
       const sheet = find(draw(), node => node.type === DappSignSheet);
       expect(approveNotification).toBeDefined();
       expect(sheet).toBeDefined();
-      if (action === 'reload') find(draw(), node => node.props.label === 'dapps.browser.reload')?.props.onPress?.();
+      if (action === 'reload') find(browserMenu(draw), node => node.props.label === 'dapps.browser.reload')?.props.onPress?.();
       if (action === 'signature-expiry') {
         browser?.props.onReplyExpired?.(replyId, origin);
         expect(find(draw(), node => node.type === DappSignSheet)).toBeUndefined();
@@ -2889,7 +2898,7 @@ describe('browser connection controls', () => {
     const web = find(tree, node => node.type === BrowserSurface);
     expect(find(tree, node => node.props.children === 'dapps.browser.connectedRead')).toBeDefined();
     expect(find(tree, node => node.props.children === selection.address)).toBeDefined();
-    find(tree, node => node.props.label === 'dapps.browser.disconnect')?.props.onPress?.();
+    find(tree, node => node.props.accessibilityLabel === 'dapps.browser.disconnect')?.props.onPress?.();
     expect(navigateClose).not.toHaveBeenCalled();
     expect(permissions.has(scope)).toBe(false);
     expect(permissions.has(other)).toBe(true);
@@ -2918,7 +2927,7 @@ describe('browser connection controls', () => {
       messageId: 91, networkPassphrase: selection.networkPassphrase, transactionXdr: 'AAAA',
     }), origin, live ? replyId : undefined);
     expect(signer).toHaveBeenCalledTimes(1);
-    find(openControls(), node => node.props.label === 'dapps.browser.disconnect')?.props.onPress?.();
+    find(openControls(), node => node.props.accessibilityLabel === 'dapps.browser.disconnect')?.props.onPress?.();
     expect(permissions.has(scope)).toBe(false);
     expect(find(render(), node => node.type === BrowserSurface)).toBeDefined();
     if (live) expect(replies).toHaveBeenCalledWith(
@@ -2938,7 +2947,7 @@ describe('browser connection controls', () => {
     });
     try {
       const tree = openControls();
-      find(tree, node => node.props.label === 'dapps.browser.disconnect')?.props.onPress?.();
+      find(tree, node => node.props.accessibilityLabel === 'dapps.browser.disconnect')?.props.onPress?.();
       expect(navigateClose).not.toHaveBeenCalled();
       expect(permissions.has(scope)).toBe(true);
       const closed = render();
@@ -3011,7 +3020,7 @@ describe('Soroban tracking requests', () => {
     testTracking = { canReview: () => true, track };
     const { web, approve } = openAssetReview();
     refs[1].current = { reply: replies, reload };
-    find(render(), node => node.props.label === 'dapps.browser.reload')?.props.onPress?.();
+    find(browserMenu(), node => node.props.label === 'dapps.browser.reload')?.props.onPress?.();
     approve?.();
     web?.props.onMessage?.(payload, origin, 'next-request');
     expect(find(render(), node => node.props.label === 'dapps.contract.confirm')).toBeUndefined();
@@ -3061,8 +3070,8 @@ it('retires the original bridge before handing an account switch to wallet navig
 });
 
 it.each([
-  [320, 1, true], [600, 1, false], [540, 2, true],
-] as const)('keeps the trusted origin and five 44-dp targets visible at %s dp / font scale %s', (width, fontScale, stacked) => {
+  [240, 1, true], [320, 1, false], [390, 2, true], [600, 1, false],
+] as const)('keeps the trusted origin and two 44-dp targets visible at %s dp / font scale %s', (width, fontScale, stacked) => {
   mockWindow = { ...mockWindow, width, fontScale };
   const origin = 'https://demo.example.org';
   testCatalogEntry = { id: 'test', title: 'Directory label', description: '', category: 'Tools', websiteUrl: origin };
@@ -3082,7 +3091,7 @@ it.each([
   expect(originText?.props.numberOfLines).toBeUndefined();
   expect(find(tools, node => !!node.props.selectable)).toBeUndefined();
   const entries = React.Children.toArray(tools.props.children) as React.ReactElement<NodeProps>[];
-  expect(entries.map(button => button.props.label)).toEqual(['back', 'forward', 'reload', 'connection', 'close']
+  expect(entries.map(button => button.props.label)).toEqual(['connection', 'close']
     .map(key => 'dapps.browser.' + key));
   for (const entry of entries) {
     const button = (entry.type as (props: NodeProps) => React.ReactElement<React.ComponentProps<typeof Pressable>>)(entry.props);
@@ -3093,13 +3102,26 @@ it.each([
   }
 });
 
+it('keeps navigation available in the menu before a document is eligible for wallet actions', () => {
+  const initial = render();
+  refs[1].current = { reply: replies, reload };
+  find(initial, node => node.type === BrowserSurface)?.props.onDocumentStart?.('https://other.example.org/start');
+  const menu = browserMenu();
+  expect(find(menu, node => node.props.accessibilityLabel === 'dapps.browser.disconnect')).toBeUndefined();
+  expect(find(menu, node => node.props.label === 'dapps.browser.switchNetwork')).toBeUndefined();
+  const refresh = find(menu, node => node.props.label === 'dapps.browser.reload');
+  expect(refresh).toBeDefined();
+  refresh?.props.onPress?.();
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
 it('uses the measured toolbar width in split view and keeps a spoofed title subordinate to the real origin', () => {
   mockWindow = { ...mockWindow, width: 800 };
   const initial = render();
   const web = find(initial, node => node.type === BrowserSurface);
   web?.props.onNavigation?.({ url: 'https://demo.example.org/start?private=1', title: 'https://fake.example',
     canGoBack: false, canGoForward: false });
-  find(initial, node => !!node.props.onLayout)?.props.onLayout?.({ nativeEvent: { layout: { width: 320, height: 96 } } });
+  find(initial, node => !!node.props.onLayout)?.props.onLayout?.({ nativeEvent: { layout: { width: 240, height: 96 } } });
   const header = find(render(), node => !!node.props.onLayout)!;
   expect(StyleSheet.flatten(header.props.style)?.flexDirection).toBe('column');
   expect(find(header, node => !!node.props.selectable)?.props.children).toBe('https://demo.example.org');
@@ -3179,7 +3201,7 @@ describe('AddressV2 authorization in the embedded browser', () => {
       replies.mockClear();
     };
     const navigate = (action: 'back' | 'forward' | 'reload') =>
-      find(mount(), node => node.props.label === `dapps.browser.${action}`)?.props.onPress?.();
+      find(browserMenu(mount), node => node.props.label === `dapps.browser.${action}`)?.props.onPress?.();
     return { browser, send, sheet, connect, inspect, sign, navigate };
   }
 

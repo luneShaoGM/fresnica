@@ -1,3 +1,5 @@
+import { AppIcon } from '@ui/components/AppIcon';
+import { HeaderActionButton } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { PrimaryTabHeader } from '@ui/components/Header';
 import { createPrimaryTabStyles } from '@ui/components/Header/styles';
 import React, { useEffect, useState } from 'react';
@@ -243,13 +245,19 @@ describe('ActivityScreen filter/search closure', () => {
     const { root } = renderScreen([]);
     expect(findElement(root, element => element.type === PrimaryTabHeader)?.props.title).toBeDefined();
     expect(createPrimaryTabStyles(defaultTheme).actions).toMatchObject({ gap: defaultTheme.spacing.sm });
-    const trigger = findElement(root, element => element.props.accessibilityLabel === 'Filter activity');
+    const trigger = findElement(root, element => element.type === HeaderActionButton &&
+      (element.props as React.ComponentProps<typeof HeaderActionButton>).action.label === 'Filter activity');
     expect(trigger).toBeDefined();
-    const style = trigger?.props.style as (state: { pressed: boolean }) => ViewStyle[];
+    const button = HeaderActionButton(trigger!.props as React.ComponentProps<typeof HeaderActionButton>);
+    const style = button.props.style as (state: { pressed: boolean }) => ViewStyle[];
     expect(StyleSheet.flatten(style({ pressed: false }))).toMatchObject({
-      backgroundColor: 'transparent', borderRadius: defaultTheme.radii.md, minWidth: 44, minHeight: 44,
+      backgroundColor: 'transparent', minWidth: 44, minHeight: 44,
     });
-    expect(StyleSheet.flatten(style({ pressed: true }))?.backgroundColor).toBe(defaultTheme.colors.actionPrimarySubtle);
+    const renderIcon = button.props.children as (state: { pressed: boolean }) => React.ReactNode;
+    const pressed = findElement(renderIcon({ pressed: true }), element =>
+      StyleSheet.flatten(element.props.style as ViewStyle)?.backgroundColor === defaultTheme.colors.actionPrimarySubtle,
+    );
+    expect(pressed).toBeDefined();
     expect(findElement(root, element => element.type === SelectableChip)?.props).toMatchObject({ appearance: 'filter' });
   });
 
@@ -283,7 +291,9 @@ describe('ActivityScreen filter/search closure', () => {
     });
     search?.props.onChangeText?.('GISSUER');
     expect(setters[2]).toHaveBeenCalledWith('GISSUER');
-    findElement(root, element => element.props.accessibilityLabel === 'Filter activity')?.props.onPress?.();
+    const filterAction = findElement(root, element => element.type === HeaderActionButton &&
+      (element.props as React.ComponentProps<typeof HeaderActionButton>).action.label === 'Filter activity');
+    (filterAction?.props as React.ComponentProps<typeof HeaderActionButton> | undefined)?.action.onPress();
     expect(setters[7]).toHaveBeenCalledWith(true);
     expect(findElement(root, element => element.props.label === 'Hide technical records')).toBeUndefined();
     expect(findElement(root, element => element.type === ActivityFiltersSheet)).toBeUndefined();
@@ -557,7 +567,7 @@ it('uses the token and account avatar frame for contract and fallback rows', () 
   const fallback = ActivityRow({ ...props, entry: unsupported('future') });
   const fallbackFrame = findElement(fallback, element => element.type === WalletAvatarFrame);
   expect(fallbackFrame?.props.size).toBe(40);
-  expect(textValues(fallbackFrame)).toContain('•');
+  expect(findElement(fallbackFrame, element => element.type === AppIcon)?.props).toMatchObject({ name: 'wallet' });
   expect(StyleSheet.flatten(WalletAvatarFrame(document.props).props.style)).toMatchObject({
     height: 40, width: 40, borderRadius: 10,
   });
@@ -576,7 +586,6 @@ it('shows trustline asset and removal text without a monetary column, and leaves
   expect(findElement(root, element => element.type === AccountIdentityCard)).toBeUndefined();
   const unknown = ActivityRow({ ...props, entry: unsupported('unknown') });
   expect(textValues(unknown)).toEqual([
-    '•',
     'Operation: future_operation',
     expect.stringContaining('This operation is recorded'),
   ]);

@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { FlatList, Keyboard, Pressable, StyleSheet } from 'react-native';
+import { FlatList, Keyboard, Pressable, StyleSheet, View } from 'react-native';
 
 import type { Asset, Offer } from '@capabilities/markets/types';
 import { BottomSheet } from '@ui/components/BottomSheet';
 import { createStyles as createSheetStyles } from '@ui/components/BottomSheet/styles';
+import { AppModal } from '@ui/components/AppModal';
 import { ListSearchField } from '@ui/components/ListQueryHeader';
 import { SelectableChip } from '@ui/components/SelectableChip';
 import { defaultTheme } from '@ui/theme';
@@ -60,12 +61,20 @@ it('uses the shared picker gutters for the scrolling search and results, and sel
     };
     find<React.ComponentProps<typeof SelectableChip>>(draw(), SelectableChip).props.onPress();
     const sheet = find<React.ComponentProps<typeof BottomSheet>>(draw(), BottomSheet);
-    expect(sheet.props.avoidAndroidKeyboard).toBe(true);
+    expect(sheet.props).toMatchObject({
+      avoidAndroidKeyboard: true,
+      title: 'activity.filters.asset',
+      pickerFooterLabel: 'common.cancel',
+    });
+    const modal = find<React.ComponentProps<typeof AppModal>>(BottomSheet(sheet.props), AppModal);
+    const close = find<React.ComponentProps<typeof Pressable>>(modal.props.swipeHeader, Pressable);
+    expect(close.props).toMatchObject({ accessibilityLabel: 'common.close', accessibilityRole: 'button' });
     const listProps = () => find<React.ComponentProps<typeof FlatList<Asset>>>(draw(), FlatList).props;
     const styles = createSheetStyles(defaultTheme);
     const gutter = StyleSheet.flatten(listProps().contentContainerStyle)?.paddingHorizontal;
     expect(gutter).toBe(defaultTheme.spacing.md);
-    expect(gutter).toBe(StyleSheet.flatten(styles.pickerHeader)?.paddingHorizontal);
+    const headerStyle = StyleSheet.flatten(find<React.ComponentProps<typeof View>>(modal.props.swipeHeader, View).props.style);
+    expect(gutter).toBe(headerStyle?.paddingLeft ?? headerStyle?.paddingHorizontal);
     expect(gutter).toBe(StyleSheet.flatten(styles.pickerFooter)?.paddingHorizontal);
     expect(listProps().keyboardShouldPersistTaps).toBe('handled');
 

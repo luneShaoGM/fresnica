@@ -318,6 +318,11 @@ it('does not preselect a blocked testnet USDC even if it is both official and st
   expect(selected).toBeDefined();
   expect(selected?.props.selectedAsset).toBeUndefined();
   expect(find(tree, node => node.props.label === 'swap.form.switchAssets')?.props.disabled).toBe(true);
+  input(tree, 'pay').props.onChangeAmount?.('1');
+  const blocked = h.draw();
+  expect(button(blocked, 'swap.preview.getQuotes').props.disabled).toBe(true);
+  jest.advanceTimersByTime(500);
+  await settle();
   expect(request).not.toHaveBeenCalled();
 });
 
@@ -1048,7 +1053,8 @@ it('opens Stellar-style swap settings, applies an explicit preset and closes wit
   expect(sheet?.props).toMatchObject({
     variant: 'picker',
     visible: true,
-    pickerChrome: { cancelLabel: 'swap.settings.done' },
+    title: 'swap.settings.title',
+    pickerFooterLabel: 'swap.settings.done',
   });
   if (React.isValidElement<React.ComponentProps<typeof BottomSheet>>(sheet)) sheet.props.onClose();
   root = h.draw();

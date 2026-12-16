@@ -2,6 +2,7 @@ import type { DappCatalogPort, DappCatalogEntry } from '@capabilities/dapp-catal
 import { prefersActivityFexShortcut } from '@capabilities/preferences/generalPreferences';
 import { ActionsFeatured } from '@features/dapps/ActionsFeatured/ActionsFeatured';
 import type { NodeReadFailure } from '@capabilities/network/NodeReadError';
+import { AppIcon, type AppIconName } from '@ui/components/AppIcon';
 import { AppBrandMark } from '@ui/components/AppBrandMark';
 import { NativeButton } from '@ui/components/NativeButton';
 import React, { useCallback, useEffect, useRef } from 'react';
@@ -24,6 +25,13 @@ const TAB_LABEL_KEYS: Readonly<Record<MainTab, string>> = {
   activity: 'nav.activity',
   dapps: 'nav.dapps',
   settings: 'nav.settings',
+};
+
+const TAB_ICONS: Readonly<Record<MainTab, AppIconName>> = {
+  home: 'house',
+  activity: 'history',
+  dapps: 'navigationDapps',
+  settings: 'navigationSettings',
 };
 
 const ROOT_ROUTE_BY_TAB: Readonly<Record<MainTab, string>> = {
@@ -132,6 +140,7 @@ export function MainTabBar({
           }}
           style={({ pressed }) => [styles.tab, pressed ? styles.pressed : undefined]}
         >
+          <AppIcon name="switchAssets" size={20} color={styles.tabText.color} />
           <Text style={styles.tabText}>{t('nav.fex')}</Text>
         </Pressable>
       );
@@ -164,6 +173,7 @@ export function MainTabBar({
         onPress={onPress}
         style={({ pressed }) => [styles.tab, pressed ? styles.pressed : undefined]}
       >
+        <AppIcon name={TAB_ICONS[tab]} size={20} color={focused ? styles.selectedTabText.color : styles.tabText.color} />
         <Text style={[styles.tabText, focused ? styles.selectedTabText : undefined]}>{t(TAB_LABEL_KEYS[tab])}</Text>
       </Pressable>
     );
@@ -359,27 +369,29 @@ export function MainTabBar({
           ) : null}
         </View>
       ) : null}
-      <SafeAreaView edges={['right', 'bottom', 'left']} style={styles.tabBar}>
-        {renderTab(0)}
-        {renderTab(1)}
-        <Pressable
-          accessibilityLabel={t('nav.actions')}
-          accessibilityRole="button"
-          accessibilityState={{ expanded: activeOverlayId === ACTIONS_OVERLAY_ID, disabled: !selectedAccountId }}
-          disabled={!selectedAccountId}
-          onPress={openActions}
-          style={({ pressed }) => [
-            styles.tab,
-            !selectedAccountId ? styles.actionItemDisabled : undefined,
-            pressed ? styles.pressed : undefined,
-          ]}
-        >
-          <View style={styles.actionsTile}>
-            <AppBrandMark variant="actions" />
-          </View>
-        </Pressable>
-        {renderTab(2)}
-        {renderTab(3)}
+      <SafeAreaView edges={['right', 'bottom', 'left']} style={styles.tabBarFrame}>
+        <View style={styles.tabBar}>
+          {renderTab(0)}
+          {renderTab(1)}
+          <Pressable
+            accessibilityLabel={t('nav.actions')}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: activeOverlayId === ACTIONS_OVERLAY_ID, disabled: !selectedAccountId }}
+            disabled={!selectedAccountId}
+            onPress={openActions}
+            style={({ pressed }) => [
+              styles.tab,
+              !selectedAccountId ? styles.actionItemDisabled : undefined,
+              pressed ? styles.pressed : undefined,
+            ]}
+          >
+            <View style={styles.actionsTile}>
+              <AppBrandMark variant="actions" />
+            </View>
+          </Pressable>
+          {renderTab(2)}
+          {renderTab(3)}
+        </View>
       </SafeAreaView>
     </View>
   );

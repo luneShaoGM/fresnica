@@ -1,4 +1,5 @@
 import { Platform, StyleSheet } from 'react-native';
+import { headerControlStyles } from '@ui/components/CenteredPageHeader/headerControlStyles';
 
 import type { AppTheme } from '@ui/theme';
 import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
@@ -66,22 +67,20 @@ export function createStyles(theme: AppTheme) {
     nativeAssetBalance: { ...nativeText, flexShrink: 1, fontVariant: ['tabular-nums'] },
     content: {
       paddingHorizontal: 16,
-      paddingTop: 0,
+      paddingTop: theme.spacing.sm,
       paddingBottom: 0,
     },
-    primaryHeader: {
-      marginHorizontal: -theme.spacing.md,
-    },
     brandMark: { width: HOME_BRAND_SIZE, height: HOME_BRAND_SIZE, borderRadius: HOME_BRAND_SIZE / 2, overflow: 'hidden', flexShrink: 0 },
+    networkPressed: headerControlStyles(theme).headerControlFeedback,
     networkButton: {
-      minHeight: 44,
+      ...headerControlStyles(theme).headerControl,
       maxWidth: '100%',
       flexShrink: 1,
       justifyContent: 'flex-end',
       flexDirection: 'row',
       alignItems: 'center',
       gap: 5,
-      paddingLeft: 7,
+      paddingHorizontal: 4,
       paddingVertical: 7,
     },
     networkDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: theme.colors.actionPrimary },
@@ -174,7 +173,13 @@ export function createStyles(theme: AppTheme) {
       gap: theme.spacing.sm,
       marginBottom: 0,
     },
-    sectionActions: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs },
+    sectionActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.spacing.xs,
+      flexShrink: 0,
+      marginLeft: 'auto',
+    },
     sectionTitle: {
       flexShrink: 1,
       ...theme.typography.sectionTitle,

@@ -2,7 +2,7 @@ import { MarketsScreen } from '@features/markets/MarketsScreen';
 import { NetworkSwitchModal } from '@features/settings/NetworkSwitchModal';
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Alert, AppState } from 'react-native';
-import { homeBalancesHidden } from '@capabilities/preferences/generalPreferences';
+import { homeBalancesHidden, setHomeAddressesHidden } from '@capabilities/preferences/generalPreferences';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -737,7 +737,18 @@ function HomeWithAssetSheets({
   const focused = useIsFocused();
   const active = focused && foreground;
   const { t, displayPreferences } = useLocalization();
-  const discreet = displayPreferences?.discreetHome === true;
+  const discreet = useSyncExternalStore(
+    generalPreferences?.subscribe ?? subscribeWithoutPreferences,
+    () => (generalPreferences?.getSnapshot() ?? displayPreferences)?.discreetHome === true,
+  );
+  const onToggleAddresses = generalPreferences ? () => {
+    if (!active || !navigation.isFocused() || !isSelectedAccount()) return;
+    try {
+      setHomeAddressesHidden(generalPreferences, generalPreferences.getSnapshot().discreetHome !== true);
+    } catch {
+      Alert.alert(t('preferences.saveError'));
+    }
+  } : undefined;
   const hideBalances = useSyncExternalStore(
     generalPreferences?.subscribe ?? subscribeWithoutPreferences,
     () => homeBalancesHidden(generalPreferences?.getSnapshot() ?? displayPreferences),
@@ -857,6 +868,7 @@ function HomeWithAssetSheets({
         discreet={discreet}
         hideBalances={hideBalances}
         onToggleBalances={onToggleBalances}
+        onToggleAddresses={onToggleAddresses}
         assetCategory={assetCategory}
         claimableNowCount={safeClaimableNowCount}
         onOpenAssetCategory={() => { categoryPickerOpen.current = true; setCategoryPickerVisible(true); }}

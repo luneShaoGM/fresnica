@@ -40,6 +40,18 @@ export interface GeneralPreferenceStore {
   save(value: GeneralPreferences): void;
 }
 export type GeneralPreferenceController = ReturnType<typeof createGeneralPreferences>;
+
+/** The two address controls use one write path, independently of amount privacy. */
+export function setHomeAddressesHidden(
+  controller: Pick<GeneralPreferenceController, 'getSnapshot' | 'update'>,
+  hidden: boolean,
+): void {
+  const current = controller.getSnapshot();
+  // A legacy snapshot may still inherit balance privacy from the old combined switch.
+  controller.update(current.hideHomeBalances === undefined
+    ? { discreetHome: hidden, hideHomeBalances: homeBalancesHidden(current) }
+    : { discreetHome: hidden });
+}
 const hex = /^#[0-9a-f]{6}$/i;
 export function validateGeneralPreferences(raw: unknown): GeneralPreferences {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('invalid-preferences');

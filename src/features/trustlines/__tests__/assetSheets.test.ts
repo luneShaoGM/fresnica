@@ -20,7 +20,7 @@ import {
 } from '../trustlineProductFlow';
 import type { TrustlineReview } from '@capabilities/trustline/buildTrustlineReview';
 import { AddAssetSheet } from '../AddAssetSheet';
-import { RefreshAction } from '@ui/components/RefreshAction';
+import { BottomSheetHeader } from '@ui/components/BottomSheet';
 import { CatalogIconPreload } from '../CatalogIconPreload';
 import type { TokenIconPort } from '@capabilities/assets/TokenIcons';
 import { TokenAssetIcon } from '../../assets/TokenAssetIcon';
@@ -295,7 +295,10 @@ describe('asset sheet current balance integration', () => {
     });
     root = render(() => AssetDetailsSheet(props));
     expect(issued(root)).toBeUndefined();
-    find(root, node => node.type === RefreshAction)?.props.onPress?.();
+    const header = find(root, node => node.type === BottomSheetHeader);
+    expect(header).toBeDefined();
+    const chrome = BottomSheetHeader(header!.props as React.ComponentProps<typeof BottomSheetHeader>);
+    button(chrome, 'preferences.refresh').props.onPress?.();
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 

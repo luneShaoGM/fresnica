@@ -3,6 +3,7 @@ import React from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { DappCatalogPort, DappCatalogEntry } from '@capabilities/dapp-catalog/catalog';
 import { AppModal } from '@ui/components/AppModal';
+import { AppIcon } from '@ui/components/AppIcon';
 import { ActionsScrollView } from '../ActionsScrollView';
 import type { MainTabBarProps } from '../MainTabBar';
 
@@ -447,6 +448,25 @@ it('keeps the empty-network bar visible but blocks Actions even if an availabili
   actions?.props.onPress?.();
   expect(mockPresentOverlay).not.toHaveBeenCalled();
   expect(navigate).not.toHaveBeenCalled();
+});
+
+it('uses the preview navigation glyphs without adding a visible Actions label', () => {
+  const { root } = renderSwap(true, undefined, {}, undefined, false);
+  for (const [label, name] of [
+    ['nav.home', 'house'],
+    ['nav.activity', 'history'],
+    ['nav.dapps', 'navigationDapps'],
+    ['nav.settings', 'navigationSettings'],
+  ]) {
+    const tab = findPressable(root, label);
+    const icons = React.Children.toArray(tab?.props.children).filter(
+      child => React.isValidElement<React.ComponentProps<typeof AppIcon>>(child) && child.type === AppIcon,
+    );
+    expect(icons).toContainEqual(expect.objectContaining({ props: expect.objectContaining({ name, size: 20 }) }));
+  }
+  const actions = findPressable(root, 'nav.actions');
+  expect(actions).toBeDefined();
+  expect(textValues(actions)).not.toContain('nav.actions');
 });
 
 it('does not insert a notice during ordinary node checks', () => {

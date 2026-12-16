@@ -564,15 +564,12 @@ export function ActivityScreen({
           busy: headReadPending || refreshing,
           disabled: !active || state.kind === 'loading',
         })} />
-        <Pressable
-          accessibilityLabel={t('activity.filters.title')}
-          accessibilityRole="button"
-          accessibilityState={{ expanded: filtersOpen }}
-          onPress={() => setFiltersOpen(true)}
-          style={({ pressed }) => [styles.headerControl, (pressed || filtersOpen) && styles.headerControlFeedback]}
-        >
-          <AppIcon name="listFilter" size={20} />
-        </Pressable>
+        <HeaderActionButton action={{
+          label: t('activity.filters.title'),
+          icon: <AppIcon name="slidersVertical" size={20} />,
+          expanded: filtersOpen,
+          onPress: () => setFiltersOpen(true),
+        }} />
       </PrimaryTabHeader>
 
       {renderActivityEntries({
@@ -1032,9 +1029,7 @@ export function ActivityRow({
             </View>
           ) : (
             <WalletAvatarFrame size={activityAvatarSize}>
-              {localSwap ? (
-                <AppIcon name="arrowRightLeft" size={17} color={styles.operationGlyph.color} />
-              ) : <Text style={styles.operationGlyph}>•</Text>}
+              <AppIcon name={localSwap ? 'arrowRightLeft' : 'wallet'} size={17} color={styles.operationGlyph.color} />
             </WalletAvatarFrame>
           )}
           {renderActivityIdentity(presentation.title, secondary, styles)}
@@ -1068,9 +1063,6 @@ export function StatePanel({
 }>) {
   return (
     <View style={styles.statePanel}>
-      <View style={styles.emptyIcon}>
-        <Text style={styles.emptyGlyph}>◎</Text>
-      </View>
       <Text style={styles.stateTitle}>{title}</Text>
       <Text style={styles.stateMessage}>{message}</Text>
       {action && onAction ? <NativeButton label={action} onPress={onAction} size="sm" variant="secondary" /> : null}

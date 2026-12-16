@@ -13,7 +13,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { NativeButton } from '@ui/components/NativeButton';
+import { BottomSheetHeader } from '@ui/components/BottomSheet';
 import type { BalanceAsset, BalanceLine } from '../../../capabilities/balance/types';
 import type { AccountRecord } from '../../../capabilities/account/types';
 import type { BalanceProductDependencies } from '../../../capabilities/balance/BalanceCacheHydration';
@@ -92,6 +92,7 @@ const balanceDependencies: BalanceProductDependencies = {
 };
 
 type NodeProps = {
+  accessibilityLabel?: string;
   action?: React.ComponentProps<typeof HeaderActionButton>['action'];
   selectable?: boolean;
   children?: React.ReactNode;
@@ -108,6 +109,14 @@ type NodeProps = {
 function nodes(root: React.ReactNode): React.ReactElement<NodeProps>[] {
   if (!React.isValidElement<NodeProps>(root)) return [];
   return [root, ...React.Children.toArray(root.props.children).flatMap(nodes)];
+}
+
+function closeControl(root: React.ReactNode) {
+  const chrome = nodes(root).find(node => node.type === BottomSheetHeader);
+  if (!chrome) return undefined;
+  return nodes(BottomSheetHeader(chrome.props as React.ComponentProps<typeof BottomSheetHeader>)).find(
+    node => node.type === Pressable && node.props.accessibilityLabel === 'common.close',
+  );
 }
 
 describe('native asset sheet content', () => {
@@ -133,8 +142,8 @@ describe('native asset sheet content', () => {
         onSend: jest.fn(),
         onRemove: jest.fn(),
       });
-      const close = nodes(result).find(node => node.type === NativeButton && node.props.label === 'common.close');
-      expect(close?.props.variant).toBe('secondary');
+      const close = closeControl(result);
+      expect(close).toBeDefined();
       expect(close?.props.onPress).toBe(result.props.onAccessibilityEscape);
       const scroll = result.props.children;
       expect(StyleSheet.flatten(scroll.props.contentContainerStyle).minHeight).toBe(os === 'android' ? 481 : undefined);
@@ -144,6 +153,24 @@ describe('native asset sheet content', () => {
       Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
     }
   });
+  it('announces the exact favorite state on the native sheet header', () => {
+    const onToggle = jest.fn();
+    const view = AssetDetailsSheet({
+      asset: mockBalanceAsset, account, balanceDependencies, active: true, invalidationRevision: 0,
+      canSign: false, onClose: jest.fn(), copyPublicText: jest.fn(), onSend: jest.fn(), onRemove: jest.fn(),
+      favorite: { selected: true, onToggle },
+    });
+    const shared = nodes(view).find(node => node.type === BottomSheetHeader);
+    expect(shared).toBeDefined();
+    const chrome = BottomSheetHeader(shared!.props as React.ComponentProps<typeof BottomSheetHeader>);
+    const favorite = nodes(chrome).find(node =>
+      node.type === Pressable && node.props.accessibilityLabel === 'home.asset.unfavorite',
+    );
+    expect(favorite?.props).toMatchObject({ accessibilityState: { selected: true, disabled: false } });
+    favorite?.props.onPress?.();
+    expect(onToggle).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps full issuer and Copy inside a bounded, wrapped field rather than expanding the sheet', () => {
     const issuer = 'G' + 'A'.repeat(55);
     const asset: BalanceAsset = { kind: 'credit', code: 'USDC', issuer };
@@ -234,8 +261,8 @@ describe('native asset sheet content', () => {
     expect(scroll.props.nestedScrollEnabled).toBe(true);
     expect(scroll.props.stickyHeaderIndices).toEqual([0]);
     const header = React.Children.toArray(scroll.props.children)[0];
-    const close = nodes(header).find(node => node.type === NativeButton && node.props.label === 'common.close');
-    expect(close?.props.variant).toBe('secondary');
+    const close = closeControl(header);
+    expect(close).toBeDefined();
     close?.props.onPress?.();
     expect(onClose).toHaveBeenCalledTimes(1);
     const body = React.Children.toArray(scroll.props.children).at(-1) as React.ReactElement;

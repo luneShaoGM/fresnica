@@ -4,7 +4,7 @@ import { SettingsToggleRow } from './SettingsToggleRow';
 import React, { useRef, useState, useSyncExternalStore } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import type { NetworkSettings } from '@capabilities/network/createNetworkSettings';
-import { homeBalancesHidden } from '@capabilities/preferences/generalPreferences';
+import { setHomeAddressesHidden } from '@capabilities/preferences/generalPreferences';
 import { DEFAULT_NETWORK_PREFERENCES } from '@capabilities/network/networkPreferences';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
@@ -45,12 +45,7 @@ export function PrivacySettingsScreen({
     if (!controller) return;
     setSaveFailed(false);
     try {
-      const current = controller.getSnapshot();
-      // Older records inherited balance visibility from the combined switch.
-      // Preserve that effective value before editing the identity preference.
-      controller.update(current.hideHomeBalances === undefined
-        ? { discreetHome: value, hideHomeBalances: homeBalancesHidden(current) }
-        : { discreetHome: value });
+      setHomeAddressesHidden(controller, value);
     } catch {
       setSaveFailed(true);
     }

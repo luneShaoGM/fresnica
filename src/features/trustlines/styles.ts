@@ -1,5 +1,7 @@
 import { StyleSheet } from 'react-native';
 
+import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
+
 import type { AppTheme } from '@ui/theme';
 
 export function createManageAssetsStyles(theme: AppTheme) {
@@ -35,13 +37,7 @@ export function createManageAssetsStyles(theme: AppTheme) {
     helperText: { fontSize: 12, lineHeight: 18, color: theme.colors.textSecondary },
     disabled: { opacity: 0.45 },
     assetList: { gap: 12 },
-    assetCard: {
-      borderRadius: 16,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      backgroundColor: theme.colors.surface,
-      overflow: 'hidden',
-    },
+    assetCard: { ...surfaceGroupChrome(theme).card, overflow: 'hidden' },
     assetHeading: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingTop: 14 },
     assetIdentity: { flex: 1, minWidth: 0, gap: 4 },
     assetCode: { fontSize: 16, lineHeight: 22, color: theme.colors.textPrimary, fontWeight: '700' },
