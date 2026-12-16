@@ -15,7 +15,7 @@ import type { FresnicaSdkPort } from '../../../capabilities/ports/FresnicaSdkPor
 import { AddAccountScreen } from '../../accounts/AddAccountScreen';
 import { importExistingWalletAccount } from '../../accounts/importExistingWalletAccount';
 import { OnboardingScreen } from '../OnboardingScreen';
-import { resolveOnboardingBootstrap } from '../onboardingBootstrap';
+import { completeMnemonicBackup, resolveOnboardingBootstrap } from '../onboardingBootstrap';
 import { MnemonicLanguageField, MnemonicWordCountField } from '../MnemonicWordCountField';
 import { DraftMnemonicBackup } from '../DraftMnemonicBackup';
 import type { GenerateMnemonicInput } from '../../../capabilities/ports/fresnicaTypes';
@@ -583,6 +583,91 @@ it.each(['back', 'blur', 'background'] as const)('clears an unconfirmed creation
   h.close();
 });
 
+it('saves the first generated signer as usable yet unverified and keeps completion explicit', async () => {
+  const f = realCreateFixture('first-run');
+  const done = jest.fn();
+  const h = mountProtectedEntry('first-run', f.dependencies, done);
+  startWalletBackedCreate(h, 'first-run');
+  await settle(); f.generation.resolve(f.generated); await settle();
+  const d = mountDraft(h), v = d.verifier();
+  expect(resolveOnboardingBootstrap(f.dependencies)).toEqual({ kind: 'onboarding' });
+  const phrase = v.render();
+  const visible = nodes(phrase);
+  expect(visible.findIndex(node => node.props.children === 'accounts.backup.useWarning')).toBeLessThan(
+    visible.findIndex(node => node.props.label === 'accounts.backup.later'),
+  );
+  expect(visible.some(node => node.props.children === 'accounts.backup.useWarning')).toBe(true);
+  await v.press('accounts.backup.later'); await settle();
+  const [saved] = f.repository.listAccounts();
+  const [protectedSigner] = f.repository.listSigners();
+  expect(saved.address).toBe('GDRAFT1');
+  expect(protectedSigner).toMatchObject({ publicKey: saved.address, kind: 'protected-software',
+    envelopeJson: '{opaque-1}', backupState: 'deferred' });
+  expect(f.repository.isWatchOnly(saved.id)).toBe(false);
+  expect(resolveOnboardingBootstrap(f.dependencies)).toEqual({
+    kind: 'ready', accounts: [saved], deferredBackupAccountIds: [saved.id],
+  });
+  expect(done).toHaveBeenCalledTimes(1);
+  await completeMnemonicBackup(f.dependencies, protectedSigner.id, jest.fn());
+  expect(f.repository.getSigner(protectedSigner.id)).toMatchObject({ ...protectedSigner, backupState: 'confirmed' });
+  expect(resolveOnboardingBootstrap(f.dependencies)).toEqual({ kind: 'ready', accounts: [saved] });
+  v.close(); d.close(); h.close();
+});
+
+it('does not save a first recovery draft through a Verify later action retained after Back', async () => {
+  const f = realCreateFixture('first-run');
+  const done = jest.fn();
+  const h = mountProtectedEntry('first-run', f.dependencies, done);
+  startWalletBackedCreate(h, 'first-run');
+  await settle(); f.generation.resolve(f.generated); await settle();
+  const d = mountDraft(h), v = d.verifier();
+  const action = nodes(v.render()).find(node => node.props.label === 'accounts.backup.later')!;
+  d.back(); h.render();
+  await (action.props.onPress as () => Promise<boolean>)(); await settle();
+  expect(f.repository.listAccounts()).toHaveLength(0);
+  expect(f.repository.listSigners()).toHaveLength(0);
+  expect(done).not.toHaveBeenCalled();
+  v.close(); d.close(); h.close();
+});
+
+it('does not save a first deferred account if the app backgrounds during the final SDK read', async () => {
+  const f = realCreateFixture('first-run');
+  const done = jest.fn();
+  const h = mountProtectedEntry('first-run', f.dependencies, done);
+  startWalletBackedCreate(h, 'first-run');
+  await settle(); f.generation.resolve(f.generated); await settle();
+  const d = mountDraft(h), v = d.verifier();
+  const parse = deferred<Awaited<ReturnType<FresnicaSdkPort['parseAccount']>>>();
+  f.dependencies.sdk.parseAccount = jest.fn(() => parse.promise);
+  const saving = v.press('accounts.backup.later');
+  await settle();
+  expect(f.dependencies.sdk.parseAccount).toHaveBeenCalledWith('GDRAFT1');
+  lifecycle.change('background');
+  parse.resolve({ kind: 'classic', address: 'GDRAFT1', publicKey: 'GDRAFT1' });
+  await saving; await settle();
+  expect(f.repository.listAccounts()).toHaveLength(0);
+  expect(f.repository.listSigners()).toHaveLength(0);
+  expect(done).not.toHaveBeenCalled();
+  v.close(); d.close(); h.close();
+});
+
+it('retries first deferred activation without requiring verification or replacing its signer', async () => {
+  const f = realCreateFixture('first-run');
+  const done = jest.fn().mockImplementationOnce(() => { throw new Error('activation temporarily failed'); });
+  const h = mountProtectedEntry('first-run', f.dependencies, done);
+  startWalletBackedCreate(h, 'first-run');
+  await settle(); f.generation.resolve(f.generated); await settle();
+  const d = mountDraft(h), v = d.verifier();
+  await v.press('accounts.backup.later');
+  const [saved] = f.repository.listSigners();
+  expect(saved.backupState).toBe('deferred');
+  expect(h.render().type).not.toBe(PendingMnemonicBackupScreen);
+  h.press('common.retry');
+  expect(done).toHaveBeenCalledTimes(2);
+  expect(f.repository.listSigners()).toEqual([saved]);
+  v.close(); d.close(); h.close();
+});
+
 it('selects the new account on Verify later without altering an older draft', async () => {
   const f = realCreateFixture('existing-wallet');
   const oldAccount = { ...account, id: 'old-draft', address: 'GOLD' };
@@ -864,8 +949,7 @@ it('uses first-run Back to leave the unwritten draft with one screenshot and wri
   startWalletBackedCreate(h, 'first-run');
   await settle(); f.generation.resolve(f.generated); await settle();
   const initialBackup = h.render();
-  const live = nodes(initialBackup).find(node => node.type === DraftMnemonicBackup);
-  expect(live?.props.canSaveForLater).toBeUndefined();
+  expect(nodes(initialBackup).some(node => node.type === DraftMnemonicBackup)).toBe(true);
   expect(nodes(initialBackup).some(node => node.type === PendingMnemonicDraftExit)).toBe(false);
   const d = mountDraft(h), verifier = d.verifier();
   expect(nodes(d.root()).find(node => node.type === CenteredPageHeader)?.props)

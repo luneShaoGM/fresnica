@@ -1816,7 +1816,7 @@
   "accounts.backup.refreshDescription": "只會替換目前這組助記詞。請勿使用已抄錄的舊詞。輸入錢包密語後繼續。",
   "accounts.backup.refreshFailed": "未能重新產生，目前這組沒有變化。請核對錢包密語後重試。",
   "accounts.backup.later": "稍後驗證",
-  "accounts.backup.useWarning": "未備份前，如果無法再存取錢包，可能永久失去此帳戶。",
+  "accounts.backup.useWarning": "如果錢包資料遺失，必須用助記詞復原這個帳戶。應用程式密碼和生物辨識不能取代備份。",
   "accounts.backup.beforeRemovingSigner": "隱藏或刪除最後一個可見的簽名帳戶前，請先完成另一帳戶的待辦備份。",
   "accounts.backup.beforeDelete": "移除帳戶前，請先完成備份驗證。",
   "accounts.backup.abandon": "刪除已儲存的草稿",

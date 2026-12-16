@@ -16,6 +16,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Screen } from '@ui/components';
+import { NativeButton } from '@ui/components/NativeButton';
 import { AppBrandMark } from '@ui/components/AppBrandMark';
 import { useLocalization } from '../../locale';
 
@@ -50,7 +51,7 @@ type Props = Readonly<{
   onCancel?: () => void;
 }>;
 
-type GeneratedBackupState = { signerId: string };
+type GeneratedBackupState = { signerId: string; activationRetry?: true };
 
 export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) {
   const theme = useAppTheme();
@@ -272,7 +273,7 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
     }
   }
 
-  async function saveNewBackup(option: NewMnemonicOption): Promise<boolean> {
+  async function saveNewBackup(option: NewMnemonicOption, later: boolean): Promise<boolean> {
     const draft = choices.read(option);
     if (!draft) return false;
     const owner = lifetime.begin();
@@ -282,15 +283,16 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
     try {
       const saved = await commitGeneratedMnemonicDraft(dependencies, draft, dependencies.networkId, () => {
         if (!lifetime.isCurrent(owner) || choices.read(option) !== draft) throw new Error('user-cancel');
-      });
+      }, later ? 'deferred' : 'pending');
       signerId = saved.signer.id;
       if (!lifetime.isCurrent(owner)) return true;
       choices.clear(true);
-      await completeMnemonicBackup(dependencies, signerId, onComplete);
+      if (later) onComplete();
+      else await completeMnemonicBackup(dependencies, signerId, onComplete);
       return true;
     } catch (caught) {
       if (lifetime.isCurrent(owner)) {
-        if (signerId) setGeneratedBackup({ signerId });
+        if (signerId) setGeneratedBackup({ signerId, ...(later ? { activationRetry: true } : {}) });
         setError(readableError(caught));
       }
       return signerId !== undefined;
@@ -308,6 +310,27 @@ export function OnboardingScreen({ dependencies, onComplete, onCancel }: Props) 
     onComplete();
   }
 
+  if (generatedBackup?.activationRetry) {
+    return (
+      <FlowShell title={t('accounts.add.create.title')}>
+        <View style={styles.formContent}>
+          {error ? <ErrorText message={error} /> : null}
+          <NativeButton label={t('common.retry')} disabled={busy} onPress={() => {
+            const owner = lifetime.begin();
+            if (!owner) return;
+            try {
+              onComplete();
+              if (lifetime.isCurrent(owner)) setGeneratedBackup(undefined);
+            } catch (caught) {
+              if (lifetime.isCurrent(owner)) setError(readableError(caught));
+            } finally {
+              lifetime.finish(owner);
+            }
+          }} />
+        </View>
+      </FlowShell>
+    );
+  }
   if (generatedBackup) {
     const pending = findPendingMnemonicDraft(dependencies.repository);
     return <PendingMnemonicBackupScreen dependencies={dependencies} signerId={generatedBackup.signerId} disabled={busy}

@@ -1816,7 +1816,7 @@
   "accounts.backup.refreshDescription": "只会替换当前这组助记词。请勿使用已抄录的旧词。输入钱包口令后继续。",
   "accounts.backup.refreshFailed": "未能重新生成，当前这组没有变化。请核对钱包口令后重试。",
   "accounts.backup.later": "稍后验证",
-  "accounts.backup.useWarning": "未备份前，如果无法再访问钱包，可能永久失去此账户。",
+  "accounts.backup.useWarning": "如果钱包数据丢失，必须用助记词恢复这个账户。应用口令和生物识别不能代替备份。",
   "accounts.backup.beforeRemovingSigner": "隐藏或删除最后一个可见的签名账户前，请先完成另一账户的待办备份。",
   "accounts.backup.beforeDelete": "删除账户前，请先完成备份验证。",
   "accounts.backup.abandon": "删除已保存的草稿",
