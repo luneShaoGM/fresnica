@@ -7,6 +7,10 @@ export const assetDetailsArtworkSize = 64;
 
 export function createAssetDetailsSheetStyles(theme: AppTheme) {
   return StyleSheet.create({
+    sheet: { flex: 1, backgroundColor: theme.colors.surface },
+    headerContainer: { backgroundColor: theme.colors.surface },
+    dragTarget: { alignItems: 'center', justifyContent: 'center', height: 28 },
+    dragHandle: { width: 40, height: 4, borderRadius: 2, backgroundColor: theme.colors.border },
     details: { gap: theme.spacing.md },
     body: { flex: 1 },
     bodyContent: { gap: 14, paddingTop: 12, paddingHorizontal: 16, paddingBottom: 16 },
@@ -61,7 +65,7 @@ export function createAssetDetailsSheetStyles(theme: AppTheme) {
     action: {
       flex: 1,
       minHeight: 48,
-      borderRadius: 12,
+      borderRadius: theme.radii.md,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: theme.colors.actionPrimary,
@@ -70,7 +74,7 @@ export function createAssetDetailsSheetStyles(theme: AppTheme) {
     actionText: { ...theme.typography.button, color: theme.colors.onActionPrimary },
     remove: {
       minHeight: 44,
-      borderRadius: 12,
+      borderRadius: theme.radii.md,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: theme.colors.surfaceMuted,
@@ -78,6 +82,12 @@ export function createAssetDetailsSheetStyles(theme: AppTheme) {
     removeText: { ...theme.typography.label, color: theme.colors.negativeStrong },
     helper: { ...theme.typography.caption, color: theme.colors.textSecondary, textAlign: 'center' },
     status: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: theme.spacing.sm },
+    loadingArtwork: {
+      width: assetDetailsArtworkSize,
+      height: assetDetailsArtworkSize,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
     statusText: { ...theme.typography.body, color: theme.colors.textSecondary, textAlign: 'center' },
     disabled: { opacity: 0.45 },
   });

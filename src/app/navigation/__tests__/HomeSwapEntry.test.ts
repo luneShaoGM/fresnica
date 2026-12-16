@@ -456,12 +456,12 @@ describe('Home native asset details route', () => {
     networkId: account.networkId,
     asset: { kind: 'native' as const, code: 'XLM' as const },
   };
-  it('uses the shared asset sheet carrier and replaces it on Send instead of keeping it in Back history', () => {
+  it('uses the installed native form sheet and replaces it on Send instead of keeping it in Back history', () => {
     const route = detailsRoute();
     expect(route.props.options).toMatchObject({
-      presentation: 'transparentModal',
-      animation: 'none',
-      gestureEnabled: false,
+      presentation: 'formSheet',
+      sheetAllowedDetents: [0.88],
+      sheetGrabberVisible: true,
     });
     const navigation = { goBack: jest.fn(), popToTop: jest.fn(), replace: jest.fn() };
     const gate = route.props.children({ route: { params }, navigation });
@@ -471,7 +471,7 @@ describe('Home native asset details route', () => {
     content.props.onSend(params.asset);
     expect(navigation.replace).toHaveBeenCalledWith('send-form', { accountId: account.id, initialAsset: params.asset });
   });
-  it('mounts AssetDetailsSheet from the real Home asset sheet route', () => {
+  it('mounts AssetDetailsSheet from the real Home native sheet route', () => {
     const navigation = { goBack: jest.fn(), popToTop: jest.fn(), replace: jest.fn() };
     const gate = detailsRoute().props.children({ route: { params }, navigation });
     const favoriteContent = (gate.type as (props: unknown) => React.ReactNode)(gate.props);

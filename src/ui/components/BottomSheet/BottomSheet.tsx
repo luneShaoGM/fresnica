@@ -10,6 +10,59 @@ import { BottomSheetTitleDivider } from './BottomSheetTitleDivider';
 import { createStyles } from './styles';
 import { SheetExitMotion, type SheetExitPresentation } from './SheetExitMotion';
 
+type BottomSheetHeaderAction = Readonly<{
+  icon: AppIconName;
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  busy?: boolean;
+  selected?: boolean;
+  color?: string;
+}>;
+
+type BottomSheetHeaderProps = Readonly<{
+  title: string;
+  closeLabel: string;
+  onClose: () => void;
+  closeDisabled?: boolean;
+  headerActions?: readonly BottomSheetHeaderAction[];
+}>;
+
+/** Shared chrome for both app sheets and native stack form sheets. */
+export function BottomSheetHeader(props: BottomSheetHeaderProps): React.JSX.Element {
+  return renderBottomSheetHeader(props, useThemedStyles(createStyles));
+}
+
+function renderBottomSheetHeader(
+  { title, closeLabel, onClose, closeDisabled, headerActions = [] }: BottomSheetHeaderProps,
+  styles: ReturnType<typeof createStyles>,
+): React.JSX.Element {
+  return (
+    <View style={styles.pickerHeader}>
+      <Text accessibilityRole="header" style={styles.pickerTitle}>{title}</Text>
+      <View style={styles.headerActions}>
+        {[
+          ...headerActions,
+          { icon: 'close' as const, label: closeLabel, onPress: onClose, disabled: closeDisabled },
+        ].map(action => (
+          <Pressable
+            key={action.label}
+            accessibilityRole="button"
+            accessibilityLabel={action.label}
+            accessibilityState={{ disabled: Boolean(action.disabled || action.busy), busy: Boolean(action.busy), selected: action.selected }}
+            disabled={action.disabled || action.busy}
+            onPress={action.onPress}
+            style={({ pressed }) => [styles.pickerClose, pressed && styles.pickerPressed]}
+          >
+            {action.busy ? <ActivityIndicator size="small" /> : <AppIcon name={action.icon} size={20} color={action.color} />}
+          </Pressable>
+        ))}
+      </View>
+      <BottomSheetTitleDivider style={styles.headerDivider} />
+    </View>
+  );
+}
+
 export type BottomSheetProps = React.PropsWithChildren<
   Readonly<{
     visible: boolean;
@@ -19,7 +72,7 @@ export type BottomSheetProps = React.PropsWithChildren<
     closeDisabled?: boolean;
     /** Only for presentation-only sheets. */
     animateUserClose?: boolean;
-    headerActions?: readonly Readonly<{ icon: AppIconName; label: string; onPress: () => void; disabled?: boolean; busy?: boolean }>[];
+    headerActions?: readonly BottomSheetHeaderAction[];
     closeLabel?: string;
     avoidAndroidKeyboard?: boolean;
     variant?: 'standard' | 'picker' | 'content';
@@ -49,30 +102,9 @@ export function BottomSheet({
   const { t } = useLocalization();
   const render = (motion?: SheetExitPresentation) => {
     const dismiss = motion?.dismiss ?? onClose;
-    const header = title ? (
-      <View style={styles.pickerHeader}>
-        <Text accessibilityRole="header" style={styles.pickerTitle}>{title}</Text>
-        <View style={styles.headerActions}>
-          {[
-            ...headerActions,
-            { icon: 'close' as const, label: closeLabel, onPress: dismiss, disabled: closeDisabled, busy: false },
-          ].map(action => (
-            <Pressable
-              key={action.label}
-              accessibilityRole="button"
-              accessibilityLabel={action.label}
-              accessibilityState={{ disabled: Boolean(action.disabled || action.busy), busy: Boolean(action.busy) }}
-              disabled={action.disabled || action.busy}
-              onPress={action.onPress}
-              style={({ pressed }) => [styles.pickerClose, pressed && styles.pickerPressed]}
-            >
-              {action.busy ? <ActivityIndicator size="small" /> : <AppIcon name={action.icon} size={20} />}
-            </Pressable>
-          ))}
-        </View>
-        <BottomSheetTitleDivider style={styles.headerDivider} />
-      </View>
-    ) : undefined;
+    const header = title
+      ? renderBottomSheetHeader({ title, closeLabel, onClose: dismiss, closeDisabled, headerActions }, styles)
+      : undefined;
 
     return (
       <AppModal

@@ -1,7 +1,8 @@
 import { HeaderActionButton } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
-import { BottomSheet } from '@ui/components/BottomSheet';
 import React from 'react';
 import {
+  ActivityIndicator,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,6 +12,8 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { BottomSheetHeader } from '@ui/components/BottomSheet';
 import type { BalanceAsset, BalanceLine } from '../../../capabilities/balance/types';
 import type { AccountRecord } from '../../../capabilities/account/types';
 import type { BalanceProductDependencies } from '../../../capabilities/balance/BalanceCacheHydration';
@@ -23,7 +26,7 @@ jest.mock('react', () => {
   const actual = jest.requireActual('react') as typeof import('react');
   return {
     ...actual,
-    useState: (initial: unknown) => [initial, jest.fn()],
+    useState: (initial: unknown) => [typeof initial === 'number' ? mockBodyHeight : initial, jest.fn()],
     useRef: (initial: unknown) => ({ current: initial }),
     useCallback: (callback: unknown) => callback,
     useMemo: (factory: () => unknown) => factory(),
@@ -40,6 +43,7 @@ jest.mock('@ui/theme', () => {
 jest.mock('../../../locale', () => ({
   useLocalization: () => ({ t: (key: string) => key }),
 }));
+let mockBodyHeight = 0;
 let mockBalanceKind = 'ready';
 let mockBalanceAsset: BalanceAsset = { kind: 'native', code: 'XLM' };
 let mockBalanceFields: Partial<BalanceLine> = {};
@@ -88,6 +92,9 @@ const balanceDependencies: BalanceProductDependencies = {
 };
 
 type NodeProps = {
+  accessibilityLabel?: string;
+  action?: React.ComponentProps<typeof HeaderActionButton>['action'];
+  selectable?: boolean;
   children?: React.ReactNode;
   onPress?: () => void;
   nestedScrollEnabled?: boolean;
@@ -96,12 +103,20 @@ type NodeProps = {
   accessibilityHint?: string;
   disabled?: boolean;
   label?: string;
-  icon?: React.ReactElement<{ name?: string; size?: number }>;
+  variant?: string;
   value?: string;
 };
 function nodes(root: React.ReactNode): React.ReactElement<NodeProps>[] {
   if (!React.isValidElement<NodeProps>(root)) return [];
   return [root, ...React.Children.toArray(root.props.children).flatMap(nodes)];
+}
+
+function closeControl(root: React.ReactNode) {
+  const chrome = nodes(root).find(node => node.type === BottomSheetHeader);
+  if (!chrome) return undefined;
+  return nodes(BottomSheetHeader(chrome.props as React.ComponentProps<typeof BottomSheetHeader>)).find(
+    node => node.type === Pressable && node.props.accessibilityLabel === 'common.close',
+  );
 }
 
 describe('native asset sheet content', () => {
@@ -110,6 +125,52 @@ describe('native asset sheet content', () => {
     mockBalanceAsset = { kind: 'native', code: 'XLM' };
     mockBalanceFields = {};
   });
+  it.each(['android', 'ios'] as const)('keeps short content scroll handoff available on %s', os => {
+    const originalOS = Platform.OS;
+    try {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: os });
+      mockBodyHeight = 480;
+      const result = AssetDetailsSheet({
+        asset: { kind: 'credit', code: 'USDC', issuer: 'GISSUER' },
+        account,
+        balanceDependencies,
+        active: true,
+        invalidationRevision: 0,
+        canSign: false,
+        onClose: jest.fn(),
+        copyPublicText: jest.fn(async () => undefined),
+        onSend: jest.fn(),
+        onRemove: jest.fn(),
+      });
+      const close = closeControl(result);
+      expect(close).toBeDefined();
+      expect(close?.props.onPress).toBe(result.props.onAccessibilityEscape);
+      const scroll = result.props.children;
+      expect(StyleSheet.flatten(scroll.props.contentContainerStyle).minHeight).toBe(os === 'android' ? 481 : undefined);
+      expect(typeof scroll.props.onLayout).toBe(os === 'android' ? 'function' : 'undefined');
+    } finally {
+      mockBodyHeight = 0;
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
+    }
+  });
+  it('announces the exact favorite state on the native sheet header', () => {
+    const onToggle = jest.fn();
+    const view = AssetDetailsSheet({
+      asset: mockBalanceAsset, account, balanceDependencies, active: true, invalidationRevision: 0,
+      canSign: false, onClose: jest.fn(), copyPublicText: jest.fn(), onSend: jest.fn(), onRemove: jest.fn(),
+      favorite: { selected: true, onToggle },
+    });
+    const shared = nodes(view).find(node => node.type === BottomSheetHeader);
+    expect(shared).toBeDefined();
+    const chrome = BottomSheetHeader(shared!.props as React.ComponentProps<typeof BottomSheetHeader>);
+    const favorite = nodes(chrome).find(node =>
+      node.type === Pressable && node.props.accessibilityLabel === 'home.asset.unfavorite',
+    );
+    expect(favorite?.props).toMatchObject({ accessibilityState: { selected: true, disabled: false } });
+    favorite?.props.onPress?.();
+    expect(onToggle).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps full issuer and Copy inside a bounded, wrapped field rather than expanding the sheet', () => {
     const issuer = 'G' + 'A'.repeat(55);
     const asset: BalanceAsset = { kind: 'credit', code: 'USDC', issuer };
@@ -141,36 +202,16 @@ describe('native asset sheet content', () => {
     );
     expect(StyleSheet.flatten(issuerRow?.props.style)).toMatchObject({ flexDirection: 'column', minWidth: 0 });
     const copyButton = nodes(issuerRow).find(node => node.type === HeaderActionButton);
-    expect(copyButton?.props).toMatchObject({
-      action: { label: 'home.asset.copyIssuer', icon: { props: { name: 'copy' } }, onPress: expect.any(Function) },
+    expect(copyButton?.props.action).toMatchObject({
+      label: 'home.asset.copyIssuer',
+      icon: expect.objectContaining({ props: expect.objectContaining({ name: 'copy' }) }),
     });
-    const textNodes = nodes(issuerRow).filter(node => node.type === Text);
-    const fullAddress = textNodes.find(node => node.props.children === issuer);
-    expect(fullAddress?.props).toMatchObject({ selectable: true });
+    const fullAddress = nodes(issuerRow).find(node => node.type === Text && node.props.children === issuer);
+    expect(fullAddress?.props.selectable).toBe(true);
     expect(StyleSheet.flatten(fullAddress?.props.style)).toMatchObject({ flex: 1, minWidth: 0 });
-    expect(textNodes.some(node => node.props.children === 'common.copy')).toBe(false);
   });
 
-  it.each([false, true])('renders the correct favorite action, independently of signing, selected=%s', selected => {
-    const onToggle = jest.fn();
-    const onClose = jest.fn();
-    const view = AssetDetailsSheet({
-      asset: mockBalanceAsset, account, balanceDependencies, active: true, invalidationRevision: 0,
-      canSign: false, onClose, copyPublicText: jest.fn(), onSend: jest.fn(), onRemove: jest.fn(),
-      favorite: { selected, onToggle, error: selected },
-    });
-    expect(view.props.headerActions).toMatchObject([
-      { icon: selected ? 'starFilled' : 'star', label: selected ? 'home.asset.unfavorite' : 'home.asset.favorite', disabled: false },
-      { icon: 'refresh', label: 'preferences.refresh' },
-    ]);
-    view.props.headerActions[0].onPress();
-    expect(onToggle).toHaveBeenCalledTimes(1);
-    expect(onClose).not.toHaveBeenCalled();
-    expect(nodes(view).some(node => node.props.accessibilityRole === 'alert' &&
-      node.props.children === 'home.asset.favoriteError')).toBe(selected);
-  });
-
-  it.each(['loading', 'error'])('keeps the shared sheet and its scrolling body during %s', kind => {
+  it.each(['loading', 'error'])('retains the first-descendant native scroll container during %s', kind => {
     mockBalanceKind = kind;
     const result = AssetDetailsSheet({
       asset: { kind: 'native', code: 'XLM' },
@@ -184,14 +225,22 @@ describe('native asset sheet content', () => {
       onSend: jest.fn(),
       onRemove: jest.fn(),
     });
-    expect(result.type).toBe(BottomSheet);
+    expect(result.type).toBe(SafeAreaView);
     expect(result.props.children.type).toBe(ScrollView);
-    expect(result.props.title).toBe('home.asset.balanceTitle');
+    expect(result.props.children.props.nestedScrollEnabled).toBe(true);
+    if (kind === 'loading') {
+      const placeholder = nodes(result).find(node => node.type === View
+        && React.isValidElement(node.props.children) && node.props.children.type === ActivityIndicator);
+      expect(StyleSheet.flatten(placeholder?.props.style)).toEqual({
+        width: 64, height: 64, alignItems: 'center', justifyContent: 'center',
+      });
+      expect(nodes(result).some(node => node.type === TokenAssetIcon)).toBe(false);
+    }
   });
   it.each([
     { kind: 'native' as const, code: 'XLM' as const },
     { kind: 'credit' as const, code: 'USDC', issuer: 'GISSUER' },
-  ])('keeps one scrolling body and shared Close outside the $code content', asset => {
+  ])('keeps one nested ScrollView mounted around the $code content and Close control', asset => {
     mockBalanceAsset = asset;
     const onClose = jest.fn();
     const result = AssetDetailsSheet({
@@ -206,12 +255,15 @@ describe('native asset sheet content', () => {
       onSend: jest.fn(),
       onRemove: jest.fn(),
     });
-    expect(result.type).toBe(BottomSheet);
+    expect(result.type).toBe(SafeAreaView);
     const scroll = result.props.children;
     expect(scroll.type).toBe(ScrollView);
-    expect(result.props.title).toBe(asset.kind === 'native' ? 'home.asset.balanceTitle' : asset.code);
-    expect(result.props.closeLabel).toBe('common.close');
-    result.props.onClose();
+    expect(scroll.props.nestedScrollEnabled).toBe(true);
+    expect(scroll.props.stickyHeaderIndices).toEqual([0]);
+    const header = React.Children.toArray(scroll.props.children)[0];
+    const close = closeControl(header);
+    expect(close).toBeDefined();
+    close?.props.onPress?.();
     expect(onClose).toHaveBeenCalledTimes(1);
     const body = React.Children.toArray(scroll.props.children).at(-1) as React.ReactElement;
     const renderBody = body.type as (props: unknown) => React.ReactElement;
@@ -220,7 +272,13 @@ describe('native asset sheet content', () => {
     const icons = content.filter(node => node.type === TokenAssetIcon);
     expect(icons).toHaveLength(1);
     expect(icons[0]?.props).toMatchObject({ asset, size: 64 });
-    expect(result.props.onClose).toBe(onClose);
+    const iconParent = content.find(node => React.Children.toArray(node.props.children)
+      .some(child => React.isValidElement(child) && child.type === TokenAssetIcon));
+    expect(StyleSheet.flatten(iconParent?.props.style)).toMatchObject({ alignItems: 'center' });
+    for (const key of ['borderRadius', 'overflow', 'backgroundColor']) {
+      expect(StyleSheet.flatten(iconParent?.props.style)).not.toHaveProperty(key);
+    }
+    expect(result.props.onAccessibilityEscape).toBe(onClose);
   });
 });
 

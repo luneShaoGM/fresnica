@@ -9,6 +9,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 
 import { Screen, StateView } from '@ui/components';
+import { useAppTheme } from '@ui/theme';
 import { useLocalization } from '../../locale';
 import type { AccountRecord } from '@capabilities/account/types';
 import type { PendingMnemonicDraft } from '@capabilities/account/pendingMnemonicDraft';
@@ -86,6 +87,7 @@ export function HomeStackNavigator({
   getCurrentSwapSelection,
   subscribeToSwapSelection,
 }: Props) {
+  const theme = useAppTheme();
   const [networkSwitchVisible, setNetworkSwitchVisible] = useState(false);
   const closeNetworkSwitch = useCallback(() => setNetworkSwitchVisible(false), []);
   const selectedAccount = resolveVisibleAccount(accounts, selectedAccountId);
@@ -248,10 +250,11 @@ export function HomeStackNavigator({
       <Stack.Screen
         name="asset-details"
         options={{
-          presentation: 'transparentModal',
-          animation: 'none',
-          gestureEnabled: false,
-          contentStyle: { backgroundColor: 'transparent' },
+          presentation: 'formSheet',
+          sheetAllowedDetents: [0.88],
+          sheetGrabberVisible: true,
+          sheetCornerRadius: theme.radii.lg,
+          contentStyle: { backgroundColor: theme.colors.surface },
         }}
       >
         {({ navigation, route }) => {
