@@ -1,4 +1,7 @@
-import { ActivityIndicator } from 'react-native';
+import { ActivityIndicator, StyleSheet } from 'react-native';
+import { SkeletonBlock } from '../../SkeletonBlock/SkeletonBlock';
+import { defaultTheme } from '../../../theme';
+import { StateView } from '../../StateView/StateView';
 import { ListLoadingPlaceholder } from '../ListLoadingPlaceholder';
 
 jest.mock('@ui/theme', () => {
@@ -33,4 +36,17 @@ it('uses a compact detail layout with the same loading announcement and no inter
   for (const row of loading.props.children[2].props.children) {
     expect(row.props.children[0]).toBeNull();
   }
+});
+
+it('uses the shared visible skeleton fill for list rows and generic loading, but not errors', () => {
+  const list = ListLoadingPlaceholder({ title: 'Loading assets' });
+  const icon = list.props.children[2].props.children[0].props.children[0];
+  expect(icon.type).toBe(SkeletonBlock);
+  const fill = StyleSheet.flatten(SkeletonBlock(icon.props).props.style);
+  expect(fill.backgroundColor).toBe(defaultTheme.colors.border);
+  const loading = StateView({ kind: 'loading', title: 'Loading balances', message: 'Please wait.' });
+  expect(loading.props.children[0]).toMatchObject({
+    type: ListLoadingPlaceholder, props: { layout: 'detail', title: 'Loading balances', message: 'Please wait.' },
+  });
+  expect(StateView({ kind: 'error', title: 'Unavailable' }).props.children[0].type).not.toBe(ListLoadingPlaceholder);
 });
