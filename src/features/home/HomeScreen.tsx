@@ -310,25 +310,22 @@ export function HomeScreen({
 
   return (
     <Screen nativeID={lockFrostSurface.home} {...primaryTabScreenProps}>
+    <PrimaryTabHeader
+      title="Fresnica"
+      mark={
+        <View style={styles.brandMark} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <AppBrandMark variant="actions" size={HOME_BRAND_SIZE} />
+        </View>
+      }
+    >
+      <NetworkStatus networkLabel={viewModel.networkLabel} onPress={onSwitchNetwork} />
+    </PrimaryTabHeader>
       <View style={styles.homeLayout}>
         <ScrollView
           style={styles.headerScroll}
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.primaryHeader}>
-            <PrimaryTabHeader
-              title="Fresnica"
-              mark={
-                <View style={styles.brandMark} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                  <AppBrandMark variant="actions" size={HOME_BRAND_SIZE} />
-                </View>
-              }
-            >
-              <NetworkStatus networkLabel={viewModel.networkLabel} onPress={onSwitchNetwork} />
-            </PrimaryTabHeader>
-          </View>
-
           <AccountSummary
             address={account.address}
             active={active}

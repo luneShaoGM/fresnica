@@ -28,7 +28,7 @@ export function NetworkStatus({ networkLabel, onPress }: Props) {
       style={({ pressed }) => [
         styles.networkButton,
         !enabled ? styles.networkButtonDisabled : undefined,
-        pressed ? styles.pressed : undefined,
+        pressed && enabled ? styles.networkPressed : undefined,
       ]}
     >
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.networkDot} />
