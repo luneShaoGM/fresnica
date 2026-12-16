@@ -11,6 +11,7 @@ import { createStyles } from './styles';
 import { SheetExitMotion, type SheetExitPresentation } from './SheetExitMotion';
 
 type BottomSheetHeaderAction = Readonly<{
+  id?: string;
   icon: AppIconName;
   label: string;
   onPress: () => void;
@@ -46,7 +47,7 @@ function renderBottomSheetHeader(
           { icon: 'close' as const, label: closeLabel, onPress: onClose, disabled: closeDisabled },
         ].map(action => (
           <Pressable
-            key={action.label}
+            key={action.id ?? action.label}
             accessibilityRole="button"
             accessibilityLabel={action.label}
             accessibilityState={{ disabled: Boolean(action.disabled || action.busy), busy: Boolean(action.busy), selected: action.selected }}

@@ -237,6 +237,7 @@ describe('AccountPickerSheet', () => {
     const { root, onRequestClose, onSelectAccount } = renderPicker({ hideAddresses, onToggleAddresses });
     const eye = root.props.headerActions?.[0];
     expect(eye).toMatchObject({
+      id: 'account-address-privacy',
       icon: hideAddresses ? 'eyeOff' : 'eye',
       label: hideAddresses ? 'Show account addresses' : 'Hide account addresses',
       disabled: false,
@@ -249,6 +250,16 @@ describe('AccountPickerSheet', () => {
     expect(onSelectAccount).not.toHaveBeenCalled();
     const row = findByLabel(root, hideAddresses ? 'one' : 'one, Gone');
     expect(row.props.accessibilityState).toMatchObject({ selected: true });
+  });
+
+  it('retires the already-rendered eye callback as soon as dismissal starts', () => {
+    const onToggleAddresses = jest.fn();
+    const { root, onRequestClose } = renderPicker({ hideAddresses: true, onToggleAddresses });
+    const eye = root.props.headerActions?.[0];
+    root.props.onClose();
+    eye?.onPress();
+    expect(onRequestClose).toHaveBeenCalledTimes(1);
+    expect(onToggleAddresses).not.toHaveBeenCalled();
   });
 
   it('does not reveal addresses from a retired picker', () => {

@@ -51,6 +51,11 @@ export function AccountPickerSheet({
   const [status, setStatus] = useState<'idle' | 'selecting' | 'error'>('idle');
   const closingOrSelecting = useRef(false);
   const selecting = status === 'selecting';
+  const presentation = useRef({ visible, active, epoch: 0 });
+  if (presentation.current.visible !== visible || presentation.current.active !== active) {
+    presentation.current = { visible, active, epoch: presentation.current.epoch + 1 };
+  }
+  const presentedEpoch = presentation.current.epoch;
 
   useEffect(() => {
     if (!visible) {
@@ -92,12 +97,16 @@ export function AccountPickerSheet({
   const headerActions: NonNullable<React.ComponentProps<typeof BottomSheet>['headerActions']>[number][] = [];
   if (onToggleAddresses) {
     headerActions.push({
+      id: 'account-address-privacy',
       icon: hideAddresses ? 'eyeOff' : 'eye',
       label: t(hideAddresses ? 'accounts.select.showAddresses' : 'settings.privacy.discreetHome'),
       disabled: !visible || !active || selecting,
       selected: hideAddresses,
       onPress: () => {
-        if (visible && active && !closingOrSelecting.current) onToggleAddresses();
+        const current = presentation.current;
+        if (current.visible && current.active && current.epoch === presentedEpoch && !closingOrSelecting.current) {
+          onToggleAddresses();
+        }
       },
     });
   }
