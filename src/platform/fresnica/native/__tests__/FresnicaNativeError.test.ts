@@ -18,6 +18,15 @@ describe('normalizeFresnicaNativeError', () => {
     expect(error.cause).toBe(source);
   });
 
+  it.each([
+    ['system-auth-locked-out', 'system-auth-locked-out'],
+    ['system-auth-failed', 'system-auth-failed'],
+    ['user-cancel', 'user-cancel'],
+    ['system-auth-lockout', 'native-error'],
+  ])('retains SDK 0.5.2 outcome %s without inferring a lockout from a generic error', (code, expected) => {
+    expect(normalizeFresnicaNativeError({ code }).code).toBe(expected);
+  });
+
   it('preserves the SEP-53 signature validation category', () => {
     const error = normalizeFresnicaNativeError({
       code: 'invalid-message-signature',

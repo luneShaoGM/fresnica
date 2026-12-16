@@ -155,7 +155,7 @@ it.each(['stellar-testnet', 'stellar-mainnet'] as const)('uses only the once-app
   expect(ctx.native).not.toHaveBeenCalled();
 });
 
-it.each(['system-auth-unavailable', 'system-auth-not-enrolled', 'system-auth-lockout'])('revalidates the same detached authorization after typed %s', async code => {
+it.each(['system-auth-unavailable', 'system-auth-not-enrolled', 'system-auth-locked-out'])('revalidates the same detached authorization after typed %s', async code => {
   const ctx = setup('stellar-testnet', true);
   const input = await pairedApproval(ctx);
   ctx.detached.mockRejectedValueOnce({ code });
