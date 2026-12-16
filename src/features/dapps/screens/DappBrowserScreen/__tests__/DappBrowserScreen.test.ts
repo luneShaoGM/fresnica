@@ -1,5 +1,6 @@
 import { compactReviewValue, ReviewPublicValue } from '@ui/components/ReviewDetails/ReviewDetails';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
+import { AccountIdentity } from '@ui/components/AccountIdentityCard';
 import { AccountPickerSheet } from '@features/accounts/AccountPickerSheet';
 import { Account, Memo, Networks, Operation, StrKey, TransactionBuilder } from '@stellar/stellar-sdk';
 import type { AccountSignerRepository } from '@capabilities/account/AccountSignerRepository';
@@ -206,6 +207,8 @@ type NodeProps = Readonly<{
   children?: React.ReactNode;
   label?: string;
   accessibilityLabel?: string;
+  identity?: React.ReactElement<React.ComponentProps<typeof AccountIdentity>>;
+  title?: string;
   selectable?: boolean;
   style?: StyleProp<TextStyle>;
   onPress?: () => void;
@@ -2903,7 +2906,13 @@ describe('browser connection controls', () => {
     const tree = openControls();
     const web = find(tree, node => node.type === BrowserSurface);
     expect(find(tree, node => node.props.children === 'dapps.browser.connectedRead')).toBeDefined();
-    expect(find(tree, node => node.props.children === selection.address)).toBeDefined();
+    const identity = find(tree, node => node.props.label === 'dapps.browser.switchAccount')?.props.identity;
+    expect(identity?.type).toBe(AccountIdentity);
+    expect(identity?.props.address).toBe(selection.address);
+    expect(identity?.props.showAddress).toBe(false);
+    const switchRow = find(tree, node => node.props.label === 'dapps.browser.switchAccount');
+    expect(find(switchRow, node => node.props.selectable === true)).toBeUndefined();
+    expect(find(tree, node => node.props.selectable === true && node.props.children === selection.address)).toBeDefined();
     find(tree, node => node.props.accessibilityLabel === 'dapps.browser.disconnect')?.props.onPress?.();
     expect(navigateClose).not.toHaveBeenCalled();
     expect(permissions.has(scope)).toBe(false);
@@ -3007,6 +3016,28 @@ describe('browser connection controls', () => {
     expect(find(render(), node => node.type === DappConnectSheet)).toBeDefined();
     await newOpen?.();
     expect(openExternalOrigin).not.toHaveBeenCalled();
+  });
+
+  it('groups account and network separately from site actions without exposing disconnected identity', () => {
+    testCatalogEntry = { id: 'demo', title: 'Demo', description: '', category: 'Tools', websiteUrl: origin + '/start' };
+    const tree = openControls();
+    const account = find(tree, node => node.props.label === 'dapps.browser.switchAccount');
+    const network = find(tree, node => node.props.label === 'dapps.browser.switchNetwork');
+    const accountGroup = find(tree, node => React.Children.toArray(node.props.children).some(
+      child => React.isValidElement<NodeProps>(child) && child.props.label === 'dapps.browser.switchAccount',
+    ));
+    expect(account?.props.identity).toBeUndefined();
+    expect(network?.props.title).toBe('networkManage.name.stellar-testnet');
+    expect(React.Children.toArray(accountGroup?.props.children)).toEqual([account, network].map(
+      row => expect.objectContaining({ props: expect.objectContaining({ label: row?.props.label }) }),
+    ));
+    const label = 'dapps.browser.copyOrigin';
+    const siteGroup = find(tree, node => React.Children.toArray(node.props.children).some(
+      child => React.isValidElement<NodeProps>(child) && child.props.label === label,
+    ));
+    expect(React.Children.toArray(siteGroup?.props.children).flatMap(
+      child => React.isValidElement<NodeProps>(child) ? [child.props.label] : [],
+    )).toEqual(['dapps.browser.about', label, 'dapps.browser.shareOrigin', 'dapps.browser.openExternalOrigin']);
   });
 
   it('shares only the current site origin and ignores stale controls after navigation', () => {
@@ -3156,7 +3187,9 @@ it.each([
 it('keeps navigation available in the menu before a document is eligible for wallet actions', () => {
   const initial = render();
   refs[1].current = { reply: replies, reload };
-  find(initial, node => node.type === BrowserSurface)?.props.onDocumentStart?.('https://other.example.org/start');
+  find(initial, node => node.type === BrowserSurface)?.props.onNavigation?.({
+    url: 'https://other.example.org/start', canGoBack: false, canGoForward: false,
+  });
   const menu = browserMenu();
   expect(find(menu, node => node.props.accessibilityLabel === 'dapps.browser.disconnect')).toBeUndefined();
   expect(find(menu, node => node.props.label === 'dapps.browser.switchNetwork')).toBeUndefined();
