@@ -384,6 +384,7 @@
   "home.friendbot.funding": "Friendbot 充值中…",
   "home.friendbot.error": "Friendbot 無法為這個測試網帳戶充值，請重試。",
   "trustlines.title": "管理資產",
+  "trustlines.readOnly": "可以查看資產和限額，但此帳戶無法變更信任線。",
   "trustlines.loading.title": "管理資產",
   "trustlines.loading.message": "正在載入目前的 Stellar 信任線…",
   "trustlines.load.errorTitle": "無法載入信任線",
