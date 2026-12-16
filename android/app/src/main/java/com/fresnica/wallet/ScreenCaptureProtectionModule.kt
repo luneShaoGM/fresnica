@@ -35,8 +35,12 @@ class ScreenCaptureProtectionModule(private val context: ReactApplicationContext
   override fun onExtraWindowCreate(window: Window) {
     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     AppLockFrost.dialogOpened(window)
+    (context.currentActivity as? MainActivity)?.recentsPrivacy?.watch(window)
   }
-  override fun onExtraWindowDestroy(window: Window) { AppLockFrost.dialogClosed(window) }
+  override fun onExtraWindowDestroy(window: Window) {
+    AppLockFrost.dialogClosed(window)
+    (context.currentActivity as? MainActivity)?.recentsPrivacy?.forget(window)
+  }
   override fun onHostResume() { resumed = true; protect() }
   override fun onHostPause() { resumed = false; protect() }
   override fun onHostDestroy() { resumed = false; protect(); AppLockFrost.configure(null) }
