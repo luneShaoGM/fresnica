@@ -136,7 +136,6 @@ export function NativeAssetRow({
   hideBalances = discreet,
   breakdown,
   balanceStatus,
-  onRetry,
   showReserve = true,
   formatAmount = formatHomeAmount,
   onOpenAsset,
@@ -152,7 +151,6 @@ export function NativeAssetRow({
   hideBalances?: boolean;
   breakdown?: NativeBalanceBreakdown;
   balanceStatus?: 'stale' | 'failed';
-  onRetry?: () => void;
   showReserve?: boolean;
   formatAmount?: (value: string) => string;
   onOpenAsset: (asset: BalanceLine['asset']) => void;
@@ -185,10 +183,6 @@ export function NativeAssetRow({
           accessibilityRole="button"
           accessibilityLabel={t('home.asset.openNativeDetails')}
           accessibilityHint={balanceStatus ? t(balanceStatus === 'failed' ? 'balance.cache.failed' : 'balance.cache.stale') : undefined}
-          accessibilityActions={onRetry ? [{ name: 'retry', label: t('balance.cache.retry') }] : undefined}
-          onAccessibilityAction={onRetry ? event => {
-            if (event.nativeEvent.actionName === 'retry') onRetry();
-          } : undefined}
           onPress={() => onOpenAsset(line.asset)}
           style={styles.nativeIdentityButton}
         >

@@ -307,7 +307,6 @@ export function HomeScreen({
         formatAmount={formatNumber ? value => formatNumber(value, 7) : undefined}
         line={nativeLine}
         balanceStatus={balanceStatus}
-        onRetry={balanceStatus === 'failed' ? () => manualRefresh('button') : undefined}
         breakdown={safeNativeDetails}
         onOpenAsset={onOpenAsset}
         t={t}

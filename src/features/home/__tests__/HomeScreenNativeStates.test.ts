@@ -91,8 +91,6 @@ type NodeProps = Readonly<{
   size?: string;
   onPress?: () => void;
   accessibilityLabel?: string;
-  accessibilityActions?: readonly { name: string; label?: string }[];
-  onAccessibilityAction?: (event: { nativeEvent: { actionName: string } }) => void;
   isReadOnly?: boolean;
   hiddenLiquidityPoolShareCount?: number;
   refreshControl?: React.ReactElement<{ onRefresh: () => void }>;
@@ -779,10 +777,7 @@ describe('Home native balance-state presentation', () => {
       const native = findElement(group, node => node.type === NativeAssetRow) as React.ReactElement<React.ComponentProps<typeof NativeAssetRow>>;
       expect(native.props.balanceStatus).toBe('failed');
       expect(findElement(root, element => element.type === RefreshAction)).toBeUndefined();
-      const row = NativeAssetRow(native.props);
-      const identity = findElement(row, node => node.props.accessibilityLabel === 'home.asset.openNativeDetails')!;
-      expect(identity.props.accessibilityActions).toEqual([{ name: 'retry', label: 'balance.cache.retry' }]);
-      const status = findElement(row, element =>
+      const status = findElement(NativeAssetRow(native.props), element =>
         element.props.children === 'balance.cache.staleLabelFailed');
       expect(status?.props).toMatchObject({ accessibilityLabel: 'balance.cache.failed', accessibilityLiveRegion: 'polite' });
       expect(native.props.line).toBe(snapshot.balances[0]);
@@ -798,9 +793,6 @@ describe('Home native balance-state presentation', () => {
           return snapshot;
         });
       });
-      identity.props.onAccessibilityAction!({ nativeEvent: { actionName: 'retry' } });
-      await Promise.resolve();
-      expect(onManualRefresh).toHaveBeenCalledTimes(1);
       page.props.refreshControl?.props.onRefresh();
       await loaded;
       expect(onManualRefresh).toHaveBeenCalledTimes(1);
