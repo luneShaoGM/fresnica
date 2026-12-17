@@ -42,7 +42,6 @@ import { SmallChevron, SmallClock, WalletActionIcon } from '../../ui/components/
 import { AppBrandMark } from '@ui/components/AppBrandMark';
 import { AppIcon } from '@ui/components/AppIcon';
 import { NativeButton } from '@ui/components/NativeButton';
-import { RefreshAction } from '@ui/components/RefreshAction';
 import { InactiveAccountPanel, type FriendbotFundingState } from './components/InactiveAccountPanel';
 import { NetworkStatus } from './components/NetworkStatus';
 import { createHomeViewModel, type HomeBalanceState } from './homeViewModel';
@@ -250,7 +249,7 @@ export function HomeScreen({
   const tokenSection = assetCategory === 'tokens';
   const canFilterAssets = active && tokenSection && balanceState.kind === 'ready' && balanceState.snapshot.status === 'active';
   const canAddAsset = canFilterAssets && viewModel.canManageAssets;
-  const canOpenAssetOptions = active && (canFilterAssets || Boolean(onToggleBalances));
+  const canOpenAssetOptions = active && tokenSection && (canFilterAssets || Boolean(onToggleBalances));
   const menuPresentation = useRef<object | undefined>(undefined);
   const openAssetOptions = () => {
     if (!canOpenAssetOptions) return;
@@ -340,12 +339,19 @@ export function HomeScreen({
     >
       <NetworkStatus networkLabel={viewModel.networkLabel} onPress={onSwitchNetwork} />
     </PrimaryTabHeader>
-      <View style={styles.homeLayout}>
-        <ScrollView
-          style={styles.headerScroll}
-          contentContainerStyle={styles.content}
-          showsVerticalScrollIndicator={false}
-        >
+      <ScrollView
+        style={styles.homeScroll}
+        refreshControl={canRefreshCategory ? (
+          <RefreshControl
+            onRefresh={() => manualRefresh('pull')}
+            refreshing={tokenSection && manualRefreshSource === 'pull'}
+            tintColor={theme.colors.actionPrimary}
+          />
+        ) : undefined}
+        alwaysBounceVertical
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.content}>
           <AccountSummary
             address={account.address}
             active={active}
@@ -394,7 +400,7 @@ export function HomeScreen({
                 </Pressable>
               ) : null}
             </View>
-            {tokenSection || onToggleBalances || canRefreshCategory ? (
+            {tokenSection ? (
               <View style={styles.sectionActions}>
                 {canAddAsset ? (
                   <Pressable
@@ -413,50 +419,26 @@ export function HomeScreen({
                     <Text style={styles.assetHeaderActionLabel}>{t('home.assets.add')}</Text>
                   </Pressable>
                 ) : null}
-                {tokenSection || onToggleBalances ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t('home.assetOptions.title')}
-                    accessibilityState={{ disabled: !canOpenAssetOptions, expanded: canOpenAssetOptions && assetFiltersVisible }}
-                    disabled={!canOpenAssetOptions}
-                    onPress={openAssetOptions}
-                    style={({ pressed }) => [
-                      styles.assetHeaderIcon,
-                      tokenSection && filtersApplied && styles.assetHeaderIconActive,
-                      pressed && styles.pressed,
-                    ]}
-                  >
-                    <AppIcon name="listFilter" size={18}
-                      color={tokenSection && filtersApplied ? theme.colors.actionPrimary : theme.colors.textSecondary} />
-                  </Pressable>
-                ) : null}
-                {canRefreshCategory ? (
-                  <RefreshAction
-                    subtle
-                    label={t(balanceStatus === 'failed' ? 'balance.cache.retry' : 'preferences.refresh')}
-                    onPress={() => manualRefresh('button')}
-                    busy={tokenSection && manualRefreshSource === 'button'}
-                    disabled={!active || (tokenSection && (
-                      balanceState.kind === 'loading' || manualRefreshSource === 'pull'
-                    ))}
-                  />
-                ) : null}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('home.assetOptions.title')}
+                  accessibilityState={{ disabled: !canOpenAssetOptions, expanded: canOpenAssetOptions && assetFiltersVisible }}
+                  disabled={!canOpenAssetOptions}
+                  onPress={openAssetOptions}
+                  style={({ pressed }) => [
+                    styles.assetHeaderIcon,
+                    filtersApplied && styles.assetHeaderIconActive,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <AppIcon name="listFilter" size={18}
+                    color={filtersApplied ? theme.colors.actionPrimary : theme.colors.textSecondary} />
+                </Pressable>
               </View>
             ) : null}
           </View>
-        </ScrollView>
-        <ScrollView
-          style={styles.tokenScroll}
-          contentContainerStyle={styles.tokenContent}
-          refreshControl={canRefreshCategory ? (
-            <RefreshControl
-              onRefresh={() => manualRefresh('pull')}
-              refreshing={tokenSection && manualRefreshSource === 'pull'}
-              tintColor={theme.colors.actionPrimary}
-            />
-          ) : undefined}
-          showsVerticalScrollIndicator={false}
-        >
+        </View>
+        <View style={styles.tokenContent}>
           {largeText ? freshnessNotice : null}
           {assetCategory === 'pools'
             ? poolsContent
@@ -481,9 +463,9 @@ export function HomeScreen({
                   discreet,
                   hideBalances,
                 )}
-        </ScrollView>
-        {!largeText ? freshnessNotice : null}
-      </View>
+          {!largeText ? freshnessNotice : null}
+        </View>
+      </ScrollView>
       {canOpenAssetOptions ? (
         <HomeAssetFiltersSheet
           visible={assetFiltersVisible}

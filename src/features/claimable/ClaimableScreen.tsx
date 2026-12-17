@@ -673,7 +673,6 @@ export function ClaimableScreen({
           </View>
           <View style={styles.claimAction}>
             <NativeButton label={t('claimable.claim')} disabled={!canClaim} onPress={() => void prepare(selected)} />
-            {!canSign ? <Text style={styles.helper}>{t('claimable.readOnly')}</Text> : null}
           </View>
         </View>
         {selectedTiming || selected.availability === 'unknown' ? (
