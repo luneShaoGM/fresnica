@@ -55,7 +55,7 @@ type NodeProps = {
   visible?: boolean;
 };
 
-function setup({ requiresPassphrase = true, developerMode = false } = {}) {
+function setup({ requiresPassphrase = true, developerMode = false, supportsSigning = false, saved = DEFAULT_SECURITY_PREFERENCES } = {}) {
   let lifecycle!: (state: AppStateStatus) => void;
   jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
     lifecycle = listener;
@@ -66,7 +66,9 @@ function setup({ requiresPassphrase = true, developerMode = false } = {}) {
     .mockResolvedValue(undefined);
   const settings: SecuritySettings = {
     subscribe: jest.fn(),
-    getSnapshot: () => DEFAULT_SECURITY_PREFERENCES,
+    getSnapshot: () => saved,
+    supportsReviewedSigningEnrollment: () => supportsSigning,
+    isReviewedSigningCurrent: async () => false,
     requiresPassphrase: () => requiresPassphrase,
     update,
     close: jest.fn(),
@@ -273,4 +275,67 @@ it.each([false, true])('labels the iOS setting as recording protection, with Dev
   } finally {
     if (platform) Object.defineProperty(Platform, 'OS', platform);
   }
+});
+
+it.each([new Error('wrong password'), Object.assign(new Error('cancelled'), { code: 'user-cancel' })])(
+  'lets the same enrollment draft retry after %s without reusing its authorization',
+  async failure => {
+    const h = setup({ supportsSigning: true });
+    h.render().toggle('security.settings.transactionBiometrics')!.onValueChange!(true);
+    h.render().save!.onPress!();
+    const first = h.render().prompt;
+    h.input.consume.mockReturnValueOnce('wrong-or-cancelled');
+    h.update.mockRejectedValueOnce(failure);
+    await first.onConfirm();
+    expect(h.render().prompt.visible).toBe(false);
+    expect(h.render().save?.disabled).toBe(false);
+    h.render().save!.onPress!();
+    expect(h.render().prompt.visible).toBe(true);
+    await first.onConfirm();
+    expect(h.update).toHaveBeenCalledTimes(1);
+    h.input.consume.mockReturnValueOnce('fresh-test-passphrase');
+    await h.render().prompt.onConfirm();
+    expect(h.update).toHaveBeenLastCalledWith(
+      { biometricTransactionSigning: true }, 'fresh-test-passphrase', expect.any(AbortSignal),
+      'security.settings.transactionBiometrics',
+    );
+    h.cleanup();
+  },
+);
+
+const savedSigningConsent = {
+  ...DEFAULT_SECURITY_PREFERENCES,
+  biometricTransactionSigning: true,
+  reviewedSigningEnrollmentReceipt: 'a'.repeat(64),
+};
+
+it('keeps consent On when the receipt is unavailable and lets the user save Off', async () => {
+  const h = setup({ supportsSigning: true, saved: savedSigningConsent });
+  await Promise.resolve();
+  const key = 'security.settings.transactionBiometrics';
+  expect(h.render().toggle(key)).toMatchObject({ value: true, disabled: false });
+  h.render().toggle(key)!.onValueChange!(false);
+  expect(h.render().save?.disabled).toBe(false);
+  h.render().save!.onPress!();
+  h.input.consume.mockReturnValueOnce('fresh-test-passphrase');
+  await h.render().prompt.onConfirm();
+  expect(h.update).toHaveBeenCalledWith({ biometricTransactionSigning: false },
+    'fresh-test-passphrase', expect.any(AbortSignal));
+  h.cleanup();
+});
+
+it('allows explicit re-enrollment without a separate off save when signing is unavailable', async () => {
+  const h = setup({ supportsSigning: true, saved: savedSigningConsent });
+  await Promise.resolve();
+  const key = 'security.settings.transactionBiometrics';
+  expect(h.render().save).toBeUndefined();
+  h.render().toggle(key)!.onValueChange!(false);
+  h.render().toggle(key)!.onValueChange!(true);
+  expect(h.render().save?.disabled).toBe(false);
+  h.render().save!.onPress!();
+  h.input.consume.mockReturnValueOnce('fresh-test-passphrase');
+  await h.render().prompt.onConfirm();
+  expect(h.update).toHaveBeenCalledWith({ biometricTransactionSigning: true },
+    'fresh-test-passphrase', expect.any(AbortSignal), 'security.settings.transactionBiometrics');
+  h.cleanup();
 });

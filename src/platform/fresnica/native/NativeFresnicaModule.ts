@@ -90,6 +90,23 @@ export interface NativeFresnicaModule {
     authorizationEntryXdrBase64: string,
     networkPassphrase: string,
   ): Promise<string>;
+  registerSignersSystemAuth?(
+    signers: readonly Readonly<{ envelopeJson: string; expectedSignerPublicKey: string }>[],
+    appPassphrase: string,
+  ): Promise<boolean>;
+  initializeReviewedSigningDomainIfAbsent?(reason: string): Promise<boolean>;
+  getReviewedSigningEnrollmentReceipt?(
+    signers: readonly Readonly<{ envelopeJson: string; expectedSignerPublicKey: string }>[],
+  ): Promise<string | null>;
+  signReviewedTransactionWithSystemAuth?(
+    requestId: string,
+    envelopeJson: string,
+    expectedSignerPublicKey: string,
+    transactionXdrBase64: string,
+    networkPassphrase: string,
+    reason: string,
+  ): Promise<string>;
+  cancelReviewedTransactionSystemAuth?(requestId: string): Promise<boolean>;
   signWithSystemAuth(
     envelopeJson: string,
     expectedSignerPublicKey: string,

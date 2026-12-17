@@ -7,7 +7,9 @@ import {
   RealmGeneralPreferenceStore,
   RealmSecurityPreferenceStore,
 } from '../RealmGeneralPreferenceStore';
-import { DEFAULT_SECURITY_PREFERENCES } from '@capabilities/application-security/securitySettings';
+import { createSecuritySettings, DEFAULT_SECURITY_PREFERENCES } from '@capabilities/application-security/securitySettings';
+import type { FresnicaSdkPort } from '@capabilities/ports/FresnicaSdkPort';
+import { InMemoryAccountSignerRepository } from '../../memory/InMemoryAccountSignerRepository';
 import { DEFAULT_GENERAL_PREFERENCES } from '@capabilities/preferences/generalPreferences';
 it('persists public preferences across closing/reopening without changing the wallet schema', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'general-settings-'));
@@ -43,6 +45,68 @@ it('persists public preferences across closing/reopening without changing the wa
     });
   } finally {
     realm.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+it('does not activate reviewed signing when native enrollment completes but Realm consent does not commit', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'reviewed-signing-settings-'));
+  const path = join(directory, 'wallet.realm');
+  const repository = new InMemoryAccountSignerRepository();
+  repository.createSigner({
+    id: 'candidate-signer',
+    publicKey: 'fixture',
+    envelopeJson: 'synthetic-envelope',
+    kind: 'protected-software',
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+  const receipt = 'a'.repeat(64);
+  const nativeEnrollment = jest.fn(async () => receipt);
+  const session = new AbortController().signal;
+  let realm = await openGeneralPreferences(path);
+  const open = (interrupt: boolean) => {
+    const store = new RealmSecurityPreferenceStore(realm);
+    return createSecuritySettings({
+      repository,
+      sdk: { verifyProtectedSignerPassphrase: async () => true } as unknown as FresnicaSdkPort,
+      store: {
+        load: () => store.load(),
+        save: value => {
+          if (interrupt) throw new Error('consent-not-committed');
+          store.save(value);
+        },
+      },
+      assertOpen: () => {},
+      getAccess: () => ({ foreground: true, locked: false }),
+      developerMode: () => false,
+      applyScreenProtection: async () => {},
+      enrollReviewedSigning: nativeEnrollment,
+    });
+  };
+  try {
+    const interrupted = open(true);
+    await expect(interrupted.update({ biometricTransactionSigning: true }, 'fixture', session, 'fixture'))
+      .rejects.toThrow('consent-not-committed');
+    expect(nativeEnrollment).toHaveBeenCalledTimes(1);
+    interrupted.close();
+    realm.close();
+
+    realm = await openGeneralPreferences(path);
+    const reopened = open(false);
+    expect(reopened.getSnapshot().biometricTransactionSigning).toBe(false);
+    await reopened.update({ biometricTransactionSigning: true }, 'fixture', session, 'fixture');
+    reopened.close();
+    realm.close();
+
+    realm = await openGeneralPreferences(path);
+    const durable = open(false);
+    expect(durable.getSnapshot()).toMatchObject({
+      biometricTransactionSigning: true,
+      reviewedSigningEnrollmentReceipt: receipt,
+    });
+    durable.close();
+  } finally {
+    if (!realm.isClosed) realm.close();
     rmSync(directory, { recursive: true, force: true });
   }
 });

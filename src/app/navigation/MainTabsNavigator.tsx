@@ -324,7 +324,7 @@ function MainTabsWithSelection({
     () =>
       createDappTransactionSigner({
         sdk: services.send.sdk,
-        prefersBiometrics: () => services.securitySettings?.getSnapshot().biometricUnlock === true,
+        prefersBiometrics: () => services.securitySettings?.getSnapshot().biometricTransactionSigning === true,
         loadMemoAccount: address => services.send.gateway.loadAccountState(address),
         loadLedgerParameters: () => services.send.gateway.loadLedgerParameters(),
         loadOwnedOffer: services.markets?.readOwnedOffer,

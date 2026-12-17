@@ -1,7 +1,7 @@
 import { createSecuritySettings, DEFAULT_SECURITY_PREFERENCES, validateSecurityPreferences } from '../securitySettings';
 import { InMemoryAccountSignerRepository } from '../../../platform/persistence/memory/InMemoryAccountSignerRepository';
 import type { FresnicaSdkPort } from '../../ports/FresnicaSdkPort';
-function fixture(protectedWallet = true) {
+function fixture(protectedWallet = true, enrollReviewedSigning?: jest.Mock<Promise<string>>, isReviewedSigningCurrent?: () => Promise<boolean>) {
   const repository = new InMemoryAccountSignerRepository();
   if (protectedWallet)
     repository.createSigner({
@@ -25,6 +25,8 @@ function fixture(protectedWallet = true) {
     getAccess: () => ({ foreground, locked: false }),
     developerMode: () => developer,
     applyScreenProtection: apply,
+    enrollReviewedSigning,
+    isReviewedSigningCurrent,
   });
   return {
     settings,
@@ -118,4 +120,120 @@ it('defaults corrupt persisted settings and preserves valid settings across cont
     backgroundTimeoutMs: 0,
     biometricUnlock: false,
   });
+});
+
+it('never treats a legacy unlock setting or an enrollment-less build as signing consent', async () => {
+  const f = fixture();
+  expect(validateSecurityPreferences({ biometricUnlock: true, backgroundTimeoutMs: 30000,
+    screenCaptureProtection: true }).biometricTransactionSigning).toBe(false);
+  await expect(f.settings.update({ biometricTransactionSigning: true }, 'fresh', new AbortController().signal,
+    'Sign reviewed transactions')).rejects.toThrow('reviewed-signing-enrollment-unavailable');
+  expect(f.save).not.toHaveBeenCalled();
+});
+
+it('requires an authorized passphrase, explicit scope and completed enrollment before saving consent', async () => {
+  const enroll = jest.fn(async () => 'a'.repeat(64));
+  const f = fixture(true, enroll);
+  f.verify.mockResolvedValueOnce(false);
+  await expect(f.settings.update({ biometricTransactionSigning: true }, 'wrong', new AbortController().signal,
+    'Sign reviewed transactions')).rejects.toThrow();
+  expect(enroll).not.toHaveBeenCalled();
+  await f.settings.update({ biometricTransactionSigning: true }, 'fresh', new AbortController().signal,
+    'Sign reviewed transactions');
+  expect(enroll).toHaveBeenCalledWith('fresh', 'Sign reviewed transactions', expect.any(Function));
+  expect(f.settings.getSnapshot().biometricTransactionSigning).toBe(true);
+  await f.settings.update({ biometricTransactionSigning: false }, 'fresh', new AbortController().signal);
+  expect(enroll).toHaveBeenCalledTimes(1);
+  expect(f.settings.getSnapshot().biometricTransactionSigning).toBe(false);
+});
+
+it.each(['user-cancel', 'background'])('does not persist a retired or cancelled native enrollment: %s', async result => {
+  const cancelled = Object.assign(new Error('cancelled'), { code: 'user-cancel' });
+  const enroll = jest.fn(async () => 'a'.repeat(64));
+  const f = fixture(true, enroll);
+  enroll.mockImplementationOnce(async () => {
+    if (result === 'user-cancel') throw cancelled;
+    f.background();
+    return 'a'.repeat(64);
+  });
+  await expect(f.settings.update({ biometricTransactionSigning: true }, 'fresh', new AbortController().signal,
+    'Sign reviewed transactions')).rejects.toThrow();
+  expect(f.save).not.toHaveBeenCalled();
+  expect(f.settings.getSnapshot().biometricTransactionSigning).toBe(false);
+});
+
+it('does not treat persisted legacy boolean consent as authorized on restart', () => {
+  const old = { ...DEFAULT_SECURITY_PREFERENCES, biometricTransactionSigning: true };
+  expect(validateSecurityPreferences(old).biometricTransactionSigning).toBe(false);
+  expect(validateSecurityPreferences({
+    ...old, reviewedSigningEnrollmentReceipt: 'a'.repeat(64),
+  })).toMatchObject({ biometricTransactionSigning: true, reviewedSigningEnrollmentReceipt: 'a'.repeat(64) });
+});
+
+it('simulates loss before the consent save: the rebooted wallet sees no signing permission', async () => {
+  const repository = new InMemoryAccountSignerRepository();
+  repository.createSigner({
+    id: 's', kind: 'protected-software', publicKey: 'fixture', envelopeJson: 'fixture-envelope',
+    createdAt: new Date(), updatedAt: new Date(),
+  });
+  let durable: unknown = DEFAULT_SECURITY_PREFERENCES;
+  let failSave = true;
+  const native = jest.fn(async () => 'a'.repeat(64));
+  const deps = {
+    repository,
+    sdk: { verifyProtectedSignerPassphrase: async () => true } as unknown as FresnicaSdkPort,
+    store: { load: () => durable, save: (value: unknown) => {
+      if (failSave) throw new Error('simulated interruption');
+      durable = value;
+    } },
+    assertOpen: () => {},
+    getAccess: () => ({ foreground: true, locked: false }),
+    developerMode: () => false,
+    applyScreenProtection: async () => {},
+    enrollReviewedSigning: native,
+  };
+  const signal = new AbortController().signal;
+  const first = createSecuritySettings(deps);
+  await expect(first.update({ biometricTransactionSigning: true }, 'fresh', signal, 'fixture')).rejects.toThrow();
+  expect(native).toHaveBeenCalledTimes(1);
+  first.close();
+  const reopened = createSecuritySettings(deps);
+  expect(reopened.getSnapshot().biometricTransactionSigning).toBe(false);
+  failSave = false;
+  await reopened.update({ biometricTransactionSigning: true }, 'fresh', signal, 'fixture');
+  reopened.close();
+  expect(createSecuritySettings(deps).getSnapshot()).toMatchObject({
+    biometricTransactionSigning: true, reviewedSigningEnrollmentReceipt: 'a'.repeat(64),
+  });
+});
+
+it('re-enrolls stale signing consent in one authorized save without first clearing it', async () => {
+  const enroll = jest.fn(async () => 'a'.repeat(64));
+  let current = true;
+  const f = fixture(true, enroll, async () => current);
+  const signal = new AbortController().signal;
+  await f.settings.update({ biometricTransactionSigning: true }, 'fresh', signal, 'fixture');
+  expect(await f.settings.isReviewedSigningCurrent()).toBe(true);
+  current = false;
+  expect(await f.settings.isReviewedSigningCurrent()).toBe(false);
+  enroll.mockResolvedValueOnce('b'.repeat(64));
+  await f.settings.update({ biometricTransactionSigning: true }, 'fresh', signal, 'fixture');
+  expect(enroll).toHaveBeenCalledTimes(2);
+  expect(f.settings.getSnapshot().reviewedSigningEnrollmentReceipt).toBe('b'.repeat(64));
+});
+
+it('revokes consent without a native receipt read and stays off after the native receipt recovers', async () => {
+  const enroll = jest.fn(async () => 'a'.repeat(64));
+  const readCurrent = jest.fn(async () => false);
+  const f = fixture(true, enroll, readCurrent);
+  const signal = new AbortController().signal;
+  await f.settings.update({ biometricTransactionSigning: true }, 'fresh', signal, 'fixture');
+  expect(await f.settings.isReviewedSigningCurrent()).toBe(false);
+  expect(f.settings.getSnapshot().biometricTransactionSigning).toBe(true);
+  readCurrent.mockClear();
+  await f.settings.update({ biometricTransactionSigning: false }, 'fresh', signal);
+  readCurrent.mockResolvedValue(true);
+  expect(await f.settings.isReviewedSigningCurrent()).toBe(false);
+  expect(readCurrent).not.toHaveBeenCalled();
+  expect(f.settings.getSnapshot().reviewedSigningEnrollmentReceipt).toBeUndefined();
 });

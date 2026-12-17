@@ -4,7 +4,7 @@ import type { FresnicaSdkPort } from '../ports/FresnicaSdkPort';
 
 export type ReviewedTransactionBiometrics = Readonly<{
   hasExactEnrollment(envelopeJson: string, expectedSignerPublicKey: string): Promise<boolean>;
-  signReviewedTransaction: FresnicaSdkPort['signWithSystemAuth'];
+  signReviewedTransaction: (input: Parameters<FresnicaSdkPort['signWithSystemAuth']>[0], isCurrent?: () => boolean) => Promise<string>;
   signReviewedAuthorization?: (input: Parameters<NonNullable<FresnicaSdkPort['signReviewedAuthorizationWithStrictBiometrics']>>[0]) => Promise<string>;
 }>;
 
@@ -82,7 +82,7 @@ export function createWholeTransactionProtectionGate() {
           });
       // Share the device lease and exact-signer check, never the signed payload or SDK method.
       const biometric =
-        <T extends ProtectedInput>(method: (input: T) => Promise<string>) =>
+        <T extends ProtectedInput>(method: (input: T, isCurrent?: () => boolean) => Promise<string>) =>
         (input: T, isCurrent: () => boolean) =>
           authenticate(() =>
             sign(async () => {
@@ -96,7 +96,10 @@ export function createWholeTransactionProtectionGate() {
               if (enrolled === false)
                 throw Object.assign(new Error('system-auth-not-enrolled'), { code: 'system-auth-not-enrolled' });
               if (enrolled !== true) throw new Error('invalid-enrollment-response');
-              const signed = await method(input);
+              const signed = await method(input, () => {
+                check();
+                return true;
+              });
               check();
               return signed;
             }),

@@ -82,7 +82,8 @@ import { bindNodeAccountEffects } from './readModels/bindNodeAccountEffects';
 import { startPostSubmitReadConvergence } from './readModels/startPostSubmitReadConvergence';
 import { createForegroundAccountSync, type ForegroundAccountSync } from './readModels/createForegroundAccountSync';
 import { createHorizonAccountEffects } from '../platform/stellar/HorizonAccountEffects';
-import { NativeModules } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
+import { bindQualifiedAndroidReviewedTransactionBiometrics } from '../platform/fresnica/native/reviewedTransactionBiometrics';
 
 import { createLedgerReadRuntime, type LedgerReadRuntime } from './readModels/LedgerReadRuntime';
 import { createDisplayReadGateway } from './readModels/createDisplayReadGateway';
@@ -99,7 +100,7 @@ import {
   type TransactionReconciliationCoordinator,
 } from './transaction/TransactionReconciliationCoordinator';
 import type { OnboardingProvisioningDependencies } from '../features/onboarding/runOnboardingProvisioning';
-import type { ApplicationSecurityDependencies } from '../capabilities/application-security/systemAuth';
+import { enrollReviewedSigning, isReviewedSigningConsentCurrent, type ApplicationSecurityDependencies } from '../capabilities/application-security/systemAuth';
 import type { BalanceProductDependencies } from '../capabilities/balance/BalanceCacheHydration';
 import type { FriendbotDependencies } from '../capabilities/network/fundTestnetAccountWithFriendbot';
 import type { DappCatalogPort } from '../capabilities/dapp-catalog/catalog';
@@ -273,8 +274,20 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
     const nativeModule = loadNativeFresnicaModule(NativeModules);
     const storedAccounts = new RealmAccountSignerRepository(realm);
     const nativeSdk = new ReactNativeFresnicaSdk(nativeModule);
+    let permitsReviewedSigning: () => boolean | Promise<boolean> = () => false;
+    const readReviewedReceipt = nativeModule.getReviewedSigningEnrollmentReceipt?.bind(nativeModule);
+    const registerReviewedSigners = nativeModule.registerSignersSystemAuth?.bind(nativeModule);
+    const initializeFirstReviewedDomain = nativeModule.initializeReviewedSigningDomainIfAbsent?.bind(nativeModule);
+    const reviewedSigning = !options.fixedNetwork
+      ? bindQualifiedAndroidReviewedTransactionBiometrics(
+          nativeModule,
+          Platform.OS,
+          NativeModules.SessionAuthentication,
+          () => permitsReviewedSigning(),
+        )
+      : undefined;
     const rawSdk = session.bind(
-      options.fixedNetwork ? nativeSdk : wholeTransactionProtection.bind(nativeSdk, storedAccounts),
+      options.fixedNetwork ? nativeSdk : wholeTransactionProtection.bind(nativeSdk, storedAccounts, reviewedSigning),
       true,
     );
     const securitySettings = createSecuritySettings({
@@ -285,7 +298,27 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
       getAccess: () => applicationSession.getSnapshot(),
       developerMode: () => networkSettings?.getSnapshot().preferences.developerMode === true,
       applyScreenProtection: setScreenCaptureProtection,
+      isReviewedSigningCurrent: async () => permitsReviewedSigning(),
+      enrollReviewedSigning: reviewedSigning && registerReviewedSigners && readReviewedReceipt && initializeFirstReviewedDomain
+        ? (appPassphrase, reason, assertCurrent) => enrollReviewedSigning(
+            { repository: storedAccounts, sdk: rawSdk, wholeTransactionProtection },
+            { appPassphrase, reason },
+            assertCurrent,
+            registerReviewedSigners,
+            readReviewedReceipt,
+            initializeFirstReviewedDomain,
+          )
+        : undefined,
     });
+    const currentSigningConsent = () => {
+      const access = applicationSession.getSnapshot();
+      const snapshot = securitySettings.getSnapshot();
+      return access.foreground && !access.locked && snapshot.biometricTransactionSigning
+        ? snapshot.reviewedSigningEnrollmentReceipt : undefined;
+    };
+    permitsReviewedSigning = readReviewedReceipt
+      ? () => isReviewedSigningConsentCurrent(storedAccounts, currentSigningConsent, readReviewedReceipt)
+      : () => false;
     const applicationSession: ApplicationSession = createApplicationSession(
       {
         sdk: rawSdk,
@@ -489,7 +522,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
       getAccountRevision: address => JSON.stringify(getAccountReadRevisions(address)),
     });
     const walletAuthentication = createWalletReviewAuthentication(sdk, usableRepository, network,
-      () => securitySettings.getSnapshot().biometricUnlock === true);
+      () => securitySettings.getSnapshot().biometricTransactionSigning === true);
     const markets = createMarkets({
       walletAuthentication,
       orderCache: session.bind(new RealmOrderCache(realm)),

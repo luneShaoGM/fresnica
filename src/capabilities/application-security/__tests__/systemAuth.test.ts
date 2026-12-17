@@ -1,7 +1,7 @@
 import type { FresnicaSdkPort } from '../../ports/FresnicaSdkPort';
 import { InMemoryAccountSignerRepository } from '../../../platform/persistence/memory/InMemoryAccountSignerRepository';
 import type { SignerRecord } from '../../signer/types';
-import { disableSystemAuth, enableSystemAuth, getSystemAuthStatus } from '../systemAuth';
+import { disableSystemAuth, enableSystemAuth, enrollReviewedSigning, getSystemAuthStatus, isReviewedSigningConsentCurrent } from '../systemAuth';
 
 const now = new Date('2026-08-31T00:00:00.000Z');
 
@@ -185,4 +185,98 @@ describe('application System Auth', () => {
     });
   });
 
+});
+
+describe('explicit reviewed-signing enrollment', () => {
+  const receipt = 'a'.repeat(64);
+  const readReceipt = async () => receipt;
+  const input = { appPassphrase: 'synthetic App Passphrase', reason: 'Enable reviewed transaction signing' };
+
+  it('registers both exact envelopes in one native call with no single-row fallback', async () => {
+    const f = createDependencies({ domainInitialized: true });
+    f.repository.createSigner(protectedSigner('a'));
+    f.repository.createSigner(protectedSigner('b'));
+    const batch = jest.fn(async () => true);
+    await expect(enrollReviewedSigning(f.dependencies, input, () => {}, batch, readReceipt)).resolves.toBe(receipt);
+    expect(batch).toHaveBeenCalledTimes(1);
+    expect(batch).toHaveBeenCalledWith([
+      { expectedSignerPublicKey: 'Ga', envelopeJson: '{a-envelope}' },
+      { expectedSignerPublicKey: 'Gb', envelopeJson: '{b-envelope}' },
+    ], input.appPassphrase);
+    expect(f.sdk.registerSignerSystemAuth).not.toHaveBeenCalled();
+  });
+
+  it('preserves the existing domain on failed or cancelled native batch enrollment', async () => {
+    const f = createDependencies({ domainInitialized: true, enrolled: [['Ga', '{prior}']] });
+    f.repository.createSigner(protectedSigner('a'));
+    f.repository.createSigner(protectedSigner('b'));
+    const failure = Object.assign(new Error('native batch retired'), { code: 'user-cancel' });
+    const batch = jest.fn().mockRejectedValue(failure);
+    await expect(enrollReviewedSigning(f.dependencies, input, () => {}, batch, readReceipt)).rejects.toBe(failure);
+    expect(batch).toHaveBeenCalledTimes(1);
+    expect(f.sdk.registerSignerSystemAuth).not.toHaveBeenCalled();
+    expect(f.sdk.removeSystemAuthDomain).not.toHaveBeenCalled();
+    await expect(f.sdk.hasSignerSystemAuth('{prior}', 'Ga')).resolves.toBe(true);
+  });
+
+  it('does not recreate an unavailable domain from reviewed signing enrollment', async () => {
+    const f = createDependencies();
+    f.repository.createSigner(protectedSigner('a'));
+    const batch = jest.fn();
+    await expect(enrollReviewedSigning(f.dependencies, input, () => {}, batch, readReceipt)).rejects.toThrow('system-auth-not-enrolled');
+    expect(f.sdk.initializeSystemAuth).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('only a guarded native first enrollment can initialize the domain: %s', async fresh => {
+    const f = createDependencies();
+    f.repository.createSigner(protectedSigner('a'));
+    const guardedInitialize = jest.fn(async () => fresh);
+    const batch = jest.fn(async () => true);
+    const request = enrollReviewedSigning(f.dependencies, input, () => {}, batch, readReceipt, guardedInitialize);
+    if (fresh) {
+      await expect(request).resolves.toBe(receipt);
+      expect(batch).toHaveBeenCalledTimes(1);
+    } else {
+      await expect(request).rejects.toThrow('system-auth-not-enrolled');
+      expect(batch).not.toHaveBeenCalled();
+    }
+    expect(guardedInitialize).toHaveBeenCalledWith(input.reason);
+    expect(f.sdk.initializeSystemAuth).not.toHaveBeenCalled();
+    expect(f.sdk.removeSystemAuthDomain).not.toHaveBeenCalled();
+  });
+
+  it('does not grant consent if the account inventory changes during a native batch', async () => {
+    const f = createDependencies({ domainInitialized: true });
+    f.repository.createSigner(protectedSigner('before'));
+    const batch = jest.fn(async () => {
+      f.repository.createSigner(protectedSigner('after'));
+      return true;
+    });
+    await expect(enrollReviewedSigning(f.dependencies, input, () => {}, batch, readReceipt)).rejects.toThrow('authorization-context-changed');
+    expect(batch).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('a native enrollment on disk does not grant consent after a cold start', async () => {
+  const f = createDependencies({ domainInitialized: true });
+  f.repository.createSigner(protectedSigner('a'));
+  const receipt = 'a'.repeat(64);
+  const native = jest.fn(async () => receipt);
+  await expect(isReviewedSigningConsentCurrent(f.repository, () => undefined, native)).resolves.toBe(false);
+  expect(native).not.toHaveBeenCalled();
+  await expect(isReviewedSigningConsentCurrent(f.repository, () => receipt, native)).resolves.toBe(true);
+  native.mockResolvedValueOnce('b'.repeat(64));
+  await expect(isReviewedSigningConsentCurrent(f.repository, () => receipt, native)).resolves.toBe(false);
+});
+
+it('rejects a prior receipt if the inventory changes while reading the native receipt', async () => {
+  const f = createDependencies({ domainInitialized: true });
+  f.repository.createSigner(protectedSigner('a'));
+  const receipt = 'a'.repeat(64);
+  const native = jest.fn(async () => {
+    f.repository.createSigner(protectedSigner('b'));
+    return receipt;
+  });
+  await expect(isReviewedSigningConsentCurrent(f.repository, () => receipt, native)).resolves.toBe(false);
 });
