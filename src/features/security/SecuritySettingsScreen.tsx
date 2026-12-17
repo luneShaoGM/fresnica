@@ -334,7 +334,7 @@ export function SecuritySettingsScreen({
               <Button label={t('common.cancel')} onPress={closeCapture} variant="secondary" />
             </View>
             <View style={styles.dialogAction}>
-              <Button label={t('passphrase.prompt.confirm')} onPress={confirmCapture} />
+              <Button label={t(captureOnIos ? 'security.settings.allowCaptureIOS' : 'security.settings.allowCapture')} onPress={confirmCapture} />
             </View>
           </View>
         </ScrollView>

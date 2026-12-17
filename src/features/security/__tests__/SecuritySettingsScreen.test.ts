@@ -150,23 +150,28 @@ it('aborts an outstanding edit when the app backgrounds', async () => {
   h.cleanup();
 });
 
-it('shows the capture warning on a direct tap, preserves protection on cancel and never requests a passphrase', async () => {
+it.each(['android', 'ios'] as const)('applies capture opt-out immediately only after explicit confirmation on %s', async os => {
+  const setting = os === 'ios' ? 'security.settings.captureIOS' : 'security.settings.capture';
+  const action = os === 'ios' ? 'security.settings.allowCaptureIOS' : 'security.settings.allowCapture';
   const platform = Object.getOwnPropertyDescriptor(Platform, 'OS');
-  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: os });
   try {
     const h = setup({ developerMode: true });
-    h.render().toggle('security.settings.capture')!.onValueChange!(false);
+    h.render().toggle(setting)!.onValueChange!(false);
     const warning = h.render();
     expect(warning.confirmation?.visible).toBe(true);
+    expect(warning.nodes.some(n => n.props.children === setting + 'Warning')).toBe(true);
     expect(warning.save).toBeUndefined();
-    expect(warning.toggle('security.settings.capture')?.value).toBe(true);
-    const accept = warning.nodes.find(n => n.props.label === 'passphrase.prompt.confirm')!.props;
+    expect(warning.toggle(setting)?.value).toBe(true);
+    const accept = warning.nodes.find(n => n.props.label === action)!.props;
     warning.nodes.find(n => n.props.label === 'common.cancel')!.props.onPress!();
     await accept.onPress!();
     expect(h.updatePreference).not.toHaveBeenCalled();
 
-    h.render().toggle('security.settings.capture')!.onValueChange!(false);
-    await h.render().nodes.find(n => n.props.label === 'passphrase.prompt.confirm')!.props.onPress!();
+    h.render().toggle(setting)!.onValueChange!(false);
+    await h.render().nodes.find(n => n.props.label === action)!.props.onPress!();
+    expect(h.update).not.toHaveBeenCalled();
+    expect(h.updatePreference).toHaveBeenCalledTimes(1);
     expect(h.updatePreference).toHaveBeenCalledWith({ screenCaptureProtection: false }, expect.any(AbortSignal), undefined);
     h.cleanup();
   } finally {
@@ -249,4 +254,15 @@ it('allows explicit re-enrollment without a separate off save when signing is un
   expect(h.update).toHaveBeenCalledWith({ biometricTransactionSigning: true },
     'fresh-test-passphrase', expect.any(AbortSignal), 'security.settings.transactionBiometrics');
   h.cleanup();
+});
+
+it.each([
+  [require('../../../locale/translations/en.json'), 'immediately'],
+  [require('../../../locale/translations/zh.json'), '立即生效'],
+  [require('../../../locale/translations/zh-TW.json'), '立即生效'],
+] as const)('states that capture consent takes effect immediately (dictionary %#)', (messages, timing) => {
+  for (const key of ['security.settings.captureWarning', 'security.settings.captureIOSWarning']) {
+    expect(messages[key]).toContain(timing);
+    expect(messages[key]).not.toMatch(/save|保存|儲存/i);
+  }
 });
