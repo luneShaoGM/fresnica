@@ -10,6 +10,7 @@ import { useReviewAuthorization } from '@ui/components/PassphrasePrompt/useRevie
 import { useThemedStyles } from '@ui/theme';
 import {
   DEFAULT_SECURITY_PREFERENCES,
+  type SecurityPreferencePatch,
   type SecurityPreferences,
   type SecuritySettings,
 } from '@capabilities/application-security/securitySettings';
@@ -40,13 +41,14 @@ export function SecuritySettingsScreen({
   const [patch, setPatch] = useState<Partial<SecurityPreferences>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
-  const [captureWarning, setCaptureWarning] = useState(false);
+  const [captureTicket, setCaptureTicket] = useState<symbol>();
+  const pendingCapture = useRef<symbol | undefined>(undefined);
   const [present, setPresent] = useState(false);
   const [checkedReceipt, setCheckedReceipt] = useState<{ receipt?: string; current: boolean }>();
   const input = useRef<PassphraseInputHandle>(null);
   const request = useRef<AbortController | undefined>(undefined);
-  const currentScope = useRef({ active, settings });
-  currentScope.current = { active, settings };
+  const currentScope = useRef({ active, settings, developerMode });
+  currentScope.current = { active, settings, developerMode };
   const authorizedDraft = useRef<Partial<SecurityPreferences> | undefined>(undefined);
   const { ticket, open, clear: clearAuthorization, owns } = useReviewAuthorization(input, setPresent);
   const storedReceipt = saved.reviewedSigningEnrollmentReceipt;
@@ -91,25 +93,32 @@ export function SecuritySettingsScreen({
       clearAuthorization();
     }
   }, [changed, clearAuthorization]);
+  const closeCapture = useCallback(() => {
+    pendingCapture.current = undefined;
+    setCaptureTicket(undefined);
+  }, []);
+  const ordinaryBiometricPending = useRef(false);
   const clear = useCallback(
     (reset: boolean) => {
       request.current?.abort();
       request.current = undefined;
+      pendingCapture.current = undefined;
+      ordinaryBiometricPending.current = false;
       authorizedDraft.current = undefined;
       clearAuthorization();
       if (reset) {
         setBusy(false);
         setError(false);
         setPatch({});
-        setCaptureWarning(false);
+        closeCapture();
       }
     },
-    [clearAuthorization],
+    [clearAuthorization, closeCapture],
   );
   useEffect(() => {
     if (!active) clear(true);
     const sub = AppState.addEventListener('change', state => {
-      if (state !== 'active') clear(true);
+      if (state !== 'active' && !(state === 'inactive' && ordinaryBiometricPending.current)) clear(true);
     });
     return () => {
       clear(false);
@@ -174,11 +183,52 @@ export function SecuritySettingsScreen({
     const passphrase = input.current?.consume();
     if (passphrase) return save(authorizedDraft.current, passphrase);
   };
+  const canChange = () =>
+    currentScope.current.active && settings !== undefined && settings === currentScope.current.settings &&
+    !request.current && (AppState.currentState == null || AppState.currentState === 'active');
+
+  const change = async (patch: SecurityPreferencePatch) => {
+    if (!settings || !canChange() ||
+        !Object.keys(patch).some(key => patch[key as keyof SecurityPreferencePatch] !== settings.getSnapshot()[key as keyof SecurityPreferencePatch]))
+      return;
+    const owner = new AbortController();
+    request.current = owner;
+    ordinaryBiometricPending.current = patch.biometricUnlock === true;
+    setBusy(true);
+    setError(false);
+    try {
+      await settings.updatePreference(patch, owner.signal, patch.biometricUnlock === true
+        ? { reason: t('security.settings.biometric'), cancelLabel: t('common.cancel') }
+        : undefined);
+    } catch (cause) {
+      if (!owner.signal.aborted && !(cause && typeof cause === 'object' &&
+        'code' in cause && cause.code === 'session-auth-cancelled')) setError(true);
+    } finally {
+      if (request.current === owner) {
+        request.current = undefined;
+        ordinaryBiometricPending.current = false;
+        setBusy(false);
+      }
+    }
+  };
+  const setCapture = (screenCaptureProtection: boolean) => {
+    if (!canChange() || !currentScope.current.developerMode || pendingCapture.current) return;
+    if (screenCaptureProtection) return change({ screenCaptureProtection });
+    const id = Symbol();
+    pendingCapture.current = id;
+    setCaptureTicket(id);
+  };
+  const confirmCapture = () => {
+    if (!captureTicket || captureTicket !== pendingCapture.current || !currentScope.current.developerMode || !canChange())
+      return;
+    closeCapture();
+    return change({ screenCaptureProtection: false });
+  };
   const biometricLabel = t('security.settings.biometric');
   const securityIcon = (name: AppIconName) => (
     <View style={styles.rowIcon}><AppIcon name={name} size={18} color={styles.body.color} /></View>
   );
-  const locked = busy || ticket !== undefined || !settings || !active;
+  const locked = busy || captureTicket !== undefined || ticket !== undefined || !settings || !active;
   return (
     <SettingsSubpage title={t('security.policy.title')} onBack={onClose}>
       <Text style={styles.body}>{t('security.policy.keys')}</Text>
@@ -191,9 +241,9 @@ export function SecuritySettingsScreen({
           trailing={
             <AppSwitch
               accessibilityLabel={biometricLabel}
-              value={value.biometricUnlock}
+              value={saved.biometricUnlock}
               disabled={locked}
-              onValueChange={biometricUnlock => setPatch(p => ({ ...p, biometricUnlock }))}
+              onValueChange={biometricUnlock => change({ biometricUnlock })}
             />
           }
         />
@@ -218,7 +268,7 @@ export function SecuritySettingsScreen({
             appearance="setting"
             label={t('security.settings.timeout')}
             leading={securityIcon('clock')}
-            value={String(value.backgroundTimeoutMs)}
+            value={String(saved.backgroundTimeoutMs)}
             options={backgroundTimeouts.map(timeout => ({
               value: String(timeout),
               label: t(`security.settings.timeout${timeout}`),
@@ -226,7 +276,7 @@ export function SecuritySettingsScreen({
             disabled={locked}
             onValueChange={timeout => {
               const selected = backgroundTimeouts.find(option => String(option) === timeout);
-              if (selected !== undefined) setPatch(p => ({ ...p, backgroundTimeoutMs: selected }));
+              if (selected !== undefined) void change({ backgroundTimeoutMs: selected });
             }}
           />
         </View>
@@ -240,12 +290,9 @@ export function SecuritySettingsScreen({
             trailing={
               <AppSwitch
                 accessibilityLabel={captureLabel}
-                value={!developerMode || value.screenCaptureProtection}
+                value={!developerMode || saved.screenCaptureProtection}
                 disabled={locked || !developerMode}
-                onValueChange={enabled => {
-                  if (!enabled) setCaptureWarning(true);
-                  else setPatch(p => ({ ...p, screenCaptureProtection: true }));
-                }}
+                onValueChange={setCapture}
               />
             }
           />
@@ -268,7 +315,7 @@ export function SecuritySettingsScreen({
       />
       {error && ticket === undefined ? (
         <Text accessibilityRole="alert" style={styles.error}>
-          {t('security.settings.error')}
+          {t(supportsSigningEnrollment ? 'security.settings.error' : 'security.settings.preferenceError')}
         </Text>
       ) : null}
       {onChangePassphrase ? (
@@ -276,21 +323,18 @@ export function SecuritySettingsScreen({
           <ListRow appearance="security" last leading={securityIcon('lock')} title={t('recovery.change')} onPress={onChangePassphrase} navigation />
         </View>
       ) : null}
-      <BottomSheet visible={captureWarning} onClose={() => setCaptureWarning(false)} title={t(captureOnIos ? 'security.settings.allowCaptureIOS' : 'security.settings.allowCapture')} variant="content">
+      <BottomSheet visible={captureTicket !== undefined && active && developerMode} onClose={closeCapture}
+        title={t(captureOnIos ? 'security.settings.allowCaptureIOS' : 'security.settings.allowCapture')} variant="content">
         <ScrollView contentContainerStyle={styles.modalContent}>
           <Text style={styles.body}>
             {t(captureOnIos ? 'security.settings.captureIOSWarning' : 'security.settings.captureWarning')}
           </Text>
           <View style={styles.dialogActions}>
-            <View style={styles.dialogAction}><Button label={t('common.cancel')} onPress={() => setCaptureWarning(false)} variant="secondary" /></View>
             <View style={styles.dialogAction}>
-              <Button
-                label={t(captureOnIos ? 'security.settings.allowCaptureIOS' : 'security.settings.allowCapture')}
-                onPress={() => {
-                  setPatch(p => ({ ...p, screenCaptureProtection: false }));
-                  setCaptureWarning(false);
-                }}
-              />
+              <Button label={t('common.cancel')} onPress={closeCapture} variant="secondary" />
+            </View>
+            <View style={styles.dialogAction}>
+              <Button label={t(captureOnIos ? 'security.settings.allowCaptureIOS' : 'security.settings.allowCapture')} onPress={confirmCapture} />
             </View>
           </View>
         </ScrollView>

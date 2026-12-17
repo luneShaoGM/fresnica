@@ -273,6 +273,14 @@ export function createStyles(theme: AppTheme) {
     assetMenuState: { ...theme.typography.caption, color: theme.colors.textSecondary },
     assetMenuOnText: { color: theme.colors.onActionPrimarySubtle },
     assetMenuAddText: { color: theme.colors.onActionPrimary },
+    issuedAssetEmpty: {
+      minHeight: 72,
+      marginTop: theme.spacing.sm,
+      paddingHorizontal: theme.spacing.md,
+      paddingVertical: theme.spacing.lg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
     stateBox: {
       minHeight: 96,
       borderRadius: theme.radii.md,

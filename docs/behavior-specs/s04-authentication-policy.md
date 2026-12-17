@@ -13,7 +13,7 @@ The paired 0.5.2 release now distinguishes actual biometric lockout (`system-aut
 ## Wallet passphrase verification presentation
 
 - Requesting an existing App Passphrase uses one compact, keyboard-aware bottom sheet. It shows a shared verification title, labeled secure input, placeholder, and adjacent Cancel/Verify actions. Signing or deletion retains an explicit final action and any relevant risk explanation. Creating a new passphrase and unlocking the App are separate flows.
-- Existing-account creation/import/derivation, regeneration, pending-backup reveal and discard, recovery material, passphrase change, security settings, and transaction authorization all use this shared prompt. dApp authorization swaps the content inside its existing review sheet instead of stacking native modals.
+- Existing-account creation/import/derivation, regeneration, pending-backup reveal and discard, recovery material, passphrase change, protected signing preference changes, and transaction authorization all use this shared prompt. dApp authorization swaps the content inside its existing review sheet instead of stacking native modals.
 - Cancel, Close, backdrop, swipe and system Back do not authenticate or commit. The single busy owner, input clearing, foreground and expiry checks, and existing SDK/biometric policies remain unchanged.
 
 ## 2026-12-03 candidate: whole-transaction biometrics, not enabled in the shipping build
@@ -164,7 +164,7 @@ System Auth preference and the earlier passphrase-only App-lock limitation.
 - HD derivation supplies fresh App Passphrase only to the canonical SDK/Core
   source-authentication/derivation operation. Do not separately verify all other
   wallet signers. Wrong passphrase or mismatched source yields no product writes.
-- Reveal/export, signer derivation/import and protection changes retain their
+- Reveal/export, signer derivation/import and key protection changes retain their
   existing passphrase verification and SDK/Core cryptographic boundaries.
 - App unlock never creates a signing credential, grants signing/export authority,
   derives an unlock key, signs a dummy challenge, or reveals recovery material.
@@ -292,12 +292,12 @@ Owner-approved S04 cross-consumer presentation slice (S07/S10/S11/S12/S18/S19/S3
 
 ### Wallet passphrase prompts for recovery and security settings
 
-Opening recovery materials or saving a changed protected security setting starts the
+Opening recovery materials or saving a transaction signing preference for a protected wallet starts the
 shared password prompt only after the user chooses that action. Cancel or native
 dismissal clears the entered password; settings edits remain unsaved on the page.
 Wrong passwords may be retried only with fresh input. An elapsed/displaced prompt
 must never approve a later action. Recovery pins the exact account and selected
 signer before prompting and uses the existing password-only reveal, timed output
-clearing and clipboard protections. Security-settings authorization and the
-developer-mode capture warning are unchanged. No App-unlock proof or biometric
+clearing and clipboard protections. Ordinary preferences follow [S04 security settings](s04-security-settings.md).
+The Developer Mode capture warning is the final confirmation and takes effect immediately on acceptance. No App-unlock proof or biometric
 signing path may authorize these operations.
