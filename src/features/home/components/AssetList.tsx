@@ -117,13 +117,14 @@ export function AssetList({
             </Pressable>
           );
         })}
+        {issued.length === 0 && !emptyState ? (
+          <View style={styles.issuedAssetEmpty}>
+            <Text style={styles.stateText}>{t('home.assets.emptyIssued')}</Text>
+          </View>
+        ) : null}
       </View>
 
-      {issued.length === 0 ? (emptyState ?? (
-        <View style={styles.stateBox}>
-          <Text style={styles.stateText}>{t('home.assets.emptyIssued')}</Text>
-        </View>
-      )) : null}
+      {issued.length === 0 ? emptyState : null}
       {!emptyState || issued.length > 0 ? hiddenPoolNotice : null}
     </View>
   );

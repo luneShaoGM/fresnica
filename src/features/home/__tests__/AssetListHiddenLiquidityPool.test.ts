@@ -305,7 +305,7 @@ describe('Home asset identity and exact amount presentation', () => {
   it('renders native first and issued tokens immediately after it under one surface, regardless of ledger order', () => {
     const first = React.createElement(NativeAssetRow, { line: native, onOpenAsset: jest.fn(), t: key => key });
     const root = AssetList({ balances: [credit, native], children: first, hiddenLiquidityPoolShareCount: 0, onOpenAsset: jest.fn() });
-    const group = elements(root, View).find(node => React.Children.count(node.props.children) === 2 &&
+    const group = elements(root, View).find(node => React.Children.toArray(node.props.children).length === 2 &&
       React.Children.toArray(node.props.children).some(child => React.isValidElement(child) && child.type === NativeAssetRow));
     expect(group).toBeDefined();
     const rows = React.Children.toArray(group!.props.children) as React.ReactElement[];
@@ -425,4 +425,17 @@ it('toggles all issued amounts without revealing an issuer or repurposing row pr
   expect(eur.props).toMatchObject({ accessibilityLabel: expect.not.stringContaining('GOTHER') });
   (usd.props as { onPress: () => void }).onPress();
   expect(onOpenAsset).toHaveBeenCalledWith(credit.asset);
+});
+
+it('places the XLM-only empty message after the native row inside the same asset surface', () => {
+  const first = React.createElement(NativeAssetRow, { line: native, onOpenAsset: jest.fn(), t: key => key });
+  const root = AssetList({ balances: [native], children: first, hiddenLiquidityPoolShareCount: 0, onOpenAsset: jest.fn() });
+  const group = elements(root, View).find(node => React.Children.toArray(node.props.children).includes(first) ||
+    React.Children.toArray(node.props.children).some(child => React.isValidElement(child) && child.type === NativeAssetRow));
+  expect(group).toBeDefined();
+  expect(texts(group)).toContain('No other assets.');
+  const filtered = AssetList({ balances: [native], children: first, emptyState: React.createElement(Text, null, 'Filtered empty'),
+    hiddenLiquidityPoolShareCount: 0, onOpenAsset: jest.fn() });
+  expect(texts(filtered)).not.toContain('No other assets.');
+  expect(texts(filtered)).toContain('Filtered empty');
 });

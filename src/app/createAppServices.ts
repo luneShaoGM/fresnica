@@ -290,7 +290,9 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
       options.fixedNetwork ? nativeSdk : wholeTransactionProtection.bind(nativeSdk, storedAccounts, reviewedSigning),
       true,
     );
+    const deviceAuth = createSessionAuthentication();
     const securitySettings = createSecuritySettings({
+      deviceAuth,
       repository: storedAccounts,
       sdk: rawSdk,
       store: new RealmSecurityPreferenceStore(generalRealm),
@@ -323,7 +325,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
       {
         sdk: rawSdk,
         repository: storedAccounts,
-        sessionAuthentication: createSessionAuthentication(),
+        sessionAuthentication: deviceAuth,
         getSecurityPreferences: securitySettings.getSnapshot,
       },
       undefined,

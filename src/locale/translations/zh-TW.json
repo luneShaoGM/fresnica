@@ -1510,6 +1510,7 @@
   "security.settings.allowCapture": "允許截圖",
   "security.settings.save": "儲存安全設定",
   "security.settings.error": "儲存失敗，請檢查設定後再試；如需口令，請重新輸入。修改失敗後截圖保護保持開啟。",
+  "security.settings.preferenceError": "未能變更設定。請檢查裝置的生物識別設定後再試。",
   "security.settings.biometricNote": "App 鎖定後自動要求生物辨識（裝置支援時）。仍可使用錢包強密碼解鎖。",
   "assets.picker.title": "選擇資產",
   "assets.picker.search": "搜尋資產代碼或發行方",

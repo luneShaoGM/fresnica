@@ -1,3 +1,4 @@
+import type { SessionAuthenticationPort } from '../ports/SessionAuthenticationPort';
 import { authorizeSensitiveSetting } from './authorizeSensitiveSetting';
 import {
   requiresExistingAppPassphrase,
@@ -39,6 +40,10 @@ export function validateSecurityPreferences(raw: unknown): SecurityPreferences {
     screenCaptureProtection: value.screenCaptureProtection,
   });
 }
+export type SecurityPreferencePatch = Partial<Pick<SecurityPreferences,
+  'biometricUnlock' | 'backgroundTimeoutMs' | 'screenCaptureProtection'>>;
+type DeviceConfirmation = Readonly<{ reason: string; cancelLabel: string }>;
+
 export function createSecuritySettings(
   deps: ExistingAppPassphraseVerificationDependencies &
     Readonly<{
@@ -47,6 +52,7 @@ export function createSecuritySettings(
       getAccess(): Readonly<{ foreground: boolean; locked: boolean }>;
       developerMode(): boolean;
       applyScreenProtection(required: boolean): Promise<void>;
+      deviceAuth?: SessionAuthenticationPort;
       isReviewedSigningCurrent?(): Promise<boolean>;
       enrollReviewedSigning?(passphrase: string, reason: string, assertCurrent: () => void): Promise<string>;
     }>,
@@ -66,20 +72,16 @@ export function createSecuritySettings(
     const access = deps.getAccess();
     if (closed || signal.aborted || !access.foreground || access.locked) throw new Error('security-setting-retired');
   };
-  return {
-    getSnapshot: () => snapshot,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    supportsReviewedSigningEnrollment: () => deps.enrollReviewedSigning !== undefined,
-    isReviewedSigningCurrent: async () => snapshot.biometricTransactionSigning === true &&
-      (await deps.isReviewedSigningCurrent?.()) === true,
-    requiresPassphrase: () => requiresExistingAppPassphrase(deps.repository),
-    async update(patch: Partial<Omit<SecurityPreferences, 'reviewedSigningEnrollmentReceipt'>>, passphrase: string, signal: AbortSignal, enrollmentReason?: string) {
+  const update = async (
+    patch: Partial<Omit<SecurityPreferences, 'reviewedSigningEnrollmentReceipt'>>,
+    passphrase: string,
+    signal: AbortSignal,
+    enrollmentReason?: string,
+    routine?: { biometric?: DeviceConfirmation },
+  ) => {
       check(signal);
+      if (routine && Object.keys(patch).some(key => !['biometricUnlock','backgroundTimeoutMs','screenCaptureProtection'].includes(key)))
+        throw new Error('invalid-security-preference-patch');
       if (busy) throw new Error('security-setting-busy');
       busy = true;
       try {
@@ -89,7 +91,22 @@ export function createSecuritySettings(
         const requestedReviewedSigning = patch.biometricTransactionSigning === true;
         const requiresPassphrase = requiresExistingAppPassphrase(deps.repository);
         if (requestedReviewedSigning && !requiresPassphrase) throw new Error('protected-signer-required');
-        if (requiresPassphrase) await authorizeSensitiveSetting(deps, passphrase, signal);
+        if (routine) {
+          if (!snapshot.biometricUnlock && patch.biometricUnlock === true) {
+            const auth = deps.deviceAuth;
+            const biometric = routine.biometric;
+            if (!auth || !biometric || !(await auth.canAuthenticate())) throw new Error('session-auth-unavailable');
+            check(signal);
+            const cancel = () => auth.cancel();
+            signal.addEventListener('abort', cancel, { once: true });
+            try {
+              if (!(await auth.authenticate(biometric.reason, biometric.cancelLabel)))
+                throw Object.assign(new Error('session-auth-cancelled'), { code: 'session-auth-cancelled' });
+            } finally {
+              signal.removeEventListener('abort', cancel);
+            }
+          }
+        } else if (requiresPassphrase) await authorizeSensitiveSetting(deps, passphrase, signal);
         if (requestedReviewedSigning && (!snapshot.biometricTransactionSigning ||
           (deps.isReviewedSigningCurrent && !(await deps.isReviewedSigningCurrent())))) {
           if (!deps.enrollReviewedSigning || !enrollmentReason) throw new Error('reviewed-signing-enrollment-unavailable');
@@ -114,7 +131,23 @@ export function createSecuritySettings(
       } finally {
         busy = false;
       }
+  };
+  return {
+    getSnapshot: () => snapshot,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
     },
+    supportsReviewedSigningEnrollment: () => deps.enrollReviewedSigning !== undefined,
+    isReviewedSigningCurrent: async () => snapshot.biometricTransactionSigning === true &&
+      (await deps.isReviewedSigningCurrent?.()) === true,
+    requiresPassphrase: () => requiresExistingAppPassphrase(deps.repository),
+    update: (patch: Partial<Omit<SecurityPreferences, 'reviewedSigningEnrollmentReceipt'>>, passphrase: string, signal: AbortSignal, enrollmentReason?: string) =>
+      update(patch, passphrase, signal, enrollmentReason),
+    updatePreference: (patch: SecurityPreferencePatch, signal: AbortSignal, biometric?: DeviceConfirmation) =>
+      update(patch, '', signal, undefined, { biometric }),
     close() {
       closed = true;
       listeners.clear();

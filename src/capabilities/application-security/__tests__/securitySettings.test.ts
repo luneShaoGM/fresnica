@@ -237,3 +237,39 @@ it('revokes consent without a native receipt read and stays off after the native
   expect(readCurrent).not.toHaveBeenCalled();
   expect(f.settings.getSnapshot().reviewedSigningEnrollmentReceipt).toBeUndefined();
 });
+
+
+it('updates ordinary settings without wallet credentials and cannot forge transaction signing consent', async () => {
+  const f = fixture();
+  const signal = new AbortController().signal;
+  await f.settings.updatePreference({ backgroundTimeoutMs: 60000 }, signal);
+  expect(f.settings.getSnapshot().backgroundTimeoutMs).toBe(60000);
+  expect(f.verify).not.toHaveBeenCalled();
+  const forged = { biometricTransactionSigning: true } as unknown as Parameters<typeof f.settings.updatePreference>[0];
+  await expect(f.settings.updatePreference(forged, signal)).rejects.toThrow('invalid-security-preference-patch');
+  expect(f.settings.getSnapshot().biometricTransactionSigning).not.toBe(true);
+  await expect(f.settings.updatePreference({ screenCaptureProtection: false }, signal)).rejects.toThrow('developer-mode-required');
+});
+
+it('uses the system prompt, never a wallet passphrase, when biometric unlock is turned back on', async () => {
+  const deviceAuth = { canAuthenticate: jest.fn(async () => true), authenticate: jest.fn(async () => true), cancel: jest.fn() };
+  const sdk = { verifyProtectedSignerPassphrase: jest.fn() } as unknown as FresnicaSdkPort;
+  const settings = createSecuritySettings({
+    sdk,
+    deviceAuth,
+    repository: new InMemoryAccountSignerRepository(),
+    store: { load: () => ({ ...DEFAULT_SECURITY_PREFERENCES, biometricUnlock: false }), save: jest.fn() },
+    assertOpen: () => {},
+    getAccess: () => ({ foreground: true, locked: false }),
+    developerMode: () => false,
+    applyScreenProtection: async () => {},
+  });
+  const signal = new AbortController().signal;
+  deviceAuth.authenticate.mockResolvedValueOnce(false);
+  await expect(settings.updatePreference({ biometricUnlock: true }, signal, { reason: 'Enable', cancelLabel: 'Cancel' })).rejects.toThrow();
+  expect(settings.getSnapshot().biometricUnlock).toBe(false);
+  await settings.updatePreference({ biometricUnlock: true }, signal, { reason: 'Enable', cancelLabel: 'Cancel' });
+  expect(settings.getSnapshot().biometricUnlock).toBe(true);
+  expect(deviceAuth.authenticate).toHaveBeenLastCalledWith('Enable', 'Cancel');
+  expect(sdk.verifyProtectedSignerPassphrase).not.toHaveBeenCalled();
+});
