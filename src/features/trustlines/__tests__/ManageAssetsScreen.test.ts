@@ -319,7 +319,7 @@ describe('ManageAssetsScreen Stage 4 hardening', () => {
       limitEditor: { code: 'USD', issuer: 'GISSUER', currentLimit: '1000', value: '1200' },
     });
     const content = renderedText(root).join(' ');
-    expect(content).toContain('You can view assets and limits.');
+    expect(content).not.toContain('You can view assets and limits.');
     expect(content).toContain('Balance 2.5');
     expect(content).toContain('Limit 1000');
     expect(content).not.toContain('Add asset');

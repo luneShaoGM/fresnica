@@ -16,9 +16,7 @@ export function createStyles(theme: AppTheme) {
     color: theme.colors.secondary,
   };
   return StyleSheet.create({
-    homeLayout: { flex: 1 },
-    headerScroll: { maxHeight: '55%', flexGrow: 0, flexShrink: 1 },
-    tokenScroll: { flex: 1 },
+    homeScroll: { flex: 1 },
     tokenContent: { paddingHorizontal: 16, paddingBottom: theme.spacing.sm },
     nativeAssetContent: { paddingHorizontal: 12, paddingBottom: theme.spacing.sm },
     assetGroup: surfaceGroupChrome(theme).card,

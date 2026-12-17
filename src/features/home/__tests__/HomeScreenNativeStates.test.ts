@@ -250,7 +250,7 @@ describe('Home asset filters', () => {
   const assetList = (root: React.ReactNode) => findElement(root, n => n.type === AssetList)?.props as
     React.ComponentProps<typeof AssetList> | undefined;
   it.each(['tokens', 'pools', 'claimable', 'contracts'] as const)(
-    'keeps balance privacy in one Asset Options switch across Home categories (%s)', assetCategory => {
+    'keeps the balance switch in Asset Options only on the Assets category (%s)', assetCategory => {
       let hidden = true;
       const filters = { ...defaultHomeAssetFilters, starredOnly: true, hideZero: true };
       const filterState = { filters, open: false };
@@ -272,6 +272,13 @@ describe('Home asset filters', () => {
       }
       if (assetCategory === 'tokens') expect(assetList(draw())).toMatchObject({ hideBalances: true, discreet: true });
       const trigger = findElement(draw(), n => n.props.accessibilityLabel === 'home.assetOptions.title');
+      if (assetCategory !== 'tokens') {
+        expect(trigger).toBeUndefined();
+        expect(findElement(draw(), n => n.type === HomeAssetFiltersSheet)).toBeUndefined();
+        expect(onToggleBalances).not.toHaveBeenCalled();
+        return;
+      }
+      expect(trigger).toBeDefined();
       trigger?.props.onPress?.();
       expect(sheet().visible).toBe(true);
       const first = balanceSwitch();
@@ -284,7 +291,7 @@ describe('Home asset filters', () => {
       expect(findElement(first, n => n.type === Text && n.props.children === 'home.assetFilters.on')).toBeDefined();
       first.props.onPress?.({} as never);
       expect(sheet()).toMatchObject({ visible: true, hideBalances: false });
-      expect(sheet().filters).toEqual(assetCategory === 'tokens' ? filters : undefined);
+      expect(sheet().filters).toEqual(filters);
       const second = balanceSwitch();
       expect(second.props.accessibilityState?.checked).toBe(false);
       expect(findElement(second, n => n.type === AppIcon)?.props).toMatchObject({ name: 'eye' });
@@ -565,24 +572,24 @@ describe('Home native balance-state presentation', () => {
     expect(findElement(root, node => node.type === ListLoadingPlaceholder)?.props.title).toBe('home.loadingAssets');
   });
 
-  it('keeps accessible Refresh in the assets header, and de-duplicates button and pull', async () => {
+  it('leaves the assets header clear and coalesces repeated pull-to-refresh', async () => {
     const { root, onManualRefresh } = renderHome({ kind: 'error', message: 'offline' });
     const brandBar = findElement(root, node =>
       React.Children.toArray(node.props.children).some(child => React.isValidElement(child) && child.type === NetworkStatus),
     );
     const refresh = findElement(root, node => node.type === RefreshAction);
-    expect(refresh?.props.label).toBe('preferences.refresh');
+    expect(refresh).toBeUndefined();
     expect(findElement(brandBar, node => node.type === RefreshAction)).toBeUndefined();
     const pull = findElement(root, node => node.type === ScrollView && !!node.props.refreshControl)!;
-    expect(findElement(pull, node => node.type === AccountSummary)).toBeUndefined();
+    expect(findElement(pull, node => node.type === AccountSummary)).toBeDefined();
     expect(findElement(pull, node => node.type === NetworkStatus)).toBeUndefined();
-    refresh?.props.onPress?.();
+    pull.props.refreshControl?.props.onRefresh();
     pull.props.refreshControl?.props.onRefresh();
     for (let index = 0; index < 10; index++) await Promise.resolve();
     expect(onManualRefresh).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['claimable', 'pools'] as const)('retains a clickable Refresh for embedded %s', assetCategory => {
+  it.each(['claimable', 'pools'] as const)('retains pull-to-refresh without a header refresh for embedded %s', assetCategory => {
     const onEmbeddedRefresh = jest.fn();
     const content = React.createElement(View);
     const { root } = renderHome({ kind: 'loading' }, account, {
@@ -591,8 +598,9 @@ describe('Home native balance-state presentation', () => {
       onClaimablePullRefresh: onEmbeddedRefresh,
     });
     const button = findElement(root, node => node.type === RefreshAction);
-    expect(button?.props).toMatchObject({ label: 'preferences.refresh', disabled: false });
-    button?.props.onPress?.();
+    expect(button).toBeUndefined();
+    const pull = findElement(root, node => node.type === ScrollView && !!node.props.refreshControl)!;
+    pull.props.refreshControl?.props.onRefresh();
     expect(onEmbeddedRefresh).toHaveBeenCalledTimes(1);
   });
 
@@ -607,7 +615,8 @@ describe('Home native balance-state presentation', () => {
     const retry = findElement(rendered, node => node.type === NativeButton && node.props.label === 'balance.cache.retry');
     expect(retry).toBeDefined();
     retry?.props.onPress?.();
-    findElement(root, node => node.type === RefreshAction)?.props.onPress?.();
+    const pull = findElement(root, node => node.type === ScrollView && !!node.props.refreshControl)!;
+    pull.props.refreshControl?.props.onRefresh();
     for (let index = 0; index < 10; index++) await Promise.resolve();
     expect(onManualRefresh).toHaveBeenCalledTimes(1);
   });
@@ -731,20 +740,14 @@ describe('Home native balance-state presentation', () => {
         hiddenLiquidityPoolShareCount: 0,
       },
     });
-    const screenChildren = React.Children.toArray(root.props.children) as React.ReactElement<NodeProps>[];
-    const layout = screenChildren.find(child => child.type === View)!;
-    expect(layout.type).toBe(View);
-    const regions = React.Children.toArray(layout.props.children) as React.ReactElement<NodeProps>[];
-    expect(regions.map(region => region.type)).toEqual([ScrollView, ScrollView]);
-    for (const region of regions) {
-      expect(findElement(region, element => element.type === BalanceFreshnessNotice)).toBeUndefined();
-    }
-    expect(findElement(regions[0], element => element.type === NativeAssetRow)).toBeUndefined();
-    const assetGroup = findElement(regions[1], element => element.type === AssetList);
+    const page = findElement(root, node => node.type === ScrollView && !!node.props.refreshControl)!;
+    expect(findElement(page, node => node.type === AccountSummary)).toBeDefined();
+    expect(findElement(page, node => node.type === BalanceFreshnessNotice)).toBeUndefined();
+    const assetGroup = findElement(page, element => element.type === AssetList);
     expect(findElement(assetGroup, element => element.type === NativeAssetRow)?.props.line).toMatchObject({
       asset: { kind: 'native', code: 'XLM' },
     });
-    expect(regions[1].props.stickyHeaderIndices).toBeUndefined();
+    expect(page.props.stickyHeaderIndices).toBeUndefined();
   });
 
   it.each([1.6, 2])(
@@ -768,15 +771,12 @@ describe('Home native balance-state presentation', () => {
         lastSuccessfulUpdateAt: now,
         snapshot,
       });
-      const layout = React.Children.toArray(root.props.children).find(child => React.isValidElement(child) && child.type === View) as React.ReactElement<NodeProps>;
-      const regions = React.Children.toArray(layout.props.children) as React.ReactElement<NodeProps>[];
-      expect(regions.map(region => region.type)).toEqual([ScrollView, ScrollView]);
-      expect(findElement(regions[0], element => element.type === NativeAssetRow)).toBeUndefined();
-      const assets = React.Children.toArray(regions[1].props.children) as React.ReactElement<NodeProps>[];
-      expect(assets.map(element => element.type)).toEqual([AssetList]);
-      const native = findElement(assets[0], node => node.type === NativeAssetRow) as React.ReactElement<React.ComponentProps<typeof NativeAssetRow>>;
+      const page = findElement(root, node => node.type === ScrollView && !!node.props.refreshControl)!;
+      expect(findElement(page, node => node.type === AccountSummary)).toBeDefined();
+      const group = findElement(page, element => element.type === AssetList);
+      const native = findElement(group, node => node.type === NativeAssetRow) as React.ReactElement<React.ComponentProps<typeof NativeAssetRow>>;
       expect(native.props.balanceStatus).toBe('failed');
-      expect(findElement(root, element => element.type === RefreshAction)?.props.label).toBe('balance.cache.retry');
+      expect(findElement(root, element => element.type === RefreshAction)).toBeUndefined();
       const status = findElement(NativeAssetRow(native.props), element =>
         element.props.children === 'balance.cache.staleLabelFailed');
       expect(status?.props).toMatchObject({ accessibilityLabel: 'balance.cache.failed', accessibilityLiveRegion: 'polite' });
@@ -793,7 +793,7 @@ describe('Home native balance-state presentation', () => {
           return snapshot;
         });
       });
-      regions[1].props.refreshControl?.props.onRefresh();
+      page.props.refreshControl?.props.onRefresh();
       await loaded;
       expect(onManualRefresh).toHaveBeenCalledTimes(1);
       expect(mockedLoadBalanceSnapshot).toHaveBeenCalledTimes(1);
@@ -845,24 +845,20 @@ describe('Home native balance-state presentation', () => {
       assetCategory: 'tokens',
       onOpenAssetCategory: openCategory,
     }).root;
-    const tokenLayout = React.Children.toArray(tokens.props.children).find(child => React.isValidElement(child) && child.type === View) as React.ReactElement<NodeProps>;
-    const tokenRegions = React.Children.toArray(tokenLayout.props.children) as React.ReactElement<NodeProps>[];
-    expect(tokenRegions.map(region => region.type)).toEqual([ScrollView, ScrollView]);
-    for (const region of tokenRegions) {
-      expect(findElement(region, node => node.type === BalanceFreshnessNotice)).toBeUndefined();
-    }
+    const tokenPage = findElement(tokens, node => node.type === ScrollView && !!node.props.refreshControl)!;
+    expect(findElement(tokenPage, node => node.type === BalanceFreshnessNotice)).toBeUndefined();
     const primaryHeader = findElement(tokens, node => node.type === PrimaryTabHeader);
     expect(findElement(primaryHeader?.props.mark, node => node.type === AppBrandMark)).toBeDefined();
-    expect(findElement(tokenRegions[0], node => node.type === PrimaryTabHeader)).toBeUndefined();
+    expect(findElement(tokenPage, node => node.type === PrimaryTabHeader)).toBeUndefined();
     expect(findElement(tokens, node => node.type === ListLoadingPlaceholder)).toBeUndefined();
-    expect(findElement(tokenRegions[1], node => node.type === NativeAssetRow)).toBeDefined();
-    expect(findElement(tokenRegions[1], node => node.type === AssetList)?.props.hiddenLiquidityPoolShareCount).toBe(2);
+    expect(findElement(tokenPage, node => node.type === NativeAssetRow)).toBeDefined();
+    expect(findElement(tokenPage, node => node.type === AssetList)?.props.hiddenLiquidityPoolShareCount).toBe(2);
     findElement(
-      tokenRegions[0],
+      tokenPage,
       node => node.type === Pressable && node.props.accessibilityLabel === 'claimable.category.choose',
     )?.props.onPress?.();
     expect(openCategory).toHaveBeenCalledTimes(1);
-    const options = findElement(tokenRegions[0], node =>
+    const options = findElement(tokenPage, node =>
       node.type === Pressable && node.props.accessibilityLabel === 'home.assetOptions.title',
     );
     expect(findElement(options, node => node.type === AppIcon)?.props).toMatchObject({ name: 'listFilter', size: 18 });
@@ -872,16 +868,14 @@ describe('Home native balance-state presentation', () => {
       claimableContent: content,
       onClaimablePullRefresh: refreshClaimable,
     }).root;
-    const claimableLayout = React.Children.toArray(claimable.props.children).find(child => React.isValidElement(child) && child.type === View) as React.ReactElement<NodeProps>;
-    const claimableRegions = React.Children.toArray(claimableLayout.props.children) as React.ReactElement<NodeProps>[];
-    expect(claimableRegions.map(region => region.type)).toEqual([ScrollView, ScrollView]);
-    expect(findElement(claimableLayout, node => node.type === BalanceFreshnessNotice)).toBeUndefined();
+    const claimablePage = findElement(claimable, node => node.type === ScrollView && !!node.props.refreshControl)!;
+    expect(findElement(claimablePage, node => node.type === BalanceFreshnessNotice)).toBeUndefined();
     const claimableHeader = findElement(claimable, node => node.type === PrimaryTabHeader);
     expect(findElement(claimableHeader?.props.mark, node => node.type === AppBrandMark)).toBeDefined();
-    expect(findElement(claimableRegions[1], node => node.type === AssetList)).toBeUndefined();
-    expect(findElement(claimableRegions[1], node => node.type === NativeAssetRow)).toBeUndefined();
-    expect(findElement(claimableRegions[1], node => node === content)).toBe(content);
-    const refresh = claimableRegions[1].props.refreshControl as React.ReactElement<{ onRefresh: () => void }>;
+    expect(findElement(claimablePage, node => node.type === AssetList)).toBeUndefined();
+    expect(findElement(claimablePage, node => node.type === NativeAssetRow)).toBeUndefined();
+    expect(findElement(claimablePage, node => node === content)).toBe(content);
+    const refresh = claimablePage.props.refreshControl as React.ReactElement<{ onRefresh: () => void }>;
     refresh.props.onRefresh();
     expect(refreshClaimable).toHaveBeenCalledTimes(1);
   });

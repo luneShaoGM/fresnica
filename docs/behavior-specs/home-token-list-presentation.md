@@ -172,12 +172,11 @@ Capability read, cache, invalidation, retry, and authorization contracts stay
 authoritative. Ownership stays with each feature; the new shared placeholder is
 presentation only.
 
-- Keep the Home brand/network bar free of refresh controls. The existing manual
-  action is a quiet icon in the asset section with a 44-point hit target. Pull
-  refresh and manual feedback remain available wherever aggregate refresh is
-  supported; do not offer an inert aggregate action in the Contracts category.
-- If a refresh fails while balances are cached, the same accessible header
-  action becomes Retry next to the XLM feedback, without moving the asset list.
+- Keep the Home brand/network bar and asset header free of refresh controls.
+  Pull-to-refresh and manual feedback remain available wherever aggregate
+  refresh is supported; Contracts still has no aggregate refresh.
+- If a refresh fails while balances are cached, show the existing compact XLM
+  feedback without moving the asset list. The asset list can retry by pulling.
   Without an XLM row, retain the inactive panel's own refresh or a separate
   clickable Retry beside the fallback hint. All use the same guarded refresh
   as the pull gesture. Do not create a second request or a new loading state.

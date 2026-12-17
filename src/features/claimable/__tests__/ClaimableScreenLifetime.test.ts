@@ -344,7 +344,7 @@ describe('S11 Claimable final review and captured route lifetime', () => {
     const claim = elements.find(node => node.type === NativeButton &&
       (node.props as { label?: string }).label === 'claimable.claim');
     expect(claim?.props).toMatchObject({ disabled: true });
-    expect(elements.some(node => (node.props as { children?: React.ReactNode }).children === 'claimable.readOnly')).toBe(true);
+    expect(elements.some(node => (node.props as { children?: React.ReactNode }).children === 'claimable.readOnly')).toBe(false);
   });
 
   it('does not render or announce claimable amounts or issuer addresses in discreet Home lists', () => {

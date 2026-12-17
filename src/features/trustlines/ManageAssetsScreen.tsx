@@ -553,7 +553,6 @@ export function ManageAssetsScreen({
           presentation="compact-card"
         />
 
-        {readOnly ? <Text style={styles.helperText}>{t('trustlines.readOnly')}</Text> : null}
 
         <Text accessibilityRole="header" style={styles.sectionLabel}>
           {t('trustlines.assets.section')}
