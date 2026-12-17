@@ -228,6 +228,24 @@ describe('explicit reviewed-signing enrollment', () => {
     expect(batch).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])('only a guarded native first enrollment can initialize the domain: %s', async fresh => {
+    const f = createDependencies();
+    f.repository.createSigner(protectedSigner('a'));
+    const guardedInitialize = jest.fn(async () => fresh);
+    const batch = jest.fn(async () => true);
+    const request = enrollReviewedSigning(f.dependencies, input, () => {}, batch, readReceipt, guardedInitialize);
+    if (fresh) {
+      await expect(request).resolves.toBe(receipt);
+      expect(batch).toHaveBeenCalledTimes(1);
+    } else {
+      await expect(request).rejects.toThrow('system-auth-not-enrolled');
+      expect(batch).not.toHaveBeenCalled();
+    }
+    expect(guardedInitialize).toHaveBeenCalledWith(input.reason);
+    expect(f.sdk.initializeSystemAuth).not.toHaveBeenCalled();
+    expect(f.sdk.removeSystemAuthDomain).not.toHaveBeenCalled();
+  });
+
   it('does not grant consent if the account inventory changes during a native batch', async () => {
     const f = createDependencies({ domainInitialized: true });
     f.repository.createSigner(protectedSigner('before'));

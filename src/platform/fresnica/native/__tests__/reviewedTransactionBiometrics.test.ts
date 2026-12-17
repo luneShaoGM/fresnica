@@ -4,6 +4,7 @@ const native = {
   hasSignerSystemAuth: jest.fn(async () => true),
   signWithSystemAuth: jest.fn(async () => 'legacy-not-used'),
   registerSignersSystemAuth: jest.fn(async () => true),
+  initializeReviewedSigningDomainIfAbsent: jest.fn(async () => true),
   getReviewedSigningEnrollmentReceipt: jest.fn(async () => 'a'.repeat(64)),
   signReviewedTransactionWithSystemAuth: jest.fn(async () => 'synthetic-signed'),
   cancelReviewedTransactionSystemAuth: jest.fn(async () => true),

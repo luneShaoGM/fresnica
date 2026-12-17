@@ -94,6 +94,7 @@ export interface NativeFresnicaModule {
     signers: readonly Readonly<{ envelopeJson: string; expectedSignerPublicKey: string }>[],
     appPassphrase: string,
   ): Promise<boolean>;
+  initializeReviewedSigningDomainIfAbsent?(reason: string): Promise<boolean>;
   getReviewedSigningEnrollmentReceipt?(
     signers: readonly Readonly<{ envelopeJson: string; expectedSignerPublicKey: string }>[],
   ): Promise<string | null>;

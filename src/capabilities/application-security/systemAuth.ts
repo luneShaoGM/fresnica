@@ -105,6 +105,7 @@ export function enrollReviewedSigning(
   assertCurrent: () => void,
   registerBatch: ReviewedSigningBatch,
   readNativeReceipt: ReviewedEnrollmentReceipt,
+  initializeFirstDomain?: (reason: string) => Promise<boolean>,
 ): Promise<string> {
   const work = async () => {
     assertCurrent();
@@ -118,8 +119,13 @@ export function enrollReviewedSigning(
     if (signers.length === 0) throw new Error('protected-signer-required');
     if (!(await dependencies.sdk.canUseSystemAuth())) throw new Error('system-auth-unavailable');
     check();
-    // A false/failed native domain check is not authority to replace a pre-existing domain.
-    if (!(await dependencies.sdk.hasSystemAuthDomain())) throw new Error('system-auth-not-enrolled');
+    if (!(await dependencies.sdk.hasSystemAuthDomain())) {
+      check();
+      // Only the guarded native operation may distinguish a fresh install from an unavailable old domain.
+      if (!initializeFirstDomain || (await initializeFirstDomain(input.reason)) !== true) {
+        throw new Error('system-auth-not-enrolled');
+      }
+    }
     check();
     const enrolled = await registerBatch(signers, input.appPassphrase);
     check();

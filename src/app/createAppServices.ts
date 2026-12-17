@@ -277,6 +277,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
     let permitsReviewedSigning: () => boolean | Promise<boolean> = () => false;
     const readReviewedReceipt = nativeModule.getReviewedSigningEnrollmentReceipt?.bind(nativeModule);
     const registerReviewedSigners = nativeModule.registerSignersSystemAuth?.bind(nativeModule);
+    const initializeFirstReviewedDomain = nativeModule.initializeReviewedSigningDomainIfAbsent?.bind(nativeModule);
     const reviewedSigning = !options.fixedNetwork
       ? bindQualifiedAndroidReviewedTransactionBiometrics(
           nativeModule,
@@ -297,13 +298,14 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
       getAccess: () => applicationSession.getSnapshot(),
       developerMode: () => networkSettings?.getSnapshot().preferences.developerMode === true,
       applyScreenProtection: setScreenCaptureProtection,
-      enrollReviewedSigning: reviewedSigning && registerReviewedSigners && readReviewedReceipt
+      enrollReviewedSigning: reviewedSigning && registerReviewedSigners && readReviewedReceipt && initializeFirstReviewedDomain
         ? (appPassphrase, reason, assertCurrent) => enrollReviewedSigning(
             { repository: storedAccounts, sdk: rawSdk, wholeTransactionProtection },
             { appPassphrase, reason },
             assertCurrent,
             registerReviewedSigners,
             readReviewedReceipt,
+            initializeFirstReviewedDomain,
           )
         : undefined,
     });

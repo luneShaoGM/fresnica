@@ -10,7 +10,7 @@ type ExactEnrollmentBridge = Pick<NativeFresnicaModule, 'signWithSystemAuth' | '
   Partial<Pick<NativeFresnicaModule, 'signSorobanAuthorizationXdrWithSystemAuth'>>;
 
 type ReviewedAndroidBridge = ExactEnrollmentBridge & Partial<Pick<NativeFresnicaModule,
-  'registerSignersSystemAuth' | 'getReviewedSigningEnrollmentReceipt' | 'signReviewedTransactionWithSystemAuth' | 'cancelReviewedTransactionSystemAuth'
+  'registerSignersSystemAuth' | 'initializeReviewedSigningDomainIfAbsent' | 'getReviewedSigningEnrollmentReceipt' | 'signReviewedTransactionWithSystemAuth' | 'cancelReviewedTransactionSystemAuth'
 >>;
 
 let reviewedRequestId = 0;
@@ -28,6 +28,7 @@ export function bindQualifiedAndroidReviewedTransactionBiometrics(
   if (platform !== 'android' || qualification !== expected || typeof sign !== 'function' ||
       typeof native.registerSignersSystemAuth !== 'function' ||
       typeof native.getReviewedSigningEnrollmentReceipt !== 'function' ||
+      typeof native.initializeReviewedSigningDomainIfAbsent !== 'function' ||
       typeof native.cancelReviewedTransactionSystemAuth !== 'function') return undefined;
   const strict = createReviewedTransactionBiometrics(native);
   const check = async () => {
