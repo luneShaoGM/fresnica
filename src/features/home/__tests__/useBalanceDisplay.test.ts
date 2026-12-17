@@ -2,7 +2,6 @@ import React from 'react';
 import { RefreshControl, ScrollView } from 'react-native';
 import { NativeButton } from '@ui/components/NativeButton';
 import { Button } from '@ui/components';
-import { RefreshAction } from '@ui/components/RefreshAction';
 import { HomeScreen } from '../HomeScreen';
 import { InactiveAccountPanel } from '../components/InactiveAccountPanel';
 import { NativeAssetRow } from '../components/AssetList';
@@ -396,7 +395,6 @@ type ElementProps = {
   disabled?: boolean;
   enabled?: boolean;
   refreshing?: boolean;
-  busy?: boolean;
   onRefresh?: () => void;
   onPress?: () => void | Promise<void>;
 };
@@ -438,7 +436,8 @@ function homeFrame(current: ReturnType<typeof setup>, revision = 0, onManualRefr
     sendEnabled: elements(root).find(node => node.props.label === 'nav.send')?.props.enabled,
     refreshing: controls.find(node => node.type === RefreshControl)?.props.refreshing,
     onPullRefresh: controls.find(node => node.type === RefreshControl)?.props.onRefresh,
-    refreshAction: elements(root).find(node => node.type === RefreshAction)?.props,
+    refreshInactive: elements(content).find(node =>
+      node.type === Button && node.props.label === 'home.inactive.refreshAction')?.props.onPress,
   };
 }
 
@@ -474,17 +473,17 @@ it('keeps the real Home Friendbot button mounted through background revalidation
   expect(failed.buttons.map(button => button.props.label)).toEqual(ready.buttons.map(button => button.props.label));
   expect(failed.buttons[0].props.disabled).toBe(true);
   expect(failed.notice).toBe('inactive');
-  expect(failed.refreshAction?.label).toBe('balance.cache.retry');
   const retry = deferred<StellarAccountBalanceResult>();
   current.gateway.loadAccountBalances.mockReturnValueOnce(retry.promise);
-  homeFrame(current, 3);
-  current.effects();
+  failed.refreshInactive!();
   await settle();
-  expect(homeFrame(current, 3).notice).toBeDefined();
+  expect(homeFrame(current, 2).notice).toBeDefined();
   retry.resolve({ status: 'inactive', address: 'GA' });
   await settle();
-  expect(homeFrame(current, 3).notice).toBeUndefined();
-  expect(homeFrame(current, 3).text).toEqual(ready.text);
+  const recovered = homeFrame(current, 2);
+  expect(recovered.notice).toBeUndefined();
+  expect(recovered.buttons[0].props.disabled).toBe(false);
+  expect(recovered.text).toEqual(ready.text);
 });
 
 it('keeps the identical inactive display state across repeated checks while tracking freshness separately', async () => {
@@ -808,14 +807,12 @@ it('keeps Home cached failure in the existing XLM subtitle and clears it after s
   await settle();
   const failed = homeFrame(current, 1);
   expect(failed.notice).toBe('failed');
-  expect(failed.refreshAction?.label).toBe('balance.cache.retry');
   for (const scroll of elements(failed.root).filter(node => node.type === ScrollView)) {
     expect(elements(scroll.props.children).some(node => node.type === BalanceFreshnessNotice)).toBe(false);
   }
-  homeFrame(current, 2);
-  current.effects();
+  failed.onPullRefresh!();
   await settle();
-  expect(homeFrame(current, 2).notice).toBeUndefined();
+  expect(homeFrame(current, 1).notice).toBeUndefined();
 });
 
 it.each(['button', 'pull'] as const)('only shows the feedback at the deliberate Home %s refresh', async source => {
@@ -827,16 +824,16 @@ it.each(['button', 'pull'] as const)('only shows the feedback at the deliberate 
   const ready = homeFrame(current);
   const response = deferred<StellarAccountBalanceResult>();
   current.gateway.loadAccountBalances.mockReturnValueOnce(response.promise);
-  if (source === 'button') ready.refreshAction?.onPress?.();
-  else ready.onPullRefresh?.();
+  current.gateway.loadAccountBalances.mockClear();
+  if (source === 'button') ready.refreshInactive!();
+  else ready.onPullRefresh!();
   await settle();
   const pending = homeFrame(current);
-  expect(pending.refreshAction?.busy).toBe(source === 'button');
+  expect(current.gateway.loadAccountBalances).toHaveBeenCalledTimes(1);
   expect(pending.refreshing).toBe(source === 'pull');
   response.resolve({ status: 'inactive', address: 'GA' });
   await settle();
   const done = homeFrame(current);
-  expect(done.refreshAction?.busy).toBe(false);
   expect(done.refreshing).toBe(false);
 });
 
