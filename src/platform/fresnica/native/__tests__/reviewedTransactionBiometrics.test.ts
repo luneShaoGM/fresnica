@@ -74,3 +74,34 @@ it('does not open a native prompt if the exact review retires while consent is c
   await expect(request).rejects.toThrow('review-retired');
   expect(native.signReviewedTransactionWithSystemAuth).not.toHaveBeenCalled();
 });
+
+it('cancels the matching native prompt when its exact review retires and rejects late completion', async () => {
+  jest.useFakeTimers();
+  try {
+    let live = true;
+    let finish!: (value: string) => void;
+    native.signReviewedTransactionWithSystemAuth.mockClear().mockImplementationOnce(() =>
+      new Promise(resolve => { finish = resolve; }));
+    native.cancelReviewedTransactionSystemAuth.mockClear();
+    const strict = bindQualifiedAndroidReviewedTransactionBiometrics(native, 'android',
+      { reviewedTransactionSigningQualification: valid }, () => true)!;
+    const pending = strict.signReviewedTransaction({
+      envelopeJson: 'fixture-envelope', expectedSignerPublicKey: 'fixture-signer',
+      transactionXdrBase64: 'fixture-xdr', networkPassphrase: 'fixture-testnet', reason: 'synthetic review',
+    }, () => live);
+    const rejected = expect(pending).rejects.toThrow('review-retired');
+    await jest.advanceTimersByTimeAsync(100);
+    expect(native.cancelReviewedTransactionSystemAuth).not.toHaveBeenCalled();
+    const [requestId] = native.signReviewedTransactionWithSystemAuth.mock.calls[0] as unknown as [string];
+    live = false;
+    await jest.advanceTimersByTimeAsync(200);
+    expect(native.cancelReviewedTransactionSystemAuth).toHaveBeenCalledTimes(1);
+    expect(native.cancelReviewedTransactionSystemAuth).toHaveBeenCalledWith(requestId);
+    live = true;
+    finish('retired-signature');
+    await rejected;
+    expect(jest.getTimerCount()).toBe(0);
+  } finally {
+    jest.useRealTimers();
+  }
+});

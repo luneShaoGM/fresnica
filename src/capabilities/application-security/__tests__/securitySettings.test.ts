@@ -1,7 +1,7 @@
 import { createSecuritySettings, DEFAULT_SECURITY_PREFERENCES, validateSecurityPreferences } from '../securitySettings';
 import { InMemoryAccountSignerRepository } from '../../../platform/persistence/memory/InMemoryAccountSignerRepository';
 import type { FresnicaSdkPort } from '../../ports/FresnicaSdkPort';
-function fixture(protectedWallet = true, enrollReviewedSigning?: jest.Mock<Promise<string>>) {
+function fixture(protectedWallet = true, enrollReviewedSigning?: jest.Mock<Promise<string>>, isReviewedSigningCurrent?: () => Promise<boolean>) {
   const repository = new InMemoryAccountSignerRepository();
   if (protectedWallet)
     repository.createSigner({
@@ -26,6 +26,7 @@ function fixture(protectedWallet = true, enrollReviewedSigning?: jest.Mock<Promi
     developerMode: () => developer,
     applyScreenProtection: apply,
     enrollReviewedSigning,
+    isReviewedSigningCurrent,
   });
   return {
     settings,
@@ -204,4 +205,19 @@ it('simulates loss before the consent save: the rebooted wallet sees no signing 
   expect(createSecuritySettings(deps).getSnapshot()).toMatchObject({
     biometricTransactionSigning: true, reviewedSigningEnrollmentReceipt: 'a'.repeat(64),
   });
+});
+
+it('re-enrolls stale signing consent in one authorized save without first clearing it', async () => {
+  const enroll = jest.fn(async () => 'a'.repeat(64));
+  let current = true;
+  const f = fixture(true, enroll, async () => current);
+  const signal = new AbortController().signal;
+  await f.settings.update({ biometricTransactionSigning: true }, 'fresh', signal, 'fixture');
+  expect(await f.settings.isReviewedSigningCurrent()).toBe(true);
+  current = false;
+  expect(await f.settings.isReviewedSigningCurrent()).toBe(false);
+  enroll.mockResolvedValueOnce('b'.repeat(64));
+  await f.settings.update({ biometricTransactionSigning: true }, 'fresh', signal, 'fixture');
+  expect(enroll).toHaveBeenCalledTimes(2);
+  expect(f.settings.getSnapshot().reviewedSigningEnrollmentReceipt).toBe('b'.repeat(64));
 });

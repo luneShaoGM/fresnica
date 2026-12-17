@@ -55,7 +55,7 @@ type NodeProps = {
   visible?: boolean;
 };
 
-function setup({ requiresPassphrase = true, developerMode = false } = {}) {
+function setup({ requiresPassphrase = true, developerMode = false, supportsSigning = false } = {}) {
   let lifecycle!: (state: AppStateStatus) => void;
   jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
     lifecycle = listener;
@@ -67,7 +67,8 @@ function setup({ requiresPassphrase = true, developerMode = false } = {}) {
   const settings: SecuritySettings = {
     subscribe: jest.fn(),
     getSnapshot: () => DEFAULT_SECURITY_PREFERENCES,
-    supportsReviewedSigningEnrollment: () => false,
+    supportsReviewedSigningEnrollment: () => supportsSigning,
+    isReviewedSigningCurrent: async () => false,
     requiresPassphrase: () => requiresPassphrase,
     update,
     close: jest.fn(),
@@ -275,3 +276,29 @@ it.each([false, true])('labels the iOS setting as recording protection, with Dev
     if (platform) Object.defineProperty(Platform, 'OS', platform);
   }
 });
+
+it.each([new Error('wrong password'), Object.assign(new Error('cancelled'), { code: 'user-cancel' })])(
+  'lets the same enrollment draft retry after %s without reusing its authorization',
+  async failure => {
+    const h = setup({ supportsSigning: true });
+    h.render().toggle('security.settings.transactionBiometrics')!.onValueChange!(true);
+    h.render().save!.onPress!();
+    const first = h.render().prompt;
+    h.input.consume.mockReturnValueOnce('wrong-or-cancelled');
+    h.update.mockRejectedValueOnce(failure);
+    await first.onConfirm();
+    expect(h.render().prompt.visible).toBe(false);
+    expect(h.render().save?.disabled).toBe(false);
+    h.render().save!.onPress!();
+    expect(h.render().prompt.visible).toBe(true);
+    await first.onConfirm();
+    expect(h.update).toHaveBeenCalledTimes(1);
+    h.input.consume.mockReturnValueOnce('fresh-test-passphrase');
+    await h.render().prompt.onConfirm();
+    expect(h.update).toHaveBeenLastCalledWith(
+      { biometricTransactionSigning: true }, 'fresh-test-passphrase', expect.any(AbortSignal),
+      'security.settings.transactionBiometrics',
+    );
+    h.cleanup();
+  },
+);

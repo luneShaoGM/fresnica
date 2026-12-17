@@ -14,6 +14,7 @@ type ReviewedAndroidBridge = ExactEnrollmentBridge & Partial<Pick<NativeFresnica
 >>;
 
 let reviewedRequestId = 0;
+const reviewLivenessIntervalMs = 100;
 
 // The Android native build must emit this marker only after independently verifying a qualified artifact pair.
 export function bindQualifiedAndroidReviewedTransactionBiometrics(
@@ -25,11 +26,12 @@ export function bindQualifiedAndroidReviewedTransactionBiometrics(
   const qualification = nativeBuild?.reviewedTransactionSigningQualification;
   const expected = `android:strong-biometric-reviewed-transaction-v3:${FRESNICA_SDK_COMPATIBILITY.nativeSdkVersion}:${FRESNICA_SDK_COMPATIBILITY.adapterSourceRevision}`;
   const sign = native.signReviewedTransactionWithSystemAuth;
+  const cancel = native.cancelReviewedTransactionSystemAuth;
   if (platform !== 'android' || qualification !== expected || typeof sign !== 'function' ||
       typeof native.registerSignersSystemAuth !== 'function' ||
       typeof native.getReviewedSigningEnrollmentReceipt !== 'function' ||
       typeof native.initializeReviewedSigningDomainIfAbsent !== 'function' ||
-      typeof native.cancelReviewedTransactionSystemAuth !== 'function') return undefined;
+      typeof cancel !== 'function') return undefined;
   const strict = createReviewedTransactionBiometrics(native);
   const check = async () => {
     if (!(await isAuthorized())) {
@@ -45,15 +47,35 @@ export function bindQualifiedAndroidReviewedTransactionBiometrics(
     },
     async signReviewedTransaction(input, isCurrent) {
       await check();
-      if (isCurrent?.() === false) throw new Error('review-retired');
+      const current = () => {
+        try {
+          return isCurrent?.() !== false;
+        } catch {
+          return false;
+        }
+      };
+      if (!current()) throw new Error('review-retired');
+      const requestId = String(++reviewedRequestId);
+      let retired = false;
+      // The owner supplies a liveness predicate rather than a subscription. Watch it only
+      // while Android owns a prompt; retain the signing lease until the native promise settles.
+      const timer = setInterval(() => {
+        if (current()) return;
+        retired = true;
+        clearInterval(timer);
+        void Promise.resolve().then(() => cancel.call(native, requestId)).catch(() => {});
+      }, reviewLivenessIntervalMs);
       let signed: string;
       try {
-        signed = await sign.call(native, String(++reviewedRequestId), input.envelopeJson,
+        signed = await sign.call(native, requestId, input.envelopeJson,
           input.expectedSignerPublicKey, input.transactionXdrBase64, input.networkPassphrase, input.reason);
       } catch (error) {
         throw normalizeFresnicaNativeError(error);
+      } finally {
+        clearInterval(timer);
       }
       await check();
+      if (retired || !current()) throw new Error('review-retired');
       return signed;
     },
   };

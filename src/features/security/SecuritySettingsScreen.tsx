@@ -42,15 +42,20 @@ export function SecuritySettingsScreen({
   const [error, setError] = useState(false);
   const [captureWarning, setCaptureWarning] = useState(false);
   const [present, setPresent] = useState(false);
+  const [checkedReceipt, setCheckedReceipt] = useState<{ receipt?: string; current: boolean }>();
   const input = useRef<PassphraseInputHandle>(null);
   const request = useRef<AbortController | undefined>(undefined);
   const currentScope = useRef({ active, settings });
   currentScope.current = { active, settings };
   const authorizedDraft = useRef<Partial<SecurityPreferences> | undefined>(undefined);
   const { ticket, open, clear: clearAuthorization, owns } = useReviewAuthorization(input, setPresent);
-  const value = { ...saved, ...patch };
+  const storedReceipt = saved.reviewedSigningEnrollmentReceipt;
+  const signingStatusKnown = !saved.biometricTransactionSigning || checkedReceipt?.receipt === storedReceipt && checkedReceipt !== undefined;
+  const signingCurrent = saved.biometricTransactionSigning === true && signingStatusKnown && checkedReceipt?.current === true;
+  const effectiveSaved = { ...saved, biometricTransactionSigning: signingCurrent };
+  const value = { ...effectiveSaved, ...patch };
   const changed = Object.keys(patch).some(
-    key => value[key as keyof SecurityPreferences] !== saved[key as keyof SecurityPreferences],
+    key => value[key as keyof SecurityPreferences] !== effectiveSaved[key as keyof SecurityPreferences],
   );
   const captureOnIos = Platform.OS === 'ios';
   const captureLabel = t(captureOnIos ? 'security.settings.captureIOS' : 'security.settings.capture');
@@ -58,6 +63,27 @@ export function SecuritySettingsScreen({
   const signingNote = t('security.settings.transactionBiometricsNote');
   const supportsSigningEnrollment = settings?.supportsReviewedSigningEnrollment() === true;
   const requiresPassphrase = settings?.requiresPassphrase() === true;
+  useEffect(() => {
+    if (!active || !supportsSigningEnrollment || !settings || !storedReceipt) return;
+    let generation = 0;
+    const refresh = () => {
+      const id = ++generation;
+      setCheckedReceipt(undefined);
+      void settings.isReviewedSigningCurrent().then(
+        current => { if (generation === id) setCheckedReceipt({ receipt: storedReceipt, current }); },
+        () => { if (generation === id) setCheckedReceipt({ receipt: storedReceipt, current: false }); },
+      );
+    };
+    refresh();
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') refresh();
+      else { generation += 1; setCheckedReceipt(undefined); }
+    });
+    return () => {
+      generation += 1;
+      subscription.remove();
+    };
+  }, [active, settings, storedReceipt, supportsSigningEnrollment]);
   useEffect(() => {
     if (!changed) {
       authorizedDraft.current = undefined;
@@ -95,9 +121,12 @@ export function SecuritySettingsScreen({
     request.current = owner;
     setBusy(true);
     setError(false);
+    const enablingSigning = draft.biometricTransactionSigning === true;
     try {
-      const enablingSigning = draft.biometricTransactionSigning === true;
-      if (enablingSigning) clearAuthorization();
+      if (enablingSigning) {
+        authorizedDraft.current = undefined;
+        clearAuthorization();
+      }
       if (enablingSigning) await settings.update(draft, passphrase, owner.signal, signingLabel);
       else await settings.update(draft, passphrase, owner.signal);
       if (!owner.signal.aborted) {
@@ -177,7 +206,7 @@ export function SecuritySettingsScreen({
               <AppSwitch
                 accessibilityLabel={signingLabel}
                 value={value.biometricTransactionSigning === true}
-                disabled={locked || !requiresPassphrase}
+                disabled={locked || !requiresPassphrase || !signingStatusKnown}
                 onValueChange={biometricTransactionSigning => setPatch(p => ({ ...p, biometricTransactionSigning }))}
               />
             }

@@ -47,6 +47,7 @@ export function createSecuritySettings(
       getAccess(): Readonly<{ foreground: boolean; locked: boolean }>;
       developerMode(): boolean;
       applyScreenProtection(required: boolean): Promise<void>;
+      isReviewedSigningCurrent?(): Promise<boolean>;
       enrollReviewedSigning?(passphrase: string, reason: string, assertCurrent: () => void): Promise<string>;
     }>,
 ) {
@@ -74,6 +75,8 @@ export function createSecuritySettings(
       };
     },
     supportsReviewedSigningEnrollment: () => deps.enrollReviewedSigning !== undefined,
+    isReviewedSigningCurrent: async () => snapshot.biometricTransactionSigning === true &&
+      (await deps.isReviewedSigningCurrent?.()) === true,
     requiresPassphrase: () => requiresExistingAppPassphrase(deps.repository),
     async update(patch: Partial<Omit<SecurityPreferences, 'reviewedSigningEnrollmentReceipt'>>, passphrase: string, signal: AbortSignal, enrollmentReason?: string) {
       check(signal);
@@ -83,11 +86,12 @@ export function createSecuritySettings(
         let receipt = snapshot.reviewedSigningEnrollmentReceipt;
         // Validate presentation fields before doing anything with native state.
         validateSecurityPreferences({ ...snapshot, ...patch, reviewedSigningEnrollmentReceipt: receipt });
-        const enablingReviewedSigning = patch.biometricTransactionSigning === true && !snapshot.biometricTransactionSigning;
+        const requestedReviewedSigning = patch.biometricTransactionSigning === true;
         const requiresPassphrase = requiresExistingAppPassphrase(deps.repository);
-        if (enablingReviewedSigning && !requiresPassphrase) throw new Error('protected-signer-required');
+        if (requestedReviewedSigning && !requiresPassphrase) throw new Error('protected-signer-required');
         if (requiresPassphrase) await authorizeSensitiveSetting(deps, passphrase, signal);
-        if (enablingReviewedSigning) {
+        if (requestedReviewedSigning && (!snapshot.biometricTransactionSigning ||
+          (deps.isReviewedSigningCurrent && !(await deps.isReviewedSigningCurrent())))) {
           if (!deps.enrollReviewedSigning || !enrollmentReason) throw new Error('reviewed-signing-enrollment-unavailable');
           check(signal);
           receipt = await deps.enrollReviewedSigning(passphrase, enrollmentReason, () => check(signal));

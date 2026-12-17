@@ -298,6 +298,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
       getAccess: () => applicationSession.getSnapshot(),
       developerMode: () => networkSettings?.getSnapshot().preferences.developerMode === true,
       applyScreenProtection: setScreenCaptureProtection,
+      isReviewedSigningCurrent: async () => permitsReviewedSigning(),
       enrollReviewedSigning: reviewedSigning && registerReviewedSigners && readReviewedReceipt && initializeFirstReviewedDomain
         ? (appPassphrase, reason, assertCurrent) => enrollReviewedSigning(
             { repository: storedAccounts, sdk: rawSdk, wholeTransactionProtection },
