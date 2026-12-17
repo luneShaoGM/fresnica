@@ -50,13 +50,14 @@ export function SecuritySettingsScreen({
   const authorizedDraft = useRef<Partial<SecurityPreferences> | undefined>(undefined);
   const { ticket, open, clear: clearAuthorization, owns } = useReviewAuthorization(input, setPresent);
   const storedReceipt = saved.reviewedSigningEnrollmentReceipt;
-  const signingStatusKnown = !saved.biometricTransactionSigning || checkedReceipt?.receipt === storedReceipt && checkedReceipt !== undefined;
-  const signingCurrent = saved.biometricTransactionSigning === true && signingStatusKnown && checkedReceipt?.current === true;
-  const effectiveSaved = { ...saved, biometricTransactionSigning: signingCurrent };
-  const value = { ...effectiveSaved, ...patch };
-  const changed = Object.keys(patch).some(
-    key => value[key as keyof SecurityPreferences] !== effectiveSaved[key as keyof SecurityPreferences],
-  );
+  // A native read can fail temporarily. The switch displays consent, not device availability.
+  const signingUnavailable = saved.biometricTransactionSigning === true &&
+    checkedReceipt !== undefined && checkedReceipt.receipt === storedReceipt && !checkedReceipt.current;
+  const value = { ...saved, ...patch };
+  const changed = (signingUnavailable && patch.biometricTransactionSigning === true) ||
+    Object.keys(patch).some(
+      key => value[key as keyof SecurityPreferences] !== saved[key as keyof SecurityPreferences],
+    );
   const captureOnIos = Platform.OS === 'ios';
   const captureLabel = t(captureOnIos ? 'security.settings.captureIOS' : 'security.settings.capture');
   const signingLabel = t('security.settings.transactionBiometrics');
@@ -201,12 +202,12 @@ export function SecuritySettingsScreen({
             appearance="security"
             leading={securityIcon('fingerprint')}
             title={signingLabel}
-            subtitle={signingNote}
+            subtitle={signingUnavailable ? t('security.settings.transactionBiometricsUnavailable') : signingNote}
             trailing={
               <AppSwitch
                 accessibilityLabel={signingLabel}
                 value={value.biometricTransactionSigning === true}
-                disabled={locked || !requiresPassphrase || !signingStatusKnown}
+                disabled={locked || (!requiresPassphrase && value.biometricTransactionSigning !== true)}
                 onValueChange={biometricTransactionSigning => setPatch(p => ({ ...p, biometricTransactionSigning }))}
               />
             }

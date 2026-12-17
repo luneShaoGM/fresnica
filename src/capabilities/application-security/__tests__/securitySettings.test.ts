@@ -221,3 +221,19 @@ it('re-enrolls stale signing consent in one authorized save without first cleari
   expect(enroll).toHaveBeenCalledTimes(2);
   expect(f.settings.getSnapshot().reviewedSigningEnrollmentReceipt).toBe('b'.repeat(64));
 });
+
+it('revokes consent without a native receipt read and stays off after the native receipt recovers', async () => {
+  const enroll = jest.fn(async () => 'a'.repeat(64));
+  const readCurrent = jest.fn(async () => false);
+  const f = fixture(true, enroll, readCurrent);
+  const signal = new AbortController().signal;
+  await f.settings.update({ biometricTransactionSigning: true }, 'fresh', signal, 'fixture');
+  expect(await f.settings.isReviewedSigningCurrent()).toBe(false);
+  expect(f.settings.getSnapshot().biometricTransactionSigning).toBe(true);
+  readCurrent.mockClear();
+  await f.settings.update({ biometricTransactionSigning: false }, 'fresh', signal);
+  readCurrent.mockResolvedValue(true);
+  expect(await f.settings.isReviewedSigningCurrent()).toBe(false);
+  expect(readCurrent).not.toHaveBeenCalled();
+  expect(f.settings.getSnapshot().reviewedSigningEnrollmentReceipt).toBeUndefined();
+});

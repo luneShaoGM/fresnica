@@ -1494,6 +1494,7 @@
   "security.settings.biometric": "使用生物识别解锁 App",
   "security.settings.transactionBiometrics": "使用生物识别签署交易",
   "security.settings.transactionBiometricsNote": "每笔已审核的交易都需单独验证设备生物识别。解锁 App 不会授权签名。",
+  "security.settings.transactionBiometricsUnavailable": "暂时无法使用指纹签名。如需重新登记，请关闭再开启，然后保存。",
   "security.settings.timeout": "离开 App 后锁定",
   "security.settings.timeout0": "立即",
   "security.settings.timeout30000": "30 秒",
