@@ -54,6 +54,9 @@ export function SecuritySettingsScreen({
   );
   const captureOnIos = Platform.OS === 'ios';
   const captureLabel = t(captureOnIos ? 'security.settings.captureIOS' : 'security.settings.capture');
+  const signingLabel = t('security.settings.transactionBiometrics');
+  const signingNote = t('security.settings.transactionBiometricsNote');
+  const supportsSigningEnrollment = settings?.supportsReviewedSigningEnrollment() === true;
   const requiresPassphrase = settings?.requiresPassphrase() === true;
   useEffect(() => {
     if (!changed) {
@@ -93,14 +96,18 @@ export function SecuritySettingsScreen({
     setBusy(true);
     setError(false);
     try {
-      await settings.update(draft, passphrase, owner.signal);
+      const enablingSigning = draft.biometricTransactionSigning === true;
+      if (enablingSigning) clearAuthorization();
+      if (enablingSigning) await settings.update(draft, passphrase, owner.signal, signingLabel);
+      else await settings.update(draft, passphrase, owner.signal);
       if (!owner.signal.aborted) {
         authorizedDraft.current = undefined;
         clearAuthorization();
         setPatch({});
       }
-    } catch {
-      if (!owner.signal.aborted) setError(true);
+    } catch (cause) {
+      if (!owner.signal.aborted && !(cause && typeof cause === 'object' && 'code' in cause && cause.code === 'user-cancel'))
+        setError(true);
     } finally {
       if (request.current === owner) {
         request.current = undefined;
@@ -160,6 +167,22 @@ export function SecuritySettingsScreen({
             />
           }
         />
+        {supportsSigningEnrollment ? (
+          <ListRow
+            appearance="security"
+            leading={securityIcon('fingerprint')}
+            title={signingLabel}
+            subtitle={signingNote}
+            trailing={
+              <AppSwitch
+                accessibilityLabel={signingLabel}
+                value={value.biometricTransactionSigning === true}
+                disabled={locked || !requiresPassphrase}
+                onValueChange={biometricTransactionSigning => setPatch(p => ({ ...p, biometricTransactionSigning }))}
+              />
+            }
+          />
+        ) : null}
         <View style={styles.timeout}>
           <SelectField
             appearance="setting"
@@ -202,6 +225,8 @@ export function SecuritySettingsScreen({
       <PassphrasePrompt
         visible={ticket !== undefined}
         active={active}
+        description={authorizedDraft.current?.biometricTransactionSigning === true ? signingNote : undefined}
+        confirmLabel={authorizedDraft.current?.biometricTransactionSigning === true ? signingLabel : undefined}
         inputRef={input}
         busy={busy}
         hasValue={present}

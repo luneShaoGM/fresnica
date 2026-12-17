@@ -1,5 +1,6 @@
 import type { AccountSignerRepository } from '../account/AccountSignerRepository';
 import { isPendingMnemonicSigner } from '../account/pendingMnemonicDraft';
+import { protectedSignerVerificationIdentity } from './verifyExistingAppPassphrase';
 import type { SignerRecord } from '../signer/types';
 import type { FresnicaSdkPort } from '../ports/FresnicaSdkPort';
 import type { WalletProtectionUpdateGate } from './wholeTransactionProtectionGate';
@@ -58,10 +59,85 @@ export function enableSystemAuth(
   return dependencies.wholeTransactionProtection ? dependencies.wholeTransactionProtection.runExclusive(work) : work();
 }
 
+// Called only after Settings authorizes a fresh, explicitly scoped request. Never infer consent from existing keychain rows.
+export type ReviewedSignerEnrollment = Readonly<{ envelopeJson: string; expectedSignerPublicKey: string }>;
+
+export function reviewedSignerEnrollments(repository: AccountSignerRepository): ReviewedSignerEnrollment[] {
+  const unique = new Map<string, ReviewedSignerEnrollment>();
+  for (const signer of protectedSoftwareSigners(repository.listSigners())) {
+    const envelopeJson = signer.envelopeJson!;
+    const previous = unique.get(signer.publicKey);
+    if (previous && previous.envelopeJson !== envelopeJson) throw new Error('ambiguous-signer-enrollment');
+    unique.set(signer.publicKey, { envelopeJson, expectedSignerPublicKey: signer.publicKey });
+  }
+  return [...unique.values()];
+}
+
+export type ReviewedEnrollmentReceipt = (signers: readonly ReviewedSignerEnrollment[]) => Promise<string | null>;
+
+export async function isReviewedSigningConsentCurrent(
+  repository: AccountSignerRepository,
+  consent: () => string | undefined,
+  readNativeReceipt: ReviewedEnrollmentReceipt,
+): Promise<boolean> {
+  try {
+    const expected = consent();
+    if (!expected) return false;
+    const inventory = protectedSignerVerificationIdentity(repository);
+    const targets = reviewedSignerEnrollments(repository);
+    if (!targets.length) return false;
+    const receipt = await readNativeReceipt(targets);
+    return receipt === expected && consent() === expected &&
+      protectedSignerVerificationIdentity(repository) === inventory;
+  } catch {
+    return false;
+  }
+}
+
+type ReviewedSigningBatch = (
+  signers: readonly ReviewedSignerEnrollment[],
+  appPassphrase: string,
+) => Promise<boolean>;
+
+export function enrollReviewedSigning(
+  dependencies: ApplicationSecurityDependencies,
+  input: EnableSystemAuthInput,
+  assertCurrent: () => void,
+  registerBatch: ReviewedSigningBatch,
+  readNativeReceipt: ReviewedEnrollmentReceipt,
+): Promise<string> {
+  const work = async () => {
+    assertCurrent();
+    const inventory = protectedSignerVerificationIdentity(dependencies.repository);
+    const check = () => {
+      assertCurrent();
+      if (protectedSignerVerificationIdentity(dependencies.repository) !== inventory)
+        throw new Error('authorization-context-changed');
+    };
+    const signers = reviewedSignerEnrollments(dependencies.repository);
+    if (signers.length === 0) throw new Error('protected-signer-required');
+    if (!(await dependencies.sdk.canUseSystemAuth())) throw new Error('system-auth-unavailable');
+    check();
+    // A false/failed native domain check is not authority to replace a pre-existing domain.
+    if (!(await dependencies.sdk.hasSystemAuthDomain())) throw new Error('system-auth-not-enrolled');
+    check();
+    const enrolled = await registerBatch(signers, input.appPassphrase);
+    check();
+    if (enrolled !== true) throw new Error('system-auth-registration-failed');
+    const receipt = await readNativeReceipt(signers);
+    check();
+    if (!receipt || !/^[a-f0-9]{64}$/.test(receipt)) throw new Error('system-auth-registration-failed');
+    return receipt;
+  };
+  return dependencies.wholeTransactionProtection ? dependencies.wholeTransactionProtection.runExclusive(work) : work();
+}
+
 async function enrollSystemAuth(
   dependencies: ApplicationSecurityDependencies,
   input: EnableSystemAuthInput,
+  assertCurrent: () => void = () => {},
 ): Promise<EnableSystemAuthResult> {
+  assertCurrent();
   const protectedSigners = protectedSoftwareSigners(dependencies.repository.listSigners());
   if (protectedSigners.length === 0) {
     throw new Error('protected-signer-required');
@@ -71,22 +147,27 @@ async function enrollSystemAuth(
     throw new Error('system-auth-unavailable');
   }
 
+  assertCurrent();
   const domainAlreadyInitialized = await dependencies.sdk.hasSystemAuthDomain();
+  assertCurrent();
   if (!domainAlreadyInitialized) {
-    await dependencies.sdk.initializeSystemAuth(input.reason);
+    if ((await dependencies.sdk.initializeSystemAuth(input.reason)) !== true)
+      throw new Error('system-auth-registration-failed');
   }
 
   const failedSignerPublicKeys: string[] = [];
   let firstRegistrationError: unknown;
 
   for (const signer of protectedSigners) {
+    assertCurrent();
     try {
-      await dependencies.sdk.registerSignerSystemAuth({
+      if ((await dependencies.sdk.registerSignerSystemAuth({
         envelopeJson: signer.envelopeJson!,
         appPassphrase: input.appPassphrase,
         expectedSignerPublicKey: signer.publicKey,
-      });
+      })) !== true) throw new Error('system-auth-registration-failed');
     } catch (error) {
+      if (error && typeof error === 'object' && 'code' in error && error.code === 'user-cancel') throw error;
       failedSignerPublicKeys.push(signer.publicKey);
       if (firstRegistrationError === undefined) {
         firstRegistrationError = error;
@@ -94,6 +175,7 @@ async function enrollSystemAuth(
     }
   }
 
+  assertCurrent();
   if (failedSignerPublicKeys.length === protectedSigners.length) {
     if (!domainAlreadyInitialized) {
       await dependencies.sdk.removeSystemAuthDomain();

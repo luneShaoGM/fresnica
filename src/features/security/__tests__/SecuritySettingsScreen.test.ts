@@ -67,6 +67,7 @@ function setup({ requiresPassphrase = true, developerMode = false } = {}) {
   const settings: SecuritySettings = {
     subscribe: jest.fn(),
     getSnapshot: () => DEFAULT_SECURITY_PREFERENCES,
+    supportsReviewedSigningEnrollment: () => false,
     requiresPassphrase: () => requiresPassphrase,
     update,
     close: jest.fn(),

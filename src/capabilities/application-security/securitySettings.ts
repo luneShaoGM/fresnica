@@ -6,11 +6,14 @@ import {
 
 export type SecurityPreferences = Readonly<{
   biometricUnlock: boolean;
+  biometricTransactionSigning?: boolean;
+  reviewedSigningEnrollmentReceipt?: string;
   backgroundTimeoutMs: 0 | 30000 | 60000 | 300000;
   screenCaptureProtection: boolean;
 }>;
 export const DEFAULT_SECURITY_PREFERENCES: SecurityPreferences = Object.freeze({
   biometricUnlock: true,
+  biometricTransactionSigning: false,
   backgroundTimeoutMs: 30000,
   screenCaptureProtection: true,
 });
@@ -19,12 +22,19 @@ export function validateSecurityPreferences(raw: unknown): SecurityPreferences {
   const value = raw as Record<string, unknown>;
   if (
     typeof value.biometricUnlock !== 'boolean' ||
+    (value.biometricTransactionSigning !== undefined && typeof value.biometricTransactionSigning !== 'boolean') ||
     typeof value.screenCaptureProtection !== 'boolean' ||
     ![0, 30000, 60000, 300000].includes(value.backgroundTimeoutMs as number)
   )
     throw new Error('invalid-security-preferences');
+  const receipt = typeof value.reviewedSigningEnrollmentReceipt === 'string' &&
+    /^[a-f0-9]{64}$/.test(value.reviewedSigningEnrollmentReceipt)
+    ? value.reviewedSigningEnrollmentReceipt : undefined;
+  const signedConsent = value.biometricTransactionSigning === true && receipt !== undefined;
   return Object.freeze({
     biometricUnlock: value.biometricUnlock,
+    biometricTransactionSigning: signedConsent,
+    ...(signedConsent ? { reviewedSigningEnrollmentReceipt: receipt } : {}),
     backgroundTimeoutMs: value.backgroundTimeoutMs as SecurityPreferences['backgroundTimeoutMs'],
     screenCaptureProtection: value.screenCaptureProtection,
   });
@@ -37,6 +47,7 @@ export function createSecuritySettings(
       getAccess(): Readonly<{ foreground: boolean; locked: boolean }>;
       developerMode(): boolean;
       applyScreenProtection(required: boolean): Promise<void>;
+      enrollReviewedSigning?(passphrase: string, reason: string, assertCurrent: () => void): Promise<string>;
     }>,
 ) {
   let snapshot = DEFAULT_SECURITY_PREFERENCES;
@@ -62,14 +73,27 @@ export function createSecuritySettings(
         listeners.delete(listener);
       };
     },
+    supportsReviewedSigningEnrollment: () => deps.enrollReviewedSigning !== undefined,
     requiresPassphrase: () => requiresExistingAppPassphrase(deps.repository),
-    async update(patch: Partial<SecurityPreferences>, passphrase: string, signal: AbortSignal) {
+    async update(patch: Partial<Omit<SecurityPreferences, 'reviewedSigningEnrollmentReceipt'>>, passphrase: string, signal: AbortSignal, enrollmentReason?: string) {
       check(signal);
       if (busy) throw new Error('security-setting-busy');
       busy = true;
       try {
-        const next = validateSecurityPreferences({ ...snapshot, ...patch });
-        if (requiresExistingAppPassphrase(deps.repository)) await authorizeSensitiveSetting(deps, passphrase, signal);
+        let receipt = snapshot.reviewedSigningEnrollmentReceipt;
+        // Validate presentation fields before doing anything with native state.
+        validateSecurityPreferences({ ...snapshot, ...patch, reviewedSigningEnrollmentReceipt: receipt });
+        const enablingReviewedSigning = patch.biometricTransactionSigning === true && !snapshot.biometricTransactionSigning;
+        const requiresPassphrase = requiresExistingAppPassphrase(deps.repository);
+        if (enablingReviewedSigning && !requiresPassphrase) throw new Error('protected-signer-required');
+        if (requiresPassphrase) await authorizeSensitiveSetting(deps, passphrase, signal);
+        if (enablingReviewedSigning) {
+          if (!deps.enrollReviewedSigning || !enrollmentReason) throw new Error('reviewed-signing-enrollment-unavailable');
+          check(signal);
+          receipt = await deps.enrollReviewedSigning(passphrase, enrollmentReason, () => check(signal));
+          if (!/^[a-f0-9]{64}$/.test(receipt)) throw new Error('reviewed-signing-enrollment-invalid');
+        }
+        const next = validateSecurityPreferences({ ...snapshot, ...patch, reviewedSigningEnrollmentReceipt: receipt });
         check(signal);
         if (patch.screenCaptureProtection === false && !deps.developerMode())
           throw new Error('developer-mode-required');

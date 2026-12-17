@@ -1492,6 +1492,8 @@
   "recovery.changeNote": "Changes protection for every local software signer across all networks. Use 15 or more characters where possible, confirm exactly, and choose a different passphrase. Finish pending backups and unresolved transactions first. Success locks the App; unlock with your new passphrase.",
   "recovery.changeError": "No stored passphrase was changed. Check your current passphrase, strength, short-passphrase risk acceptance and confirmation, finish pending work, then enter all fields again.",
   "security.settings.biometric": "Use biometrics for App unlock",
+  "security.settings.transactionBiometrics": "Use biometrics for transaction signing",
+  "security.settings.transactionBiometricsNote": "Confirm with strong device biometrics for each reviewed transaction. App unlock alone cannot sign.",
   "security.settings.timeout": "Lock after leaving the App",
   "security.settings.timeout0": "Immediately",
   "security.settings.timeout30000": "30 seconds",

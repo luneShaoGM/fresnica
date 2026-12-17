@@ -1492,6 +1492,8 @@
   "recovery.changeNote": "将修改所有网络下本地软件签名者的保护口令。新口令建议 15 个或更多字符，需与旧口令不同并准确确认。请先完成待备份和未决交易；成功后 App 锁定，使用新口令解锁。",
   "recovery.changeError": "保存的口令未更改。请检查当前口令、新口令长度和确认内容，完成待处理操作后重新输入全部字段。",
   "security.settings.biometric": "使用生物识别解锁 App",
+  "security.settings.transactionBiometrics": "使用生物识别签署交易",
+  "security.settings.transactionBiometricsNote": "每笔已审核的交易都需单独验证设备生物识别。解锁 App 不会授权签名。",
   "security.settings.timeout": "离开 App 后锁定",
   "security.settings.timeout0": "立即",
   "security.settings.timeout30000": "30 秒",
