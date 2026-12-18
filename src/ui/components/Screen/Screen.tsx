@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ScrollView, Text, View, type ColorValue, type StyleProp, type ViewStyle } from 'react-native';
 import { SafeAreaInsetsContext, SafeAreaView, type Edge } from 'react-native-safe-area-context';
 
 import { useThemedStyles } from '@ui/theme';
@@ -19,6 +19,7 @@ export type ScreenProps = React.PropsWithChildren<
     contentInset?: 'default' | 'none';
     safeAreaEdges?: readonly Edge[];
     safeAreaTone?: 'background' | 'surface';
+    safeAreaBackgroundColor?: ColorValue;
     safeAreaFromProvider?: boolean;
     contentContainerStyle?: StyleProp<ViewStyle>;
   }>
@@ -36,6 +37,7 @@ export function Screen({
   contentInset = 'default',
   safeAreaEdges = ['top', 'right', 'bottom', 'left'],
   safeAreaTone = 'background',
+  safeAreaBackgroundColor,
   safeAreaFromProvider = false,
   contentContainerStyle,
 }: ScreenProps) {
@@ -57,7 +59,11 @@ export function Screen({
     contentContainerStyle,
   ];
 
-  const safeAreaStyle = safeAreaTone === 'surface' ? [styles.safeArea, styles.safeAreaSurface] : styles.safeArea;
+  const safeAreaStyle = [
+    styles.safeArea,
+    safeAreaTone === 'surface' ? styles.safeAreaSurface : undefined,
+    safeAreaBackgroundColor ? { backgroundColor: safeAreaBackgroundColor } : undefined,
+  ];
   const body = (
     <SelectOverlayHost>
       {scrollable ? (

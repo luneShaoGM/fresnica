@@ -7,14 +7,15 @@ import { DappDetailSheet } from '../../DappDetailSheet';
 import { createStyles as createDetailStyles } from '../DAppsScreen/styles';
 import type { DappContractTracking } from '@capabilities/dapp-interaction/dappContractTracking';
 import { AppIcon, type AppIconName } from '@ui/components/AppIcon';
-import React, { useCallback, useEffect, useRef, useState, type ComponentType, type RefAttributes } from 'react';
-import { BackHandler, Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type RefAttributes } from 'react';
+import { BackHandler, Platform, Pressable, ScrollView, StatusBar, Text, useWindowDimensions, View } from 'react-native';
 
 import type {
   DappBrowserNavigation,
   DappMessageReplyTarget,
   DappBrowserSurfaceProps,
   DappBrowserSurfaceHandle,
+  DappPageAppearance,
 } from '../../../../capabilities/dapp-interaction/browserTransport';
 import {
   normalizeUntrustedDappUrl,
@@ -46,7 +47,8 @@ import type { AccountRecord } from '@capabilities/account/types';
 import { useLocalization } from '../../../../locale';
 import { BottomSheet, Screen } from '../../../../ui/components';
 import { NativeButton } from '../../../../ui/components/NativeButton';
-import { useThemedStyles } from '../../../../ui/theme';
+import { AppThemeProvider, useAppTheme, useThemedStyles } from '../../../../ui/theme';
+import { createAppearanceTheme } from '@ui/theme/appearanceTheme';
 
 import { DappConnectSheet } from './DappConnectSheet';
 import { DappSignSheet } from './DappSignSheet';
@@ -123,6 +125,9 @@ type PendingPermission = Readonly<{
   target?: DappMessageReplyTarget;
 }>;
 
+const lightBrowserTheme = createAppearanceTheme(false);
+const darkBrowserTheme = createAppearanceTheme(true);
+
 export function DappBrowserScreen({
   url,
   active,
@@ -156,6 +161,13 @@ export function DappBrowserScreen({
 }: Props) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
+  const walletTheme = useAppTheme();
+  const [pageAppearance, setPageAppearance] = useState<DappPageAppearance>('default');
+  const chromeTheme =
+    pageAppearance === 'dark' && walletTheme.statusBarContent !== 'light' ? darkBrowserTheme :
+    pageAppearance === 'light' && walletTheme.statusBarContent !== 'dark' ? lightBrowserTheme :
+    walletTheme;
+  const chromeStyles = useMemo(() => createStyles(chromeTheme), [chromeTheme]);
   const detailStyles = useThemedStyles(createDetailStyles);
   const live = useRef(active);
   live.current = active;
@@ -1136,6 +1148,7 @@ export function DappBrowserScreen({
 
   const onDocumentStart = (nextUrl: string) => {
     if (!current || !currentSession()) return;
+    setPageAppearance('default');
     androidHistory.current = undefined;
     if (nextUrl === 'about:blank') {
       originChanging.current = true;
@@ -1190,6 +1203,7 @@ export function DappBrowserScreen({
   const onNavigation = (next: DappBrowserNavigation) => {
     if (!current || !active || stale) return;
     if (next.url === 'about:blank') {
+      setPageAppearance('default');
       androidHistory.current = undefined;
       retirePermissionDocument();
       return;
@@ -1201,6 +1215,7 @@ export function DappBrowserScreen({
     }
     // Cross-origin navigation can arrive before the document-start event.
     if (target.origin !== documentOrigin.current) {
+      setPageAppearance('default');
       androidHistory.current = undefined;
       originChanging.current = true;
       dismissBrowserMenu();
@@ -1420,44 +1435,47 @@ export function DappBrowserScreen({
   };
 
   return (
-    <Screen contentInset="none" scrollable={false} safeAreaTone="surface">
-      <View style={styles.root}>
-        <View style={[styles.header, stackHeader && styles.headerStacked]} onLayout={({ nativeEvent: { layout } }) => {
-          setHeaderSize(previous => previous.height === layout.height && previous.width === layout.width
-            ? previous : { width: layout.width, height: layout.height });
-        }}>
-          <View style={[styles.identity, stackHeader && styles.identityStacked]}>
-            {launchedCatalog ? <DappCatalogIcon entry={launchedCatalog} media={catalogMedia} styles={styles} /> : null}
-            <View style={styles.identityText}>
-              {launchedCatalog ? <Text numberOfLines={1} style={styles.title}>{launchedCatalog.title}</Text> : null}
-              <ScrollView key={shownOrigin} style={[styles.originScroll, { maxHeight: Math.max(44, window.height / 3) }]}
-                keyboardShouldPersistTaps="handled">
-                <Text selectable style={styles.origin}>{shownOrigin}</Text>
-              </ScrollView>
-              {siteTitle && siteTitle !== shownOrigin && siteTitle !== launchedCatalog?.title ? (
-                <Text numberOfLines={1} style={styles.originSecondary}>{siteTitle}</Text>
-              ) : null}
+    <Screen contentInset="none" scrollable={false} safeAreaBackgroundColor={chromeTheme.colors.surface}>
+      <StatusBar barStyle={chromeTheme.statusBarContent === 'light' ? 'light-content' : 'dark-content'} />
+      <View style={chromeStyles.root}>
+        <AppThemeProvider theme={chromeTheme}>
+          <View style={[chromeStyles.header, stackHeader && chromeStyles.headerStacked]} onLayout={({ nativeEvent: { layout } }) => {
+            setHeaderSize(previous => previous.height === layout.height && previous.width === layout.width
+              ? previous : { width: layout.width, height: layout.height });
+          }}>
+            <View style={[chromeStyles.identity, stackHeader && chromeStyles.identityStacked]}>
+              {launchedCatalog ? <DappCatalogIcon entry={launchedCatalog} media={catalogMedia} styles={chromeStyles} /> : null}
+              <View style={chromeStyles.identityText}>
+                {launchedCatalog ? <Text numberOfLines={1} style={chromeStyles.title}>{launchedCatalog.title}</Text> : null}
+                <ScrollView key={shownOrigin} style={[chromeStyles.originScroll, { maxHeight: Math.max(44, window.height / 3) }]}
+                  keyboardShouldPersistTaps="handled">
+                  <Text selectable style={chromeStyles.origin}>{shownOrigin}</Text>
+                </ScrollView>
+                {siteTitle && siteTitle !== shownOrigin && siteTitle !== launchedCatalog?.title ? (
+                  <Text numberOfLines={1} style={chromeStyles.originSecondary}>{siteTitle}</Text>
+                ) : null}
+              </View>
+            </View>
+            <View style={[chromeStyles.tools, stackHeader && chromeStyles.toolsStacked]}>
+              <ToolButton
+                icon="ellipsis"
+                networkDot={current.selection.networkId === 'stellar-testnet' ? 'testnet' : 'mainnet'}
+                label={t('dapps.browser.connection')}
+                onPress={() => {
+                  setShowAccounts(false);
+                  if (menuLifetime.current.open) {
+                    dismissBrowserMenu();
+                  } else if (currentSession()) {
+                    menuLifetime.current = { open: true, revision: menuLifetime.current.revision + 1 };
+                    setShowConnection(true);
+                  }
+                }}
+                styles={chromeStyles}
+              />
+              <ToolButton icon="close" label={t('dapps.browser.close')} onPress={close} styles={chromeStyles} />
             </View>
           </View>
-          <View style={[styles.tools, stackHeader && styles.toolsStacked]}>
-            <ToolButton
-              icon="ellipsis"
-              networkDot={current.selection.networkId === 'stellar-testnet' ? 'testnet' : 'mainnet'}
-              label={t('dapps.browser.connection')}
-              onPress={() => {
-                setShowAccounts(false);
-                if (menuLifetime.current.open) {
-                  dismissBrowserMenu();
-                } else if (currentSession()) {
-                  menuLifetime.current = { open: true, revision: menuLifetime.current.revision + 1 };
-                  setShowConnection(true);
-                }
-              }}
-              styles={styles}
-            />
-            <ToolButton icon="close" label={t('dapps.browser.close')} onPress={close} styles={styles} />
-          </View>
-        </View>
+        </AppThemeProvider>
         {browserMenuOpen ? (
           <View style={[styles.menuOverlay, { top: headerSize.height }]} accessibilityViewIsModal>
             <Pressable
@@ -1668,6 +1686,12 @@ export function DappBrowserScreen({
             onReplyExpired={handleReplyExpired}
             onNavigation={onNavigation}
             onDocumentStart={onDocumentStart}
+            onPageAppearance={(appearance, origin) => {
+              if (currentSession() && hasDocumentStarted.current && !originChanging.current &&
+                  origin === documentOrigin.current) {
+                setPageAppearance(appearance);
+              }
+            }}
             onUnavailable={() => {
               const offerFallback = currentSession();
               retireInvalidNavigation();
