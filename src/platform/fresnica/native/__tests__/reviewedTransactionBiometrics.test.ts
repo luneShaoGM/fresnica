@@ -10,7 +10,7 @@ const native = {
   cancelReviewedTransactionSystemAuth: jest.fn(async () => true),
   signSorobanAuthorizationXdrWithSystemAuth: jest.fn(async () => 'not-promoted'),
 };
-const valid = 'android:strong-biometric-reviewed-transaction-v3:0.5.2:5c5d52e53212fa269cf9de55895b517fb7aa605e';
+const valid = 'android:strong-biometric-reviewed-transaction-v3:0.6.0:5c396777ef9985c221ae52956852f5ccd787cc3a';
 
 it.each(['old-debug-marker', 'wrong-sdk', 'wrong-artifact-revision', undefined])(
   'keeps an unqualified Android build fail closed: %s',
