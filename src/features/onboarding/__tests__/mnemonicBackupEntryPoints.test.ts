@@ -3,7 +3,8 @@ import { BottomSheet } from '@ui/components/BottomSheet/BottomSheet';
 import { NativeButton } from '@ui/components/NativeButton';
 import { SkeletonBlock } from '@ui/components/SkeletonBlock/SkeletonBlock';
 import React from 'react';
-import { BackHandler } from 'react-native';
+import { BackHandler, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import { defaultTheme } from '@ui/theme';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
 import { PendingMnemonicDraftExit } from '../PendingMnemonicDraftExit';
@@ -310,7 +311,15 @@ it.each(['first-run', 'existing-wallet'] as const)('switches language and size i
   expect(f.repository.listAccounts()).toHaveLength(initialCount);
   const loadingDraft = mountDraft(h);
   const placeholder = loadingDraft.verifier();
-  expect(nodes(placeholder.root()).filter(node => node.type === SkeletonBlock)).toHaveLength(24);
+  const placeholders = nodes(placeholder.root());
+  const busyGrid = placeholders.find(node => node.props.accessibilityRole === 'progressbar');
+  expect(busyGrid?.props).toMatchObject({ accessibilityLabel: 'common.loading', accessibilityState: { busy: true } });
+  const loadingLayout = StyleSheet.flatten(busyGrid?.props.style as StyleProp<ViewStyle>);
+  expect(loadingLayout).toEqual({
+    marginHorizontal: defaultTheme.spacing.md, padding: 10, flexDirection: 'row', flexWrap: 'wrap', gap: 6,
+  });
+  expect(placeholders.filter(node => node.type === SkeletonBlock)).toHaveLength(24);
+  expect(placeholders.some(node => node.props.children === 'backup.verify.captureWarning')).toBe(true);
   expect(placeholder.outputs()).toHaveLength(0);
   expect(nodes(placeholder.root()).find(node => node.props.label === 'backup.verify.start')?.props.disabled).toBe(true);
   placeholder.close(); loadingDraft.close();
@@ -321,6 +330,13 @@ it.each(['first-run', 'existing-wallet'] as const)('switches language and size i
   expect(JSON.stringify(h.render())).not.toContain(mnemonic);
   const d = mountDraft(h);
   const backup = d.verifier();
+  const readyGrid = nodes(backup.root()).find(node =>
+    StyleSheet.flatten(node.props.style as StyleProp<ViewStyle>)?.flexWrap === 'wrap'
+      && nodes(node).some(child => child.props.accessibilityLabel === 'backup.verify.wordAccessibilityLabel:1'));
+  expect(readyGrid).toBeDefined();
+  expect(StyleSheet.flatten(readyGrid?.props.style as StyleProp<ViewStyle>)).toMatchObject({
+    ...loadingLayout, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, backgroundColor: defaultTheme.colors.surface,
+  });
   const selector = () => {
     const verifier = nodes(d.render()).find(node => node.type === MnemonicBackupVerification);
     const fields = nodes(verifier?.props.beforePhrase as React.ReactNode);
