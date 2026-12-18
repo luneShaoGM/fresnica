@@ -2,12 +2,16 @@ import type { DappPageAppearance } from '@capabilities/dapp-interaction/browserT
 
 const prefix = 'FRESNICA_PAGE_APPEARANCE:';
 
-// A webpage may influence only this cosmetic hint. No raw color, URL, or
-// arbitrary fields are accepted, and callers still verify native frame origin.
+// A webpage may influence only this cosmetic hint. Only canonical RGB or a
+// fixed fallback is accepted, never a URL or arbitrary fields, and callers still verify native frame origin.
 export function readDappPageAppearance(message: string): DappPageAppearance | undefined {
   if (message === prefix + 'light') return 'light';
   if (message === prefix + 'dark') return 'dark';
   if (message === prefix + 'default') return 'default';
+  const solidBackground = message.slice(prefix.length);
+  if (message.startsWith(prefix) && /^#[0-9a-f]{6}$/.test(solidBackground)) {
+    return { solidBackground: solidBackground as `#${string}` };
+  }
   return undefined;
 }
 
@@ -22,18 +26,42 @@ export const dappPageAppearanceScript = `
   window.__fresnicaAppearance = true;
   var previous;
   var pending;
-  function solidTone(element) {
+  function readBackground(element) {
     if (!element) return;
     var style = window.getComputedStyle(element);
-    if (style.backgroundImage !== "none") return;
+    var image = style.backgroundImage !== "none";
     var match = /^rgba?\\(\\s*(\\d+(?:\\.\\d+)?)\\s*,\\s*(\\d+(?:\\.\\d+)?)\\s*,\\s*(\\d+(?:\\.\\d+)?)(?:\\s*,\\s*(\\d*\\.?\\d+))?\\s*\\)$/i.exec(style.backgroundColor);
-    if (!match || (match[4] !== undefined && Number(match[4]) < 0.98)) return;
+    if (style.backgroundColor === "transparent") return { obscuresCanvas: image };
+    if (!match) return { obscuresCanvas: true };
+    var alpha = match[4] === undefined ? 1 : Number(match[4]);
+    if (alpha < 1) return { obscuresCanvas: image || alpha > 0 };
+    var rgb = [Number(match[1]), Number(match[2]), Number(match[3])];
+    if (rgb.some(function (value) { return value < 0 || value > 255; })) return { obscuresCanvas: true };
+    return { rgb: rgb, obscuresCanvas: image };
+  }
+  function tone(rgb) {
     function linear(value) {
-      var channel = Math.min(255, Number(value)) / 255;
+      var channel = value / 255;
       return channel <= 0.04045 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4);
     }
-    var luminance = 0.2126 * linear(match[1]) + 0.7152 * linear(match[2]) + 0.0722 * linear(match[3]);
+    var luminance = 0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2]);
     return luminance < 0.179 ? "dark" : "light";
+  }
+  function pageColor() {
+    var elements = [shell(), doc.body, doc.documentElement];
+    var canMatchExactly = true;
+    for (var i = 0; i < elements.length; i++) {
+      var background = readBackground(elements[i]);
+      if (!background) continue;
+      canMatchExactly = canMatchExactly && !background.obscuresCanvas;
+      if (background.rgb) {
+        if (!canMatchExactly) return tone(background.rgb);
+        return "#" + background.rgb.map(function (channel) {
+          return ("0" + Math.round(channel).toString(16)).slice(-2);
+        }).join("");
+      }
+    }
+    return "default";
   }
   function shell() {
     var element = doc.querySelector("#root, #__next, #app");
@@ -45,10 +73,10 @@ export const dappPageAppearanceScript = `
   function publish() {
     pending = undefined;
     if (window.document !== doc) return;
-    var tone = solidTone(shell()) || solidTone(doc.body) || solidTone(doc.documentElement) || "default";
-    if (previous === tone) return;
-    previous = tone;
-    bridge.postMessage(${JSON.stringify(prefix)} + tone);
+    var color = pageColor();
+    if (previous === color) return;
+    previous = color;
+    bridge.postMessage(${JSON.stringify(prefix)} + color);
   }
   function schedule() {
     if (pending !== undefined) return;

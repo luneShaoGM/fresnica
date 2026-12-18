@@ -49,6 +49,7 @@ import { BottomSheet, Screen } from '../../../../ui/components';
 import { NativeButton } from '../../../../ui/components/NativeButton';
 import { AppThemeProvider, useAppTheme, useThemedStyles } from '../../../../ui/theme';
 import { createAppearanceTheme } from '@ui/theme/appearanceTheme';
+import { createDappChromeTheme } from '@ui/theme/dappChromeTheme';
 
 import { DappConnectSheet } from './DappConnectSheet';
 import { DappSignSheet } from './DappSignSheet';
@@ -163,10 +164,14 @@ export function DappBrowserScreen({
   const styles = useThemedStyles(createStyles);
   const walletTheme = useAppTheme();
   const [pageAppearance, setPageAppearance] = useState<DappPageAppearance>('default');
-  const chromeTheme =
-    pageAppearance === 'dark' && walletTheme.statusBarContent !== 'light' ? darkBrowserTheme :
-    pageAppearance === 'light' && walletTheme.statusBarContent !== 'dark' ? lightBrowserTheme :
-    walletTheme;
+  const chromeTheme = useMemo(() => {
+    if (typeof pageAppearance === 'object') {
+      return createDappChromeTheme(pageAppearance.solidBackground, lightBrowserTheme, darkBrowserTheme);
+    }
+    if (pageAppearance === 'dark' && walletTheme.statusBarContent !== 'light') return darkBrowserTheme;
+    if (pageAppearance === 'light' && walletTheme.statusBarContent !== 'dark') return lightBrowserTheme;
+    return walletTheme;
+  }, [pageAppearance, walletTheme]);
   const chromeStyles = useMemo(() => createStyles(chromeTheme), [chromeTheme]);
   const detailStyles = useThemedStyles(createDetailStyles);
   const live = useRef(active);

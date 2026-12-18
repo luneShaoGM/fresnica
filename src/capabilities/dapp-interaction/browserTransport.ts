@@ -13,7 +13,11 @@ export type DappBrowserNavigation = Readonly<{
 export type DappMessageReplyTarget = Readonly<{ replyId: string; expiresAt?: number }>;
 
 // A decorative hint, never a website identity or authorization signal.
-export type DappPageAppearance = 'light' | 'dark' | 'default';
+export type DappPageAppearance =
+  | 'light'
+  | 'dark'
+  | 'default'
+  | Readonly<{ solidBackground: `#${string}` }>;
 
 export type DappBrowserSurfaceProps = Readonly<{
   url: string;

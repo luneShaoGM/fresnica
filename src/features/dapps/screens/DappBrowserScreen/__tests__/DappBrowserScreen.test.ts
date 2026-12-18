@@ -316,6 +316,15 @@ it('uses only the active document appearance for browser chrome and restores fal
   const header = find(screen, node => node.type === AppThemeProvider);
   expect(header?.props).toMatchObject({ theme: dark });
   expect(find(screen, node => node.props.label === 'dapps.browser.close')).toBeDefined();
+  const pale = light.colors.background as `#${string}`;
+  browser.props.onPageAppearance?.({ solidBackground: pale }, origin);
+  const exact = render();
+  expect(exact.props.safeAreaBackgroundColor).toBe(pale);
+  expect(find(exact, node => node.type === AppThemeProvider)?.props).toMatchObject({
+    theme: { colors: { surface: pale } },
+  });
+  expect(find(exact, node => node.type === StatusBar)?.props).toMatchObject({ barStyle: 'dark-content' });
+
 
   browser.props.onNavigation?.({ url: 'https://other.example.org/next', canGoBack: true, canGoForward: false });
   browser.props.onPageAppearance?.('dark', origin);
