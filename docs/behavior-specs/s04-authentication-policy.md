@@ -2,13 +2,13 @@
 
 ## Reviewed wallet authentication: current delivery boundary
 
-On the pinned SDK/adapter 0.5.2, opening the app with strong biometrics does not authorize signing. Production FEX orders (including cancellation), Send, Swap, Markets, claimable balances, trustlines and detached Soroban authorizations still use the wallet passphrase. A nominal “biometric enabled” setting cannot override this.
+S04/S07, clean-room Adapt. On the pinned SDK/adapter 0.6.0, App unlock never authorizes signing. The qualified Android Release candidate covers supported reviewed Send, Swap, Markets orders (create, edit and cancel), and dApp full transactions including FEX. Each reviewed request needs separate opt-in and fresh strong-device biometric authorization. Debug and iOS still require the App Passphrase for transaction signing. Trustlines, claimable balances and detached Soroban authorization are not promoted by this candidate.
 
-In the staged **dApp whole-transaction** route, all supported Classic and Soroban envelopes now use the same rule as FEX: inspect and display the exact request first. Only Continue can attempt a fresh strong-biometric signature, once, if the preference and a separately qualified native capability are present. The availability check never launches a prompt. Missing, replaced or already-used review credentials cannot start a new attempt. Only a known unavailable/not-enrolled/lockout outcome permits an explicit wallet-passphrase fallback for the same review. Cancellation declines the request; generic failure does not trigger a password prompt. Unsupported operations remain blocked. This change neither enables shipping biometrics nor changes which transactions are supported.
+In the staged **dApp whole-transaction** route, all supported Classic and Soroban envelopes now use the same rule as FEX: inspect and display the exact request first. Only Continue can attempt a fresh strong-biometric signature, once, if the preference and a separately qualified native capability are present. The availability check never launches a prompt. Missing, replaced or already-used review credentials cannot start a new attempt. Only a known unavailable/not-enrolled/lockout outcome permits an explicit wallet-passphrase fallback for the same review. Cancellation declines the request; generic failure does not trigger a password prompt. Unsupported operations remain blocked. The staged Android candidate does not change which transactions are supported; activation still follows exact-HEAD review and separate device acceptance by surface.
 
 The staged detached AddressV2 path has its **own** per-review permit and invokes `signSorobanAuthorizationXdrWithSystemAuth` with its own reconstructed entry, never a transaction signer. Its review binds the account, ciphertext, raw preimage, unsigned entry and selected network. The same typed fallback rule applies; verification of ledger expiry, reviewed effects and the returned detached signature still runs. Both domains use one non-queued device prompt lease, including the exact-ciphertext enrollment lookup.
 
-The paired 0.5.2 release now distinguishes actual biometric lockout (`system-auth-locked-out`) from cancellation and generic failure. The production gate remains closed pending Android/iPhone device acceptance of enrollment, fallback, cancellation, no handset PIN and unchanged reviewed payload. Native wallet flows and detached authorization have their own protected submission contracts and must not borrow a whole-transaction approval token. Import/export/reveal remain passphrase-only.
+The paired 0.6.0 release distinguishes actual biometric lockout (`system-auth-locked-out`) from cancellation and generic failure. Android device acceptance for wallet Send on Testnet covered authorization, cancellation with immediate successful retry, and cancellation on real background with a rebuilt review. Swap, order creation/edit/cancellation, and dApp full transactions still need their own device acceptance. These results do not activate iOS. The release host marker is exact to the Android-reviewed artifact pair and is absent in Debug. Known unavailable, not enrolled, or locked out can fall back to verified wallet passphrase; cancel does not open it or sign. Account, network, expiry, and already-submitted intent guards still apply. Import/export/reveal remain passphrase-only.
 
 ## Wallet passphrase verification presentation
 
@@ -255,7 +255,7 @@ editing the new password clears it. Weak-password rejection cannot be overridden
 Send/Swap Review no longer embeds a password field or pre-announces a password
 step. The Continue button opens the shared PassphrasePrompt with title, secure input,
 Cancel and Confirm-and-sign only, without a duplicated transaction summary.
-It never re-prepares/re-quotes a reviewed transaction. Password is consumed/cleared
+An authorization attempt never re-prepares or re-quotes the displayed transaction. Only the separate ordinary Send foreground recovery below may rebuild a new unsigned review. Password is consumed/cleared
 before signing with the existing pipeline. Wrong password stays retryable inside
 the prompt with new input; cancel signs/submits nothing. Double taps are gated.
 Background, focus/account/network retirement and review expiry clear the field
@@ -301,3 +301,9 @@ signer before prompting and uses the existing password-only reveal, timed output
 clearing and clipboard protections. Ordinary preferences follow [S04 security settings](s04-security-settings.md).
 The Developer Mode capture warning is the final confirmation and takes effect immediately on acceptance. No App-unlock proof or biometric
 signing path may authorize these operations.
+
+## Ordinary Send review cancellation and background return
+
+Qualified Android transaction fingerprint cancellation leaves the current Send review intact while that review remains valid. It consumes no password, returns no signature and starts no submission. A user must press Confirm again for a new native request; timeout or unclassified authentication failures still require a new review.
+
+Actual background revokes the old application session generation and all old signing authorization. A same-process return may reopen an ordinary Send draft from a fingerprint-capable review only for the current network, original visible payer and Home selection. The previous navigator is not retained. The unlocked UI rebuilds a review from account/asset/recipient/amount/memo fields if the previous review deadline has not passed; if it has, or revalidation fails, the recipient draft stays ready to edit. Neither rebuilding nor unlocking starts signing. The draft snapshot is removed at the submission handoff, before a signed payment can be sent, so backgrounding after submission starts can never reopen a fresh payable review. Account/network changes, leaving the route, a cold restart, explicit lock, external payment-link flows and other features cannot reuse this in-memory return slot. No XDR, passphrase, enrollment data, native request or transaction approval survives through it.

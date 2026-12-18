@@ -9,6 +9,7 @@ import { SessionControlsContext } from '../features/security/sessionControls';
 import { readNativePrivacyState, revealForegroundSurface } from '../platform/system/privacyShield';
 import type { ForegroundResume } from './navigation/foregroundResume';
 import type { LockResume } from './navigation/lockDestination';
+import { createSendReviewResumeStore, type SendReviewResume } from './navigation/sendReviewResume';
 import type { ApplicationSessionSnapshot } from './applicationSession';
 
 const unguarded: ApplicationSessionSnapshot = {
@@ -32,6 +33,7 @@ export function SessionGate({
     onLockSurface?: (source?: LockFrostSurfaceId) => void;
     foregroundResume?: ForegroundResume;
     lockResume?: LockResume;
+    sendReviewResume?: SendReviewResume;
   }>;
 }>) {
   const acknowledged = useRef({ native: 0, js: 0 });
@@ -43,6 +45,7 @@ export function SessionGate({
     () => !session || snapshot.locked ? undefined : { current: undefined as ForegroundResume['destination'] },
     [session, snapshot.locked],
   );
+  const sendReviewResumeStore = useMemo(createSendReviewResumeStore, [session]);
   const lockDestination = useMemo(
     () => ({ session, current: undefined as LockResume['destination'], awaitingRestore: false }),
     [session],
@@ -74,6 +77,7 @@ export function SessionGate({
     const source = frost.source;
     // Queue the drawing before unmount. Never await a cosmetic effect to revoke access.
     if (source) prepareLockFrost(source);
+    sendReviewResumeStore.capture(undefined, snapshot.backgroundRevision);
     session.lock();
   };
   const leasedRuntime = useMemo(
@@ -136,6 +140,13 @@ export function SessionGate({
         {React.cloneElement(children, {
           runtime: leasedRuntime,
           onLockSurface,
+          sendReviewResume: session ? {
+            destination: snapshot.passphraseChanged ? undefined :
+              sendReviewResumeStore.afterBackground(snapshot.backgroundRevision),
+            capture: destination => {
+              if (isCurrent()) sendReviewResumeStore.capture(destination, snapshot.backgroundRevision);
+            },
+          } : undefined,
           lockResume: session ? {
             destination: lockDestination.awaitingRestore ? lockDestination.current : undefined,
             capture: destination => {

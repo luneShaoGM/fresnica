@@ -68,7 +68,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Fresnica/fresnica
-          ref: 5c5d52e53212fa269cf9de55895b517fb7aa605e
+          ref: 5c396777ef9985c221ae52956852f5ccd787cc3a
           path: .fresnica-upstream
 
       - name: Set up Node
@@ -86,20 +86,20 @@ jobs:
       - name: Install JavaScript dependencies
         run: npm ci
 
-      - name: Download and verify Fresnica Native SDK 0.5.2
+      - name: Download and verify Fresnica Native SDK 0.6.0
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p vendor/fresnica/native vendor/fresnica/adapter/react-native
           curl --fail --location --retry 3 \
-            --output vendor/fresnica/native/fresnica-native-sdk-0.5.2.aar \
-            https://github.com/Fresnica/fresnica/releases/download/native-sdk-v0.5.2/fresnica-native-sdk-0.5.2.aar
+            --output vendor/fresnica/native/fresnica-native-sdk-0.6.0.aar \
+            https://github.com/Fresnica/fresnica/releases/download/native-sdk-v0.6.0/fresnica-native-sdk-0.6.0.aar
           curl --fail --location --retry 3 \
             --output "$RUNNER_TEMP/SHA256SUMS" \
-            https://github.com/Fresnica/fresnica/releases/download/native-sdk-v0.5.2/SHA256SUMS
-          expected="$(grep 'fresnica-native-sdk-0.5.2.aar' "$RUNNER_TEMP/SHA256SUMS" | awk '{print $1}')"
-          test "$expected" = "7f0450c4af01c43935394317abb7cfb0bef5bc80c467cbcd35f30dc8667cbc87"
-          actual="$(sha256sum vendor/fresnica/native/fresnica-native-sdk-0.5.2.aar | awk '{print $1}')"
+            https://github.com/Fresnica/fresnica/releases/download/native-sdk-v0.6.0/SHA256SUMS
+          expected="$(grep 'fresnica-native-sdk-0.6.0.aar' "$RUNNER_TEMP/SHA256SUMS" | awk '{print $1}')"
+          test "$expected" = "5ed27726cbdbba3836e77c82b1c6e9944db3db79b8b7d9e5f13ac083ec301962"
+          actual="$(sha256sum vendor/fresnica/native/fresnica-native-sdk-0.6.0.aar | awk '{print $1}')"
           test "$actual" = "$expected"
 
       - name: Verify staged SDK against repository pins
@@ -110,7 +110,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C .fresnica-upstream rev-parse HEAD)" = "$(node -p "require('./config/native-sdk-integrity.json').adapterSourceRevision")"
-          test "$(node -p "require('./.fresnica-upstream/adapters/react-native/package.json').version")" = "0.5.2"
+          test "$(node -p "require('./.fresnica-upstream/adapters/react-native/package.json').version")" = "0.6.0"
           grep -F "apply plugin: 'com.android.library'" .fresnica-upstream/adapters/react-native/android/build.gradle
           grep -F 'gradle-9.4.1-bin.zip' android/gradle/wrapper/gradle-wrapper.properties
 
@@ -159,7 +159,7 @@ jobs:
             build react-native \
             --platform android \
             --project "$GITHUB_WORKSPACE" \
-            --native-android-aar "$GITHUB_WORKSPACE/vendor/fresnica/native/fresnica-native-sdk-0.5.2.aar" \
+            --native-android-aar "$GITHUB_WORKSPACE/vendor/fresnica/native/fresnica-native-sdk-0.6.0.aar" \
             --out "$GITHUB_WORKSPACE/vendor/fresnica/adapter/react-native"
 
       - name: Validate adapter manifest
@@ -182,6 +182,9 @@ jobs:
           grep -F 'verifyProtectedSignerPassphrase' "$RUNNER_TEMP/fresnica-rn-methods.txt"
           grep -F 'hasSignerSystemAuth(java.lang.String, java.lang.String, com.facebook.react.bridge.Promise)' "$RUNNER_TEMP/fresnica-rn-methods.txt"
           grep -F 'signSorobanAuthorizationXdrWithSystemAuth' "$RUNNER_TEMP/fresnica-rn-methods.txt"
+          for method in registerSignersSystemAuth initializeReviewedSigningDomainIfAbsent getReviewedSigningEnrollmentReceipt signReviewedTransactionWithSystemAuth cancelReviewedTransactionSystemAuth; do
+            grep -F " ${method}(" "$RUNNER_TEMP/fresnica-rn-methods.txt"
+          done
           node scripts/verify-native-sdk.mjs android --with-adapter
 
       - name: Build Android debug app for native link verification
@@ -244,7 +247,7 @@ jobs:
           name: fresnica-android-native-integration
           if-no-files-found: error
           path: |
-            vendor/fresnica/native/fresnica-native-sdk-0.5.2.aar
+            vendor/fresnica/native/fresnica-native-sdk-0.6.0.aar
             vendor/fresnica/adapter/react-native/fresnica-rn-adapter.aar
             vendor/fresnica/adapter/react-native/adapter-manifest.json
             android/app/build/outputs/apk/debug/app-debug.apk

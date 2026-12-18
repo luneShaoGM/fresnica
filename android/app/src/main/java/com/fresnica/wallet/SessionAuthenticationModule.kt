@@ -20,6 +20,13 @@ class SessionAuthenticationModule(
   init { context.addLifecycleEventListener(this) }
   override fun getName() = "SessionAuthentication"
 
+  // This attests only the audited Android release artifact pair. The JS binder
+  // compares the exact SDK version and adapter source revision before enabling.
+  override fun getConstants(): Map<String, Any> =
+    if (!BuildConfig.DEBUG && context.packageName == "com.fresnica.wallet.test")
+      mapOf("reviewedTransactionSigningQualification" to "android:strong-biometric-reviewed-transaction-v3:0.6.0:5c396777ef9985c221ae52956852f5ccd787cc3a")
+    else emptyMap()
+
   @ReactMethod fun canAuthenticate(promise: Promise) {
     promise.resolve(BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS)
   }

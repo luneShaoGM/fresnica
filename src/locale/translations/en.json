@@ -1497,7 +1497,7 @@
   "recovery.currentIncorrect": "Incorrect current passphrase. Check it and try again.",
   "security.settings.biometric": "Use biometrics for App unlock",
   "security.settings.transactionBiometrics": "Use biometrics for transaction signing",
-  "security.settings.transactionBiometricsNote": "Confirm with strong device biometrics for each reviewed transaction. App unlock alone cannot sign.",
+  "security.settings.transactionBiometricsNote": "For supported transfers, swaps, orders and full dApp transactions. Each review requires fresh biometrics; App unlock cannot sign.",
   "security.settings.transactionBiometricsUnavailable": "Fingerprint signing is unavailable right now. Tap this row to set it up again.",
   "security.settings.timeout": "Lock after leaving the App",
   "security.settings.timeout0": "Immediately",

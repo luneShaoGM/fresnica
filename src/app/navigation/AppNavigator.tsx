@@ -27,6 +27,7 @@ import {selectPersistedAccountAndDefault} from './accountSelection';
 import type {RootStackParamList} from './navigationTypes';
 import { captureForegroundDestination, foregroundInitialState, type ForegroundResume } from './foregroundResume';
 import { captureLockDestination, lockDestinationInitialState, type LockResume } from './lockDestination';
+import { ordinarySendRouteKey, sendReviewResumeInitialState, SendReviewResumeContext, type SendReviewResume } from './sendReviewResume';
 import { canMountDappWebView } from '../../platform/dapp-browser/browserAvailability';
 
 const RootStack = createNativeStackNavigator<RootStackParamList>();
@@ -34,6 +35,7 @@ const RootStack = createNativeStackNavigator<RootStackParamList>();
 type Props = Readonly<{
   foregroundResume?: ForegroundResume;
   lockResume?: LockResume;
+  sendReviewResume?: SendReviewResume;
   onLockSurface?: (source?: LockFrostSurfaceId) => void;
   runtime: AppRuntimeState;
   onRefreshBootstrap: () => void;
@@ -49,6 +51,7 @@ export function AppNavigator({
   onLockSurface,
   foregroundResume,
   lockResume,
+  sendReviewResume,
   onRefreshBootstrap,
   deepLink,
   onDismissDeepLink,
@@ -58,6 +61,10 @@ export function AppNavigator({
 }: Props) {
   const selectRouteSignal = useMemo(createSelectRouteSignal, []);
   const navigation = useRef<NavigationContainerRef<RootStackParamList>>(null);
+  const sendRouteKey = useRef<string | undefined>(undefined);
+  // Freeze only the initial draft for this navigator. A restored payload is
+  // attached exclusively to its synthesized route with the explicit resume flag.
+  const sendDraft = useRef(sendReviewResume?.destination).current;
   const updateLockSurface = () => {
     const route = navigation.current?.getCurrentRoute()?.name;
     onLockSurface?.(route && Object.prototype.hasOwnProperty.call(lockFrostSurface, route)
@@ -85,7 +92,14 @@ export function AppNavigator({
 
   const destination = canResume ? foregroundResume?.destination : undefined;
   const lockDestination = canResume ? lockResume?.destination : undefined;
-  const initialState = destination && (destination.kind !== 'fex' || canMountDappWebView())
+  const sendDestination = canResume ? sendDraft : undefined;
+  const sendAccount = sendDestination && runtime.bootstrap.kind === 'ready' &&
+    sendDestination.networkId === runtime.services.send.network.id &&
+    runtime.bootstrap.accounts.find(account => account.id === sendDestination.routeAccountId &&
+      account.networkId === sendDestination.networkId && !account.hidden && account.identityKind === 'classic');
+  const initialState = sendAccount
+    ? sendReviewResumeInitialState(sendAccount.id)
+    : destination && (destination.kind !== 'fex' || canMountDappWebView())
     ? foregroundInitialState(destination)
     : lockDestination ? lockDestinationInitialState(lockDestination) : undefined;
 
@@ -101,9 +115,18 @@ export function AppNavigator({
           // A higher-priority route or unavailable WebView can replace a saved
           // destination without an initial state-change event.
           if (!initialState) foregroundResume?.capture(undefined);
+          if (sendReviewResume) {
+            sendRouteKey.current = canResume ? ordinarySendRouteKey(navigation.current?.getRootState()) : undefined;
+            sendReviewResume.capture(undefined);
+          }
         }}
         onStateChange={state => {
           selectRouteSignal.dismiss();
+          if (sendReviewResume) {
+            const next = canResume ? ordinarySendRouteKey(state) : undefined;
+            if (next === undefined || next !== sendRouteKey.current) sendReviewResume.capture(undefined);
+            sendRouteKey.current = next;
+          }
           updateLockSurface();
           foregroundResume?.capture(canResume ? captureForegroundDestination(state) : undefined);
           captureLock?.(canResume ? captureLockDestination(state) : undefined);
@@ -134,7 +157,15 @@ export function AppNavigator({
       </NavigationContainer>
     </AccountAvatarContext.Provider>
   );
-  return <SelectRouteSignal.Provider value={selectRouteSignal}>{routes}</SelectRouteSignal.Provider>;
+  return (
+    <SelectRouteSignal.Provider value={selectRouteSignal}>
+      <SendReviewResumeContext.Provider value={sendReviewResume ? {
+        ...sendReviewResume, destination: sendAccount ? sendDestination : undefined,
+      } : undefined}>
+        {routes}
+      </SendReviewResumeContext.Provider>
+    </SelectRouteSignal.Provider>
+  );
 }
 
 function createNavigationTheme(theme: AppTheme) {

@@ -1497,7 +1497,7 @@
   "recovery.currentIncorrect": "当前口令不正确，请检查后重试。",
   "security.settings.biometric": "使用生物识别解锁 App",
   "security.settings.transactionBiometrics": "使用生物识别签署交易",
-  "security.settings.transactionBiometricsNote": "每笔已审核的交易都需单独验证设备生物识别。解锁 App 不会授权签名。",
+  "security.settings.transactionBiometricsNote": "适用于支持的转账、兑换、挂单和 dApp 整笔交易。每笔都需单独验证；解锁 App 不会授权签名。",
   "security.settings.transactionBiometricsUnavailable": "暂时无法使用指纹签名。点此重新登记。",
   "security.settings.timeout": "离开 App 后锁定",
   "security.settings.timeout0": "立即",

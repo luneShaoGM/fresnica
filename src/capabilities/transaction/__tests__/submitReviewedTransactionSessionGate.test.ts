@@ -204,13 +204,42 @@ describe('native wallet: reviewed, preference-bound biometrics', () => {
       { id: networkId, networkPassphrase }, () => enabled);
     const displayed = { ...review };
     wallet.prepare(displayed, 'wallet-A');
-    const run = (password?: string, live: () => boolean = () => true, exact = displayed, retryOnBiometricCancel = false) =>
+    const run = (password?: string, live: () => boolean = () => true, exact = displayed, retryOnBiometricCancel = false,
+      onSubmissionHandoff?: () => void) =>
       submitReviewedTransaction({ gateway: f.gateway, sdk, recovery: { repository: f.repository,
         readInvalidation: { invalidate: jest.fn() }, now: () => new Date() }, review: exact, accountId: 'wallet-A',
         signer, thresholdLevel: 'medium', intent, networkPassphrase, walletReview: { auth: wallet, displayed, retryOnBiometricCancel },
-        systemAuthReason: 'Approve this test transaction', isCurrent: live, appPassphrase: password });
+        systemAuthReason: 'Approve this test transaction', isCurrent: live, appPassphrase: password, onSubmissionHandoff });
     return { ...f, strict, attached, run, wallet, displayed, disable: () => { enabled = false; } };
   }
+
+  it('keeps the resumption available while awaiting biometrics but retires it before possible broadcast', async () => {
+    const f = approved();
+    const entered = deferred<void>();
+    const signed = deferred<string>();
+    const response = deferred<Awaited<ReturnType<typeof f.gateway.submitTransaction>>>();
+    let captured = true;
+    let foreground = true;
+    f.strict.mockImplementationOnce(async () => { entered.resolve(undefined); return signed.promise; });
+    f.gateway.submitTransaction.mockImplementationOnce(() => {
+      expect(captured).toBe(false);
+      foreground = false;
+      return response.promise;
+    });
+    const handoff = jest.fn(() => {
+      expect(f.repository.findBlockingIntent(networkId, 'wallet-A', intent.key)).toBeUndefined();
+      captured = false;
+    });
+    const pending = f.run(undefined, () => foreground, undefined, true, handoff);
+    await entered.promise;
+    expect(captured).toBe(true);
+    expect(handoff).not.toHaveBeenCalled();
+    signed.resolve('strict-signed');
+    response.resolve({ status: 'accepted', hash: 'ORIGINAL_HASH', ledger: 123 });
+    await expect(pending).resolves.toMatchObject({ status: 'submitted' });
+    expect(handoff).toHaveBeenCalledTimes(1);
+    expect(f.repository.get(networkId, 'ORIGINAL_HASH')?.state).toBe('confirmed');
+  });
 
   it('signs the displayed XDR with the attested bridge, never generic system auth or wallet password', async () => {
     const f = approved();

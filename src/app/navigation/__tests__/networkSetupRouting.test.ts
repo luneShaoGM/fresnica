@@ -4,6 +4,7 @@ import type { InitialState } from '@react-navigation/native';
 import { canMountDappWebView } from '../../../platform/dapp-browser/browserAvailability';
 import { settingsResumeInitialState } from '../foregroundResume';
 import { lockDestinationInitialState } from '../lockDestination';
+import { sendReviewResumeInitialState, type SendResumeDestination } from '../sendReviewResume';
 import { AppNavigator } from '../AppNavigator';
 import type { AppRuntimeState } from '../../runtimeState';
 import { selectPersistedAccountAndDefault } from '../accountSelection';
@@ -327,4 +328,32 @@ it('hydrates a fresh post-lock destination and discards it when a new deep link 
     .find(node => node.type === 'navigation')!;
   expect(deep.props.initialState).toBeUndefined();
   expect(capture).toHaveBeenLastCalledWith(undefined);
+});
+
+
+test('rehydrates a same-network ordinary Send review route and never lets it supersede setup or a payment link', () => {
+  const existing = state(true);
+  if (existing.kind !== 'ready' || existing.bootstrap.kind !== 'ready') throw new Error('fixture');
+  const payer: AccountRecord = {
+    id: 'sender', address: 'GSENDER', label: 'Test sender', hidden: false, networkId: 'stellar-testnet',
+    identityKind: 'classic', sortOrder: 0, createdAt: new Date(0), updatedAt: new Date(0),
+  };
+  const runtime = {
+    ...existing,
+    bootstrap: { ...existing.bootstrap, accounts: [payer] },
+    services: { ...existing.services, send: { network: NETWORKS['stellar-testnet'] } },
+  } as unknown as AppRuntimeState;
+  const destination: SendResumeDestination = {
+    routeAccountId: payer.id, payerId: payer.id, payerAddress: payer.address,
+    selectedAccountId: payer.id, networkId: payer.networkId,
+    draft: { asset: { kind: 'native', code: 'XLM' }, destination: 'GRECIPIENT', amount: '2', memoType: 'none', memoValue: '' },
+  };
+  const props = { onRefreshBootstrap: jest.fn(), onDismissDeepLink: jest.fn(),
+    sendReviewResume: { destination, capture: jest.fn() } };
+  const initialState = (override: Partial<React.ComponentProps<typeof AppNavigator>> = {}) =>
+    elements(AppNavigator({ runtime, ...props, ...override })).find(node => node.type === 'navigation')?.props.initialState;
+  expect(initialState()).toEqual(sendReviewResumeInitialState(payer.id));
+  expect(initialState({ deepLink: { kind: 'blocked', reason: 'account-ineligible' } })).toBeUndefined();
+  expect(initialState({ sendReviewResume: { ...props.sendReviewResume,
+    destination: { ...destination, networkId: 'stellar-mainnet' } } })).toBeUndefined();
 });

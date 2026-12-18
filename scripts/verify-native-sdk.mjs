@@ -60,7 +60,18 @@ export function verifyAdapterFiles(directory, platform, frameworkVersion) {
   if (platform === 'apple' && fs.lstatSync(output).isDirectory()) walk('');
   else if (platform === 'android' && fs.lstatSync(output).isFile()) hash.update(fs.readFileSync(output));
   else throw new Error('Unexpected adapter artifact type');
-  if (hash.digest('hex') !== record.sha256) throw new Error('Paired adapter output digest mismatch');
+  const digest = hash.digest('hex');
+  if (digest !== record.sha256) throw new Error('Paired adapter output digest mismatch');
+  if (platform === 'android') {
+    // The 0.6.0 generator omits the revision. Only the repository pin binds the AAR to source.
+    const revision = pins.adapterSourceRevision;
+    if (Object.hasOwn(manifest, 'adapterSourceRevision') && manifest.adapterSourceRevision !== revision) {
+      throw new Error('Adapter contract mismatch: adapterSourceRevision');
+    }
+    if (!/^[0-9a-f]{40}$/.test(revision) || digest !== pins.androidAdapterSha256ByRevision?.[revision]) {
+      throw new Error('Android adapter digest mismatch for pinned source revision');
+    }
+  }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

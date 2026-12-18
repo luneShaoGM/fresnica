@@ -16,7 +16,7 @@ export type HomeStackParamList = {
   home: ProductRouteParams['home'];
   'add-account': ProductRouteParams['add-account'];
   'asset-details': ProductRouteParams['asset-details'];
-  'send-form': ProductRouteParams['send-form'];
+  'send-form': ProductRouteParams['send-form'] & { resumeReview?: true };
   swap: ProductRouteParams['swap'];
   request: ProductRouteParams['request'];
   'manage-assets': ProductRouteParams['manage-assets'];

@@ -56,9 +56,16 @@ export type SendPayerDraft = Readonly<{
   pickedRecipient?: string;
 }>;
 
+export type SendReviewDraft = Readonly<{
+  draft: SendPayerDraft;
+  expiresAtUnixSeconds?: number;
+}>;
+
 type Props = Readonly<{
   account: AccountRecord;
   payerDraft?: SendPayerDraft;
+  restoredReview?: SendReviewDraft;
+  onCaptureReviewDraft?: (draft?: SendReviewDraft) => void;
   payerAccounts?: readonly AccountRecord[];
   onChangePayer?: (payer: AccountRecord, draft: SendPayerDraft) => void;
   dependencies: SendProductDependencies;
@@ -77,6 +84,8 @@ type Props = Readonly<{
 export function SendFlowScreen({
   account,
   payerDraft,
+  restoredReview,
+  onCaptureReviewDraft,
   payerAccounts = [],
   onChangePayer,
   dependencies,
@@ -122,6 +131,7 @@ export function SendFlowScreen({
   }, []);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [entryStep, setEntryStep] = useState<'details' | 'recipient'>('details');
+  const attemptRestore = useRef(restoredReview !== undefined);
   const [scanOpen, setScanOpen] = useState(false);
   const [invalidRecipient, setInvalidRecipient] = useState<string>();
   const pickerLive = useRef(false);
@@ -154,7 +164,7 @@ export function SendFlowScreen({
     setLoadState({ kind: 'loading' });
     reviewAuthority.current = undefined;
     setFlow({ kind: 'form' });
-    setEntryStep('details');
+    setEntryStep(restoredReview ? 'recipient' : 'details');
     setSelectedAsset(undefined);
     setDestination('');
     pickedRecipientAddress.current = undefined;
@@ -223,7 +233,7 @@ export function SendFlowScreen({
           setMemoType(prefill.memoType);
           setMemoValue(prefill.memoValue);
         } else {
-          const exactAsset = initialAsset ?? payerDraft?.asset;
+          const exactAsset = initialAsset ?? restoredReview?.draft.asset ?? payerDraft?.asset;
           let requested: BalanceLine | undefined;
           if (exactAsset) {
             requested = selectable.find(line => sameBalanceAsset(line.asset, exactAsset));
@@ -252,12 +262,13 @@ export function SendFlowScreen({
             return;
           }
           setSelectedAsset(requested.asset);
-          if (payerDraft && !initialAsset) {
-            setAmount(payerDraft.amount);
-            setDestination(payerDraft.destination);
-            setMemoType(payerDraft.memoType);
-            setMemoValue(payerDraft.memoValue);
-            pickedRecipientAddress.current = payerDraft.pickedRecipient;
+          const draft = restoredReview?.draft ?? payerDraft;
+          if (draft && !initialAsset) {
+            setAmount(draft.amount);
+            setDestination(draft.destination);
+            setMemoType(draft.memoType);
+            setMemoValue(draft.memoValue);
+            pickedRecipientAddress.current = draft.pickedRecipient;
           }
         }
         setLoadState({
@@ -286,7 +297,7 @@ export function SendFlowScreen({
       buildGeneration.current += 1;
       loadVersion.current += 1;
     };
-  }, [account, dependencies.gateway, dependencies.network, dependencies.repository, entryRetry, initialAsset, payerDraft, requestIntent, t]);
+  }, [account, dependencies.gateway, dependencies.network, dependencies.repository, entryRetry, initialAsset, payerDraft, requestIntent, restoredReview, t]);
 
   useEffect(() => {
     if (!active) {
@@ -322,7 +333,8 @@ export function SendFlowScreen({
       if (loadVersion.current !== version || generation !== buildGeneration.current || !activeRef.current) return;
       dependencies.walletAuthentication?.prepare(review, account.id,
         t(review.operation === 'create-account' ? 'send.review.createAccount' : 'send.review.payment'));
-      setPassphraseRequired(!dependencies.walletAuthentication?.offered(review));
+      const biometricOffered = dependencies.walletAuthentication?.offered(review) === true;
+      setPassphraseRequired(!biometricOffered);
       passphraseInput.current?.clear();
       setHasPassphrase(false);
       if (ownsRoute && !ownsRoute()) {
@@ -330,6 +342,10 @@ export function SendFlowScreen({
         return;
       }
       reviewAuthority.current = { review, ownsRoute };
+      onCaptureReviewDraft?.(biometricOffered ? {
+        draft: { asset: selectedAsset, destination, amount, memoType, memoValue, pickedRecipient: pickedRecipientAddress.current },
+        expiresAtUnixSeconds: review.expiresAtUnixSeconds,
+      } : undefined);
       setFlow({ kind: 'review', review });
     } catch (caught) {
       if (loadVersion.current === version && generation === buildGeneration.current && activeRef.current) {
@@ -355,11 +371,12 @@ export function SendFlowScreen({
     loadState.kind,
     memoType,
     memoValue,
+    onCaptureReviewDraft,
     selectedAsset,
     t,
   ]);
 
-  const continueForm = () => {
+  const continueForm = useCallback(() => {
     if (
       !activeRef.current || building || pickerOpen || scanOpen || balanceRequest.current || balanceRefresh !== 'idle'
     ) return;
@@ -387,7 +404,8 @@ export function SendFlowScreen({
       return;
     }
     if (!selfRecipient && destination.trim() && invalidRecipient !== destination) void buildReview();
-  };
+  }, [amount, balanceRefresh, buildReview, building, destination, entryStep, invalidRecipient, loadState,
+    pickerOpen, scanOpen, selectedAsset, selfRecipient, t]);
 
   const submitLocked = useRef(false);
   useEffect(() => {
@@ -408,6 +426,16 @@ export function SendFlowScreen({
       listener.remove();
     };
   }, [dependencies.walletAuthentication, retireBalanceRefresh]);
+  // Recover only the form. A fresh local review is rebuilt if the previous
+  // review had not expired; only an explicit press may sign the new review.
+  useEffect(() => {
+    if (!attemptRestore.current || !restoredReview || !active || loadState.kind !== 'ready' ||
+        entryStep !== 'recipient') return;
+    attemptRestore.current = false;
+    if (restoredReview.expiresAtUnixSeconds !== undefined &&
+        Date.now() < restoredReview.expiresAtUnixSeconds * 1000) continueForm();
+  }, [active, continueForm, entryStep, loadState.kind, restoredReview]);
+
   const submitReview = useCallback(async () => {
     if (flow.kind !== 'review' || !activeRef.current || submitting || submitLocked.current) {
       return;
@@ -438,7 +466,8 @@ export function SendFlowScreen({
     setSubmitting(true);
     setError(undefined);
     try {
-      const result = await submitSendReview(dependencies, account, flow.review, passphrase, current);
+      const result = await submitSendReview(dependencies, account, flow.review, passphrase, current,
+        onCaptureReviewDraft ? () => onCaptureReviewDraft() : undefined);
       if (!current()) return;
 
       if (result.status === 'passphrase-required') {
@@ -447,6 +476,7 @@ export function SendFlowScreen({
       }
 
       reviewAuthority.current = undefined;
+      onCaptureReviewDraft?.();
       setFlow({
         kind: 'result',
         result,
@@ -456,11 +486,15 @@ export function SendFlowScreen({
     } catch (caught) {
       if (current()) {
         if (!passphraseRequired) {
-          // Cancellation or an unclassified authentication failure ends this review.
+          if (isWalletBiometricCancellation(caught)) {
+            const expires = flow.review.expiresAtUnixSeconds;
+            if (expires === undefined || Date.now() < expires * 1000) return;
+          }
+          // An expired review or an opaque native failure needs a fresh review.
           reviewAuthority.current = undefined;
           setFlow({ kind: 'form' });
           setEntryStep('recipient');
-          if (isWalletBiometricCancellation(caught)) return;
+          onCaptureReviewDraft?.();
         }
         setError(readableError(caught, t));
       }
@@ -468,7 +502,7 @@ export function SendFlowScreen({
       submitLocked.current = false;
       setSubmitting(false);
     }
-  }, [account, dependencies, flow, passphraseRequired, submitting, t]);
+  }, [account, dependencies, flow, onCaptureReviewDraft, passphraseRequired, submitting, t]);
 
   if (loadState.kind === 'ready' && flow.kind === 'review') {
     return (
@@ -516,6 +550,7 @@ export function SendFlowScreen({
         onPassphrasePresenceChange={setHasPassphrase}
         onConfirm={() => void submitReview()}
         onBack={() => {
+          onCaptureReviewDraft?.();
           buildGeneration.current += 1;
           passphraseInput.current?.clear();
           setHasPassphrase(false);
