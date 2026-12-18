@@ -1498,7 +1498,7 @@
   "security.settings.biometric": "Use biometrics for App unlock",
   "security.settings.transactionBiometrics": "Use biometrics for transaction signing",
   "security.settings.transactionBiometricsNote": "Confirm with strong device biometrics for each reviewed transaction. App unlock alone cannot sign.",
-  "security.settings.transactionBiometricsUnavailable": "Fingerprint signing is unavailable right now. To set it up again, turn this off and back on before saving.",
+  "security.settings.transactionBiometricsUnavailable": "Fingerprint signing is unavailable right now. Tap this row to set it up again.",
   "security.settings.timeout": "Lock after leaving the App",
   "security.settings.timeout0": "Immediately",
   "security.settings.timeout30000": "30 seconds",

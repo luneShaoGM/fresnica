@@ -199,14 +199,14 @@ it.each([new Error('wrong password'), Object.assign(new Error('cancelled'), { co
   async failure => {
     const h = setup({ supportsSigning: true });
     h.render().toggle('security.settings.transactionBiometrics')!.onValueChange!(true);
-    h.render().save!.onPress!();
+    expect(h.render().save).toBeUndefined();
     const first = h.render().prompt;
     h.input.consume.mockReturnValueOnce('wrong-or-cancelled');
     h.update.mockRejectedValueOnce(failure);
     await first.onConfirm();
     expect(h.render().prompt.visible).toBe(false);
-    expect(h.render().save?.disabled).toBe(false);
-    h.render().save!.onPress!();
+    expect(h.render().save).toBeUndefined();
+    h.render().toggle('security.settings.transactionBiometrics')!.onValueChange!(true);
     expect(h.render().prompt.visible).toBe(true);
     await first.onConfirm();
     expect(h.update).toHaveBeenCalledTimes(1);
@@ -226,14 +226,13 @@ const savedSigningConsent = {
   reviewedSigningEnrollmentReceipt: 'a'.repeat(64),
 };
 
-it('keeps consent On when the receipt is unavailable and lets the user save Off', async () => {
+it('keeps consent On when the receipt is unavailable and lets the user revoke directly', async () => {
   const h = setup({ supportsSigning: true, saved: savedSigningConsent });
   await Promise.resolve();
   const key = 'security.settings.transactionBiometrics';
   expect(h.render().toggle(key)).toMatchObject({ value: true, disabled: false });
   h.render().toggle(key)!.onValueChange!(false);
-  expect(h.render().save?.disabled).toBe(false);
-  h.render().save!.onPress!();
+  expect(h.render().save).toBeUndefined();
   h.input.consume.mockReturnValueOnce('fresh-test-passphrase');
   await h.render().prompt.onConfirm();
   expect(h.update).toHaveBeenCalledWith({ biometricTransactionSigning: false },
@@ -246,10 +245,8 @@ it('allows explicit re-enrollment without a separate off save when signing is un
   await Promise.resolve();
   const key = 'security.settings.transactionBiometrics';
   expect(h.render().save).toBeUndefined();
-  h.render().toggle(key)!.onValueChange!(false);
-  h.render().toggle(key)!.onValueChange!(true);
-  expect(h.render().save?.disabled).toBe(false);
-  h.render().save!.onPress!();
+  h.render().nodes.find(n => n.props.title === key)!.props.onPress!();
+  expect(h.render().save).toBeUndefined();
   h.input.consume.mockReturnValueOnce('fresh-test-passphrase');
   await h.render().prompt.onConfirm();
   expect(h.update).toHaveBeenCalledWith({ biometricTransactionSigning: true },

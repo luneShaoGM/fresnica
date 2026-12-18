@@ -40,7 +40,6 @@ export function SecuritySettingsScreen({
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   const saved = useSyncExternalStore(settings?.subscribe ?? subscribeNothing, settings?.getSnapshot ?? defaults);
-  const [patch, setPatch] = useState<Partial<SecurityPreferences>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [captureTicket, setCaptureTicket] = useState<symbol>();
@@ -57,11 +56,6 @@ export function SecuritySettingsScreen({
   // A native read can fail temporarily. The switch displays consent, not device availability.
   const signingUnavailable = saved.biometricTransactionSigning === true &&
     checkedReceipt !== undefined && checkedReceipt.receipt === storedReceipt && !checkedReceipt.current;
-  const value = { ...saved, ...patch };
-  const changed = (signingUnavailable && patch.biometricTransactionSigning === true) ||
-    Object.keys(patch).some(
-      key => value[key as keyof SecurityPreferences] !== saved[key as keyof SecurityPreferences],
-    );
   const captureOnIos = Platform.OS === 'ios';
   const captureLabel = t(captureOnIos ? 'security.settings.captureIOS' : 'security.settings.capture');
   const signingLabel = t('security.settings.transactionBiometrics');
@@ -89,12 +83,6 @@ export function SecuritySettingsScreen({
       subscription.remove();
     };
   }, [active, settings, storedReceipt, supportsSigningEnrollment]);
-  useEffect(() => {
-    if (!changed) {
-      authorizedDraft.current = undefined;
-      clearAuthorization();
-    }
-  }, [changed, clearAuthorization]);
   const closeCapture = useCallback(() => {
     pendingCapture.current = undefined;
     setCaptureTicket(undefined);
@@ -111,7 +99,6 @@ export function SecuritySettingsScreen({
       if (reset) {
         setBusy(false);
         setError(false);
-        setPatch({});
         closeCapture();
       }
     },
@@ -128,7 +115,7 @@ export function SecuritySettingsScreen({
     };
   }, [active, settings, clear]);
   const save = async (draft: Partial<SecurityPreferences>, passphrase: string) => {
-    if (!settings || !canSave()) return;
+    if (!settings || !canChange()) return;
     const owner = new AbortController();
     request.current = owner;
     setBusy(true);
@@ -144,7 +131,6 @@ export function SecuritySettingsScreen({
       if (!owner.signal.aborted) {
         authorizedDraft.current = undefined;
         clearAuthorization();
-        setPatch({});
       }
     } catch (cause) {
       if (!owner.signal.aborted && !(cause && typeof cause === 'object' && 'code' in cause && cause.code === 'user-cancel'))
@@ -157,31 +143,27 @@ export function SecuritySettingsScreen({
       }
     }
   };
-  const canSave = () =>
-    currentScope.current.active &&
-    settings !== undefined &&
-    settings === currentScope.current.settings &&
-    changed &&
-    !request.current &&
-    (AppState.currentState == null || AppState.currentState === 'active');
   const dismiss = () => {
     if (!owns(ticket)) return;
     clear(false);
     setBusy(false);
     setError(false);
   };
-  const beginSave = () => {
-    if (!canSave() || authorizedDraft.current) return;
+  const changeSigning = (biometricTransactionSigning: boolean) => {
+    if (!canChange() || !supportsSigningEnrollment || authorizedDraft.current || pendingCapture.current) return;
+    if (biometricTransactionSigning === (saved.biometricTransactionSigning === true) &&
+        !(biometricTransactionSigning && signingUnavailable)) return;
+    const draft = { biometricTransactionSigning };
     if (requiresPassphrase) {
-      authorizedDraft.current = { ...patch };
+      authorizedDraft.current = draft;
       setError(false);
       open();
-    } else {
-      return save(patch, '');
+    } else if (!biometricTransactionSigning) {
+      return save(draft, '');
     }
   };
   const confirmSave = () => {
-    if (!canSave() || !owns(ticket) || !authorizedDraft.current) return;
+    if (!canChange() || !owns(ticket) || !authorizedDraft.current) return;
     const passphrase = input.current?.consume();
     if (passphrase) return save(authorizedDraft.current, passphrase);
   };
@@ -254,13 +236,14 @@ export function SecuritySettingsScreen({
             appearance="security"
             leading={securityIcon('fingerprint')}
             title={signingLabel}
+            onPress={signingUnavailable && !locked && requiresPassphrase ? () => changeSigning(true) : undefined}
             subtitle={signingUnavailable ? t('security.settings.transactionBiometricsUnavailable') : signingNote}
             trailing={
               <AppSwitch
                 accessibilityLabel={signingLabel}
-                value={value.biometricTransactionSigning === true}
-                disabled={locked || (!requiresPassphrase && value.biometricTransactionSigning !== true)}
-                onValueChange={biometricTransactionSigning => setPatch(p => ({ ...p, biometricTransactionSigning }))}
+                value={saved.biometricTransactionSigning === true}
+                disabled={locked || (!requiresPassphrase && saved.biometricTransactionSigning !== true)}
+                onValueChange={changeSigning}
               />
             }
           />
@@ -300,7 +283,6 @@ export function SecuritySettingsScreen({
           />
         ) : null}
       </View>
-      {changed ? <Button label={t('security.settings.save')} disabled={locked} onPress={beginSave} /> : null}
       <PassphrasePrompt
         visible={ticket !== undefined}
         active={active}
