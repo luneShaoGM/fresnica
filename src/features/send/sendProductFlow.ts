@@ -73,6 +73,7 @@ export async function submitSendReview(
   review: PaymentReview,
   appPassphrase?: string,
   isCurrentSession?: () => boolean,
+  onSubmissionHandoff?: () => void,
 ): Promise<SendSubmissionResult> {
   assertSendSource(account, dependencies.network.id);
 
@@ -96,9 +97,10 @@ export async function submitSendReview(
 
   return submitReviewedPayment({
     isCurrentSession,
+    onSubmissionHandoff,
     gateway: dependencies.gateway,
     sdk: dependencies.sdk,
-    walletReview: { auth: dependencies.walletAuthentication, displayed: review },
+    walletReview: { auth: dependencies.walletAuthentication, displayed: review, retryOnBiometricCancel: true },
     review: exactReview,
     accountId: account.id,
     recovery: dependencies.recovery,

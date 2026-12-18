@@ -301,3 +301,9 @@ signer before prompting and uses the existing password-only reveal, timed output
 clearing and clipboard protections. Ordinary preferences follow [S04 security settings](s04-security-settings.md).
 The Developer Mode capture warning is the final confirmation and takes effect immediately on acceptance. No App-unlock proof or biometric
 signing path may authorize these operations.
+
+## Ordinary Send review cancellation and background return
+
+Qualified Android transaction fingerprint cancellation leaves the current Send review intact while that review remains valid. It consumes no password, returns no signature and starts no submission. A user must press Confirm again for a new native request; timeout or unclassified authentication failures still require a new review.
+
+Actual background revokes the old application session generation and all old signing authorization. A same-process return may reopen an ordinary Send draft from a fingerprint-capable review only for the current network, original visible payer and Home selection. The previous navigator is not retained. The unlocked UI rebuilds a review from account/asset/recipient/amount/memo fields if the previous review deadline has not passed; if it has, or revalidation fails, the recipient draft stays ready to edit. Neither rebuilding nor unlocking starts signing. The draft snapshot is removed at the submission handoff, before a signed payment can be sent, so backgrounding after submission starts can never reopen a fresh payable review. Account/network changes, leaving the route, a cold restart, explicit lock, external payment-link flows and other features cannot reuse this in-memory return slot. No XDR, passphrase, enrollment data, native request or transaction approval survives through it.

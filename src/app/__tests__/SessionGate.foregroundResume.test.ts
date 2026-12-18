@@ -1,3 +1,4 @@
+import type { SendResumeDestination, SendReviewResume } from '../navigation/sendReviewResume';
 import type { ForegroundResume } from '../navigation/foregroundResume';
 import type { LockResume } from '../navigation/lockDestination';
 import React from 'react';
@@ -19,6 +20,12 @@ function Child(_props: Readonly<{ runtime: AppRuntimeState }>) {
 test('retires foreground resume on lock and restores only a same-session plain route after unlock', () => {
   const destination = { kind: 'fex', returnTab: 'home' } as const;
   const plainDestination = { tab: 'settings', page: 'theme-settings' } as const;
+  const sendDestination: SendResumeDestination = {
+    routeAccountId: 'source', payerId: 'source', payerAddress: 'GSENDER', selectedAccountId: 'source',
+    networkId: 'stellar-testnet', draft: {
+      asset: { kind: 'native', code: 'XLM' }, destination: 'GRECIPIENT', amount: '1', memoType: 'none', memoValue: '',
+    }, expiresAtUnixSeconds: 500,
+  };
   let useMemoCall = 0;
   const layoutEffects: Array<() => void | (() => void)> = [];
   const memos: Array<{ dependencies: React.DependencyList; value: unknown }> = [];
@@ -56,12 +63,14 @@ test('retires foreground resume on lock and restores only a same-session plain r
     const readChild = (tree: React.ReactElement | null) => {
       const fragment = (tree?.props as { children?: React.ReactElement } | undefined)?.children;
       const child = (fragment?.props as { children?: React.ReactElement } | undefined)?.children;
-      const props = child?.props as { foregroundResume?: ForegroundResume; lockResume?: LockResume } | undefined;
-      return { key: fragment?.key, resume: props?.foregroundResume, lockResume: props?.lockResume };
+      const props = child?.props as { foregroundResume?: ForegroundResume; lockResume?: LockResume; sendReviewResume?: SendReviewResume } | undefined;
+      return { key: fragment?.key, resume: props?.foregroundResume, lockResume: props?.lockResume, sendResume: props?.sendReviewResume };
     };
     const fresh = readChild(render());
     fresh.resume?.capture(destination);
     fresh.lockResume?.capture(plainDestination);
+    fresh.sendResume?.capture(sendDestination);
+    expect(readChild(render()).sendResume?.destination).toBeUndefined();
     expect(readChild(render()).lockResume?.destination).toBeUndefined();
     snapshot = { ...snapshot, foreground: false, revision: 1, backgroundRevision: 1 };
     expect(render()).toBeNull();
@@ -70,6 +79,13 @@ test('retires foreground resume on lock and restores only a same-session plain r
     const resumed = readChild(render());
     expect(resumed.key).not.toBe(fresh.key);
     expect(resumed.resume?.destination).toEqual(destination);
+    expect(resumed.sendResume?.destination).toEqual(sendDestination);
+    fresh.sendResume?.capture(undefined);
+    expect(readChild(render()).sendResume?.destination).toEqual(sendDestination);
+    resumed.sendResume?.capture(undefined);
+    expect(readChild(render()).sendResume?.destination).toBeUndefined();
+    resumed.sendResume?.capture(sendDestination);
+
     expect(resumed.lockResume?.destination).toBeUndefined();
     fresh.resume?.capture(undefined);
     expect(readChild(render()).resume?.destination).toEqual(destination);
@@ -83,11 +99,13 @@ test('retires foreground resume on lock and restores only a same-session plain r
     snapshot = { ...snapshot, foreground: true };
     const locked = readChild(render());
     expect(locked.resume).toBeUndefined();
+    expect(locked.sendResume).toBeUndefined();
     expect(locked.lockResume).toBeUndefined();
     fresh.lockResume?.capture({ tab: 'activity' });
     snapshot = { ...snapshot, locked: false, revision: 4 };
     const unlocked = readChild(render());
     expect(unlocked.resume?.destination).toBeUndefined();
+    expect(unlocked.sendResume?.destination).toEqual(sendDestination);
     expect(unlocked.lockResume?.destination).toEqual(plainDestination);
     unlocked.lockResume?.capture(plainDestination);
     expect(readChild(render()).lockResume?.destination).toBeUndefined();
@@ -98,6 +116,7 @@ test('retires foreground resume on lock and restores only a same-session plain r
     snapshot = { ...snapshot, locked: false, revision: 6 };
     runtime = { kind: 'ready', services: { applicationSession: { ...session } } } as unknown as AppRuntimeState;
     expect(readChild(render()).resume?.destination).toBeUndefined();
+    expect(readChild(render()).sendResume?.destination).toBeUndefined();
     expect(readChild(render()).lockResume?.destination).toBeUndefined();
   } finally {
     spies.forEach(spy => spy.mockRestore());

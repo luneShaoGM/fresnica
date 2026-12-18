@@ -1,3 +1,4 @@
+import { SendReviewResumeContext } from './sendReviewResume';
 import { MarketsScreen } from '@features/markets/MarketsScreen';
 import { NetworkSwitchModal } from '@features/settings/NetworkSwitchModal';
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -348,6 +349,8 @@ export function HomeStackNavigator({
               dependencies={services.send}
               requestIntent={route.params.requestIntent}
               initialAsset={route.params.initialAsset}
+              resumeReview={route.params.resumeReview}
+              selectedAccountId={selectedAccount.id}
               onDone={() => navigation.popToTop()}
             />
           );
@@ -1011,8 +1014,16 @@ function SendRoute({
   foreground,
   isForeground,
   getCurrentSelection,
+  resumeReview,
+  selectedAccountId,
   ...props
-}: Omit<React.ComponentProps<typeof SendFlowScreen>, 'active' | 'captureSession'> & { foreground: boolean; isForeground: () => boolean; getCurrentSelection: () => SwapCurrentSelection | undefined }) {
+}: Omit<React.ComponentProps<typeof SendFlowScreen>, 'active' | 'captureSession' | 'restoredReview' | 'onCaptureReviewDraft'> & {
+  foreground: boolean; isForeground: () => boolean; getCurrentSelection: () => SwapCurrentSelection | undefined;
+  resumeReview?: true;
+  selectedAccountId: string;
+}) {
+  const resume = React.useContext(SendReviewResumeContext);
+  const initialResume = useRef(resumeReview ? resume?.destination : undefined).current;
   const focused = useIsFocused();
   const focusLifetimeRef = useRef<ReturnType<typeof createRequestRouteFocusLifetime> | undefined>(undefined);
   if (!focusLifetimeRef.current) focusLifetimeRef.current = createRequestRouteFocusLifetime();
@@ -1021,15 +1032,30 @@ function SendRoute({
     focusLifetime.focus();
     return () => focusLifetime.blur();
   }, [focusLifetime]));
-  const [chosen, setChosen] = useState<{ id: string; address: string; draft: SendPayerDraft }>();
   const ordinary = !props.requestIntent && !props.initialAsset;
+  const restoration = ordinary && initialResume?.routeAccountId === props.account.id &&
+    initialResume.networkId === props.dependencies.network.id &&
+    initialResume.selectedAccountId === selectedAccountId ? initialResume : undefined;
+  const [chosen, setChosen] = useState<{ id: string; address: string; draft: SendPayerDraft; restoredReview?: typeof restoration } | undefined>(() =>
+    restoration ? { id: restoration.payerId, address: restoration.payerAddress, draft: restoration.draft, restoredReview: restoration } : undefined,
+  );
   const account = ordinary && chosen ? props.destinationAccounts?.find(candidate =>
     candidate.id === chosen.id && candidate.address === chosen.address && !candidate.hidden &&
     candidate.networkId === props.dependencies.network.id && candidate.identityKind === 'classic',
   ) : props.account;
-  if (!account) return <AssetAccountUnavailable onBack={props.onDone} />;
+  const captureReviewDraft = resume?.capture;
+  const capture = useCallback((review?: React.ComponentProps<typeof SendFlowScreen>['restoredReview']) => {
+    if (!ordinary || !focused || !foreground || !account) return;
+    captureReviewDraft?.(review ? {
+      ...review, routeAccountId: props.account.id, payerId: account.id, payerAddress: account.address,
+      networkId: props.dependencies.network.id, selectedAccountId,
+    } : undefined);
+  }, [account, captureReviewDraft, focused, foreground, ordinary, props.account.id, props.dependencies.network.id, selectedAccountId]);
+  if (!account || (resumeReview && !restoration)) return <AssetAccountUnavailable onBack={props.onDone} />;
   return <SendFlowScreen {...props} key={JSON.stringify([account.id, account.address])} account={account}
     payerDraft={ordinary ? chosen?.draft : undefined}
+    restoredReview={chosen?.restoredReview}
+    onCaptureReviewDraft={captureReviewDraft ? capture : undefined}
     payerAccounts={ordinary ? ordinaryPayerAccounts(props.destinationAccounts ?? [], props.dependencies) : undefined}
     onChangePayer={ordinary ? (payer, draft) => setChosen({ id: payer.id, address: payer.address, draft }) : undefined}
     active={focused && foreground} captureSession={() => {

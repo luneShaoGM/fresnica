@@ -797,3 +797,52 @@ it('revalidates a restored draft against the new payer, not the old payer or hom
   await settle();
   expect(buildSendReview).toHaveBeenCalledWith(dependencies, other, expect.objectContaining({ destination: account.address }));
 });
+
+it('keeps the same Send review and offers explicit retry after a native biometric cancellation', async () => {
+  const walletAuthentication = {
+    prepare: jest.fn(), offered: () => true, isBiometricSigning: () => false,
+  } as unknown as WalletReviewAuthentication;
+  const props = { dependencies: { ...dependencies, walletAuthentication } };
+  const form = await startOrdinary(props);
+  form().onChangeAmount('1');
+  form().onContinue();
+  form().onChangeDestination(destination);
+  form().onContinue();
+  await settle();
+  const currentReview = () => screen(draw(undefined, props), SendReviewScreen).props;
+  const first = currentReview().review;
+  jest.mocked(submitSendReview).mockRejectedValueOnce(Object.assign(new Error('cancelled'), { code: 'user-cancel' }));
+  currentReview().onConfirm();
+  await settle();
+  expect(currentReview().review).toBe(first);
+  expect(currentReview()).toMatchObject({ passphraseRequired: false, submitting: false, error: undefined });
+  expect(submitSendReview).toHaveBeenCalledTimes(1);
+  jest.mocked(submitSendReview).mockResolvedValueOnce({ status: 'submitted', hash: 'fresh-hash', authorization: 'system-auth' });
+  currentReview().onConfirm();
+  await settle();
+  expect(submitSendReview).toHaveBeenCalledTimes(2);
+  expect(jest.mocked(submitSendReview).mock.calls.every(call => call[3] === undefined)).toBe(true);
+  expect(draw(undefined, props).type).toBe(SendResultScreen);
+});
+
+it.each([true, false])('restores only draft fields after background (previous review still fresh: %s)', async fresh => {
+  const restoredReview = {
+    draft: { asset: native, destination, amount: '1.25', memoType: 'text' as const, memoValue: 'memo' },
+    expiresAtUnixSeconds: Math.floor(Date.now() / 1000) + (fresh ? 60 : -60),
+  };
+  const props = { restoredReview };
+  const form = await startOrdinary(props);
+  expect(form()).toMatchObject({ amount: '1.25', destination, memoValue: 'memo', step: 'recipient' });
+  jest.mocked(useEffect).mock.calls.at(-1)![0]();
+  await settle();
+  if (fresh) {
+    expect(buildSendReview).toHaveBeenCalledWith(dependencies, account, {
+      asset: native, destination, amount: '1.25', memo: { type: 'text', value: 'memo' },
+    });
+    expect(draw(undefined, props).type).toBe(SendReviewScreen);
+  } else {
+    expect(buildSendReview).not.toHaveBeenCalled();
+    expect(form()).toMatchObject({ amount: '1.25', destination, step: 'recipient' });
+  }
+  expect(submitSendReview).not.toHaveBeenCalled();
+});

@@ -54,6 +54,7 @@ export async function submitReviewedTransaction(input: {
   // Optional for existing consumers. S11 Claimable always supplies a live
   // route/account lifetime guard before reaching any signing or broadcast.
   isCurrent?: () => boolean;
+  onSubmissionHandoff?: () => void;
 }): Promise<SubmitReviewedTransactionResult> {
   const binding = input.walletReview?.auth?.bind(input.walletReview.displayed, input.review, input.accountId,
     input.signer, input.networkPassphrase, !input.appPassphrase);
@@ -71,6 +72,7 @@ export async function submitReviewedTransaction(input: {
     input.intent.key,
   );
   if (blockingSubmission) {
+    input.onSubmissionHandoff?.();
     invalidateLedgerReads(input, blockingSubmission.transactionHash);
     return {
       status: 'uncertain',
@@ -130,6 +132,10 @@ export async function submitReviewedTransaction(input: {
   const startedAt = input.recovery.now();
   // Last cancellable boundary: after this point the pending intent must
   // remain durable and the existing uncertain/check-only recovery applies.
+  assertCurrent();
+  // Retire any UI-only resumption before a signed payment may be broadcast.
+  // No asynchronous UI work may stand between this notification and journaling.
+  input.onSubmissionHandoff?.();
   assertCurrent();
   const pending: PendingSubmissionRecord = {
     id: pendingSubmissionId(input.review.networkId, transactionHash),

@@ -21,6 +21,7 @@ export async function submitReviewedPayment(input: {
   signer: SignerRecord;
   appPassphrase?: string;
   isCurrentSession?: () => boolean;
+  onSubmissionHandoff?: () => void;
   systemAuthReason?: string;
   networkPassphrase: string;
 }): Promise<SubmitReviewedPaymentResult> {
@@ -34,6 +35,7 @@ export async function submitReviewedPayment(input: {
     recovery: input.recovery,
     signer: input.signer,
     isCurrent: input.isCurrentSession,
+    onSubmissionHandoff: input.onSubmissionHandoff,
     thresholdLevel: 'medium',
     ...(input.appPassphrase === undefined ? {} : { appPassphrase: input.appPassphrase }),
     ...(input.systemAuthReason === undefined ? {} : { systemAuthReason: input.systemAuthReason }),
