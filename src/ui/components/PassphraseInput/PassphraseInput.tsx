@@ -1,5 +1,9 @@
-import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
-import { TextInput, type StyleProp, type TextStyle } from 'react-native';
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { AppState, Pressable, TextInput, View, type StyleProp, type TextStyle } from 'react-native';
+import { styles } from './styles';
+import { AppIcon } from '../AppIcon';
+import { useLocalization } from '../../../locale';
+import { useAppTheme } from '../../theme';
 
 // The native secure field is uncontrolled. Only a Boolean availability signal
 // enters React state. A transient validation callback may inspect the input,
@@ -13,6 +17,7 @@ export function createTransientPassphraseBuffer() {
     hasValue() {
       return text.length > 0;
     },
+    read(): string | undefined { return text || undefined; },
     consume(): string | undefined {
       const current = text;
       text = '';
@@ -25,7 +30,7 @@ export function createTransientPassphraseBuffer() {
 }
 
 export type PassphraseInputHandle = Readonly<{
-  consume: () => string | undefined;
+  consume: (retainForCorrection?: true) => string | undefined;
   clear: () => void;
 }>;
 
@@ -36,19 +41,22 @@ type Props = Readonly<{
   placeholderTextColor?: TextStyle['color'];
   disabled: boolean;
   autoFocus?: boolean;
+  allowVisibilityToggle?: boolean;
   style: StyleProp<TextStyle>;
   onTextChange?: (value: string) => void;
   onPresenceChange: (present: boolean) => void;
 }>;
 
 export const PassphraseInput = forwardRef<PassphraseInputHandle, Props>(function SecurePassphraseField(
-  { label, hint, placeholder, placeholderTextColor, disabled, autoFocus, style, onPresenceChange, onTextChange },
+  { label, hint, placeholder, placeholderTextColor, disabled, autoFocus, allowVisibilityToggle = false, style, onPresenceChange, onTextChange },
   ref,
 ) {
+  const [visible, setVisible] = useState(false);
   const nativeInput = useRef<React.ElementRef<typeof TextInput>>(null);
   const buffer = useRef(createTransientPassphraseBuffer());
 
   const clear = useCallback(() => {
+    setVisible(false);
     buffer.current.clear();
     nativeInput.current?.clear();
     onPresenceChange(false);
@@ -57,7 +65,9 @@ export const PassphraseInput = forwardRef<PassphraseInputHandle, Props>(function
   useImperativeHandle(
     ref,
     () => ({
-      consume() {
+      consume(retainForCorrection) {
+        setVisible(false);
+        if (allowVisibilityToggle && retainForCorrection) return buffer.current.read();
         // Never retain the plaintext in a React state setter or controlled
         // TextInput value. The SDK's signWithPassphrase port must receive the
         // temporary value, but this field is cleared *before* that async call.
@@ -68,8 +78,19 @@ export const PassphraseInput = forwardRef<PassphraseInputHandle, Props>(function
       },
       clear,
     }),
-    [clear, onPresenceChange],
+    [allowVisibilityToggle, clear, onPresenceChange],
   );
+
+  useEffect(() => {
+    if (disabled) setVisible(false);
+  }, [disabled]);
+  useEffect(() => {
+    if (!allowVisibilityToggle) return;
+    const listener = AppState.addEventListener('change', state => {
+      if (state !== 'active') setVisible(false);
+    });
+    return () => listener.remove();
+  }, [allowVisibilityToggle]);
 
   useEffect(
     () => () => {
@@ -81,7 +102,7 @@ export const PassphraseInput = forwardRef<PassphraseInputHandle, Props>(function
     [],
   );
 
-  return (
+  const field = (
     <TextInput
       ref={nativeInput}
       accessibilityLabel={label}
@@ -95,7 +116,7 @@ export const PassphraseInput = forwardRef<PassphraseInputHandle, Props>(function
       importantForAutofill="no"
       textContentType="none"
       editable={!disabled}
-      secureTextEntry
+      secureTextEntry={!allowVisibilityToggle || !visible}
       defaultValue=""
       onChangeText={value => {
         const wasPresent = buffer.current.hasValue();
@@ -103,7 +124,28 @@ export const PassphraseInput = forwardRef<PassphraseInputHandle, Props>(function
         buffer.current.replace(value);
         if (wasPresent !== buffer.current.hasValue()) onPresenceChange(!wasPresent);
       }}
-      style={style}
+      style={allowVisibilityToggle ? [style, styles.fieldWithToggle] : style}
     />
   );
+  if (!allowVisibilityToggle) return field;
+  return (
+    <View>
+      {field}
+      <VisibilityToggle disabled={disabled} visible={visible} onPress={() => setVisible(value => !value)} />
+    </View>
+  );
 });
+function VisibilityToggle({ disabled, visible, onPress }: Readonly<{
+  disabled: boolean;
+  visible: boolean;
+  onPress(): void;
+}>) {
+  const { t } = useLocalization();
+  const theme = useAppTheme();
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={t(visible ? 'passphrase.input.hide' : 'passphrase.input.show')}
+      accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={styles.eye}>
+      <AppIcon name={visible ? 'eyeOff' : 'eye'} size={18} color={theme.colors.textSecondary} />
+    </Pressable>
+  );
+}

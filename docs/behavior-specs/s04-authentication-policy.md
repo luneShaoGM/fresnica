@@ -292,9 +292,9 @@ Owner-approved S04 cross-consumer presentation slice (S07/S10/S11/S12/S18/S19/S3
 
 ### Wallet passphrase prompts for recovery and security settings
 
-Opening recovery materials or saving a transaction signing preference for a protected wallet starts the
+Opening recovery materials or changing a transaction signing preference for a protected wallet starts the
 shared password prompt only after the user chooses that action. Cancel or native
-dismissal clears the entered password; settings edits remain unsaved on the page.
+dismissal clears the entered password; the signing preference remains unchanged.
 Wrong passwords may be retried only with fresh input. An elapsed/displaced prompt
 must never approve a later action. Recovery pins the exact account and selected
 signer before prompting and uses the existing password-only reveal, timed output

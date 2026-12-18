@@ -49,6 +49,7 @@ describe('uncontrolled secure native input lifecycle', () => {
 
     jest.isolateModules(() => {
       const react = jest.requireActual<typeof import('react')>('react');
+      jest.spyOn(react, 'useState').mockImplementation((() => [false, jest.fn()]) as typeof react.useState);
       jest
         .spyOn(react, 'useRef')
         .mockImplementation(((initial: unknown) =>

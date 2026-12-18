@@ -14,6 +14,7 @@ export function PassphrasePrompt({
   embedded = false,
   busy,
   description,
+  allowVisibilityToggle = false,
   confirmLabel,
   busyLabel,
   destructive = false,
@@ -31,6 +32,7 @@ export function PassphrasePrompt({
   embedded?: boolean;
   busy: boolean;
   description?: string;
+  allowVisibilityToggle?: boolean;
   confirmLabel?: string;
   busyLabel?: string;
   destructive?: boolean;
@@ -98,6 +100,7 @@ export function PassphrasePrompt({
         <PassphraseInput
           ref={inputRef}
           autoFocus
+          allowVisibilityToggle={allowVisibilityToggle}
           label={label}
           hint={hint}
           placeholder={hint}

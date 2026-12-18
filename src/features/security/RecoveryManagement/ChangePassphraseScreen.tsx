@@ -46,7 +46,7 @@ export function ChangePassphraseScreen({
   const [presence, setPresence] = useState([false, false]);
   const [assessment, setAssessment] = useState(assessNewProtectionPassphrase(''));
   const [shortRiskAccepted, setShortRiskAccepted] = useState(false);
-  const [status, setStatus] = useState<'idle' | 'busy' | 'error'>('idle');
+  const [status, setStatus] = useState<'idle' | 'busy' | 'error' | 'incorrect'>('idle');
   const closePrompt = useCallback(() => {
     pending.current = undefined;
     clearAuthorization();
@@ -96,14 +96,10 @@ export function ChangePassphraseScreen({
   const change = async () => {
     const approved = pending.current;
     if (!isActive() || request.current || !owns(ticket) || approved?.dependencies !== dependencies) return;
-    const currentPassphrase = current.current?.consume();
+    const currentPassphrase = current.current?.consume(true);
     if (!currentPassphrase) return;
-    const newPassphrase = next.current?.consume() ?? '';
-    const confirm = confirmation.current?.consume() ?? '';
-    closePrompt();
-    setPresence([false, false]);
-    setShortRiskAccepted(false);
-    setAssessment(assessNewProtectionPassphrase(''));
+    const newPassphrase = next.current?.consume(true) ?? '';
+    const confirm = confirmation.current?.consume(true) ?? '';
     const owner = new AbortController();
     request.current = owner;
     setStatus('busy');
@@ -115,9 +111,19 @@ export function ChangePassphraseScreen({
         signal: owner.signal,
         shortPassphraseRiskAccepted: approved.shortRiskAccepted,
       });
-      if (!owner.signal.aborted && isActive() && request.current === owner) onChanged();
-    } catch {
-      if (!owner.signal.aborted && isActive() && request.current === owner) setStatus('error');
+      if (!owner.signal.aborted && isActive() && request.current === owner) {
+        clear();
+        onChanged();
+      }
+    } catch (cause) {
+      if (!owner.signal.aborted && isActive() && request.current === owner) {
+        if (cause && typeof cause === 'object' && 'code' in cause && cause.code === 'invalid-passcode') {
+          setStatus('incorrect');
+        } else {
+          clear();
+          setStatus('error');
+        }
+      }
     } finally {
       if (request.current === owner) {
         request.current = undefined;
@@ -148,6 +154,7 @@ export function ChangePassphraseScreen({
                 label={t(field.label)}
                 hint={t(index === 0 ? 'accounts.add.newPassphrasePlaceholder' : 'accounts.add.confirmPassphrasePlaceholder')}
                 disabled={locked}
+                allowVisibilityToggle
                 style={styles.input}
                 onTextChange={value => {
                   if (pending.current) closePrompt();
@@ -185,13 +192,15 @@ export function ChangePassphraseScreen({
       <PassphrasePrompt
         visible={ticket !== undefined}
         active={active}
+        allowVisibilityToggle
         inputRef={current}
         busy={status === 'busy'}
         hasValue={currentPresent}
         onPresenceChange={setCurrentPresent}
         onConfirm={change}
-        onCancel={closePrompt}
-        onExpire={closePrompt}
+        error={status === 'incorrect' ? t('recovery.currentIncorrect') : undefined}
+        onCancel={() => clear()}
+        onExpire={() => clear()}
       />
     </SettingsSubpage>
   );

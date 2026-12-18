@@ -18,10 +18,11 @@ export type WalletProtectionUpdateGate = Readonly<{
 export function createWholeTransactionProtectionGate() {
   let rotating = false;
   let signing = 0;
+  let registering = false;
   let authenticating = false;
 
   async function sign<T>(work: () => Promise<T>): Promise<T> {
-    if (rotating) throw new Error('protection-busy');
+    if (rotating || registering) throw new Error('protection-busy');
     signing += 1;
     try {
       return await work();
@@ -42,7 +43,7 @@ export function createWholeTransactionProtectionGate() {
 
   return {
     async runExclusive<T>(work: () => Promise<T>): Promise<T> {
-      if (rotating || signing !== 0) throw new Error('protection-busy');
+      if (rotating || registering || signing !== 0) throw new Error('protection-busy');
       rotating = true;
       try {
         return await work();
@@ -106,6 +107,19 @@ export function createWholeTransactionProtectionGate() {
           );
       return new Proxy(sdk, {
         get(target, key) {
+          // A timed-out restoration no longer owns the UI, but the native write
+          // must still settle before another signature or protection update.
+          if (key === 'registerSignerSystemAuth') {
+            return async (input: Parameters<FresnicaSdkPort['registerSignerSystemAuth']>[0]) => {
+              if (registering || signing !== 0) throw new Error('protection-busy');
+              registering = true;
+              try {
+                return await target.registerSignerSystemAuth(input);
+              } finally {
+                registering = false;
+              }
+            };
+          }
           if (key === 'signWithPassphrase') return guarded(target.signWithPassphrase);
           if (key === 'signMessageWithPassphrase') return guarded(target.signMessageWithPassphrase);
           if (key === 'signSorobanAuthorizationWithPassphrase') {

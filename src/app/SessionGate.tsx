@@ -145,7 +145,7 @@ export function SessionGate({
             },
           } : undefined,
           foregroundResume: foregroundDestination ? {
-            destination: foregroundDestination.current,
+            destination: snapshot.passphraseChanged ? { kind: 'settings', path: ['settings-home', 'security-settings'] } : foregroundDestination.current,
             capture: destination => {
               if (isCurrent()) foregroundDestination.current = destination;
             },

@@ -100,7 +100,7 @@ import {
   type TransactionReconciliationCoordinator,
 } from './transaction/TransactionReconciliationCoordinator';
 import type { OnboardingProvisioningDependencies } from '../features/onboarding/runOnboardingProvisioning';
-import { enrollReviewedSigning, isReviewedSigningConsentCurrent, type ApplicationSecurityDependencies } from '../capabilities/application-security/systemAuth';
+import { enrollReviewedSigning, isReviewedSigningConsentCurrent, reviewedSignerEnrollments, type ApplicationSecurityDependencies } from '../capabilities/application-security/systemAuth';
 import type { BalanceProductDependencies } from '../capabilities/balance/BalanceCacheHydration';
 import type { FriendbotDependencies } from '../capabilities/network/fundTestnetAccountWithFriendbot';
 import type { DappCatalogPort } from '../capabilities/dapp-catalog/catalog';
@@ -301,6 +301,9 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
       developerMode: () => networkSettings?.getSnapshot().preferences.developerMode === true,
       applyScreenProtection: setScreenCaptureProtection,
       isReviewedSigningCurrent: async () => permitsReviewedSigning(),
+      readRotatedReviewedSigningReceipt: reviewedSigning && readReviewedReceipt
+        ? () => readReviewedReceipt(reviewedSignerEnrollments(storedAccounts))
+        : undefined,
       enrollReviewedSigning: reviewedSigning && registerReviewedSigners && readReviewedReceipt && initializeFirstReviewedDomain
         ? (appPassphrase, reason, assertCurrent) => enrollReviewedSigning(
             { repository: storedAccounts, sdk: rawSdk, wholeTransactionProtection },
@@ -810,6 +813,15 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
       recoveryManagement: {
         sdk,
         wholeTransactionProtection,
+        retireAfterPassphraseChange: () => {
+          applicationSession.retireAfterPassphraseChange();
+          const { revision } = applicationSession.getSnapshot();
+          return applicationSession.bindSensitive({
+            listSigners: () => storedAccounts.listSigners(),
+            registerSignerSystemAuth: input => sdk.registerSignerSystemAuth(input),
+          }, revision);
+        },
+        captureReviewedSigningRotation: securitySettings.captureReviewedSigningRotation,
         repository: session.bind(applicationSession.bindSensitive(storedAccounts)),
         hasUnresolvedSubmission: () => pendingSubmissions.listUnresolved().length > 0,
         assertCurrent: () => {
