@@ -73,6 +73,7 @@ function setup({ requiresPassphrase = true, developerMode = false, supportsSigni
     getSnapshot: () => saved,
     supportsReviewedSigningEnrollment: () => supportsSigning,
     isReviewedSigningCurrent: async () => false,
+    captureReviewedSigningRotation: async () => undefined,
     requiresPassphrase: () => requiresPassphrase,
     update,
     updatePreference,

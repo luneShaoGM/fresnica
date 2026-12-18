@@ -4,7 +4,7 @@ import { Linking, Share } from 'react-native';
 import { RecoveryMaterialScreen } from '@features/security/RecoveryManagement/RecoveryMaterialScreen';
 import { ChangePassphraseScreen } from '@features/security/RecoveryManagement/ChangePassphraseScreen';
 import { createSensitiveClipboard } from '@platform/system/sensitiveClipboard';
-import React, { useMemo, useSyncExternalStore } from 'react';
+import React, { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { useIsFocused } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
@@ -268,7 +268,7 @@ export function SettingsStackNavigator({
         )}
       </Stack.Screen>
       <Stack.Screen name="security-settings">
-        {({ navigation }) => <SecuritySettingsRoute settings={services.securitySettings} networkSettings={services.networkSettings} onClose={() => navigation.goBack()} onChangePassphrase={services.recoveryManagement ? () => navigation.navigate('change-passphrase') : undefined} />}
+        {({ navigation }) => <SecuritySettingsRoute settings={services.securitySettings} networkSettings={services.networkSettings} applicationSession={services.applicationSession} onClose={() => navigation.goBack()} onChangePassphrase={services.recoveryManagement ? () => navigation.navigate('change-passphrase') : undefined} />}
       </Stack.Screen>
       <Stack.Screen name="recovery-material">
         {({ navigation, route }) => {
@@ -284,7 +284,7 @@ export function SettingsStackNavigator({
         }}
       </Stack.Screen>
       <Stack.Screen name="change-passphrase">
-        {({ navigation }) => services.recoveryManagement ? <ChangePassphraseRoute dependencies={services.recoveryManagement} onBack={() => navigation.goBack()} onChanged={() => { navigation.popToTop(); services.applicationSession?.lock(); onAccountsChanged(); }} /> : null}
+        {({ navigation }) => services.recoveryManagement ? <ChangePassphraseRoute dependencies={services.recoveryManagement} onBack={() => navigation.goBack()} onChanged={() => { if (!services.applicationSession) navigation.goBack(); }} /> : null}
       </Stack.Screen>
       <Stack.Screen name="privacy-settings">
         {({ navigation }) => (
@@ -416,8 +416,15 @@ function ChangePassphraseRoute(props: Omit<React.ComponentProps<typeof ChangePas
 }
 
 const noSecuritySubscription = () => () => {};
-function SecuritySettingsRoute({ networkSettings, ...props }: React.ComponentProps<typeof SecuritySettingsScreen> & { networkSettings?: AppServices['networkSettings'] }) {
+function SecuritySettingsRoute({ networkSettings, applicationSession, ...props }: React.ComponentProps<typeof SecuritySettingsScreen> & { networkSettings?: AppServices['networkSettings']; applicationSession?: AppServices['applicationSession'] }) {
   const active = useIsFocused();
   const developerMode = useSyncExternalStore(networkSettings?.subscribe ?? noSecuritySubscription, () => networkSettings?.getSnapshot().preferences.developerMode === true);
-  return <SecuritySettingsScreen {...props} active={active} developerMode={developerMode} />;
+  const passphraseChanged = useSyncExternalStore(applicationSession?.subscribe ?? noSecuritySubscription,
+    () => applicationSession?.getSnapshot().passphraseChanged === true);
+  useEffect(() => {
+    if (!active || !passphraseChanged || !applicationSession) return;
+    const timeout = setTimeout(applicationSession.clearPassphraseNotice, 5000);
+    return () => clearTimeout(timeout);
+  }, [active, applicationSession, passphraseChanged]);
+  return <SecuritySettingsScreen {...props} active={active} developerMode={developerMode} passphraseChanged={passphraseChanged} />;
 }

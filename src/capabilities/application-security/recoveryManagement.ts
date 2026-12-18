@@ -13,7 +13,11 @@ export type RecoveryManagementDependencies = Readonly<{
   sdk: FresnicaSdkPort;
   repository: RecoveryRepository;
   hasUnresolvedSubmission: () => boolean;
+  retireAfterPassphraseChange?: () => void;
   wholeTransactionProtection?: WalletProtectionUpdateGate;
+  captureReviewedSigningRotation?: (signal: AbortSignal) => Promise<
+    ((assertCommittedInventory: () => void) => Promise<void>) | undefined
+  >;
   assertCurrent: () => void;
   now: () => Date;
 }>;
@@ -101,7 +105,30 @@ async function stageAndCommitWalletPassphrase(
   if (!targets.length || targets.some(s => !s.envelopeJson || s.backupState === 'pending'))
     throw new Error('protection-unavailable');
   rotating.add(deps.repository);
+  let committedChange = false;
+  let retirementRequested = false;
+  const retireCommittedChange = () => {
+    if (!committedChange || retirementRequested) return;
+    retirementRequested = true;
+    deps.retireAfterPassphraseChange?.();
+  };
   try {
+    // Take exact enrollment snapshots before reprotect invalidates the old envelopes.
+    // Do not initialize a domain or enroll accounts that were not already registered.
+    const enrolled = new Set<string>();
+    if ((await deps.sdk.hasSystemAuthDomain()) === true) {
+      check();
+      for (const signer of targets) {
+        check();
+        const registered = await deps.sdk.hasSignerSystemAuth(signer.envelopeJson!, signer.publicKey);
+        check();
+        if (registered === true) enrolled.add(signer.id);
+      }
+    }
+    // Only a currently usable, explicitly granted enrollment can survive rotation.
+    // A failed receipt read must not prevent changing the wallet's passphrase.
+    const renewReviewedSigning = await deps.captureReviewedSigningRotation?.(input.signal).catch(() => undefined);
+    check();
     const updates: ProtectionUpdate[] = [];
     for (const signer of targets) {
       check();
@@ -123,14 +150,60 @@ async function stageAndCommitWalletPassphrase(
       if (verified !== true) throw new Error('protection-verification-failed');
       updates.push({ id: signer.id, protectedSigner: next });
     }
-    // Old key-domain authorizations must not outlive changed envelopes. App biometrics are independent.
-    if (await deps.sdk.hasSystemAuthDomain()) {
-      check();
-      if ((await deps.sdk.removeSystemAuthDomain()) !== true) throw new Error('system-auth-cleanup-failed');
-    }
     check();
+    // The pinned RN SDK invalidates old signer registration inside reprotect. Commit
+    // all new envelopes before passing any of them back to native registration.
     deps.repository.replaceProtection(expected, updates, deps.now());
+    committedChange = true;
+    // Rotation is already durable. Navigation/background cancellation must retire old authority
+    // even if the native re-registration promise has not settled.
+    input.signal.addEventListener('abort', retireCommittedChange, { once: true });
+    if (input.signal.aborted) retireCommittedChange();
+    if (enrolled.size === 0) return;
+    let committed: string;
+    try {
+      committed = signerInventory(deps.repository.listSigners());
+    } catch {
+      // Repository closed after the atomic write; enrollment can be repaired separately.
+      return;
+    }
+    const assertCommittedInventory = () => {
+      deps.assertCurrent();
+      if (input.signal.aborted || signerInventory(deps.repository.listSigners()) !== committed)
+        throw new Error('protection-context-changed');
+    };
+    let restoredAll = true;
+    for (const { id, protectedSigner } of updates) {
+      if (!enrolled.has(id)) continue;
+      try {
+        assertCommittedInventory();
+      } catch {
+        restoredAll = false;
+        break;
+      }
+      try {
+        if ((await deps.sdk.registerSignerSystemAuth({
+          envelopeJson: protectedSigner.envelopeJson,
+          appPassphrase: input.newPassphrase,
+          expectedSignerPublicKey: protectedSigner.signerPublicKey,
+        })) !== true) restoredAll = false;
+      } catch {
+        restoredAll = false;
+        // Rotation already committed. Do not report an old password or roll back.
+        // If the existing domain is unavailable, this signer stays on the new passphrase.
+      }
+    }
+    if (restoredAll && renewReviewedSigning) {
+      try {
+        assertCommittedInventory();
+        await renewReviewedSigning(assertCommittedInventory);
+      } catch {
+        // The new passphrase is already durable. Keep signing fail-closed.
+      }
+    }
   } finally {
+    input.signal.removeEventListener('abort', retireCommittedChange);
     rotating.delete(deps.repository);
+    retireCommittedChange();
   }
 }

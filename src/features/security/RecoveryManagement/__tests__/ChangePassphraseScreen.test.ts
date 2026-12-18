@@ -63,6 +63,7 @@ function fixture() {
   type Props = {
     label?: string;
     disabled?: boolean;
+    allowVisibilityToggle?: boolean;
     onPress?: () => Promise<void>;
     onTextChange?: (v: string) => void;
     onPresenceChange?: (v: boolean) => void;
@@ -142,8 +143,8 @@ it('leaves only the new password fields inline and dismisses the verification wi
     expect(h.render().prompt.visible).toBe(false);
     retiredConfirm();
     expect(changeWalletPassphrase).not.toHaveBeenCalled();
-    expect(h.inputs[0].clear).toHaveBeenCalled();
-    expect(h.render().change.disabled).toBe(false);
+    h.inputs.forEach(input => expect(input.clear).toHaveBeenCalled());
+    expect(h.render().change.disabled).toBe(true);
   } finally {
     h.close();
   }
@@ -199,3 +200,45 @@ it.each([false, true])(
     }
   },
 );
+
+
+it('preserves the three masked values for a typed old-passphrase error and retries in place', async () => {
+  jest.mocked(changeWalletPassphrase)
+    .mockRejectedValueOnce(Object.assign(new Error('wrong old password'), { code: 'invalid-passcode' }))
+    .mockResolvedValueOnce(undefined);
+  const h = fixture();
+  try {
+    h.prepare();
+    expect(h.render().fields.every(field => field.allowVisibilityToggle)).toBe(true);
+    h.render().change.onPress!();
+    expect(h.render().prompt.allowVisibilityToggle).toBe(true);
+    h.inputs.forEach(input => input.clear.mockClear());
+    await h.submit();
+    expect(h.render().prompt).toMatchObject({ visible: true, error: 'recovery.currentIncorrect' });
+    h.inputs.forEach(input => {
+      expect(input.consume).toHaveBeenCalledWith(true);
+      expect(input.clear).not.toHaveBeenCalled();
+    });
+    await h.submit();
+    expect(h.onChanged).toHaveBeenCalledTimes(1);
+    expect(h.render().prompt.visible).toBe(false);
+    h.inputs.forEach(input => expect(input.clear).toHaveBeenCalled());
+  } finally {
+    h.close();
+  }
+});
+
+it('does not preserve inputs for errors other than an incorrect current passphrase', async () => {
+  jest.mocked(changeWalletPassphrase).mockRejectedValueOnce(new Error('storage error'));
+  const h = fixture();
+  try {
+    h.prepare();
+    h.render().change.onPress!();
+    await h.submit();
+    expect(h.render().prompt.visible).toBe(false);
+    h.inputs.forEach(input => expect(input.clear).toHaveBeenCalled());
+    expect(h.onChanged).not.toHaveBeenCalled();
+  } finally {
+    h.close();
+  }
+});

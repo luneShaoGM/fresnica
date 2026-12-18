@@ -1,3 +1,4 @@
+import { createSecuritySettings, DEFAULT_SECURITY_PREFERENCES } from '../securitySettings';
 import type { FresnicaSdkPort } from '../../ports/FresnicaSdkPort';
 import { InMemoryAccountSignerRepository } from '../../../platform/persistence/memory/InMemoryAccountSignerRepository';
 import {
@@ -47,6 +48,8 @@ function setup() {
     verifyProtectedSignerPassphrase: jest.fn(async () => true),
     hasSystemAuthDomain: jest.fn(async () => true),
     removeSystemAuthDomain: jest.fn(async () => true),
+    hasSignerSystemAuth: jest.fn(async (_envelope: string, _key: string) => true),
+    registerSignerSystemAuth: jest.fn(async (_input: Parameters<FresnicaSdkPort['registerSignerSystemAuth']>[0]) => true),
   };
   const deps: RecoveryManagementDependencies = {
     repository,
@@ -93,19 +96,28 @@ it('excludes pending backups and watch-only accounts', () => {
   expect(recoverySigners(repository, 'a')).toEqual([]);
   expect(recoverySigners(repository, 'missing')).toEqual([]);
 });
-it('stages all cross-network/hidden signers, verifies, retires legacy domain and atomically replaces', async () => {
+it('stages all cross-network/hidden signers and restores exact registrations only after atomic commit', async () => {
   const { deps, repository, sdk } = setup();
   repository.attachSigner('b', 'a', now);
   const commit = jest.spyOn(repository, 'replaceProtection');
+  sdk.registerSignerSystemAuth.mockImplementation(async () => {
+    expect(repository.listSigners().map(s => s.envelopeJson)).toEqual(['new-Ga', 'new-Gb']);
+    return true;
+  });
   await changeWalletPassphrase(deps, rotation());
   expect(sdk.reprotect).toHaveBeenCalledTimes(2);
   expect(sdk.verifyProtectedSignerPassphrase).toHaveBeenCalledTimes(2);
-  expect(sdk.removeSystemAuthDomain).toHaveBeenCalledTimes(1);
+  expect(sdk.removeSystemAuthDomain).not.toHaveBeenCalled();
+  expect(sdk.hasSignerSystemAuth.mock.calls).toEqual([['old-a', 'Ga'], ['old-b', 'Gb']]);
+  expect(sdk.registerSignerSystemAuth.mock.calls.flat()).toEqual([
+    { envelopeJson: 'new-Ga', appPassphrase: rotation().newPassphrase, expectedSignerPublicKey: 'Ga' },
+    { envelopeJson: 'new-Gb', appPassphrase: rotation().newPassphrase, expectedSignerPublicKey: 'Gb' },
+  ]);
   expect(commit).toHaveBeenCalledTimes(1);
   expect(repository.listSigners().map(s => s.envelopeJson)).toEqual(['new-Ga', 'new-Gb']);
   expect(repository.listSignersForAccount('b')).toHaveLength(2);
 });
-it.each(['stage', 'identity', 'verify', 'cancel', 'concurrent', 'cleanup', 'commit'])(
+it.each(['stage', 'identity', 'verify', 'cancel', 'concurrent', 'enrollment-read', 'commit'])(
   'keeps all old envelopes on %s failure',
   async mode => {
     const { deps, repository, sdk } = setup();
@@ -116,7 +128,7 @@ it.each(['stage', 'identity', 'verify', 'cancel', 'concurrent', 'cleanup', 'comm
     if (mode === 'stage') sdk.reprotect.mockRejectedValueOnce(new Error('wrong-password'));
     if (mode === 'identity') sdk.reprotect.mockResolvedValueOnce({ signerPublicKey: 'GWRONG', envelopeJson: 'new' });
     if (mode === 'verify') sdk.verifyProtectedSignerPassphrase.mockResolvedValueOnce(false);
-    if (mode === 'cleanup') sdk.removeSystemAuthDomain.mockResolvedValueOnce(false);
+    if (mode === 'enrollment-read') sdk.hasSignerSystemAuth.mockRejectedValueOnce(new Error('native-status'));
     if (mode === 'commit')
       jest.spyOn(repository, 'replaceProtection').mockImplementation(() => {
         throw new Error('disk-full');
@@ -129,6 +141,7 @@ it.each(['stage', 'identity', 'verify', 'cancel', 'concurrent', 'cleanup', 'comm
       });
     await expect(changeWalletPassphrase(deps, input)).rejects.toThrow();
     expect(repository.listSigners().map(s => s.envelopeJson)).toEqual(before.map(s => s.envelopeJson));
+    expect(sdk.registerSignerSystemAuth).not.toHaveBeenCalled();
   },
 );
 it('keeps both original signers and the old password path after the second native reprotect fails', async () => {
@@ -202,3 +215,120 @@ it('requires per-operation risk acceptance for a short new passphrase and never 
   await expect(changeWalletPassphrase(deps, { ...input, shortPassphraseRiskAccepted: true })).resolves.toBeUndefined();
   expect(sdk.reprotect).toHaveBeenCalledTimes(2);
 });
+
+it('does not register a new signer or initialize an absent device domain during rotation', async () => {
+  const one = setup();
+  one.sdk.hasSignerSystemAuth.mockResolvedValueOnce(false);
+  await changeWalletPassphrase(one.deps, rotation());
+  expect(one.sdk.registerSignerSystemAuth).toHaveBeenCalledTimes(1);
+  expect(one.sdk.registerSignerSystemAuth.mock.calls[0][0].expectedSignerPublicKey).toBe('Gb');
+  const none = setup();
+  none.sdk.hasSystemAuthDomain.mockResolvedValueOnce(false);
+  await changeWalletPassphrase(none.deps, rotation());
+  expect(none.sdk.hasSignerSystemAuth).not.toHaveBeenCalled();
+  expect(none.sdk.registerSignerSystemAuth).not.toHaveBeenCalled();
+  expect(none.repository.listSigners()[0].envelopeJson).toBe('new-Ga');
+});
+
+it('retains the new passphrase after post-commit registration fails and tries other previously enrolled signers', async () => {
+  const { deps, repository, sdk } = setup();
+  sdk.registerSignerSystemAuth.mockRejectedValueOnce(new Error('device-auth-unavailable'));
+  await expect(changeWalletPassphrase(deps, rotation())).resolves.toBeUndefined();
+  expect(repository.listSigners().map(s => s.envelopeJson)).toEqual(['new-Ga', 'new-Gb']);
+  expect(sdk.registerSignerSystemAuth).toHaveBeenCalledTimes(2);
+  expect(sdk.removeSystemAuthDomain).not.toHaveBeenCalled();
+});
+
+it('stops further native enrollment when the UI retires after the atomic write', async () => {
+  const { deps, repository, sdk } = setup();
+  const controller = new AbortController();
+  sdk.registerSignerSystemAuth.mockImplementationOnce(async () => {
+    controller.abort();
+    return true;
+  });
+  await changeWalletPassphrase(deps, { ...rotation(), signal: controller.signal });
+  expect(repository.listSigners().map(s => s.envelopeJson)).toEqual(['new-Ga', 'new-Gb']);
+  expect(sdk.registerSignerSystemAuth).toHaveBeenCalledTimes(1);
+});
+
+it('retires a successfully rotated wallet session when the screen retires during native re-registration', async () => {
+  const { deps, repository, sdk } = setup();
+  const controller = new AbortController();
+  const lock = jest.fn();
+  let notifyRegistration!: () => void;
+  let finishRegistration!: (result: boolean) => void;
+  const registered = new Promise<void>(resolve => { notifyRegistration = resolve; });
+  sdk.registerSignerSystemAuth.mockImplementationOnce(() => {
+    notifyRegistration();
+    return new Promise(resolve => { finishRegistration = resolve; });
+  });
+  const changing = changeWalletPassphrase({ ...deps, retireAfterPassphraseChange: lock },
+    { ...rotation(), signal: controller.signal });
+  await registered;
+  expect(repository.listSigners().map(s => s.envelopeJson)).toEqual(['new-Ga', 'new-Gb']);
+  expect(lock).not.toHaveBeenCalled();
+  controller.abort();
+  expect(lock).toHaveBeenCalledTimes(1);
+  finishRegistration(true);
+  await expect(changing).resolves.toBeUndefined();
+  expect(lock).toHaveBeenCalledTimes(1);
+  expect(sdk.registerSignerSystemAuth).toHaveBeenCalledTimes(1);
+});
+
+it('retires authorization after success but does not retire it as though an unsuccessful rotation committed', async () => {
+  const { deps, sdk } = setup();
+  const lock = jest.fn();
+  const testDeps = { ...deps, retireAfterPassphraseChange: lock };
+  sdk.reprotect.mockRejectedValueOnce(new Error('wrong-password'));
+  await expect(changeWalletPassphrase(testDeps, rotation())).rejects.toThrow();
+  expect(lock).not.toHaveBeenCalled();
+  await changeWalletPassphrase(testDeps, rotation());
+  expect(lock).toHaveBeenCalledTimes(1);
+});
+
+it.each(['success', 'stale', 'disabled', 'failed registration', 'revoked', 'cancelled'])(
+  'does not reuse an old signing receipt during passphrase rotation: %s',
+  async mode => {
+    const { deps, repository, sdk } = setup();
+    const oldReceipt = 'a'.repeat(64);
+    const newReceipt = 'b'.repeat(64);
+    const controller = new AbortController();
+    let registered = 0;
+    const settings = createSecuritySettings({
+      repository, sdk: deps.sdk,
+      store: {
+        load: () => ({
+          ...DEFAULT_SECURITY_PREFERENCES,
+          biometricTransactionSigning: mode !== 'disabled',
+          reviewedSigningEnrollmentReceipt: oldReceipt,
+        }),
+        save: jest.fn(),
+      },
+      assertOpen: () => {},
+      getAccess: () => ({ foreground: true, locked: false }),
+      developerMode: () => false,
+      applyScreenProtection: async () => {},
+      isReviewedSigningCurrent: async (): Promise<boolean> => mode !== 'stale' &&
+        settings.getSnapshot().reviewedSigningEnrollmentReceipt === (registered === 2 ? newReceipt : oldReceipt),
+      readRotatedReviewedSigningReceipt: async () => {
+        expect(registered).toBe(2);
+        expect(repository.listSigners().map(s => s.envelopeJson)).toEqual(['new-Ga', 'new-Gb']);
+        if (mode === 'revoked') await settings.update({ biometricTransactionSigning: false }, 'fresh', controller.signal);
+        if (mode === 'cancelled') controller.abort();
+        return newReceipt;
+      },
+    });
+    sdk.registerSignerSystemAuth.mockImplementation(async () => {
+      registered += 1;
+      return mode !== 'failed registration';
+    });
+    await expect(changeWalletPassphrase({
+      ...deps, captureReviewedSigningRotation: settings.captureReviewedSigningRotation,
+    }, { ...rotation(), signal: controller.signal })).resolves.toBeUndefined();
+    expect(settings.getSnapshot().reviewedSigningEnrollmentReceipt).toBe(
+      mode === 'success' ? newReceipt : ['disabled', 'revoked'].includes(mode) ? undefined : oldReceipt,
+    );
+    expect(await settings.isReviewedSigningCurrent()).toBe(mode === 'success');
+    expect(repository.listSigners().map(s => s.envelopeJson)).toEqual(['new-Ga', 'new-Gb']);
+  },
+);

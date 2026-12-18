@@ -28,6 +28,7 @@ export type ApplicationSessionSnapshot = Readonly<{
   revision: number;
   canLock: boolean;
   backgroundRevision: number;
+  passphraseChanged?: true;
 }>;
 
 // App access is distinct from signing authorization. No credential or auth token is retained.
@@ -46,6 +47,7 @@ export function createApplicationSession(
   if (continuedBackgroundRevision !== undefined) state = completeVerifiedSessionUnlock();
   let foreground = false;
   let revision = 0;
+  let passphraseChanged = false;
   // Keep native privacy acknowledgements aligned across network generations.
   let backgroundRevision = continuedBackgroundRevision ?? 0;
   let closed = false;
@@ -59,10 +61,12 @@ export function createApplicationSession(
       revision,
       backgroundRevision,
       canLock: requiresExistingAppPassphrase(deps.repository),
+      ...(passphraseChanged ? { passphraseChanged: true as const } : {}),
     });
     listeners.forEach(listener => listener());
   };
   const interrupt = () => {
+    passphraseChanged = false;
     revision += 1;
     deps.sessionAuthentication?.cancel();
     active?.abort();
@@ -107,6 +111,19 @@ export function createApplicationSession(
       if (closed || !requiresExistingAppPassphrase(deps.repository)) return;
       interrupt();
       state = markSessionLocked();
+      publish();
+    },
+    retireAfterPassphraseChange() {
+      if (closed) return;
+      interrupt();
+      // Keep an already locked App locked. An unlocked session gets a fresh
+      // revision and fresh capabilities, without reusing its prior approvals.
+      passphraseChanged = state.status === 'unlocked';
+      publish();
+    },
+    clearPassphraseNotice() {
+      if (!passphraseChanged || closed) return;
+      passphraseChanged = false;
       publish();
     },
     continueAcrossNetworkChange(): NetworkAccessContinuation | undefined {

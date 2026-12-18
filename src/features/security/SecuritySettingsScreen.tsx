@@ -27,6 +27,7 @@ type Props = Readonly<{
   settings?: SecuritySettings;
   developerMode?: boolean;
   active?: boolean;
+  passphraseChanged?: boolean;
 }>;
 export function SecuritySettingsScreen({
   onClose,
@@ -34,6 +35,7 @@ export function SecuritySettingsScreen({
   settings,
   developerMode = false,
   active = true,
+  passphraseChanged = false,
 }: Props) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
@@ -231,7 +233,7 @@ export function SecuritySettingsScreen({
   const locked = busy || captureTicket !== undefined || ticket !== undefined || !settings || !active;
   return (
     <SettingsSubpage title={t('security.policy.title')} onBack={onClose}>
-      <Text style={styles.body}>{t('security.policy.keys')}</Text>
+      <Text accessibilityLiveRegion={passphraseChanged ? 'polite' : undefined} style={styles.body}>{t(passphraseChanged ? 'session.passphraseChanged' : 'security.policy.keys')}</Text>
       <View style={styles.card}>
         <ListRow
           appearance="security"

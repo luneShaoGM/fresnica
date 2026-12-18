@@ -54,6 +54,7 @@ export function createSecuritySettings(
       applyScreenProtection(required: boolean): Promise<void>;
       deviceAuth?: SessionAuthenticationPort;
       isReviewedSigningCurrent?(): Promise<boolean>;
+      readRotatedReviewedSigningReceipt?(): Promise<string | null>;
       enrollReviewedSigning?(passphrase: string, reason: string, assertCurrent: () => void): Promise<string>;
     }>,
 ) {
@@ -143,6 +144,29 @@ export function createSecuritySettings(
     supportsReviewedSigningEnrollment: () => deps.enrollReviewedSigning !== undefined,
     isReviewedSigningCurrent: async () => snapshot.biometricTransactionSigning === true &&
       (await deps.isReviewedSigningCurrent?.()) === true,
+    async captureReviewedSigningRotation(signal: AbortSignal) {
+      const prior = snapshot;
+      const readReceipt = deps.readRotatedReviewedSigningReceipt;
+      if (!prior.biometricTransactionSigning || !readReceipt || busy) return;
+      check(signal);
+      if (!(await deps.isReviewedSigningCurrent?.())) return;
+      check(signal);
+      if (snapshot !== prior || busy) return;
+      return async (assertCommittedInventory: () => void) => {
+        check(signal);
+        if (snapshot !== prior || busy) return;
+        assertCommittedInventory();
+        const receipt = await readReceipt();
+        check(signal);
+        assertCommittedInventory();
+        if (snapshot !== prior || busy ||
+          !receipt || receipt === prior.reviewedSigningEnrollmentReceipt || !/^[a-f0-9]{64}$/.test(receipt)) return;
+        const next = validateSecurityPreferences({ ...prior, reviewedSigningEnrollmentReceipt: receipt });
+        deps.store.save(next);
+        snapshot = next;
+        listeners.forEach(listener => listener());
+      };
+    },
     requiresPassphrase: () => requiresExistingAppPassphrase(deps.repository),
     update: (patch: Partial<Omit<SecurityPreferences, 'reviewedSigningEnrollmentReceipt'>>, passphrase: string, signal: AbortSignal, enrollmentReason?: string) =>
       update(patch, passphrase, signal, enrollmentReason),

@@ -423,3 +423,28 @@ test('disabling biometric preference cancels an in-flight OS prompt and drops la
   expect(cancel).toHaveBeenCalled();
   expect(session.getSnapshot().locked).toBe(true);
 });
+
+
+test('passphrase change retires a leased operation without locking the App', async () => {
+  const { session } = fixture();
+  session.setForeground(true);
+  await session.unlock('fixture-old');
+  let finish!: (value: string) => void;
+  const revision = session.getSnapshot().revision;
+  const leased = session.bindSensitive({ read: () => new Promise<string>(resolve => { finish = resolve; }) }, revision);
+  const pending = leased.read();
+  session.retireAfterPassphraseChange();
+  expect(session.getSnapshot()).toMatchObject({ locked: false, passphraseChanged: true, revision: revision + 1 });
+  finish('old-sensitive-result');
+  await expect(pending).rejects.toThrow('session-retired');
+  expect(() => leased.read()).toThrow('session-retired');
+  session.clearPassphraseNotice();
+  expect(session.getSnapshot().passphraseChanged).toBeUndefined();
+});
+
+test('passphrase change never unlocks an already locked App', () => {
+  const { session } = fixture();
+  session.retireAfterPassphraseChange();
+  expect(session.getSnapshot().locked).toBe(true);
+  expect(session.getSnapshot().passphraseChanged).toBeUndefined();
+});
