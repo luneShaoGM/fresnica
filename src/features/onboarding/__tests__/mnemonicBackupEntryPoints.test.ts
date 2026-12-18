@@ -278,6 +278,27 @@ function mountDraft(h: ReturnType<typeof screenHarness>) {
   return screenHarness(child);
 }
 
+it('keeps incorrect wallet credentials in the verification flow and generates only after a fresh retry', async () => {
+  const f = realCreateFixture('existing-wallet');
+  f.verify.mockResolvedValueOnce(false);
+  const h = mountProtectedEntry('existing-wallet', f.dependencies, jest.fn());
+  h.press('accounts.add.create.title');
+  openGeneration(h);
+  const first = h.enterPassphrase('wrong');
+  await first.verify();
+  expect(first.read()).toBe('');
+  expect(h.authorization().error).toBe('passphrase.prompt.incorrect');
+  expect(f.generate).not.toHaveBeenCalled();
+  expect(nodes(h.render()).some(node => node.type === DraftMnemonicBackup)).toBe(false);
+  h.authorize(passphrase);
+  await settle();
+  expect(f.generate).toHaveBeenCalledTimes(1);
+  f.generation.resolve(f.generated);
+  await settle();
+  expect(nodes(h.render()).some(node => node.type === DraftMnemonicBackup)).toBe(true);
+  h.close();
+});
+
 it.each(['first-run', 'existing-wallet'] as const)('switches language and size in %s and saves only the chosen verified draft', async kind => {
   const f = realCreateFixture(kind);
   const completion = jest.fn();
@@ -732,6 +753,21 @@ it('can retry selecting an already saved Verify later account without generating
   expect(complete.mock.calls[1]).toEqual(complete.mock.calls[0]);
   expect(f.repository.listSigners().filter(record => record.backupState === 'deferred')).toHaveLength(1);
   v.close(); d.close(); h.close();
+});
+
+it('opens verification directly from account backup and returns without revealing on cancel', () => {
+  const f = fixture(); f.persist();
+  const onBack = jest.fn();
+  const h = screenHarness(() => PendingMnemonicBackupScreen({
+    dependencies: f.dependencies, signerId: signer.id, promptOnEntry: true, onBack, onComplete: jest.fn(),
+  }));
+  const prompt = h.authorization();
+  expect(prompt.verification).toBe(true);
+  prompt.onCancel();
+  expect(onBack).toHaveBeenCalledTimes(1);
+  expect(f.reveal).not.toHaveBeenCalled();
+  expect(nodes(h.render()).find(node => node.type === PassphrasePrompt)?.props.visible).toBe(false);
+  h.close();
 });
 
 it('clears failed reveal input, accepts a fresh retry, and ignores a late result after signer replacement', async () => {

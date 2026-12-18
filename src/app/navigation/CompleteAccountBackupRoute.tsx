@@ -60,10 +60,11 @@ export function CompleteAccountBackupRoute({
     <PendingMnemonicBackupScreen
       key={current.signerId}
       appearance="account"
+      promptOnEntry
       dependencies={dependencies}
       draft={legacy}
       signerId={current.signerId}
-      onBack={() => navigation.goBack()}
+      onBack={() => { if (navigation.isFocused()) navigation.goBack(); }}
       onComplete={finish}
     />
   );

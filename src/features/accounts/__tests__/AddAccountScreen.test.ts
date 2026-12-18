@@ -184,7 +184,7 @@ describe('AddAccountScreen Existing-wallet account choices', () => {
     expect(titles).toContain('Derive from recovery phrase');
   });
 
-  it('uses the shared verification prompt without extra copy when creating an account', () => {
+  it('uses the shared verification prompt over the label step when creating an account', () => {
     const repository = new InMemoryAccountSignerRepository();
     repository.createAccountWithSigner({
       account: sourceAccount(),
@@ -206,7 +206,11 @@ describe('AddAccountScreen Existing-wallet account choices', () => {
     expect(prompt.props).toMatchObject({
       visible: true,
     });
-    expect(prompt.props.description).toBeUndefined();
+    expect(prompt.props.description).toBe('Verify current passphrase.');
+    expect(prompt.props.verification).toBe(true);
+    (prompt.props.onCancel as () => void)();
+    expect(nodes(render()).some(node => node.props.label === 'Continue')).toBe(true);
+    expect(nodes(render()).some(node => node.props.label === 'Verify wallet passphrase')).toBe(false);
     harness.unmount();
   });
 

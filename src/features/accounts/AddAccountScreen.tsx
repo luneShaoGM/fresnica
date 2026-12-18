@@ -35,7 +35,7 @@ import { SelectField } from '@ui/components/SelectField';
 import { useAppTheme, useThemedStyles, type AppTheme } from '@ui/theme';
 
 import { useLocalization } from '../../locale';
-import { projectFeatureError } from '../featureError';
+import { isIncorrectPassphrase, projectFeatureError } from '../featureError';
 import { PendingMnemonicBackupScreen } from '../onboarding/PendingMnemonicBackupScreen';
 import { SensitiveTextInput, type SensitiveTextInputHandle, type SensitiveTextInputProps } from '../onboarding/SensitiveTextInput';
 import { useSensitiveFlowLifetime } from '../onboarding/useSensitiveFlowLifetime';
@@ -272,17 +272,28 @@ export function AddAccountScreen({
     const protection = consumeProtection(currentPassphrase);
     let reconcileProvisioning = false;
     setError(undefined);
-    setGeneratingMnemonic(true);
+    if (currentPassphrase === undefined) setGeneratingMnemonic(true);
     try {
       const prepared = await prepareGeneratedMnemonicDrafts(dependencies, {
         ...protection, networkId: dependencies.networkId, label,
       }, () => {
         if (!lifetime.isCurrent(owner)) throw new Error('user-cancel');
+      }, () => {
+        closePassphrasePrompt();
+        setGenerationOpen(true);
+        setGeneratingMnemonic(true);
       });
       if (lifetime.isCurrent(owner)) choices.load(prepared);
     } catch (caught) {
       reconcileProvisioning = caught instanceof AccountProvisioningInProgressError;
-      if (lifetime.isCurrent(owner)) setError(readableError(caught, t('accounts.add.error')));
+      if (lifetime.isCurrent(owner)) {
+        if (currentPassphrase !== undefined && isIncorrectPassphrase(caught)) {
+          setError(t('passphrase.prompt.incorrect'));
+        } else {
+          closePassphrasePrompt();
+          setError(readableError(caught, t('accounts.add.error')));
+        }
+      }
     } finally {
       if (lifetime.isCurrent(owner)) setGeneratingMnemonic(false);
       finish(owner, reconcileProvisioning);
@@ -354,6 +365,7 @@ export function AddAccountScreen({
         label,
       });
       if (lifetime.isCurrent(owner)) {
+        closePassphrasePrompt();
         onAccountPersisted();
         await onCreatedAccountReady(result.account.account.id);
       } else {
@@ -361,7 +373,10 @@ export function AddAccountScreen({
       }
     } catch (caught) {
       reconcileProvisioning = caught instanceof AccountProvisioningInProgressError;
-      if (lifetime.isCurrent(owner)) setError(readableHdError(caught, t));
+      if (lifetime.isCurrent(owner)) {
+        if (!isIncorrectPassphrase(caught)) closePassphrasePrompt();
+        setError(readableHdError(caught, t));
+      }
     } finally {
       finish(owner, reconcileProvisioning);
     }
@@ -636,9 +651,7 @@ export function AddAccountScreen({
       ? t('accounts.add.importSecret.intro')
       : isHdDerive
         ? t('accounts.add.deriveHd.intro')
-        : requiresCurrentPassphrase
-          ? t('accounts.add.create.existingPassphraseIntro')
-          : t('accounts.add.create.newPassphraseIntro');
+        : t('accounts.add.create.newPassphraseIntro');
 
   const locked = busy || ticket !== undefined;
   const operation = isMnemonicImport
@@ -650,13 +663,14 @@ export function AddAccountScreen({
         : 'create';
   const creating = mode === 'create';
   const actionLabel = t(creating
-    ? requiresCurrentPassphrase ? 'accounts.add.passphraseTitle' : 'accounts.add.create.next'
+    ? 'accounts.add.create.next'
     : watchOnlyUpgradeTarget ? 'accounts.upgrade.action' : `accounts.add.${operation}.action`);
 
   function continueToGeneration() {
     if (locked || promptEpochAtRender !== promptEpoch.current || !lifetime.active() || pendingAuthorization.current ||
         requiresExistingAppPassphrase(dependencies.repository) !== requiresCurrentPassphrase) return;
-    setGenerationOpen(true);
+    setError(undefined);
+    if (!requiresCurrentPassphrase) setGenerationOpen(true);
     if (requiresCurrentPassphrase) {
       pendingAuthorization.current = { dependencies, sourceIsCurrent: () => true, submit: submitCreate };
       open();
@@ -720,7 +734,8 @@ export function AddAccountScreen({
     }
     const passphrase = currentPassphraseInput.current?.consume();
     if (!passphrase) return;
-    closePassphrasePrompt();
+    // Import consumes the source material before awaiting the SDK. A retry needs fresh inputs.
+    if (isMnemonicImport || isSecretImport) closePassphrasePrompt();
     return action.submit(passphrase);
   }
 
@@ -733,13 +748,35 @@ export function AddAccountScreen({
       editable={!locked}
     />
   );
-  if (creating && !generationOpen) {
+  function dismissAuthorization() {
+    if (!ownsAuthorization(ticket)) return;
+    setError(undefined);
+    closePassphrasePrompt();
+  }
+  const authorizationPrompt = (
+    <PassphrasePrompt
+      verification
+      description={creating ? t('accounts.add.create.existingPassphraseIntro') : undefined}
+      error={ticket !== undefined ? error : undefined}
+      visible={ticket !== undefined}
+      inputRef={currentPassphraseInput}
+      busy={busy}
+      hasValue={currentPassphrasePresent}
+      onPresenceChange={setCurrentPassphrasePresent}
+      onConfirm={confirmProtectedAction}
+      onCancel={dismissAuthorization}
+      onExpire={dismissAuthorization}
+    />
+  );
+  if (creating && (!generationOpen || requiresCurrentPassphrase)) {
     return (
       <FlowShell title={flowTitle} onBack={backToChoices} backDisabled={locked}>
         <View style={styles.formContent}>
           <Card inset={false} style={styles.formCard}>{labelField}</Card>
+          {error && !ticket ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
           <Button label={t('accounts.add.create.next')} onPress={continueToGeneration} disabled={locked} />
         </View>
+        {authorizationPrompt}
       </FlowShell>
     );
   }
@@ -747,7 +784,7 @@ export function AddAccountScreen({
   return (
     <FlowShell
       title={creating
-        ? t(requiresCurrentPassphrase ? 'accounts.add.backup.title' : 'accounts.add.newPassphrase')
+        ? t('accounts.add.newPassphrase')
         : flowTitle}
       onBack={creating ? backToCreateLabel : backToChoices}
       backDisabled={locked}
@@ -886,7 +923,7 @@ export function AddAccountScreen({
             </>
           ) : null}
         </Card>
-        {error ? (
+        {error && ticket === undefined ? (
           <Text accessibilityRole="alert" style={styles.error}>
             {error}
           </Text>
@@ -903,16 +940,7 @@ export function AddAccountScreen({
           onPress={beginProtectedAction}
         />
       </View>
-      <PassphrasePrompt
-        visible={ticket !== undefined}
-        inputRef={currentPassphraseInput}
-        busy={busy}
-        hasValue={currentPassphrasePresent}
-        onPresenceChange={setCurrentPassphrasePresent}
-        onConfirm={confirmProtectedAction}
-        onCancel={closePassphrasePrompt}
-        onExpire={closePassphrasePrompt}
-      />
+      {authorizationPrompt}
     </FlowShell>
   );
 }

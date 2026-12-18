@@ -144,6 +144,7 @@ export function DraftMnemonicBackup({
         {footer}
       </ScrollView>
       <PassphrasePrompt
+        verification
         visible={ticket !== undefined}
         description={t('accounts.backup.refreshDescription')}
         confirmLabel={t('accounts.backup.refresh')}

@@ -148,3 +148,13 @@ it('reuses the identical secure field and confirm/cancel controls inside an exis
   (sign.props.onPress as () => void)();
   expect(h.props.onConfirm).toHaveBeenCalledTimes(1);
 });
+
+it('uses one confirm action, a visibility toggle and header dismissal for wallet verification', () => {
+  const h = fixture({ verification: true, confirmLabel: undefined, error: 'Incorrect', hasValue: true });
+  expect(h.nodes.filter(node => node.type === Button).map(node => node.props.label)).toEqual(['passphrase.prompt.confirm']);
+  expect(h.nodes.find(node => node.type === PassphraseInput)?.props.allowVisibilityToggle).toBe(true);
+  expect(h.nodes.find(node => node.props.accessibilityRole === 'alert')?.props.children).toBe('Incorrect');
+  (h.root?.props.onClose as () => void)();
+  expect(h.props.onCancel).toHaveBeenCalledTimes(1);
+  expect(h.props.onConfirm).not.toHaveBeenCalled();
+});

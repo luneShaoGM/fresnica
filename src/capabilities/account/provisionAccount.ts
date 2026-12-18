@@ -329,6 +329,7 @@ export async function prepareGeneratedMnemonicDrafts(
   dependencies: ProvisionAccountDependencies,
   input: PrepareGeneratedMnemonicDraftsInput,
   assertCurrent: () => void,
+  onAuthorized?: () => void,
 ): Promise<GeneratedMnemonicDrafts> {
   const { sdk, repository } = dependencies;
   const networkId = requireNonEmpty(input.networkId, 'networkId');
@@ -347,6 +348,8 @@ export async function prepareGeneratedMnemonicDrafts(
     await authorizeAccountProtection(
       dependencies, input.appPassphrase, input.confirmAppPassphrase, input.shortPassphraseRiskAccepted,
     );
+    assertSafe();
+    onAuthorized?.();
     assertSafe();
     async function prepareLanguage(language: NewMnemonicLanguage): Promise<LanguageDrafts> {
       const words24 = await generateTransientMnemonic(owner, { language, count: '24' }, input.appPassphrase, assertSafe);
