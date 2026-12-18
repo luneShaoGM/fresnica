@@ -526,7 +526,10 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
       runtime: ledgerReadRuntime,
       getAccountRevision: address => JSON.stringify(getAccountReadRevisions(address)),
     });
-    const walletAuthentication = createWalletReviewAuthentication(sdk, usableRepository, network,
+    // Only Send completed the Android release-equivalent native acceptance.
+    // Keep separate reviewed bindings for the remaining passphrase consumers.
+    const walletAuthentication = createWalletReviewAuthentication(sdk, usableRepository, network, () => false);
+    const sendWalletAuthentication = createWalletReviewAuthentication(sdk, usableRepository, network,
       () => securitySettings.getSnapshot().biometricTransactionSigning === true);
     const markets = createMarkets({
       walletAuthentication,
@@ -852,7 +855,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
         networkId: network.id,
       },
       send: {
-        walletAuthentication,
+        walletAuthentication: sendWalletAuthentication,
         gateway: stellarGateway,
         sdk,
         repository: usableRepository,

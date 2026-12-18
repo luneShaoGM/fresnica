@@ -36,6 +36,23 @@ describe('Android native compatibility', () => {
     expect(source).toContain('debug signing fallback is forbidden');
   });
 
+  it('qualifies only the pinned release build and scopes fingerprint signing to Send', () => {
+    const pins = JSON.parse(readFileSync('config/native-sdk-integrity.json', 'utf8'));
+    const bridge = readFileSync('android/app/src/main/java/com/fresnica/wallet/SessionAuthenticationModule.kt', 'utf8');
+    expect(bridge).toContain('if (!BuildConfig.DEBUG && context.packageName == "com.fresnica.wallet.test")');
+    expect(bridge).toContain(
+      `"reviewedTransactionSigningQualification" to "android:strong-biometric-reviewed-transaction-v3:${pins.version}:${pins.adapterSourceRevision}"`,
+    );
+    expect(readAndroidAppBuildGradle()).toContain("'scripts/verify-native-sdk.mjs', 'android', '--with-adapter'");
+    const wiring = readFileSync('src/app/createAppServices.ts', 'utf8');
+    expect(wiring).toContain('createWalletReviewAuthentication(sdk, usableRepository, network, () => false)');
+    expect(wiring).toMatch(/send: \{\s+walletAuthentication: sendWalletAuthentication,/);
+    expect(wiring.match(/walletAuthentication: sendWalletAuthentication/g)).toHaveLength(1);
+    const browserWiring = readFileSync('src/app/navigation/MainTabsNavigator.tsx', 'utf8');
+    expect(browserWiring).toContain('prefersBiometrics: () => false');
+    expect(browserWiring).not.toContain('biometricTransactionSigning');
+  });
+
   it('pins the requested Android install identity and keeps native class names stable', () => {
     const source = readAndroidAppBuildGradle();
     expect(source).toContain('namespace "com.fresnica.wallet"');

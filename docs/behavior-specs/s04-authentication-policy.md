@@ -2,13 +2,13 @@
 
 ## Reviewed wallet authentication: current delivery boundary
 
-On the pinned SDK/adapter 0.6.0, opening the app with strong biometrics does not authorize signing. Production FEX orders (including cancellation), Send, Swap, Markets, claimable balances, trustlines and detached Soroban authorizations still use the wallet passphrase. A nominal “biometric enabled” setting cannot override this.
+S04/S07, clean-room Adapt. On the pinned SDK/adapter 0.6.0, App unlock never authorizes signing. Android Release can opt in separately to strong device biometrics for supported wallet Send transfers on the selected network. Every reviewed transfer needs fresh authorization. Debug and iOS remain passphrase-only for transaction signing. FEX, dApps, Swap, Markets, claimable balances, trustlines and detached Soroban authorizations still use the wallet passphrase; the Send setting cannot override those boundaries.
 
 In the staged **dApp whole-transaction** route, all supported Classic and Soroban envelopes now use the same rule as FEX: inspect and display the exact request first. Only Continue can attempt a fresh strong-biometric signature, once, if the preference and a separately qualified native capability are present. The availability check never launches a prompt. Missing, replaced or already-used review credentials cannot start a new attempt. Only a known unavailable/not-enrolled/lockout outcome permits an explicit wallet-passphrase fallback for the same review. Cancellation declines the request; generic failure does not trigger a password prompt. Unsupported operations remain blocked. This change neither enables shipping biometrics nor changes which transactions are supported.
 
 The staged detached AddressV2 path has its **own** per-review permit and invokes `signSorobanAuthorizationXdrWithSystemAuth` with its own reconstructed entry, never a transaction signer. Its review binds the account, ciphertext, raw preimage, unsigned entry and selected network. The same typed fallback rule applies; verification of ledger expiry, reviewed effects and the returned detached signature still runs. Both domains use one non-queued device prompt lease, including the exact-ciphertext enrollment lookup.
 
-The paired 0.6.0 release now distinguishes actual biometric lockout (`system-auth-locked-out`) from cancellation and generic failure. The production gate remains closed pending Android/iPhone device acceptance of enrollment, fallback, cancellation, no handset PIN and unchanged reviewed payload. Native wallet flows and detached authorization have their own protected submission contracts and must not borrow a whole-transaction approval token. Import/export/reveal remain passphrase-only.
+The paired 0.6.0 release distinguishes actual biometric lockout (`system-auth-locked-out`) from cancellation and generic failure. Android device acceptance for wallet Send on Testnet covered authorization, cancellation with immediate successful retry, and cancellation on real background with a rebuilt review. This is not acceptance for other flows or iOS. The release host marker is exact to the Android-reviewed artifact pair and is absent in Debug. Known unavailable, not enrolled, or locked out can fall back to verified wallet passphrase; cancel does not open it or sign. Account, network, expiry, and already-submitted intent guards still apply. Import/export/reveal remain passphrase-only.
 
 ## Wallet passphrase verification presentation
 
@@ -255,7 +255,7 @@ editing the new password clears it. Weak-password rejection cannot be overridden
 Send/Swap Review no longer embeds a password field or pre-announces a password
 step. The Continue button opens the shared PassphrasePrompt with title, secure input,
 Cancel and Confirm-and-sign only, without a duplicated transaction summary.
-It never re-prepares/re-quotes a reviewed transaction. Password is consumed/cleared
+An authorization attempt never re-prepares or re-quotes the displayed transaction. Only the separate ordinary Send foreground recovery below may rebuild a new unsigned review. Password is consumed/cleared
 before signing with the existing pipeline. Wrong password stays retryable inside
 the prompt with new input; cancel signs/submits nothing. Double taps are gated.
 Background, focus/account/network retirement and review expiry clear the field
