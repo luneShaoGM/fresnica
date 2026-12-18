@@ -526,11 +526,10 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
       runtime: ledgerReadRuntime,
       getAccountRevision: address => JSON.stringify(getAccountReadRevisions(address)),
     });
-    // Only Send completed the Android release-equivalent native acceptance.
-    // Keep separate reviewed bindings for the remaining passphrase consumers.
-    const walletAuthentication = createWalletReviewAuthentication(sdk, usableRepository, network, () => false);
-    const sendWalletAuthentication = createWalletReviewAuthentication(sdk, usableRepository, network,
+    // Send, Swap and Markets use independent exact-review tickets.
+    const walletAuthentication = createWalletReviewAuthentication(sdk, usableRepository, network,
       () => securitySettings.getSnapshot().biometricTransactionSigning === true);
+    const passphraseOnlyAuthentication = createWalletReviewAuthentication(sdk, usableRepository, network, () => false);
     const markets = createMarkets({
       walletAuthentication,
       orderCache: session.bind(new RealmOrderCache(realm)),
@@ -855,7 +854,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
         networkId: network.id,
       },
       send: {
-        walletAuthentication: sendWalletAuthentication,
+        walletAuthentication,
         gateway: stellarGateway,
         sdk,
         repository: usableRepository,
@@ -893,7 +892,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
         now: () => new Date(),
       },
       trustline: {
-        walletAuthentication,
+        walletAuthentication: passphraseOnlyAuthentication,
         gateway: stellarGateway,
         sdk,
         repository: usableRepository,
@@ -907,7 +906,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
       ),
       claimables,
       claimableTransaction: {
-        walletAuthentication,
+        walletAuthentication: passphraseOnlyAuthentication,
         network,
         reader: claimables,
         gateway: stellarGateway,

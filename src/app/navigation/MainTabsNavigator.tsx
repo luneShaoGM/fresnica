@@ -324,8 +324,7 @@ function MainTabsWithSelection({
     () =>
       createDappTransactionSigner({
         sdk: services.send.sdk,
-        // Browser signing has not completed the Send release acceptance.
-        prefersBiometrics: () => false,
+        prefersBiometrics: () => services.securitySettings?.getSnapshot().biometricTransactionSigning === true,
         loadMemoAccount: address => services.send.gateway.loadAccountState(address),
         loadLedgerParameters: () => services.send.gateway.loadLedgerParameters(),
         loadOwnedOffer: services.markets?.readOwnedOffer,
@@ -334,7 +333,7 @@ function MainTabsWithSelection({
         loadLiquidityPool: id => services.trustline.gateway.loadLiquidityPool(id),
         repository: services.send.repository,
       }),
-    [services.send, services.markets, services.dappCancellationSnapshot, services.claimables, services.trustline.gateway],
+    [services.send, services.markets, services.dappCancellationSnapshot, services.claimables, services.trustline.gateway, services.securitySettings],
   );
   const dappAuthorizationSigner = useMemo(
     () => createDappAuthorizationSigner(services.send.sdk, services.send.repository, undefined,
