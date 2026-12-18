@@ -117,7 +117,7 @@ it('stages all cross-network/hidden signers and restores exact registrations onl
   expect(repository.listSigners().map(s => s.envelopeJson)).toEqual(['new-Ga', 'new-Gb']);
   expect(repository.listSignersForAccount('b')).toHaveLength(2);
 });
-it.each(['stage', 'identity', 'verify', 'cancel', 'concurrent', 'enrollment-read', 'commit'])(
+it.each(['stage', 'identity', 'verify', 'cancel', 'concurrent', 'commit'])(
   'keeps all old envelopes on %s failure',
   async mode => {
     const { deps, repository, sdk } = setup();
@@ -128,7 +128,6 @@ it.each(['stage', 'identity', 'verify', 'cancel', 'concurrent', 'enrollment-read
     if (mode === 'stage') sdk.reprotect.mockRejectedValueOnce(new Error('wrong-password'));
     if (mode === 'identity') sdk.reprotect.mockResolvedValueOnce({ signerPublicKey: 'GWRONG', envelopeJson: 'new' });
     if (mode === 'verify') sdk.verifyProtectedSignerPassphrase.mockResolvedValueOnce(false);
-    if (mode === 'enrollment-read') sdk.hasSignerSystemAuth.mockRejectedValueOnce(new Error('native-status'));
     if (mode === 'commit')
       jest.spyOn(repository, 'replaceProtection').mockImplementation(() => {
         throw new Error('disk-full');
@@ -251,7 +250,7 @@ it('stops further native enrollment when the UI retires after the atomic write',
   expect(sdk.registerSignerSystemAuth).toHaveBeenCalledTimes(1);
 });
 
-it('retires a successfully rotated wallet session when the screen retires during native re-registration', async () => {
+it('retires the old session before the first native write, even when registration hangs', async () => {
   const { deps, repository, sdk } = setup();
   const controller = new AbortController();
   const lock = jest.fn();
@@ -265,8 +264,8 @@ it('retires a successfully rotated wallet session when the screen retires during
   const changing = changeWalletPassphrase({ ...deps, retireAfterPassphraseChange: lock },
     { ...rotation(), signal: controller.signal });
   await registered;
+  expect(lock).toHaveBeenCalledTimes(1);
   expect(repository.listSigners().map(s => s.envelopeJson)).toEqual(['new-Ga', 'new-Gb']);
-  expect(lock).not.toHaveBeenCalled();
   controller.abort();
   expect(lock).toHaveBeenCalledTimes(1);
   finishRegistration(true);
@@ -332,3 +331,88 @@ it.each(['success', 'stale', 'disabled', 'failed registration', 'revoked', 'canc
     expect(repository.listSigners().map(s => s.envelopeJson)).toEqual(['new-Ga', 'new-Gb']);
   },
 );
+
+it.each(['domain', 'second signer', 'receipt'])('rotates without restoring unproven enrollment on failed %s read', async mode => {
+  const { deps, repository, sdk } = setup();
+  const failure = new Error('unavailable');
+  if (mode === 'domain') sdk.hasSystemAuthDomain.mockRejectedValueOnce(failure);
+  if (mode === 'second signer') sdk.hasSignerSystemAuth.mockResolvedValueOnce(true).mockRejectedValueOnce(failure);
+  const capture = jest.fn(async () => { throw failure; });
+  await changeWalletPassphrase({ ...deps, captureReviewedSigningRotation: capture }, rotation());
+  expect(repository.listSigners().map(s => s.envelopeJson)).toEqual(['new-Ga', 'new-Gb']);
+  expect(sdk.registerSignerSystemAuth).not.toHaveBeenCalled();
+  expect(capture).toHaveBeenCalledTimes(mode === 'receipt' ? 1 : 0);
+});
+
+it('does not swallow cancellation during a failed enrollment lookup', async () => {
+  const { deps, sdk } = setup();
+  const owner = new AbortController();
+  sdk.hasSignerSystemAuth.mockImplementationOnce(async () => {
+    owner.abort();
+    throw new Error('unavailable');
+  });
+  await expect(changeWalletPassphrase(deps, { ...rotation(), signal: owner.signal })).rejects.toThrow('context-changed');
+  expect(sdk.reprotect).not.toHaveBeenCalled();
+});
+
+it.each(['lookup', 'registration', 'receipt'])('bounds stalled %s and refuses late renewal', async mode => {
+  jest.useFakeTimers();
+  try {
+    const { deps, repository, sdk } = setup();
+    const retire = jest.fn();
+    const save = jest.fn();
+    let finish!: () => void;
+    const wait = new Promise<void>(resolve => { finish = resolve; });
+    if (mode === 'lookup') sdk.hasSignerSystemAuth.mockImplementationOnce(async () => { await wait; return true; });
+    if (mode === 'registration') sdk.registerSignerSystemAuth.mockImplementationOnce(async () => { await wait; return true; });
+    const settings = createSecuritySettings({
+      repository, sdk: deps.sdk,
+      store: { load: () => ({ ...DEFAULT_SECURITY_PREFERENCES, biometricTransactionSigning: true,
+        reviewedSigningEnrollmentReceipt: 'a'.repeat(64) }), save },
+      assertOpen: () => {}, getAccess: () => ({ foreground: true, locked: false }),
+      developerMode: () => false, applyScreenProtection: async () => {},
+      isReviewedSigningCurrent: async () => true,
+      readRotatedReviewedSigningReceipt: async () => { await wait; return 'b'.repeat(64); },
+    });
+    const changing = changeWalletPassphrase({ ...deps, retireAfterPassphraseChange: retire,
+      captureReviewedSigningRotation: settings.captureReviewedSigningRotation }, rotation());
+    await jest.advanceTimersByTimeAsync(5001);
+    await expect(changing).resolves.toBeUndefined();
+    expect(retire).toHaveBeenCalledTimes(1);
+    expect(repository.listSigners().map(s => s.envelopeJson)).toEqual(['new-Ga', 'new-Gb']);
+    finish();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(save).not.toHaveBeenCalled();
+    expect(sdk.registerSignerSystemAuth).toHaveBeenCalledTimes(mode === 'lookup' ? 0 : mode === 'registration' ? 1 : 2);
+    expect(jest.getTimerCount()).toBe(0);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it.each([true, false])('restores only through the new revision after unmount (current = %s)', async current => {
+  const { deps, sdk, repository } = setup();
+  const screen = new AbortController();
+  const register = jest.fn(async () => true);
+  const renew = jest.fn(async (check: () => void, signal: AbortSignal) => {
+    check();
+    expect(signal.aborted).toBe(false);
+  });
+  await changeWalletPassphrase({
+    ...deps,
+    captureReviewedSigningRotation: async () => renew,
+    retireAfterPassphraseChange: () => {
+      screen.abort();
+      return {
+        listSigners: () => {
+          if (!current) throw new Error('session-retired');
+          return repository.listSigners();
+        },
+        registerSignerSystemAuth: register,
+      };
+    },
+  }, { ...rotation(), signal: screen.signal });
+  expect(sdk.registerSignerSystemAuth).not.toHaveBeenCalled();
+  expect(register).toHaveBeenCalledTimes(current ? 2 : 0);
+  expect(renew).toHaveBeenCalledTimes(current ? 1 : 0);
+});

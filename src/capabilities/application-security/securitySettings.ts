@@ -152,12 +152,12 @@ export function createSecuritySettings(
       if (!(await deps.isReviewedSigningCurrent?.())) return;
       check(signal);
       if (snapshot !== prior || busy) return;
-      return async (assertCommittedInventory: () => void) => {
-        check(signal);
+      return async (assertCommittedInventory: () => void, restorationSignal: AbortSignal) => {
+        check(restorationSignal);
         if (snapshot !== prior || busy) return;
         assertCommittedInventory();
         const receipt = await readReceipt();
-        check(signal);
+        check(restorationSignal);
         assertCommittedInventory();
         if (snapshot !== prior || busy ||
           !receipt || receipt === prior.reviewedSigningEnrollmentReceipt || !/^[a-f0-9]{64}$/.test(receipt)) return;

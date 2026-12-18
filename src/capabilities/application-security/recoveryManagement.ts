@@ -13,10 +13,13 @@ export type RecoveryManagementDependencies = Readonly<{
   sdk: FresnicaSdkPort;
   repository: RecoveryRepository;
   hasUnresolvedSubmission: () => boolean;
-  retireAfterPassphraseChange?: () => void;
+  retireAfterPassphraseChange?: () => void | Readonly<{
+    listSigners: AccountSignerRepository['listSigners'];
+    registerSignerSystemAuth: FresnicaSdkPort['registerSignerSystemAuth'];
+  }>;
   wholeTransactionProtection?: WalletProtectionUpdateGate;
   captureReviewedSigningRotation?: (signal: AbortSignal) => Promise<
-    ((assertCommittedInventory: () => void) => Promise<void>) | undefined
+    ((assertCommittedInventory: () => void, signal: AbortSignal) => Promise<void>) | undefined
   >;
   assertCurrent: () => void;
   now: () => Date;
@@ -105,29 +108,25 @@ async function stageAndCommitWalletPassphrase(
   if (!targets.length || targets.some(s => !s.envelopeJson || s.backupState === 'pending'))
     throw new Error('protection-unavailable');
   rotating.add(deps.repository);
-  let committedChange = false;
-  let retirementRequested = false;
-  const retireCommittedChange = () => {
-    if (!committedChange || retirementRequested) return;
-    retirementRequested = true;
-    deps.retireAfterPassphraseChange?.();
-  };
   try {
-    // Take exact enrollment snapshots before reprotect invalidates the old envelopes.
-    // Do not initialize a domain or enroll accounts that were not already registered.
-    const enrolled = new Set<string>();
-    if ((await deps.sdk.hasSystemAuthDomain()) === true) {
-      check();
+    // Discovery is optional. A partial snapshot cannot authorize restoration.
+    const discovery = await optionalEnrollment(async signal => {
+      const enrolled = new Set<string>();
+      if ((await deps.sdk.hasSystemAuthDomain()) !== true) return;
       for (const signer of targets) {
+        if (signal.aborted) return;
         check();
         const registered = await deps.sdk.hasSignerSystemAuth(signer.envelopeJson!, signer.publicKey);
-        check();
         if (registered === true) enrolled.add(signer.id);
+        else if (registered !== false) return;
       }
-    }
-    // Only a currently usable, explicitly granted enrollment can survive rotation.
-    // A failed receipt read must not prevent changing the wallet's passphrase.
-    const renewReviewedSigning = await deps.captureReviewedSigningRotation?.(input.signal).catch(() => undefined);
+      if (signal.aborted || !enrolled.size) return;
+      check();
+      const renew = enrolled.size === targets.length
+        ? await deps.captureReviewedSigningRotation?.(input.signal)
+        : undefined;
+      return { enrolled, renew };
+    });
     check();
     const updates: ProtectionUpdate[] = [];
     for (const signer of targets) {
@@ -154,56 +153,64 @@ async function stageAndCommitWalletPassphrase(
     // The pinned RN SDK invalidates old signer registration inside reprotect. Commit
     // all new envelopes before passing any of them back to native registration.
     deps.repository.replaceProtection(expected, updates, deps.now());
-    committedChange = true;
-    // Rotation is already durable. Navigation/background cancellation must retire old authority
-    // even if the native re-registration promise has not settled.
-    input.signal.addEventListener('abort', retireCommittedChange, { once: true });
-    if (input.signal.aborted) retireCommittedChange();
-    if (enrolled.size === 0) return;
-    let committed: string;
-    try {
-      committed = signerInventory(deps.repository.listSigners());
-    } catch {
-      // Repository closed after the atomic write; enrollment can be repaired separately.
-      return;
-    }
-    const assertCommittedInventory = () => {
-      deps.assertCurrent();
-      if (input.signal.aborted || signerInventory(deps.repository.listSigners()) !== committed)
-        throw new Error('protection-context-changed');
-    };
-    let restoredAll = true;
-    for (const { id, protectedSigner } of updates) {
-      if (!enrolled.has(id)) continue;
-      try {
+    // The old screen unmounts on revision change. Only the new, revision-bound
+    // enrollment methods may continue after this point.
+    const scope = deps.retireAfterPassphraseChange?.();
+    if (!discovery) return;
+    await optionalEnrollment(async signal => {
+      const list = () => scope ? scope.listSigners() : deps.repository.listSigners();
+      const inventory = list();
+      if (updates.some(({ id, protectedSigner }) => !inventory.some(signer =>
+        signer.id === id && signer.publicKey === protectedSigner.signerPublicKey &&
+        signer.envelopeJson === protectedSigner.envelopeJson))) return;
+      const committed = signerInventory(inventory);
+      const assertCommittedInventory = () => {
+        deps.assertCurrent();
+        if (signal.aborted || (!scope && input.signal.aborted) || signerInventory(list()) !== committed)
+          throw new Error('protection-context-changed');
+      };
+      let restoredAll = true;
+      for (const { id, protectedSigner } of updates) {
+        if (!discovery.enrolled.has(id)) continue;
         assertCommittedInventory();
-      } catch {
-        restoredAll = false;
-        break;
+        try {
+          const registered = await (scope || deps.sdk).registerSignerSystemAuth({
+            envelopeJson: protectedSigner.envelopeJson,
+            appPassphrase: input.newPassphrase,
+            expectedSignerPublicKey: protectedSigner.signerPublicKey,
+          });
+          if (registered !== true) restoredAll = false;
+        } catch {
+          restoredAll = false;
+        }
       }
-      try {
-        if ((await deps.sdk.registerSignerSystemAuth({
-          envelopeJson: protectedSigner.envelopeJson,
-          appPassphrase: input.newPassphrase,
-          expectedSignerPublicKey: protectedSigner.signerPublicKey,
-        })) !== true) restoredAll = false;
-      } catch {
-        restoredAll = false;
-        // Rotation already committed. Do not report an old password or roll back.
-        // If the existing domain is unavailable, this signer stays on the new passphrase.
-      }
-    }
-    if (restoredAll && renewReviewedSigning) {
-      try {
+      if (restoredAll && discovery.renew) {
         assertCommittedInventory();
-        await renewReviewedSigning(assertCommittedInventory);
-      } catch {
-        // The new passphrase is already durable. Keep signing fail-closed.
+        await discovery.renew(assertCommittedInventory, scope ? signal : input.signal);
       }
-    }
+    });
   } finally {
-    input.signal.removeEventListener('abort', retireCommittedChange);
     rotating.delete(deps.repository);
-    retireCommittedChange();
+  }
+}
+
+// Bound each optional phase, never reprotect or the atomic repository write.
+// Native work may settle late. The expired signal fences subsequent writes.
+async function optionalEnrollment<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T | undefined> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<undefined>(resolve => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve(undefined);
+    }, 5000);
+  });
+  try {
+    return await Promise.race([work(controller.signal), deadline]);
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
   }
 }

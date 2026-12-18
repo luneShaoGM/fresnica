@@ -1,5 +1,6 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { AppState, Pressable, StyleSheet, TextInput, View, type StyleProp, type TextStyle } from 'react-native';
+import { AppState, Pressable, TextInput, View, type StyleProp, type TextStyle } from 'react-native';
+import { styles } from './styles';
 import { AppIcon } from '../AppIcon';
 import { useLocalization } from '../../../locale';
 import { useAppTheme } from '../../theme';
@@ -148,7 +149,3 @@ function VisibilityToggle({ disabled, visible, onPress }: Readonly<{
     </Pressable>
   );
 }
-const styles = StyleSheet.create({
-  fieldWithToggle: { paddingRight: 54 },
-  eye: { position: 'absolute', top: 0, bottom: 0, right: 3, width: 44, justifyContent: 'center', alignItems: 'center' },
-});

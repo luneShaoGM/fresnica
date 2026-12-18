@@ -813,7 +813,14 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
       recoveryManagement: {
         sdk,
         wholeTransactionProtection,
-        retireAfterPassphraseChange: applicationSession.retireAfterPassphraseChange,
+        retireAfterPassphraseChange: () => {
+          applicationSession.retireAfterPassphraseChange();
+          const { revision } = applicationSession.getSnapshot();
+          return applicationSession.bindSensitive({
+            listSigners: () => storedAccounts.listSigners(),
+            registerSignerSystemAuth: input => sdk.registerSignerSystemAuth(input),
+          }, revision);
+        },
         captureReviewedSigningRotation: securitySettings.captureReviewedSigningRotation,
         repository: session.bind(applicationSession.bindSensitive(storedAccounts)),
         hasUnresolvedSubmission: () => pendingSubmissions.listUnresolved().length > 0,

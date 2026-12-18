@@ -230,3 +230,17 @@ it('does not open a second system prompt in the other domain while a message pro
   await expect(pending).resolves.toBe('message-only');
   await expect(sdk.signWithSystemAuth(requests.biometric)).resolves.toBe('signed');
 });
+
+it('blocks overlapping work after a registration deadline until the native write settles', async () => {
+  const { gate, sdk, listSigners } = fixture();
+  let finish!: (value: boolean) => void;
+  const native = { registerSignerSystemAuth: () => new Promise<boolean>(resolve => { finish = resolve; }) };
+  const bound = gate.bind(native as unknown as FresnicaSdkPort, { listSigners });
+  let pending!: Promise<boolean>;
+  await gate.runExclusive(async () => { pending = bound.registerSignerSystemAuth(requests.passphrase); });
+  await expect(sdk.signWithPassphrase(requests.passphrase)).rejects.toThrow('protection-busy');
+  await expect(gate.runExclusive(async () => true)).rejects.toThrow('protection-busy');
+  finish(true);
+  await pending;
+  await expect(sdk.signWithPassphrase(requests.passphrase)).resolves.toBe('signed');
+});
