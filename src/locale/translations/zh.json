@@ -1494,6 +1494,8 @@
   "recovery.changeError": "保存的口令未更改。请检查当前口令、新口令长度和确认内容，完成待处理操作后重新输入全部字段。",
   "passphrase.input.show": "显示口令",
   "passphrase.input.hide": "隐藏口令",
+  "sensitive.input.showField": "显示{{field}}",
+  "sensitive.input.hideField": "隐藏{{field}}",
   "recovery.currentIncorrect": "当前口令不正确，请检查后重试。",
   "security.settings.biometric": "使用生物识别解锁 App",
   "security.settings.transactionBiometrics": "使用生物识别签署交易",

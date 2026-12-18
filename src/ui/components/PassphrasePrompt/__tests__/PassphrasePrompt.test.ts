@@ -66,6 +66,7 @@ it('renders an autofocus uncontrolled input only when visible and gates signing 
   const h = fixture();
   const field = h.nodes.find(node => node.type === PassphraseInput)!;
   expect(field.props.autoFocus).toBe(true);
+  expect(field.props.allowVisibilityToggle).toBe(true);
   expect(field.props.value).toBeUndefined();
   const sign = h.nodes.find(node => node.type === Button && node.props.label === 'Confirm and sign')!;
   expect(sign.props.disabled).toBe(true);
@@ -142,7 +143,7 @@ it('removes listeners, cancels the expiry timer and clears credentials on unmoun
 it('reuses the identical secure field and confirm/cancel controls inside an existing review sheet', () => {
   const h = fixture({ embedded: true, hasValue: true });
   expect(h.nodes.some(node => node.type === BottomSheet)).toBe(false);
-  expect(h.nodes.some(node => node.type === PassphraseInput && node.props.autoFocus === true)).toBe(true);
+  expect(h.nodes.some(node => node.type === PassphraseInput && node.props.allowVisibilityToggle === true && node.props.autoFocus === true)).toBe(true);
   const sign = h.nodes.find(node => node.type === Button && node.props.label === 'Confirm and sign')!;
   expect(sign.props.disabled).toBe(false);
   (sign.props.onPress as () => void)();
