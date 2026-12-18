@@ -14,7 +14,8 @@ export function PassphrasePrompt({
   embedded = false,
   busy,
   description,
-  allowVisibilityToggle = false,
+  verification = false,
+  allowVisibilityToggle = verification,
   confirmLabel,
   busyLabel,
   destructive = false,
@@ -32,6 +33,7 @@ export function PassphrasePrompt({
   embedded?: boolean;
   busy: boolean;
   description?: string;
+  verification?: boolean;
   allowVisibilityToggle?: boolean;
   confirmLabel?: string;
   busyLabel?: string;
@@ -48,7 +50,7 @@ export function PassphrasePrompt({
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   const cancelLabel = t('common.cancel');
-  const verifyLabel = confirmLabel ?? t('passphrase.prompt.verify');
+  const verifyLabel = confirmLabel ?? t(verification ? 'passphrase.prompt.confirm' : 'passphrase.prompt.verify');
   const actionLabel = busy ? busyLabel ?? verifyLabel : verifyLabel;
   const cancel = useRef(onCancel);
   cancel.current = onCancel;
@@ -96,7 +98,7 @@ export function PassphrasePrompt({
     <View style={styles.content}>
       {description ? <Text style={styles.description}>{description}</Text> : null}
       <View style={styles.field}>
-        <Text style={styles.label}>{label}</Text>
+        {verification ? null : <Text style={styles.label}>{label}</Text>}
         <PassphraseInput
           ref={inputRef}
           autoFocus
@@ -109,16 +111,14 @@ export function PassphrasePrompt({
           onPresenceChange={onPresenceChange}
           style={styles.input}
         />
+        {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       </View>
-      {error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
-      ) : null}
       <View style={styles.actions}>
-        <View style={styles.action}>
-          <Button label={cancelLabel} disabled={busy} variant="secondary" onPress={requestCancel} />
-        </View>
+        {!verification || embedded || destructive ? (
+          <View style={styles.action}>
+            <Button label={cancelLabel} disabled={busy} variant="secondary" onPress={requestCancel} />
+          </View>
+        ) : null}
         <View style={styles.action}>
           {destructive ? (
             <NativeButton label={actionLabel} loading={busy} disabled={busy || !hasValue} variant="danger-outline" onPress={onConfirm} />

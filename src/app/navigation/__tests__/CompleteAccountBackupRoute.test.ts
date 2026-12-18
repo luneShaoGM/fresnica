@@ -65,6 +65,7 @@ it('offers only completion from Settings, including reopened deferred accounts',
     ...deferred.props, expectedLegacy: undefined,
   });
   expect(reopened.type).toBe(PendingMnemonicBackupScreen);
+  expect(reopened.props.promptOnEntry).toBe(true);
   expect(reopened.props.signerId).toBe(deferred.legacy.signerId);
   expect(reopened.props.onDiscarded).toBeUndefined();
 });

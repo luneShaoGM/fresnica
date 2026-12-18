@@ -192,6 +192,7 @@ export function ChangePassphraseScreen({
       <PassphrasePrompt
         visible={ticket !== undefined}
         active={active}
+        verification
         allowVisibilityToggle
         inputRef={current}
         busy={status === 'busy'}

@@ -12,7 +12,7 @@ import {
   getSystemAuthStatus,
   type ApplicationSecurityDependencies,
 } from '../../capabilities/application-security/systemAuth';
-import { projectFeatureError } from '../featureError';
+import { isIncorrectPassphrase, projectFeatureError } from '../featureError';
 import { useLocalization } from '../../locale';
 import { useThemedStyles, type AppTheme } from '../../ui/theme';
 import { createAccountBackupStyles } from './accountBackupStyles';
@@ -30,6 +30,7 @@ type Props = Readonly<{
   dependencies: PendingBackupFlowDependencies;
   signerId: string;
   appearance?: 'account';
+  promptOnEntry?: boolean;
   draft?: PendingMnemonicDraft;
   onBack?: () => void;
   onDiscarded?: () => void;
@@ -43,6 +44,7 @@ export function PendingMnemonicBackupScreen({
   dependencies,
   signerId,
   appearance,
+  promptOnEntry = false,
   draft,
   onBack,
   onDiscarded,
@@ -109,12 +111,20 @@ export function PendingMnemonicBackupScreen({
     };
   }, [securityDependencies]);
 
+  const entryRequested = useRef(false);
+  useEffect(() => {
+    if (!promptOnEntry || entryRequested.current || busy || !isFlowActive()) return;
+    entryRequested.current = true;
+    open();
+  }, [busy, isFlowActive, open, promptOnEntry]);
+
   const canOfferExit = !!draft && !!onDiscarded && !!dependencies.readInactivePendingMnemonicDraft;
   const goBack = useCallback(() => {
     if (busy || !isFlowActive()) return;
     if (ownsPrompt(ticket)) {
+      setError(undefined);
       clearPrompt();
-      return;
+      if (!promptOnEntry) return;
     }
     if (onBack) {
       retireFlow();
@@ -122,7 +132,7 @@ export function PendingMnemonicBackupScreen({
     } else if (canOfferExit) {
       setExitVisible(true);
     }
-  }, [busy, canOfferExit, clearPrompt, isFlowActive, onBack, ownsPrompt, retireFlow, ticket]);
+  }, [busy, canOfferExit, clearPrompt, isFlowActive, onBack, ownsPrompt, promptOnEntry, retireFlow, ticket]);
   useEffect(() => {
     if (!onBack && !canOfferExit) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -132,6 +142,10 @@ export function PendingMnemonicBackupScreen({
     });
     return () => subscription.remove();
   }, [canOfferExit, goBack, isFlowActive, onBack]);
+
+  function dismissPrompt() {
+    if (ownsPrompt(ticket)) goBack();
+  }
 
   function requestReveal() {
     if (busy || backupVisible || !isFlowActive()) return;
@@ -150,14 +164,16 @@ export function PendingMnemonicBackupScreen({
       if (!appPassphrase) return;
       const signer = dependencies.repository.getSigner(signerId);
       const recovered = await recoverPendingMnemonicBackup(dependencies, signerId, appPassphrase);
-      if (lifetime.isCurrent(owner) && signer?.envelopeJson) {
+      if (lifetime.isCurrent(owner) && ownsPrompt(ticket) && signer?.envelopeJson) {
         verifiedSigner.current = { publicKey: signer.publicKey, envelopeJson: signer.envelopeJson };
         pendingPhrase.current = { mnemonic: recovered.mnemonic, owner };
         clearPrompt();
         setBackupVisible(true);
       }
     } catch (caught) {
-      if (lifetime.isCurrent(owner)) setError(readableError(caught));
+      if (lifetime.isCurrent(owner) && ownsPrompt(ticket)) {
+        setError(t(isIncorrectPassphrase(caught) ? 'passphrase.prompt.incorrect' : 'recovery.error'));
+      }
     } finally {
       lifetime.finish(owner);
     }
@@ -204,7 +220,7 @@ export function PendingMnemonicBackupScreen({
         automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}
       >
-        {!backupVisible ? <Text style={[styles.body, accountAppearance && accountStyles.inset]}>
+        {!backupVisible && ticket === undefined ? <Text style={[styles.body, accountAppearance && accountStyles.inset]}>
           {t('onboarding.resumeBackup')}
         </Text> : null}
 
@@ -223,7 +239,7 @@ export function PendingMnemonicBackupScreen({
             <Text style={styles.error}>{visibleError}</Text>
           </View>
         ) : null}
-        {backupVisible ? null : (
+        {backupVisible || ticket !== undefined ? null : (
           <View style={[styles.footer, accountAppearance && accountStyles.inset]}>
             <NativeButton
               appearance="interface-flow"
@@ -248,6 +264,8 @@ export function PendingMnemonicBackupScreen({
         ) : null}
       </ScrollView>
       <PassphrasePrompt
+        verification
+        description={t('onboarding.resumeBackup')}
         visible={ticket !== undefined}
         busy={busy}
         inputRef={passphraseInput}
@@ -255,8 +273,8 @@ export function PendingMnemonicBackupScreen({
         error={error}
         onPresenceChange={setPresent}
         onConfirm={recover}
-        onCancel={clearPrompt}
-        onExpire={clearPrompt}
+        onCancel={dismissPrompt}
+        onExpire={dismissPrompt}
       />
     </Screen>
   );

@@ -13,6 +13,7 @@ import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphraseProm
 import { useReviewAuthorization } from '@ui/components/PassphrasePrompt/useReviewAuthorization';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../../locale';
+import { isIncorrectPassphrase } from '../../featureError';
 import { createStyles } from './styles';
 
 type Clipboard = Readonly<{ copy(text: string): Promise<void>; clear(): void }>;
@@ -52,7 +53,7 @@ export function RecoveryMaterialScreen({
   const live = useRef(active);
   live.current = active;
   const [present, setPresent] = useState(false);
-  const [authorizationError, setAuthorizationError] = useState(false);
+  const [authorizationError, setAuthorizationError] = useState<'incorrect' | 'failed' | false>(false);
   const currentScope = useRef({ accountId, dependencies });
   currentScope.current = { accountId, dependencies };
   const pendingScope = useRef<
@@ -178,11 +179,11 @@ export function RecoveryMaterialScreen({
         clear();
         if (live.current) setStatus('idle');
       }, 60_000);
-    } catch {
+    } catch (caught) {
       if (isCurrent()) {
         input.current?.clear();
         setPresent(false);
-        setAuthorizationError(true);
+        setAuthorizationError(isIncorrectPassphrase(caught) ? 'incorrect' : 'failed');
         setStatus('idle');
       }
     } finally {
@@ -273,6 +274,7 @@ export function RecoveryMaterialScreen({
         ) : null}
       </View>
       <PassphrasePrompt
+        verification
         visible={ticket !== undefined}
         active={active}
         inputRef={input}
@@ -282,7 +284,8 @@ export function RecoveryMaterialScreen({
         onConfirm={reveal}
         onCancel={dismissPrompt}
         onExpire={dismissPrompt}
-        error={authorizationError ? t('recovery.error') : undefined}
+        description={t('recovery.verifyDescription')}
+        error={authorizationError ? t(authorizationError === 'incorrect' ? 'passphrase.prompt.incorrect' : 'recovery.error') : undefined}
       />
     </SettingsSubpage>
   );

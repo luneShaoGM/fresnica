@@ -284,6 +284,7 @@ export function SecuritySettingsScreen({
         ) : null}
       </View>
       <PassphrasePrompt
+        verification
         visible={ticket !== undefined}
         active={active}
         description={authorizedDraft.current?.biometricTransactionSigning === true ? signingNote : undefined}

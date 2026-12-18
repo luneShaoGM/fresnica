@@ -82,6 +82,11 @@ export function projectFeatureError(error: unknown, options: FeatureErrorProject
   };
 }
 
+export function isIncorrectPassphrase(error: unknown): boolean {
+  const code = extractErrorCode(error);
+  return code === 'invalid-passcode' || code === 'invalid-passphrase';
+}
+
 function extractErrorCode(error: unknown): string | undefined {
   if (error !== null && typeof error === 'object') {
     const code = (error as { code?: unknown }).code;
