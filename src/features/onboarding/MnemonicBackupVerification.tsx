@@ -189,7 +189,7 @@ function MnemonicBackupVerification({
           accessibilityLabel={loading ? t('common.loading') : undefined}
           accessibilityRole={loading ? 'progressbar' : undefined}
           accessibilityState={loading ? { busy: true } : undefined}
-          style={[styles.recoveryBox, accountStyles.phraseCard]}
+          style={[styles.recoveryBox, !loading && accountStyles.phraseCard]}
         >
           {loading ? Array.from({ length: loadingWordCount }, (_, index) => (
             <View key={index} style={styles.recoveryWord} importantForAccessibility="no-hide-descendants">

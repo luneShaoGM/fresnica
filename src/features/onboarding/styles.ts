@@ -28,8 +28,6 @@ export function createStyles(theme: AppTheme) {
     },
     recoveryBox: {
       marginHorizontal: theme.spacing.md,
-      borderRadius: 12,
-      backgroundColor: theme.colors.surface,
       padding: 10,
       flexDirection: 'row',
       flexWrap: 'wrap',
