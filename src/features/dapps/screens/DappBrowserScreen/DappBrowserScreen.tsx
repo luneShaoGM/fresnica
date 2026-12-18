@@ -1420,7 +1420,7 @@ export function DappBrowserScreen({
   };
 
   return (
-    <Screen contentInset="none" scrollable={false}>
+    <Screen contentInset="none" scrollable={false} safeAreaTone="surface">
       <View style={styles.root}>
         <View style={[styles.header, stackHeader && styles.headerStacked]} onLayout={({ nativeEvent: { layout } }) => {
           setHeaderSize(previous => previous.height === layout.height && previous.width === layout.width

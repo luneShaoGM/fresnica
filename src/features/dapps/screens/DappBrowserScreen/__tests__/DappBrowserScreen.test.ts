@@ -1,3 +1,6 @@
+import { Screen } from '@ui/components';
+import { createAppearanceTheme } from '@ui/theme/appearanceTheme';
+import { createStyles } from '../styles';
 import { compactReviewValue, ReviewPublicValue } from '@ui/components/ReviewDetails/ReviewDetails';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { AccountIdentity } from '@ui/components/AccountIdentityCard';
@@ -275,6 +278,17 @@ beforeEach(() => {
   permissionEvents.clear();
   rejectPermissionWrite = false;
   permissionRevision = 0;
+});
+
+it('matches the browser shell and status/gesture padding to the header without removing safe insets', () => {
+  const screen = render();
+  expect(screen.type).toBe(Screen);
+  expect(screen.props).toMatchObject({ safeAreaTone: 'surface', contentInset: 'none', scrollable: false });
+  expect(screen.props.safeAreaEdges).toBeUndefined();
+  const theme = createAppearanceTheme(true);
+  const style = createStyles(theme);
+  expect(StyleSheet.flatten(style.root)?.backgroundColor).toBe(theme.colors.surface);
+  expect(StyleSheet.flatten(style.header)?.backgroundColor).toBe(theme.colors.surface);
 });
 
 describe('Android dApp system Back', () => {
