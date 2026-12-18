@@ -6,7 +6,7 @@ import type { AppTheme } from '../../../../ui/theme';
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
     ...headerControlStyles(theme),
-    root: { flex: 1, backgroundColor: theme.colors.background },
+    root: { flex: 1, backgroundColor: theme.colors.surface },
     header: {
       paddingHorizontal: 10,
       paddingVertical: 8,

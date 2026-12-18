@@ -10,6 +10,7 @@ import { readVerifiedDappMessage } from '../../capabilities/dapp-interaction/ver
 
 import { canMountDappWebView } from './browserAvailability';
 import { prepareDappNetworkGuard } from './androidNetworkGuard';
+import { dappPageAppearanceScript, readDappPageAppearance } from './pageAppearance';
 import {
   buildFreighterInjectionScript,
   buildFreighterReply,
@@ -41,7 +42,7 @@ function isUnboundRequest(raw: string): boolean {
  * decisions are deliberately owned outside this platform component. */
 export const SecureDappWebView = forwardRef<DappBrowserSurfaceHandle, DappBrowserSurfaceProps>(
   function WebViewTransport(
-    { url, shouldLoad, onMessage, onReplyExpired, onNavigation, onDocumentStart, onUnavailable },
+    { url, shouldLoad, onMessage, onReplyExpired, onNavigation, onDocumentStart, onUnavailable, onPageAppearance },
     ref,
   ) {
     const webview = useRef<React.ElementRef<typeof WebView>>(null);
@@ -130,6 +131,11 @@ export const SecureDappWebView = forwardRef<DappBrowserSurfaceHandle, DappBrowse
             isMainFrame: nativeEvent.isMainFrame,
           });
           if (!verified) return;
+          const appearance = readDappPageAppearance(verified.data);
+          if (appearance !== undefined) {
+            onPageAppearance?.(appearance, verified.origin);
+            return;
+          }
           const replyId = readSep53ReplyId(nativeEvent.sep53ReplyId);
           if (nativeEvent.sep53ReplyExpired === true) {
             // This native lifecycle event is not page data and carries no wall-clock deadline.
@@ -147,6 +153,8 @@ export const SecureDappWebView = forwardRef<DappBrowserSurfaceHandle, DappBrowse
           if (firstDocument) onMessage(verified.data, verified.origin, usableReplyId, expiresAt, firstDocument);
           else onMessage(verified.data, verified.origin, usableReplyId, expiresAt);
         }}
+        injectedJavaScript={onPageAppearance ? dappPageAppearanceScript : undefined}
+        injectedJavaScriptForMainFrameOnly
         injectedJavaScriptBeforeContentLoaded={injected}
         injectedJavaScriptBeforeContentLoadedForMainFrameOnly
         javaScriptEnabled
