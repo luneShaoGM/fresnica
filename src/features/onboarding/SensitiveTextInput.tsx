@@ -66,6 +66,7 @@ export const SensitiveTextInput = forwardRef<SensitiveTextInputHandle, Sensitive
         spellCheck={false}
         onChangeText={value => {
           if (!live.current || props.editable === false) return;
+          if (masked && value.length === 0) hide();
           text.current = value;
           onTextChange?.(value);
         }}

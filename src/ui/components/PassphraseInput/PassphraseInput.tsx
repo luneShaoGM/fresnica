@@ -107,6 +107,7 @@ export const PassphraseInput = forwardRef<PassphraseInputHandle, Props>(function
       secureTextEntry={!allowVisibilityToggle || !visible}
       defaultValue=""
       onChangeText={value => {
+        if (allowVisibilityToggle && value.length === 0) hide();
         const wasPresent = buffer.current.hasValue();
         onTextChange?.(value);
         buffer.current.replace(value);

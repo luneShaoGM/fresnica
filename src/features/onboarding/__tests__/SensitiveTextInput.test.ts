@@ -1,6 +1,8 @@
 import { AppState, TextInput } from 'react-native';
 import { SensitiveInputVisibility } from '@ui/components/PassphraseInput/SensitiveInputVisibility';
-import { appStatePort, nodes, sensitiveField } from './sensitiveFlowHarness';
+import { PassphraseInput } from '@ui/components/PassphraseInput';
+import { SensitiveTextInput } from '../SensitiveTextInput';
+import { appStatePort, nodes, renderForwardRef, sensitiveField, SensitiveFlowHarness } from './sensitiveFlowHarness';
 
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
@@ -70,4 +72,30 @@ it('leaves the visible multiline recovery phrase field unchanged, without a visi
   expect(input.props).toMatchObject({ multiline: true });
   expect(nodes(input).some(node => node.type === SensitiveInputVisibility)).toBe(false);
   field.close();
+});
+
+it.each(['private key', 'passphrase'])('masks the next %s after the user deletes all text', kind => {
+  const lifecycle = appStatePort();
+  const previous = AppState.currentState;
+  AppState.currentState = 'active';
+  const h = new SensitiveFlowHarness();
+  const render = () => nodes(h.render(() => kind === 'private key'
+    ? renderForwardRef(SensitiveTextInput, { secureTextEntry: true }, null)
+    : renderForwardRef(PassphraseInput, { allowVisibilityToggle: true, disabled: false, onPresenceChange: jest.fn() }, null)));
+  const input = () => render().find(node => node.type === TextInput)!.props;
+  const type = (value: string) => (input().onChangeText as (text: string) => void)(value);
+  try {
+    type('first');
+    (render().find(node => node.type === SensitiveInputVisibility)!.props.onToggle as () => void)();
+    type('f');
+    expect(input().secureTextEntry).toBe(false);
+    type('');
+    expect(input().secureTextEntry).toBe(true);
+    type('replacement');
+    expect(input().secureTextEntry).toBe(true);
+  } finally {
+    h.unmount();
+    AppState.currentState = previous;
+    lifecycle.close();
+  }
 });
