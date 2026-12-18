@@ -57,7 +57,7 @@ FresnicaSDK-0.6.0-apple.zip
 
 The committed `config/native-sdk-integrity.json` is the integrity authority. Release `SHA256SUMS` is supplementary only. After staging run `node scripts/verify-native-sdk.mjs android` or `node scripts/verify-native-sdk.mjs apple`. Both native build entrypoints also run this check on every build. Apple checks every installed framework file and symlink against a manifest derived from the archive with the pinned SHA-256 above, including incremental builds. Missing, changed or extra framework files fail closed.
 
-SDK upgrades must update the archive pin and derive the Apple file manifest from that verified archive in the same reviewed change. Never generate trusted pins from an unverified local installation. Adapter provenance remains governed by its existing upstream revision/manifest gates.
+SDK upgrades must update the archive pin and derive the Apple file manifest from that verified archive in the same reviewed change. Never generate trusted pins from an unverified local installation. For Android, replace the single entry in `androidAdapterSha256ByRevision` with the reviewed source commit and SHA-256 of its clean Release AAR built using the native CI recipe. Verify with `node scripts/verify-native-sdk.mjs android --with-adapter`. The generated manifest may omit the revision. A conflicting revision or an AAR that differs from the repository pin stops the build.
 
 ### 2. Stage the Native SDK binaries
 

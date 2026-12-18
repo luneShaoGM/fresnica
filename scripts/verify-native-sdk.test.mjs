@@ -51,7 +51,11 @@ test('requires the matching contract, exact per-platform output and its canonica
     fs.writeFileSync(path.join(xc, 'ios/binary'), 'fixture-only');
     fs.symlinkSync('ios/binary', path.join(xc, 'current'));
     write(manifest);
-    verify('android');
+    // A self-consistent AAR and manifest cannot authorize an unreviewed build.
+    assert.throws(() => verify('android'), /digest mismatch for pinned source revision/);
+    write({...manifest, adapterSourceRevision: '0'.repeat(40)});
+    assert.throws(() => verify('android'), /contract mismatch: adapterSourceRevision/);
+    write(manifest);
     verify('apple');
     write({...manifest, adapterSourceVersion: '0.5.1'});
     assert.throws(() => verify('android'), /contract mismatch/);
@@ -63,7 +67,12 @@ test('requires the matching contract, exact per-platform output and its canonica
     fs.appendFileSync(path.join(xc, 'ios/binary'), 'different build');
     assert.throws(() => verify('apple'), /digest mismatch/);
     fs.appendFileSync(path.join(root, android.fileName), 'different build');
-    assert.throws(() => verify('android'), /digest mismatch/);
+    assert.throws(() => verify('android'), /Paired adapter output digest mismatch/);
+    const replacement = fs.readFileSync(path.join(root, android.fileName));
+    const sha256 = crypto.createHash('sha256').update(replacement).digest('hex');
+    const pins = JSON.parse(fs.readFileSync(new URL('../config/native-sdk-integrity.json', import.meta.url)));
+    write({...manifest, adapterSourceRevision: pins.adapterSourceRevision, artifacts: {android: {...android, sha256}}});
+    assert.throws(() => verify('android'), /digest mismatch for pinned source revision/);
   } finally {
     fs.rmSync(root, {recursive: true, force: true});
   }

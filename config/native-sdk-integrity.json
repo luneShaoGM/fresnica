@@ -1,6 +1,9 @@
 {
   "version": "0.6.0",
   "adapterSourceRevision": "5c396777ef9985c221ae52956852f5ccd787cc3a",
+  "androidAdapterSha256ByRevision": {
+    "5c396777ef9985c221ae52956852f5ccd787cc3a": "727bb6b49a86b1d3238b6523998d7d570b6d675f3a82b8295c3eff730e2f1219"
+  },
   "nativeBindingApiVersion": 5,
   "protectedSoftwareTransactionSigningContract": "fresnica-protected-software-transaction-signing-v1",
   "protectedSorobanAuthorizationSigningContract": "fresnica-protected-soroban-authorization-signing-v2",

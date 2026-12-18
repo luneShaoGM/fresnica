@@ -38,6 +38,8 @@ describe('Android native compatibility', () => {
 
   it('qualifies only the pinned Android release and scopes fingerprint signing to reviewed entry points', () => {
     const pins = JSON.parse(readFileSync('config/native-sdk-integrity.json', 'utf8'));
+    expect(Object.keys(pins.androidAdapterSha256ByRevision)).toEqual([pins.adapterSourceRevision]);
+    expect(pins.androidAdapterSha256ByRevision[pins.adapterSourceRevision]).toMatch(/^[0-9a-f]{64}$/);
     const bridge = readFileSync('android/app/src/main/java/com/fresnica/wallet/SessionAuthenticationModule.kt', 'utf8');
     expect(bridge).toContain('if (!BuildConfig.DEBUG && context.packageName == "com.fresnica.wallet.test")');
     expect(bridge).toContain(
@@ -52,7 +54,9 @@ describe('Android native compatibility', () => {
     expect(wiring).toMatch(/trustline: \{\s+walletAuthentication: passphraseOnlyAuthentication,/);
     expect(wiring).toMatch(/claimableTransaction: \{\s+walletAuthentication: passphraseOnlyAuthentication,/);
     const browserWiring = readFileSync('src/app/navigation/MainTabsNavigator.tsx', 'utf8');
-    expect(browserWiring).toMatch(/createDappTransactionSigner\(\{[\s\S]+?prefersBiometrics: .*biometricTransactionSigning/);
+    expect(browserWiring).toMatch(
+      /createDappTransactionSigner\(\{[\s\S]+?prefersBiometrics: .*biometricTransactionSigning/,
+    );
     expect(browserWiring.match(/biometricTransactionSigning/g)).toHaveLength(1);
   });
 
