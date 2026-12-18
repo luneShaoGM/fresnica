@@ -1494,6 +1494,8 @@
   "recovery.changeError": "No stored passphrase was changed. Check your current passphrase, strength, short-passphrase risk acceptance and confirmation, finish pending work, then enter all fields again.",
   "passphrase.input.show": "Show passphrase",
   "passphrase.input.hide": "Hide passphrase",
+  "sensitive.input.showField": "Show {{field}}",
+  "sensitive.input.hideField": "Hide {{field}}",
   "recovery.currentIncorrect": "Incorrect current passphrase. Check it and try again.",
   "security.settings.biometric": "Use biometrics for App unlock",
   "security.settings.transactionBiometrics": "Use biometrics for transaction signing",
