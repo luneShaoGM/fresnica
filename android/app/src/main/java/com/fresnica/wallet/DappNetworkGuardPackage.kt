@@ -15,7 +15,7 @@ import java.util.concurrent.Executor
 
 class DappNetworkGuardPackage : ReactPackage {
   override fun createNativeModules(context: ReactApplicationContext): List<NativeModule> =
-      listOf(DappNetworkGuardModule(context))
+      listOf(DappNetworkGuardModule(context), DappEdgeNavigationModule(context))
 
   override fun createViewManagers(context: ReactApplicationContext): List<ViewManager<in Nothing, in Nothing>> =
       emptyList()

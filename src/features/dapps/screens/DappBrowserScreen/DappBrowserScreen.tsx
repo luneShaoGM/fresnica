@@ -62,6 +62,7 @@ type Props = Readonly<{
   url: string;
   active: boolean;
   onClose: () => void;
+  subscribeAndroidEdgeNavigation?: (listener: (direction: 'back' | 'forward') => void) => (() => void) | undefined;
   onTransportUnavailable?: () => void;
   onVisit?: (url: string) => void;
   accountChoices?: readonly AccountRecord[];
@@ -133,6 +134,7 @@ export function DappBrowserScreen({
   url,
   active,
   onClose,
+  subscribeAndroidEdgeNavigation,
   onTransportUnavailable,
   onVisit,
   copyWebsite,
@@ -241,6 +243,7 @@ export function DappBrowserScreen({
   const androidHistoryInFlight = useRef<(AndroidHistorySnapshot & { deadline: number }) | undefined>(undefined);
   const committedClose = useRef(false);
   const handleAndroidBack = useRef<() => boolean>(() => false);
+  const handleAndroidForward = useRef<() => void>(() => {});
   const documentOrigin = useRef<string | undefined>(undefined);
   const signGeneration = useRef(0);
   const signing = useRef(false);
@@ -1273,6 +1276,28 @@ export function DappBrowserScreen({
     onClose();
   };
 
+  const hasSettledAndroidHistory = () => {
+    const pendingHistory = androidHistoryInFlight.current;
+    if (!pendingHistory) return true;
+    if (performance.now() < pendingHistory.deadline) return false;
+    // A timeout cannot make the pre-traversal snapshot current again.
+    androidHistoryInFlight.current = undefined;
+    androidHistory.current = undefined;
+    return true;
+  };
+
+  handleAndroidForward.current = () => {
+    if (!live.current || committedClose.current || !currentSession()) return;
+    // Native sheets take priority. While ownership moves to their window,
+    // Forward must not dismiss a review or change the page underneath it.
+    if (showAccounts || showAbout || showConnection || signing.current || signingNow ||
+        permissionRequest.current || pendingSign || pendingMessage || pendingContract ||
+        notificationRequest.current || menuLifetime.current.open) return;
+    if (hasSettledAndroidHistory() && androidHistory.current?.navigation.canGoForward && surface.current) {
+      navigateBrowser('goForward');
+    }
+  };
+
   handleAndroidBack.current = () => {
     if (!live.current) return false;
     if (committedClose.current) return true;
@@ -1292,14 +1317,7 @@ export function DappBrowserScreen({
     } else if (menuLifetime.current.open) {
       dismissBrowserMenu();
     } else {
-      const pendingHistory = androidHistoryInFlight.current;
-      if (pendingHistory) {
-        if (performance.now() < pendingHistory.deadline) return true;
-        // No qualifying result: a new deliberate Back may exit, but must
-        // neither retry against stale native state nor restore old consent.
-        androidHistoryInFlight.current = undefined;
-        androidHistory.current = undefined;
-      }
+      if (!hasSettledAndroidHistory()) return true;
       if (androidHistory.current?.navigation.canGoBack && surface.current) navigateBrowser('goBack');
       else close();
     }
@@ -1308,8 +1326,15 @@ export function DappBrowserScreen({
   useEffect(() => {
     if (Platform.OS !== 'android' || !active) return;
     const back = BackHandler.addEventListener('hardwareBackPress', () => handleAndroidBack.current());
-    return () => back.remove();
-  }, [active]);
+    const removeEdge = subscribeAndroidEdgeNavigation?.(direction => {
+      if (direction === 'forward') handleAndroidForward.current();
+      else handleAndroidBack.current();
+    });
+    return () => {
+      removeEdge?.();
+      back.remove();
+    };
+  }, [active, subscribeAndroidEdgeNavigation]);
 
   if (!current || stale || !active) {
     return (

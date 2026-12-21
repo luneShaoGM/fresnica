@@ -16,6 +16,7 @@ import { createNativeStackNavigator, type NativeStackNavigationProp } from '@rea
 
 import { DappBrowserScreen } from '@features/dapps/screens/DappBrowserScreen/DappBrowserScreen';
 import { SecureDappWebView } from '../../platform/dapp-browser/SecureDappWebView';
+import { subscribeAndroidDappEdgeNavigation } from '../../platform/dapp-browser/androidEdgeNavigation';
 import { createDappBridgeNonce } from '../../platform/dapp-browser/secureNonce';
 import type { DappPublicSelection } from '../../capabilities/dapp-interaction/freighterSession';
 import type { DappPermissionStore } from '../../capabilities/dapp-interaction/dappPermissionStore';
@@ -397,6 +398,7 @@ function DappBrowserRoute({
   return (
     <>
       <DappBrowserScreen
+        subscribeAndroidEdgeNavigation={subscribeAndroidDappEdgeNavigation}
         key={reopened ? 'switched:' + reopened.origin + ':' + reopened.revision : url + ':' + proofRef.current.revision}
         url={reopened?.origin ?? url}
         catalogEntry={proofRef.current.entry}
