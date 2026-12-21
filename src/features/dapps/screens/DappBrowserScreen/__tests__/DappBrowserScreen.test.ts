@@ -158,6 +158,7 @@ const copyWebsite = jest.fn(async (_origin: string) => undefined);
 const openExternalOrigin = jest.fn(async (_origin: string) => undefined);
 const shareWebsite = jest.fn(async (_origin: string) => undefined);
 let subscriber: (() => void) | undefined;
+let subscribeEdgeNavigation: React.ComponentProps<typeof DappBrowserScreen>['subscribeAndroidEdgeNavigation'];
 
 function render(
   active = true,
@@ -175,6 +176,7 @@ function render(
     url: 'https://demo.example.org/start',
     active,
     onClose: navigateClose,
+    subscribeAndroidEdgeNavigation: subscribeEdgeNavigation,
     onTransportUnavailable,
     onVisit,
     copyWebsite,
@@ -279,6 +281,7 @@ beforeEach(() => {
   openExternalOrigin.mockClear();
   shareWebsite.mockClear();
   subscriber = undefined;
+  subscribeEdgeNavigation = undefined;
   grantKeys.clear();
   permissionEvents.clear();
   rejectPermissionWrite = false;
@@ -355,11 +358,19 @@ describe('Android dApp system Back', () => {
   const routePlatform = Platform.OS;
   const remove = jest.fn();
   let systemBack: (() => boolean | null | undefined) | undefined;
+  let edgeNavigate: ((direction: 'back' | 'forward') => void) | undefined;
+  const removeForward = jest.fn();
 
   beforeEach(() => {
     Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
     systemBack = undefined;
+    edgeNavigate = undefined;
     remove.mockClear();
+    removeForward.mockClear();
+    subscribeEdgeNavigation = listener => {
+      edgeNavigate = listener;
+      return removeForward;
+    };
     jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, listener) => {
       systemBack = () => listener({ type: 'hardwareBackPress', timeStamp: 0 });
       return { remove };
@@ -401,6 +412,65 @@ describe('Android dApp system Back', () => {
     expect(goForward).not.toHaveBeenCalled();
     cleanup?.();
     expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('routes a committed back edge through the same history and first-page exit rules', () => {
+    const { browser, cleanup } = setup();
+    edgeNavigate?.('back');
+    expect(goBack).toHaveBeenCalledTimes(1);
+    expect(navigateClose).not.toHaveBeenCalled();
+    browser.props.onDocumentStart?.(firstUrl);
+    browser.props.onNavigation?.({ url: firstUrl, canGoBack: false, canGoForward: true });
+    edgeNavigate?.('forward');
+    expect(goForward).toHaveBeenCalledTimes(1);
+    browser.props.onDocumentStart?.(currentUrl);
+    browser.props.onNavigation?.({ url: currentUrl, canGoBack: false, canGoForward: false });
+    edgeNavigate?.('back');
+    expect(navigateClose).toHaveBeenCalledTimes(1);
+    cleanup();
+  });
+
+  it('uses only settled forward history and stays put when no next page exists', () => {
+    const { browser, cleanup } = setup();
+    expect(edgeNavigate).toBeDefined();
+    edgeNavigate?.('forward');
+    expect(goForward).not.toHaveBeenCalled();
+    expect(navigateClose).not.toHaveBeenCalled();
+
+    expect(systemBack?.()).toBe(true);
+    edgeNavigate?.('forward');
+    expect(goBack).toHaveBeenCalledTimes(1);
+    expect(goForward).not.toHaveBeenCalled();
+    browser.props.onDocumentStart?.(firstUrl);
+    browser.props.onNavigation?.({ url: firstUrl, canGoBack: false, canGoForward: true });
+
+    edgeNavigate?.('forward');
+    edgeNavigate?.('forward');
+    expect(goForward).toHaveBeenCalledTimes(1);
+    expect(navigateClose).not.toHaveBeenCalled();
+    browser.props.onDocumentStart?.(currentUrl);
+    browser.props.onNavigation?.({ url: currentUrl, canGoBack: true, canGoForward: false });
+    edgeNavigate?.('forward');
+    expect(goForward).toHaveBeenCalledTimes(1);
+    expect(navigateClose).not.toHaveBeenCalled();
+    cleanup();
+    expect(removeForward).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not dismiss a connection approval or move a backgrounded browser on forward', () => {
+    const { browser } = setup();
+    browser.props.onNavigation?.({ url: currentUrl, canGoBack: true, canGoForward: true });
+    browser.props.onMessage?.(request('REQUEST_ACCESS', 410), origin);
+    expect(find(render(), node => node.type === DappConnectSheet)).toBeDefined();
+    edgeNavigate?.('forward');
+    expect(find(render(), node => node.type === DappConnectSheet)).toBeDefined();
+    expect(goForward).not.toHaveBeenCalled();
+    expect(navigateClose).not.toHaveBeenCalled();
+
+    render(false);
+    edgeNavigate?.('forward');
+    expect(goForward).not.toHaveBeenCalled();
+    expect(navigateClose).not.toHaveBeenCalled();
   });
 
   it.each(['system back', 'back', 'forward', 'reload'])(
