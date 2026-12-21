@@ -1,5 +1,5 @@
 import React from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, TextInput, type AppStateStatus } from 'react-native';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { SensitiveTextInput, type SensitiveTextInputHandle, type SensitiveTextInputProps } from '../SensitiveTextInput';
 
@@ -110,17 +110,19 @@ export function sensitiveField(props: SensitiveTextInputProps = {}, ref?: React.
   const render = (next = props) => {
     props = next;
     input = h.render(() => renderForwardRef(SensitiveTextInput, props, handle), rendered => {
-      assignRef((rendered.props as { ref?: React.Ref<unknown> }).ref, native);
+      const field = nodes(rendered).find(node => node.type === TextInput)!;
+      assignRef(field.props.ref as React.Ref<unknown>, native);
     });
     assignRef(ref, handle.current);
     return input;
   };
   render();
+  const inputProps = () => nodes(input).find(node => node.type === TextInput)!.props as React.ComponentProps<typeof TextInput>;
   return {
-    h, native, handle, render,
+    h, native, handle, render, inputProps,
     type(value: string) {
       native.type(value);
-      (input.props as { onChangeText: (value: string) => void }).onChangeText(value);
+      inputProps().onChangeText?.(value);
     },
     close: () => { h.unmount(); assignRef(ref, null); },
   };

@@ -15,7 +15,7 @@ export function PassphrasePrompt({
   busy,
   description,
   verification = false,
-  allowVisibilityToggle = verification,
+  allowVisibilityToggle = true,
   confirmLabel,
   busyLabel,
   destructive = false,

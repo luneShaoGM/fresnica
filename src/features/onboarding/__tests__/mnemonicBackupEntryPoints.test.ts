@@ -858,9 +858,7 @@ it('pins existing-wallet mnemonic import through its password prompt and retires
   h.field('accounts.add.import.mnemonicPassphrase').type(bip39);
   h.render();
   // Capture the underlying native text event while editable; the modal normally prevents edits.
-  const lateEdit = (h.field('accounts.add.import.mnemonicPassphrase').render().props as {
-    onChangeText(v: string): void;
-  }).onChangeText;
+  const lateEdit = h.field('accounts.add.import.mnemonicPassphrase').inputProps().onChangeText!;
   h.press('accounts.add.importMnemonic.action');
   const oldPrompt = h.authorization();
   expect(importExistingWalletAccount).not.toHaveBeenCalled();

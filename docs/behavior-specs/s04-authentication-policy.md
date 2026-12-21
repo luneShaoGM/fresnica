@@ -14,6 +14,7 @@ The paired 0.6.0 release distinguishes actual biometric lockout (`system-auth-lo
 
 - Requesting an existing App Passphrase uses one compact, keyboard-aware bottom sheet. It shows a shared verification title, labeled secure input, placeholder, and adjacent Cancel/Verify actions. Signing or deletion retains an explicit final action and any relevant risk explanation. Creating a new passphrase and unlocking the App are separate flows.
 - Existing-account creation/import/derivation, regeneration, pending-backup reveal and discard, recovery material, passphrase change, protected signing preference changes, and transaction authorization all use this shared prompt. dApp authorization swaps the content inside its existing review sheet instead of stacking native modals.
+- Every App Passphrase field (including first-time setup and confirmation), optional recovery-phrase passphrase, and imported private key starts masked and uses the same visibility button. Reveal is local to one field and is cleared on leaving the foreground, disabling or clearing the field, or handing its value off. Recovery phrase words keep their existing visible entry; protection and authorization rules do not change.
 - Cancel, Close, backdrop, swipe and system Back do not authenticate or commit. The single busy owner, input clearing, foreground and expiry checks, and existing SDK/biometric policies remain unchanged.
 
 ## 2026-12-03 candidate: whole-transaction biometrics, not enabled in the shipping build
