@@ -1,3 +1,8 @@
+import { Screen } from '@ui/components';
+import { AppThemeProvider } from '@ui/theme';
+import { createAppearanceTheme } from '@ui/theme/appearanceTheme';
+import { createDappChromeTheme } from '@ui/theme/dappChromeTheme';
+import { createStyles } from '../styles';
 import { compactReviewValue, ReviewPublicValue } from '@ui/components/ReviewDetails/ReviewDetails';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { AccountIdentity } from '@ui/components/AccountIdentityCard';
@@ -12,7 +17,7 @@ import type { DappCatalogEntry } from '@capabilities/dapp-catalog/catalog';
 import type { AccountRecord } from '@capabilities/account/types';
 import type { DappAssetRequest } from '../../../../../capabilities/dapp-interaction/dappAssetRequest';
 import React from 'react';
-import { BackHandler, Platform, Pressable, ScrollView, StyleSheet, type TextStyle, type StyleProp } from 'react-native';
+import { BackHandler, Platform, Pressable, ScrollView, StatusBar, StyleSheet, type TextStyle, type StyleProp } from 'react-native';
 
 import type {
   DappBrowserSurfaceProps,
@@ -43,6 +48,7 @@ jest.mock('../../../../../ui/theme', () => {
   const actual = jest.requireActual('../../../../../ui/theme') as typeof import('../../../../../ui/theme');
   return {
     ...actual,
+    useAppTheme: () => actual.defaultTheme,
     useThemedStyles: (factory: (theme: typeof actual.defaultTheme) => unknown) => factory(actual.defaultTheme),
   };
 });
@@ -69,6 +75,7 @@ jest.spyOn(react, 'useRef').mockImplementation(((init: unknown) => {
   return refs[i];
 }) as typeof react.useRef);
 jest.spyOn(react, 'useCallback').mockImplementation(((callback: unknown) => callback) as typeof react.useCallback);
+jest.spyOn(react, 'useMemo').mockImplementation(factory => factory());
 jest.spyOn(react, 'useEffect').mockImplementation(((effect: () => void | (() => void)) => {
   effects.push(effect);
 }) as typeof react.useEffect);
@@ -229,6 +236,7 @@ type NodeProps = Readonly<{
   onMessage?: DappBrowserSurfaceProps['onMessage'];
   onReplyExpired?: DappBrowserSurfaceProps['onReplyExpired'];
   onNavigation?: DappBrowserSurfaceProps['onNavigation'];
+  onPageAppearance?: DappBrowserSurfaceProps['onPageAppearance'];
   onDocumentStart?: DappBrowserSurfaceProps['onDocumentStart'];
   onUnavailable?: DappBrowserSurfaceProps['onUnavailable'];
   shouldLoad?: DappBrowserSurfaceProps['shouldLoad'];
@@ -275,6 +283,69 @@ beforeEach(() => {
   permissionEvents.clear();
   rejectPermissionWrite = false;
   permissionRevision = 0;
+});
+
+it('matches the browser shell and status/gesture padding to the header without removing safe insets', () => {
+  const screen = render();
+  expect(screen.type).toBe(Screen);
+  expect(screen.props).toMatchObject({ safeAreaBackgroundColor: createAppearanceTheme(false).colors.surface,
+    contentInset: 'none', scrollable: false });
+  expect(screen.props.safeAreaEdges).toBeUndefined();
+  const theme = createAppearanceTheme(true);
+  const style = createStyles(theme);
+  expect(StyleSheet.flatten(style.root)?.backgroundColor).toBe(theme.colors.surface);
+  expect(StyleSheet.flatten(style.header)?.backgroundColor).toBe(theme.colors.surface);
+});
+
+it.each(['warning', 'dark'] as const)('keeps the network indicator outlined on a %s background', tone => {
+  const light = createAppearanceTheme(false);
+  const dark = createAppearanceTheme(true);
+  const background = (tone === 'warning' ? light.colors.warning : dark.colors.surface) as `#${string}`;
+  const theme = createDappChromeTheme(background, light, dark);
+  const styles = createStyles(theme);
+  if (tone === 'warning') expect(styles.testnetDot.backgroundColor).toBe(styles.header.backgroundColor);
+  expect(styles.headerNetworkDot).toMatchObject({ borderWidth: 1, borderColor: theme.colors.textPrimary });
+  expect(styles.headerNetworkDot.borderColor).not.toBe(styles.header.backgroundColor);
+});
+
+it('uses only the active document appearance for browser chrome and restores fallback on navigation', () => {
+  const light = createAppearanceTheme(false);
+  const dark = createAppearanceTheme(true);
+  const first = render();
+  const browser = find(first, node => node.type === BrowserSurface)!;
+  const origin = 'https://demo.example.org';
+  const background = () => render().props.safeAreaBackgroundColor;
+  browser.props.onPageAppearance?.('dark', origin); // no committed document yet
+  expect(background()).toBe(light.colors.surface);
+  browser.props.onDocumentStart?.(origin + '/start');
+  browser.props.onPageAppearance?.('dark', 'https://other.example.org');
+  expect(background()).toBe(light.colors.surface);
+  browser.props.onPageAppearance?.('dark', origin);
+  const screen = render();
+  expect(screen.props.safeAreaBackgroundColor).toBe(dark.colors.surface);
+  const bar = find(screen, node => node.type === StatusBar);
+  expect(bar?.props).toMatchObject({ barStyle: 'light-content' });
+  const header = find(screen, node => node.type === AppThemeProvider);
+  expect(header?.props).toMatchObject({ theme: dark });
+  expect(find(screen, node => node.props.label === 'dapps.browser.close')).toBeDefined();
+  const pale = light.colors.background as `#${string}`;
+  browser.props.onPageAppearance?.({ solidBackground: pale }, origin);
+  const exact = render();
+  expect(exact.props.safeAreaBackgroundColor).toBe(pale);
+  expect(find(exact, node => node.type === AppThemeProvider)?.props).toMatchObject({
+    theme: { colors: { surface: pale } },
+  });
+  expect(find(exact, node => node.type === StatusBar)?.props).toMatchObject({ barStyle: 'dark-content' });
+
+
+  browser.props.onNavigation?.({ url: 'https://other.example.org/next', canGoBack: true, canGoForward: false });
+  browser.props.onPageAppearance?.('dark', origin);
+  expect(background()).toBe(light.colors.surface);
+  browser.props.onDocumentStart?.('https://other.example.org/next');
+  browser.props.onPageAppearance?.('dark', 'https://other.example.org');
+  expect(background()).toBe(dark.colors.surface);
+  browser.props.onPageAppearance?.('default', 'https://other.example.org');
+  expect(background()).toBe(light.colors.surface);
 });
 
 describe('Android dApp system Back', () => {
