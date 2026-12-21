@@ -2,6 +2,7 @@ package com.fresnica.wallet
 
 import android.os.Build
 import android.annotation.TargetApi
+import android.view.WindowInsets
 import android.window.BackEvent
 import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedDispatcher
@@ -13,7 +14,12 @@ import com.facebook.react.bridge.UiThreadUtil
 private const val EDGE_EVENT = "fresnicaDappEdgeNavigation"
 
 @TargetApi(34)
-internal class DappEdgeBackCallback(private val navigate: (String) -> Unit) : OnBackAnimationCallback {
+internal class DappEdgeBackCallback(
+  private val imeVisible: () -> Boolean,
+  private val hideIme: () -> Unit,
+  private val navigate: (String) -> Unit,
+) : OnBackAnimationCallback {
+  private var startedWithIme = false
   private var fromRight = false
 
   override fun onBackStarted(backEvent: BackEvent) {
@@ -21,16 +27,26 @@ internal class DappEdgeBackCallback(private val navigate: (String) -> Unit) : On
   }
 
   internal fun recordEdge(isRight: Boolean) {
+    startedWithIme = imeVisible()
     fromRight = isRight
   }
 
   override fun onBackCancelled() {
+    startedWithIme = false
     fromRight = false
   }
 
   override fun onBackInvoked() {
     val direction = if (fromRight) "forward" else "back"
+    // A button has no start event. A gesture may outlive the keyboard it started on.
+    val visible = imeVisible()
+    val consumeForIme = startedWithIme || visible
+    startedWithIme = false
     fromRight = false
+    if (consumeForIme) {
+      if (visible) hideIme()
+      return
+    }
     navigate(direction)
   }
 }
@@ -58,8 +74,13 @@ class DappEdgeNavigationModule(
   @TargetApi(36)
   private fun install(activity: MainActivity, token: String) {
     val dispatcher = activity.onBackInvokedDispatcher
-    val candidate = DappEdgeBackCallback { direction ->
-      if (!invalidated && subscription == token && context.hasActiveReactInstance()) {
+    val window = activity.window
+    fun ownsEvent() = !invalidated && subscription == token && context.hasActiveReactInstance()
+    val candidate = DappEdgeBackCallback(
+      imeVisible = { window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true },
+      hideIme = { if (ownsEvent()) window.insetsController?.hide(WindowInsets.Type.ime()) },
+    ) { direction ->
+      if (ownsEvent()) {
         context.emitDeviceEvent(EDGE_EVENT, "$token:$direction")
       }
     }
