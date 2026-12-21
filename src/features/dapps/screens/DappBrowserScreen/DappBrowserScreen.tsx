@@ -1908,7 +1908,7 @@ function ToolButton({
         pressed && !disabled && styles.headerControlFeedback]}
     >
       {networkDot ? (
-        <View style={[styles.networkDot, networkDot === 'testnet' ? styles.testnetDot : styles.mainnetDot]} />
+        <View style={[styles.headerNetworkDot, networkDot === 'testnet' ? styles.testnetDot : styles.mainnetDot]} />
       ) : null}
       <AppIcon name={icon} size={20} />
       {inMenu ? <Text style={styles.menuNavigationLabel}>{label}</Text> : null}

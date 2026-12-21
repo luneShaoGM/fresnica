@@ -90,6 +90,11 @@ export const dappPageAppearanceScript = `
     var root = doc.querySelector("#root, #__next, #app");
     if (root && root !== doc.body) observer.observe(root, attributes);
   }
+  // A transition can outlast the first sample without another attribute change.
+  window.addEventListener("transitionend", function (event) {
+    if (event.propertyName !== "background-color" || event.pseudoElement) return;
+    if (event.target === doc.body || event.target === doc.documentElement || event.target === shell()) schedule();
+  }, true);
   window.addEventListener("load", schedule, { once: true });
   window.addEventListener("pageshow", schedule);
   window.addEventListener("popstate", schedule);

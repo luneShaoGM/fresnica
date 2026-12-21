@@ -76,3 +76,19 @@ it('accepts only canonical six-digit RGB instead of arbitrary CSS values', () =>
     expect(readDappPageAppearance(prefix + '#' + color)).toBeUndefined();
   }
 });
+
+it('resamples the final canvas color after a long transition and ignores unrelated transitions', () => {
+  const { postMessage, bodyElement, win, flush } = page('rgb(120, 120, 120)');
+  const finish = (target: object, propertyName: string) => {
+    for (const [name, callback] of win.addEventListener.mock.calls) {
+      if (name === 'transitionend') callback({ target, propertyName });
+    }
+    flush();
+  };
+  bodyElement.color = 'rgb(0, 0, 0)';
+  finish({}, 'background-color');
+  finish(bodyElement, 'opacity');
+  expect(postMessage).toHaveBeenCalledTimes(1);
+  finish(bodyElement, 'background-color');
+  expect(postMessage).toHaveBeenLastCalledWith('FRESNICA_PAGE_APPEARANCE:#000000');
+});

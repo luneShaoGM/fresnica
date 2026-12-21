@@ -1,6 +1,7 @@
 import { Screen } from '@ui/components';
 import { AppThemeProvider } from '@ui/theme';
 import { createAppearanceTheme } from '@ui/theme/appearanceTheme';
+import { createDappChromeTheme } from '@ui/theme/dappChromeTheme';
 import { createStyles } from '../styles';
 import { compactReviewValue, ReviewPublicValue } from '@ui/components/ReviewDetails/ReviewDetails';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
@@ -294,6 +295,17 @@ it('matches the browser shell and status/gesture padding to the header without r
   const style = createStyles(theme);
   expect(StyleSheet.flatten(style.root)?.backgroundColor).toBe(theme.colors.surface);
   expect(StyleSheet.flatten(style.header)?.backgroundColor).toBe(theme.colors.surface);
+});
+
+it.each(['warning', 'dark'] as const)('keeps the network indicator outlined on a %s background', tone => {
+  const light = createAppearanceTheme(false);
+  const dark = createAppearanceTheme(true);
+  const background = (tone === 'warning' ? light.colors.warning : dark.colors.surface) as `#${string}`;
+  const theme = createDappChromeTheme(background, light, dark);
+  const styles = createStyles(theme);
+  if (tone === 'warning') expect(styles.testnetDot.backgroundColor).toBe(styles.header.backgroundColor);
+  expect(styles.headerNetworkDot).toMatchObject({ borderWidth: 1, borderColor: theme.colors.textPrimary });
+  expect(styles.headerNetworkDot.borderColor).not.toBe(styles.header.backgroundColor);
 });
 
 it('uses only the active document appearance for browser chrome and restores fallback on navigation', () => {

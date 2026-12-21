@@ -37,6 +37,7 @@ export function createStyles(theme: AppTheme) {
     tools: { flexDirection: 'row', alignItems: 'center', gap: 4 },
     toolsStacked: { justifyContent: 'flex-end', flexWrap: 'wrap' },
     networkTool: { flexDirection: 'row', gap: 3 },
+    headerNetworkDot: { width: 9, height: 9, borderRadius: 5, borderWidth: 1, borderColor: theme.colors.textPrimary },
     networkDot: { width: 7, height: 7, borderRadius: 4 },
     mainnetDot: { backgroundColor: theme.colors.positive },
     testnetDot: { backgroundColor: theme.colors.warning },
