@@ -43,12 +43,15 @@ jest.mock('../../../ui/theme', () => {
 type Props = {
   children?: React.ReactNode;
   header?: React.ReactNode;
+  sourceCard?: React.ReactNode;
   recipientCard?: React.ReactNode;
   avatar?: React.ReactElement<{ address: string; active?: boolean }>;
   label?: string;
   title?: string;
   action?: { label: string; onPress: () => void };
   accessibilityLabel?: string;
+  selectable?: boolean;
+  numberOfLines?: number;
   multiline?: boolean;
   name?: string;
   address?: string;
@@ -1140,6 +1143,11 @@ it('keeps another same-network wallet name from recipient selection through Send
   const reviewCard = nodes(draw(), SendReviewScreen)[0].props.recipientCard as React.ReactElement<
     React.ComponentProps<typeof ParticipantCard>
   >;
+  const payerCard = nodes(draw(), SendReviewScreen)[0].props.sourceCard as React.ReactElement<
+    React.ComponentProps<typeof ParticipantCard>
+  >;
+  expect(payerCard.props.reviewDetails).toBe(true);
+  expect(reviewCard.props.reviewDetails).toBe(true);
   expect(display(reviewCard)).toMatchObject({ name: 'Wallet B', secondary: 'contacts.source.account' });
 
   values = state;
@@ -1327,4 +1335,32 @@ it.each([true, false])('qualifies only address-only matches in inline receipts (
   expect(nodes(menu, NativeButton).some(node => ['contacts.add', 'contacts.edit'].includes(node.props.label ?? ''))).toBe(false);
   button(menu, 'contacts.share')();
   expect(book.output.shareRequestUri).toHaveBeenCalledWith(contactShareUri(book, { address: row.address }));
+});
+
+it('opens a content-sized review detail and copies and shares the exact reviewed identity', async () => {
+  const address = 'G' + 'A'.repeat(55);
+  const memo = { type: 'id' as const, value: '007' };
+  book = { ...book, isClassicAccountAddress: value => value === address };
+  rows = [{ ...row, address, memo: { ...memo, value: '999' } }];
+  const draw = () => render(() => ParticipantCard({
+    book, address, memo, label: 'Recipient', compact: true, reviewDetails: true, editable: false,
+  }));
+  nodes(draw(), Pressable)[0].props.onPress!();
+  const sheet = draw();
+  const modal = nodes(sheet, BottomSheet)[0];
+  expect(modal.props).toMatchObject({ variant: 'content', title: 'Recipient', closeLabel: 'common.close' });
+  const text = nodes(sheet, Text);
+  expect(text.some(node => node.props.children === 'contacts.local')).toBe(false);
+  const fields = text.filter(node => node.props.selectable);
+  expect(fields.map(field => field.props.children)).toEqual([address, '007']);
+  expect(fields.every(field => field.props.numberOfLines === undefined)).toBe(true);
+  const copy = nodes(sheet, NativeIconButton).find(node => node.props.label === 'contacts.copy');
+  expect(copy).toBeDefined();
+  await copy!.props.onPress!();
+  expect(book.copyPublicText).toHaveBeenCalledWith(address);
+  expect(nodes(sheet, NativeButton).map(node => node.props.label)).toEqual(['contacts.share']);
+  await button(sheet, 'contacts.share')();
+  expect(book.output.shareRequestUri).toHaveBeenCalledWith(contactShareUri(book, { address, memo }));
+  modal.props.onClose!();
+  expect(nodes(draw(), BottomSheet)).toHaveLength(0);
 });

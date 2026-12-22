@@ -524,6 +524,7 @@ export function SendFlowScreen({
               label={t('send.review.from')}
               active={active && !submitting}
               editable={false}
+              reviewDetails
               compact
             />
           ) : undefined
@@ -538,6 +539,7 @@ export function SendFlowScreen({
               label={t('contacts.recipient')}
               active={active && !submitting}
               editable={false}
+              reviewDetails
               compact
             />
           ) : undefined
