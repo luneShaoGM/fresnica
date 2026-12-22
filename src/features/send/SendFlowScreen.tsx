@@ -752,6 +752,7 @@ export function SendFlowScreen({
         key={`${account.id}:${account.networkId}:${account.address}`}
         active={active}
         step={entryStep}
+        onEnterAmount={initialRecipientStep && entryStep === 'recipient' && !amount ? backToDetails : undefined}
         accountLabel={account.label || account.address}
         payerPicker={payerPicker}
         onMax={isOrdinary && entryStep === 'details' ? () => void refreshBalance(true) : undefined}

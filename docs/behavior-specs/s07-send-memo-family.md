@@ -63,7 +63,10 @@ Activity. The wallet still retires its navigator and any transaction authority.
 After a completed permission dialog in the same Activity and unlocked session,
 restore only the empty Recipient route for the same payer, network and selected
 wallet account. The amount and recipient are not restored, and the camera is not
-automatically started. A real Activity departure, lock, scope change or a stale
+automatically started. The restored recipient step offers Enter amount instead
+of Review payment. Preserve any newly scanned recipient and memo while entering
+the amount, then return to recipient confirmation before review.
+A real Activity departure, lock, scope change or a stale
 permission response cannot reopen that route. Existing permissions and iOS
 continue to use the ordinary scanner entry.
 
