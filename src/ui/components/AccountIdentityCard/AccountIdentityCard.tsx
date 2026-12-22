@@ -19,18 +19,22 @@ export function AccountIdentityCard({
   memoText,
   fullAddress,
   onPress,
+  onLongPress,
+  selected,
 }: Readonly<{
   address: string;
   name: string;
   label: string;
-  presentation?: 'card' | 'compact' | 'compact-card' | 'selectable';
-  appearance?: 'contacts';
+  presentation?: 'card' | 'compact' | 'compact-card' | 'selectable' | 'field';
+  appearance?: 'contacts' | 'recipient';
   secondary?: string;
   avatar?: React.ReactNode;
   trailing?: React.ReactNode;
   memoText?: string;
   fullAddress?: boolean;
   onPress?: () => void;
+  onLongPress?: () => void;
+  selected?: boolean;
 }>) {
   const styles = useThemedStyles(createStyles);
   if (presentation === 'compact') {
@@ -72,7 +76,9 @@ export function AccountIdentityCard({
   }
   if (presentation === 'selectable') {
     const contact = appearance === 'contacts';
-    const rowStyle = contact ? [styles.selectable, styles.contact] : styles.selectable;
+    const recipient = appearance === 'recipient';
+    const rowStyle = contact ? [styles.selectable, styles.contact]
+      : recipient ? [styles.selectable, styles.recipient] : styles.selectable;
     const content = contact ? (
       <>
         <AccountIdentity
@@ -83,6 +89,21 @@ export function AccountIdentityCard({
           nameAccessory={memoText ? <Text numberOfLines={1} style={styles.contactMemo}>{memoText}</Text> : undefined}
         />
         <AppIcon name="chevronRight" size={17} color={styles.address.color} />
+      </>
+    ) : recipient ? (
+      <>
+        {avatar ?? <AccountAvatarImage seed={address} size={36} />}
+        <View style={[styles.identity, styles.recipientIdentity]}>
+          {name.trim() ? <Text numberOfLines={2} style={styles.name}>{name.trim()}</Text> : null}
+          <Text
+            accessibilityLabel={address}
+            style={[styles.address, styles.recipientAddress]}
+          >
+            {fullAddress ? address : formatPublicAddress(address)}
+          </Text>
+          {memoText ? <Text style={styles.label}>{memoText}</Text> : null}
+        </View>
+        {selected ? <AppIcon name="check" size={18} /> : null}
       </>
     ) : (
       <>
@@ -104,9 +125,11 @@ export function AccountIdentityCard({
     if (onPress) {
       return (
         <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={[name.trim() || address, address, memoText, contact ? secondary : undefined].filter(Boolean).join(', ')}
+          accessibilityRole={selected === undefined ? 'button' : 'radio'}
+          accessibilityState={selected === undefined ? undefined : { selected, checked: selected }}
+          accessibilityLabel={[recipient ? name.trim() : name.trim() || address, address, memoText, contact ? secondary : undefined].filter(Boolean).join(', ')}
           onPress={onPress}
+          onLongPress={onLongPress}
           style={({ pressed }) => [rowStyle, pressed ? styles.pressed : undefined]}
         >
           {content}
@@ -116,10 +139,10 @@ export function AccountIdentityCard({
     return <View style={rowStyle}>{content}</View>;
   }
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, presentation === 'field' && styles.fieldCard]}>
       {avatar ?? <AccountAvatarImage seed={address} />}
-      <View style={styles.identity}>
-        <Text style={styles.label}>{label}</Text>
+      <View style={[styles.identity, presentation === 'field' && styles.recipientIdentity]}>
+        {label ? <Text style={styles.label}>{label}</Text> : null}
         <Text style={styles.name}>{name.trim() || address}</Text>
         {secondary ? <Text style={styles.label}>{secondary}</Text> : null}
         <Text accessibilityLabel={address} selectable style={styles.address}>

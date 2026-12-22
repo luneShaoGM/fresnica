@@ -1,5 +1,6 @@
 import { StyleSheet } from 'react-native';
 import type { AppTheme } from '@ui/theme';
+import { formPickerFrame } from '@ui/theme/formPickerFrame';
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
     compact: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm },
@@ -11,12 +12,16 @@ export function createStyles(theme: AppTheme) {
       borderRadius: theme.radii.md,
       backgroundColor: theme.colors.surfaceMuted,
     },
+    fieldCard: formPickerFrame(theme),
     selectable: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: theme.spacing.sm,
       paddingVertical: theme.spacing.md,
     },
+    recipient: { minHeight: 52, paddingVertical: theme.spacing.xs, paddingHorizontal: theme.spacing.xs },
+    recipientIdentity: { gap: 2 },
+    recipientAddress: { alignSelf: 'flex-start', fontVariant: ['tabular-nums'] },
     contact: {
       gap: 11,
       minHeight: 68,

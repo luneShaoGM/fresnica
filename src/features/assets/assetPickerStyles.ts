@@ -1,4 +1,5 @@
 import { StyleSheet } from 'react-native';
+import { formPickerFrame } from '@ui/theme/formPickerFrame';
 import type { AppTheme } from '../../ui/theme';
 
 export function createAssetPickerStyles(theme: AppTheme) {
@@ -21,7 +22,7 @@ export function createAssetPickerStyles(theme: AppTheme) {
     body: { flex: 1, gap: theme.spacing.xs },
     code: { ...theme.typography.label, color: theme.colors.textPrimary },
     detail: { ...theme.typography.caption, color: theme.colors.textSecondary },
-    flowTrigger: { borderRadius: 14, minHeight: 64, paddingHorizontal: theme.spacing.md },
+    flowTrigger: formPickerFrame(theme),
     flowCompactTrigger: {
       flexDirection: 'row',
       alignItems: 'center',

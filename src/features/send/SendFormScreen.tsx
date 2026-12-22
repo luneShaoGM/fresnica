@@ -18,11 +18,13 @@ import { sendAmountError, sendAssetKey } from './sendProductFlow';
 import { sendAssetAvailability } from '../assets/assetSelection';
 import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import { createSendFormStyles } from './styles';
+import { SendPayerCard } from './SendPayerCard';
 
 type Props = Readonly<{
   step: 'details' | 'recipient';
   active?: boolean;
   accountLabel: string;
+  accountAddress: string;
   payerPicker?: React.ReactNode;
   onMax?: () => void;
   requestMessage?: string;
@@ -76,6 +78,7 @@ export function SendFormScreen({
   step,
   active = true,
   accountLabel,
+  accountAddress,
   payerPicker,
   onMax,
   requestMessage,
@@ -132,14 +135,12 @@ export function SendFormScreen({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {step === 'details' && payerPicker ? (
-          <View style={styles.memoPicker}>{payerPicker}</View>
-        ) : (
-          <View style={styles.fromCard}>
-            <AppIcon name="wallet" />
-            <Text style={styles.fromLabel}>{t('send.form.from', { account: accountLabel })}</Text>
-          </View>
-        )}
+        <Text style={styles.sectionLabel}>{t('send.review.from')}</Text>
+        <View style={styles.payerField}>
+          {step === 'details' && payerPicker
+            ? payerPicker
+            : <SendPayerCard name={accountLabel} address={accountAddress} active={active} />}
+        </View>
 
         {step === 'details' ? (
           <>
@@ -181,7 +182,7 @@ export function SendFormScreen({
                 {onMax ? (
                   <NativeButton
                     label={t('swap.form.max')}
-                    variant="quiet"
+                    variant="quiet-inline"
                     size="sm"
                     disabled={building || !active || balanceRefresh === 'checking'}
                     onPress={onMax}

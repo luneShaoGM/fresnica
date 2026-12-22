@@ -1,7 +1,7 @@
 import { SendResultScreen } from '../SendResultScreen';
 import { DestinationPicker } from '../../contacts/DestinationPicker';
 import { RecipientScanSheet } from '../../contacts/RecipientScanSheet';
-import { SelectField } from '@ui/components/SelectField';
+import { SendPayerPicker } from '../SendPayerPicker';
 import { recheckRequestPayer } from '@capabilities/request/requestPayers';
 import { PassphrasePrompt } from '../../../ui/components/PassphrasePrompt/PassphrasePrompt';
 import React, { useEffect, useRef, useState } from 'react';
@@ -447,9 +447,9 @@ it('offers same-network visible signable payers only; live-verifies the chosen p
   form().onSelectMemoType('id');
   form().onChangeMemoValue('9');
   screen(draw(undefined, overrides), SendEntryScreen).props.onBack?.();
-  const select = screen(form().payerPicker, SelectField).props;
-  expect(select.leadingIcon).toBe('wallet');
-  expect(select.options.map(option => option.value)).toEqual(['sender', 'other']);
+  const select = screen(form().payerPicker, SendPayerPicker).props;
+  expect(select.account).toMatchObject({ id: 'sender' });
+  expect(select.options.map(option => option.id)).toEqual(['sender', 'other']);
   jest.mocked(recheckRequestPayer).mockResolvedValueOnce({ kind: 'ready', account: other });
   select.onValueChange(other.id);
   await settle();
@@ -468,13 +468,13 @@ it('does not switch if the new source loses eligibility or a late choice returns
   const form = await startOrdinary(overrides);
   form().onChangeAmount('7');
   jest.mocked(recheckRequestPayer).mockResolvedValueOnce({ kind: 'blocked', reason: 'account-ineligible' });
-  screen(form().payerPicker, SelectField).props.onValueChange(other.id);
+  screen(form().payerPicker, SendPayerPicker).props.onValueChange(other.id);
   await settle();
   expect(form().error).toBe('send.step.payerUnavailable');
   expect(form().amount).toBe('7');
   let finish!: (value: Awaited<ReturnType<typeof recheckRequestPayer>>) => void;
   jest.mocked(recheckRequestPayer).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-  screen(form().payerPicker, SelectField).props.onValueChange(other.id);
+  screen(form().payerPicker, SendPayerPicker).props.onValueChange(other.id);
   form().onChangeAmount('3');
   finish({ kind: 'ready', account: other });
   await settle();
@@ -623,7 +623,7 @@ it.each(['missing-asset', 'inactive'] as const)('recovers a switched payer with 
   const status = () => screen(draw(undefined, overrides), SendEntryStatus).props;
   expect(status().state.kind).toBe('blocked');
   expect(status().onRetry).toEqual(expect.any(Function));
-  const select = () => screen(status().payerPicker, SelectField).props;
+  const select = () => screen(status().payerPicker, SendPayerPicker).props;
   expect(select().value).toBe(other.id);
 
   jest.mocked(recheckRequestPayer).mockResolvedValueOnce({ kind: 'blocked', reason: 'account-ineligible' });

@@ -8,6 +8,7 @@ export function createSendFormStyles(theme: AppTheme) {
   return StyleSheet.create({
     content: { paddingTop: theme.spacing.md, paddingBottom: theme.spacing.xl },
     assetPicker: { marginHorizontal: theme.spacing.lg },
+    payerField: { marginHorizontal: theme.spacing.lg },
     recipientSummary: { marginHorizontal: theme.spacing.lg },
     fromCard: {
       flexDirection: 'row',
@@ -20,7 +21,8 @@ export function createSendFormStyles(theme: AppTheme) {
       borderRadius: theme.radii.md,
       padding: theme.spacing.md,
     },
-    fromLabel: { ...theme.typography.label, flex: 1, minWidth: 0, color: theme.colors.textPrimary },
+    payerPickerDisabled: { opacity: 0.6 },
+    payerPickerAddress: { ...theme.typography.caption, color: theme.colors.textSecondary },
     sectionLabel: {
       ...theme.typography.label,
       paddingHorizontal: theme.spacing.lg,

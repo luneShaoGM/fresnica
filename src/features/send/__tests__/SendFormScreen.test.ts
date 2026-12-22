@@ -78,6 +78,7 @@ function renderForm(onSelectMemoType = jest.fn(), building = false, step: 'detai
     root: SendFormScreen({
       step,
       accountLabel: 'Primary',
+      accountAddress: 'GSENDER',
       balances: [{ asset: { kind: 'native', code: 'XLM' }, balance: '10.0000000' }],
       selectedAsset: { kind: 'native', code: 'XLM' },
       nativeAvailable: '8.9999900',

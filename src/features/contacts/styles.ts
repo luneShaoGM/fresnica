@@ -3,6 +3,8 @@ import type { AppTheme } from '@ui/theme';
 
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
+    destinationContent: { padding: theme.spacing.md, gap: theme.spacing.sm },
+    destinationHeading: { ...theme.typography.sectionTitle, color: theme.colors.textPrimary, marginBottom: theme.spacing.xs },
     content: { padding: theme.spacing.md, gap: theme.spacing.md },
     sheet: { flex: 1 },
     pageScroll: { flex: 1, minHeight: 0 },

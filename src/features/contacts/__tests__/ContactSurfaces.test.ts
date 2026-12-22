@@ -1,6 +1,6 @@
 import { AccountAvatar } from '../AccountAvatar';
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, Text, TextInput } from 'react-native';
+import { AppState, Pressable, Text, TextInput } from 'react-native';
 import { AccountIdentityCard, BottomSheet, SectionedList } from '@ui/components';
 import { AccountIdentity } from '@ui/components/AccountIdentityCard';
 import { NativeButton } from '@ui/components/NativeButton';
@@ -16,6 +16,8 @@ import { DestinationPicker } from '../DestinationPicker';
 import { RecipientScanSheet } from '../RecipientScanSheet';
 import { contactShareUri } from '../contactBook';
 import { SendFlowScreen } from '../../send/SendFlowScreen';
+import { SendPayerPicker } from '../../send/SendPayerPicker';
+import { SendPartyPickerSheet } from '../SendPartyPickerSheet';
 import { SendResultScreen } from '../../send/SendResultScreen';
 import { SendReviewScreen } from '../../send/SendReviewScreen';
 import { SendEntryScreen, SendFormScreen } from '../../send/SendFormScreen';
@@ -29,6 +31,7 @@ jest.mock('react', () => ({
   ...jest.requireActual('react'),
   useCallback: (fn: unknown) => fn,
   useState: jest.fn(),
+  useLayoutEffect: jest.fn(),
   useRef: jest.fn(),
   useEffect: jest.fn(),
   useImperativeHandle: jest.fn(),
@@ -41,6 +44,9 @@ jest.mock('../../../ui/theme', () => {
 });
 
 type Props = {
+  appearance?: string;
+  fullAddress?: boolean;
+  numberOfLines?: number;
   children?: React.ReactNode;
   header?: React.ReactNode;
   recipientCard?: React.ReactNode;
@@ -145,7 +151,7 @@ beforeEach(() => {
     createId: () => 'new',
     isClassicAccountAddress: value => value === 'GVALID',
     output: { shareRequestUri: jest.fn(), copyRequestUri: jest.fn() },
-    copyPublicText: jest.fn(),
+    copyPublicText: jest.fn().mockResolvedValue(undefined),
   };
 });
 it('keeps the typed memo on same-family selection and clears it before choosing another family', () => {
@@ -1034,7 +1040,7 @@ it('picker re-reads a selected contact instead of returning stale memo data', ()
   rows = [{ ...row, memo: { type: 'id', value: '8' } }];
   const selectedCard = nodes(root, AccountIdentityCard)[0];
   expect(selectedCard.props.presentation).toBe('selectable');
-  expect(selectedCard.props.secondary).toBe('contacts.source.contact');
+  expect(selectedCard.props.secondary).toBeUndefined();
   selectedCard.props.onPress!();
   expect(onSelect).toHaveBeenLastCalledWith({ address: row.address, memo: { type: 'id', value: '8' } });
   rows = [];
@@ -1068,11 +1074,14 @@ it('Send picker uses shared identity rows, keeps contacts global and own wallets
   const root = draw();
   const cards = nodes(root, AccountIdentityCard);
   expect(cards.map(card => card.props.name)).toEqual(['Alice', 'Second', 'Wallet']);
-  expect(cards.map(card => card.props.secondary)).toEqual([
-    'contacts.source.contact',
-    'contacts.source.contact',
-    'contacts.source.account',
-  ]);
+  expect(cards.every(card => card.props.secondary === undefined && card.props.appearance === 'recipient')).toBe(true);
+  const recipientRow = AccountIdentityCard(cards[0].props as React.ComponentProps<typeof AccountIdentityCard>);
+  const address = nodes(recipientRow, Text).find(node => node.props.accessibilityLabel === row.address);
+  expect(address?.props).toMatchObject({ children: row.address });
+  expect(address?.props.numberOfLines).toBeUndefined();
+  (cards[0].props as React.ComponentProps<typeof AccountIdentityCard>).onLongPress!();
+  expect(book.copyPublicText).toHaveBeenCalledWith(row.address);
+  expect(nodes(recipientRow, Pressable)[0].props.accessibilityLabel).toContain(row.address);
   expect(cards[0].props.memoText).toBe('send.memo.type.text: ref-7');
   cards[0].props.onPress!();
   expect(onSelect).toHaveBeenLastCalledWith({
@@ -1086,6 +1095,27 @@ it('Send picker uses shared identity rows, keeps contacts global and own wallets
   nodes(draw(), ListSearchField)[0].props.onChangeText!('');
   expect(nodes(draw(), AccountIdentityCard).map(card => card.props.name)).toEqual(['Alice', 'Second', 'Wallet']);
 });
+it('shows full addresses only when abbreviated recipients would be ambiguous', () => {
+  const first = 'GABC' + 'X'.repeat(48) + 'WXYZ';
+  const second = 'GABC' + 'Y'.repeat(48) + 'WXYZ';
+  rows = [
+    { ...row, address: first, memo: { type: 'id', value: '7' } },
+    { ...row, id: 'other', address: second },
+    { ...row, id: 'different', address: 'GDIFFERENT' },
+  ];
+  const root = render(() => DestinationPicker({ book, accounts: [], onSelect: jest.fn(), onClose: jest.fn() }));
+  const cards = nodes(root, AccountIdentityCard);
+  expect(Object.fromEntries(cards.map(card => [card.props.address, card.props.fullAddress]))).toEqual({
+    [first]: true, [second]: true, GDIFFERENT: false,
+  });
+  expect(cards.find(card => card.props.address === first)?.props.memoText).toContain('7');
+  const long = 'G123' + 'Z'.repeat(48) + 'ABCD';
+  const shortRow = AccountIdentityCard({ ...cards[0].props, address: long, fullAddress: false } as React.ComponentProps<typeof AccountIdentityCard>);
+  const fullRow = AccountIdentityCard({ ...cards[0].props, address: long, fullAddress: true } as React.ComponentProps<typeof AccountIdentityCard>);
+  expect(nodes(shortRow, Text).find(node => node.props.accessibilityLabel === long)?.props.children).toBe('G123...ABCD');
+  expect(nodes(fullRow, Text).find(node => node.props.accessibilityLabel === long)?.props.children).toBe(long);
+});
+
 it('keeps another same-network wallet name from recipient selection through Send review and submitted result', () => {
   rows = [];
   const asset = { kind: 'native' as const, code: 'XLM' as const };
@@ -1327,4 +1357,36 @@ it.each([true, false])('qualifies only address-only matches in inline receipts (
   expect(nodes(menu, NativeButton).some(node => ['contacts.add', 'contacts.edit'].includes(node.props.label ?? ''))).toBe(false);
   button(menu, 'contacts.share')();
   expect(book.output.shareRequestUri).toHaveBeenCalledWith(contactShareUri(book, { address: row.address }));
+});
+it('uses the shared party sheet, marks the payer, searches the full address, and retires stale taps', () => {
+  const previousState = AppState.currentState;
+  AppState.currentState = 'active';
+  try {
+    const a = { id: 'one', address: 'GAAA' + 'X'.repeat(48) + 'ZZZZ', label: 'First' } as AccountRecord;
+    const b = { id: 'two', address: 'GAAA' + 'Y'.repeat(48) + 'ZZZZ', label: 'Second' } as AccountRecord;
+    const change = jest.fn();
+    const draw = () => render(() => SendPayerPicker({
+      label: 'Payer', value: a.id, account: a, options: [a, b], disabled: false, onValueChange: change,
+    }));
+    const open = () => nodes(draw(), Pressable)[0].props.onPress!();
+    open();
+    let tree = draw();
+    expect(nodes(tree, SendPartyPickerSheet)).toHaveLength(1);
+    const [selected, other] = nodes(tree, AccountIdentityCard);
+    expect(selected.props).toMatchObject({ selected: true, fullAddress: true });
+    expect(other.props).toMatchObject({ selected: false, fullAddress: true });
+    const oldTap = other.props.onPress!;
+    nodes(tree, SendPartyPickerSheet)[0].props.onClose!();
+    open();
+    oldTap();
+    expect(change).not.toHaveBeenCalled();
+    tree = draw();
+    nodes(tree, ListSearchField)[0].props.onChangeText!('YYYY');
+    expect(nodes(draw(), AccountIdentityCard)).toHaveLength(1);
+    nodes(draw(), AccountIdentityCard)[0].props.onPress!();
+    expect(change).toHaveBeenCalledWith(b.id);
+    expect(nodes(draw(), SendPartyPickerSheet)).toHaveLength(0);
+  } finally {
+    AppState.currentState = previousState;
+  }
 });
