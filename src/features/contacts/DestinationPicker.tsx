@@ -44,9 +44,12 @@ export function DestinationPicker({
   const [error, setError] = useState<string>();
   const { contacts, failed } = useContactList(book);
   const isEligible = ({ address }: { address: string }) => address !== excludedAddress;
-  const matches = searchContacts(contacts.filter(isEligible), query);
-  const own = destinationAccounts(accounts.filter(isEligible), book.network.id, query);
-  const ambiguous = ambiguousAddressPreviews([...matches, ...own]);
+  const eligibleContacts = contacts.filter(isEligible);
+  const eligibleAccounts = accounts.filter(isEligible);
+  const candidates = destinationAccounts(eligibleAccounts, book.network.id, '');
+  const ambiguous = ambiguousAddressPreviews([...eligibleContacts, ...candidates]);
+  const matches = searchContacts(eligibleContacts, query);
+  const own = query ? destinationAccounts(candidates, book.network.id, query) : candidates;
   const needsFullAddress = (address: string) => ambiguous.has(formatPublicAddress(address));
   const copyAddress = (address: string) => {
     void book.copyPublicText(address).catch(caught => setError(contactError(caught, t)));

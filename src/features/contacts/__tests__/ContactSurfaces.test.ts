@@ -16,6 +16,7 @@ import { DestinationPicker } from '../DestinationPicker';
 import { RecipientScanSheet } from '../RecipientScanSheet';
 import { contactShareUri } from '../contactBook';
 import { SendFlowScreen } from '../../send/SendFlowScreen';
+import { SendPayerCard } from '../../send/SendPayerCard';
 import { SendPayerPicker } from '../../send/SendPayerPicker';
 import { SendPartyPickerSheet } from '../SendPartyPickerSheet';
 import { SendResultScreen } from '../../send/SendResultScreen';
@@ -40,7 +41,7 @@ jest.mock('react', () => ({
 jest.mock('../../../locale', () => ({ useLocalization: () => ({ t: (key: string) => key }) }));
 jest.mock('../../../ui/theme', () => {
   const actual = jest.requireActual('../../../ui/theme');
-  return { ...actual, useThemedStyles: (factory: (theme: unknown) => unknown) => factory(actual.defaultTheme) };
+  return { ...actual, useAppTheme: () => actual.defaultTheme, useThemedStyles: (factory: (theme: unknown) => unknown) => factory(actual.defaultTheme) };
 });
 
 type Props = {
@@ -872,9 +873,12 @@ it('Send amount and asset step precedes recipient selection and supports Back wi
   const asset = { kind: 'native' as const, code: 'XLM' as const };
   values = [{ kind: 'ready', balances: [{ asset, balance: '12' }], nativeAvailable: '10.9999900', canPayFee: true }, { kind: 'form' },
     asset, 'GVALID', '0', 'id', '007'];
-  const account = { id: 'sender', networkId: book.network.id } as AccountRecord;
+  const account = { id: 'sender', networkId: book.network.id, label: 'First', address: 'GAAA' + 'X'.repeat(48) + 'ZZZZ' } as AccountRecord;
+  const other = { ...account, id: 'other', address: 'GAAA' + 'Y'.repeat(48) + 'ZZZZ' };
   const dependencies = { network: book.network } as SendProductDependencies;
-  const draw = () => render(() => SendFlowScreen({ account, dependencies, contacts: book, onDone: jest.fn() }));
+  const draw = () => render(() => SendFlowScreen({
+    account, dependencies, contacts: book, onDone: jest.fn(), payerAccounts: [account, other], onChangePayer: jest.fn(),
+  }));
   let form = nodes(draw(), SendFormScreen)[0];
   expect(form.props.step).toBe('details');
   form.props.onContinue!();
@@ -885,6 +889,8 @@ it('Send amount and asset step precedes recipient selection and supports Back wi
   form.props.onContinue!();
   expect(nodes(draw(), SendFormScreen)[0].props.step).toBe('recipient');
   form = nodes(draw(), SendFormScreen)[0];
+  const recipientStep = SendFormScreen(form.props as React.ComponentProps<typeof SendFormScreen>);
+  expect(nodes(recipientStep, SendPayerCard)[0].props).toMatchObject({ address: account.address, fullAddress: true });
   expect(form.props.amount).toBe('1.5');
   expect(form.props.memoType).toBe('id');
   expect(form.props.memoValue).toBe('007');
@@ -1109,6 +1115,10 @@ it('shows full addresses only when abbreviated recipients would be ambiguous', (
     [first]: true, [second]: true, GDIFFERENT: false,
   });
   expect(cards.find(card => card.props.address === first)?.props.memoText).toContain('7');
+  nodes(root, ListSearchField)[0].props.onChangeText!('XXXX');
+  const filtered = render(() => DestinationPicker({ book, accounts: [], onSelect: jest.fn(), onClose: jest.fn() }));
+  expect(nodes(filtered, AccountIdentityCard).map(card => card.props.address)).toEqual([first]);
+  expect(nodes(filtered, AccountIdentityCard)[0].props.fullAddress).toBe(true);
   const long = 'G123' + 'Z'.repeat(48) + 'ABCD';
   const shortRow = AccountIdentityCard({ ...cards[0].props, address: long, fullAddress: false } as React.ComponentProps<typeof AccountIdentityCard>);
   const fullRow = AccountIdentityCard({ ...cards[0].props, address: long, fullAddress: true } as React.ComponentProps<typeof AccountIdentityCard>);
@@ -1366,9 +1376,12 @@ it('uses the shared party sheet, marks the payer, searches the full address, and
     const b = { id: 'two', address: 'GAAA' + 'Y'.repeat(48) + 'ZZZZ', label: 'Second' } as AccountRecord;
     const change = jest.fn();
     const draw = () => render(() => SendPayerPicker({
-      label: 'Payer', value: a.id, account: a, options: [a, b], disabled: false, onValueChange: change,
+      label: 'Payer', value: a.id, account: a, options: [a, b], collisions: new Set([a.address, b.address]), disabled: false, onValueChange: change,
     }));
     const open = () => nodes(draw(), Pressable)[0].props.onPress!();
+    const trigger = nodes(draw(), SendPayerCard)[0];
+    const field = SendPayerCard(trigger.props as React.ComponentProps<typeof SendPayerCard>);
+    expect(nodes(AccountIdentityCard(field.props), Text).map(node => node.props.children)).toContain(a.address);
     open();
     let tree = draw();
     expect(nodes(tree, SendPartyPickerSheet)).toHaveLength(1);

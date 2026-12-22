@@ -25,6 +25,7 @@ type Props = Readonly<{
   active?: boolean;
   accountLabel: string;
   accountAddress: string;
+  fullPayerAddress?: boolean;
   payerPicker?: React.ReactNode;
   onMax?: () => void;
   requestMessage?: string;
@@ -79,6 +80,7 @@ export function SendFormScreen({
   active = true,
   accountLabel,
   accountAddress,
+  fullPayerAddress,
   payerPicker,
   onMax,
   requestMessage,
@@ -139,7 +141,7 @@ export function SendFormScreen({
         <View style={styles.payerField}>
           {step === 'details' && payerPicker
             ? payerPicker
-            : <SendPayerCard name={accountLabel} address={accountAddress} active={active} />}
+            : <SendPayerCard name={accountLabel} address={accountAddress} active={active} fullAddress={fullPayerAddress} />}
         </View>
 
         {step === 'details' ? (

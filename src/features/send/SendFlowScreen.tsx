@@ -1,5 +1,6 @@
 import { isWalletBiometricCancellation } from '@capabilities/transaction/walletReviewAuthentication';
 import { nativeAssetFirst, sendAssetAvailability, sendSelectableBalances } from '../assets/assetSelection';
+import { findReviewValueCollisions } from '@ui/components/ReviewDetails/ReviewDetails';
 import { SendPayerPicker } from './SendPayerPicker';
 import { recheckRequestPayer } from '../../capabilities/request/requestPayers';
 import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
@@ -616,6 +617,7 @@ export function SendFlowScreen({
   const recoveryDraft = isOrdinary && !initialAsset && loadState.kind === 'blocked' ? payerDraft : undefined;
   const canSwitch = isOrdinary && !initialAsset && !!onChangePayer && entryStep === 'details' &&
     (loadState.kind === 'ready' || recoveryDraft !== undefined);
+  const payerCollisions = findReviewValueCollisions([account.address, ...payerAccounts.map(payer => payer.address)]);
   const payerOptions = canSwitch ? payerAccounts : [];
   const changePayer = async (id: string) => {
     const draft = recoveryDraft ?? (selectedAsset ? {
@@ -660,6 +662,7 @@ export function SendFlowScreen({
       value={account.id}
       account={account}
       options={payerOptions}
+      collisions={payerCollisions}
       disabled={!active || building || balanceRefresh === 'checking'}
       onValueChange={id => void changePayer(id)}
     />
@@ -740,6 +743,7 @@ export function SendFlowScreen({
         active={active}
         step={entryStep}
         accountAddress={account.address}
+        fullPayerAddress={payerCollisions.has(account.address)}
         accountLabel={account.label || account.address}
         payerPicker={payerPicker}
         onMax={isOrdinary && entryStep === 'details' ? () => void refreshBalance(true) : undefined}

@@ -3,7 +3,6 @@ import { AppState, Pressable, Text, View } from 'react-native';
 import type { AccountRecord } from '@capabilities/account/types';
 import { AccountIdentityCard } from '@ui/components';
 import { ListSearchField } from '@ui/components/ListQueryHeader';
-import { findReviewValueCollisions } from '@ui/components/ReviewDetails/ReviewDetails';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
 import { AccountAvatar } from '../contacts/AccountAvatar';
@@ -11,10 +10,11 @@ import { SendPartyPickerSheet } from '../contacts/SendPartyPickerSheet';
 import { createSendFormStyles } from './styles';
 import { SendPayerCard } from './SendPayerCard';
 
-export function SendPayerPicker({ label, value, account, options, disabled, onValueChange }: Readonly<{
+export function SendPayerPicker({ label, value, account, options, collisions, disabled, onValueChange }: Readonly<{
   label: string;
   value: string;
   account: Pick<AccountRecord, 'label' | 'address'>;
+  collisions: ReadonlySet<string>;
   options: readonly AccountRecord[];
   disabled: boolean;
   onValueChange(id: string): void;
@@ -43,7 +43,6 @@ export function SendPayerPicker({ label, value, account, options, disabled, onVa
     const subscription = AppState.addEventListener('change', next => { if (next !== 'active') close(); });
     return () => { retire(); subscription.remove(); };
   }, [close, retire]);
-  const collisions = findReviewValueCollisions(options.map(option => option.address));
   const normalized = query.trim().toLowerCase();
   const matches = options.filter(option =>
     !normalized || [option.label, option.address].some(field => field?.toLowerCase().includes(normalized)),
@@ -71,7 +70,8 @@ export function SendPayerPicker({ label, value, account, options, disabled, onVa
         }}
         style={disabled ? styles.payerPickerDisabled : undefined}
       >
-        <SendPayerCard name={account.label} address={account.address} active={!disabled} canChoose />
+        <SendPayerCard name={account.label} address={account.address} active={!disabled}
+          fullAddress={collisions.has(account.address)} canChoose />
       </Pressable>
       {expanded && !disabled ? (
         <SendPartyPickerSheet title={label} onClose={close}

@@ -146,7 +146,7 @@ export function AccountIdentityCard({
         <Text style={styles.name}>{name.trim() || address}</Text>
         {secondary ? <Text style={styles.label}>{secondary}</Text> : null}
         <Text accessibilityLabel={address} selectable style={styles.address}>
-          {formatPublicAddress(address)}
+          {fullAddress ? address : formatPublicAddress(address)}
         </Text>
       </View>
       {trailing}
