@@ -17,6 +17,26 @@ class MainActivity : ReactActivity() {
   internal var recentsPrivacy: RecentsPrivacyCover? = null
     private set
 
+  private var embeddedPublicGalleryRetire: (() -> Unit)? = null
+
+  internal fun registerEmbeddedPublicGallery(retire: () -> Unit): Boolean {
+    if (embeddedPublicGalleryRetire != null || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+      return false
+    }
+    embeddedPublicGalleryRetire = retire
+    return true
+  }
+
+  internal fun forgetEmbeddedPublicGallery(retire: () -> Unit) {
+    if (embeddedPublicGalleryRetire === retire) embeddedPublicGalleryRetire = null
+  }
+
+  private fun retireEmbeddedPublicGallery() {
+    val retire = embeddedPublicGalleryRetire
+    embeddedPublicGalleryRetire = null
+    retire?.invoke()
+  }
+
   private var cameraPermissionRequest: CameraPermissionRequest? = null
   private data class CameraPermissionRequest(
     val complete: (String, Boolean) -> Unit,
@@ -62,6 +82,7 @@ class MainActivity : ReactActivity() {
   }
 
   override fun onUserLeaveHint() {
+    retireEmbeddedPublicGallery()
     // Android's own permission Activity triggers the initial leave hint
     // before pausing us. A later leave or stopping the host is not that hop.
     cameraPermissionRequest?.let { if (it.paused) it.left = true }
@@ -69,6 +90,7 @@ class MainActivity : ReactActivity() {
   }
 
   override fun onStop() {
+    retireEmbeddedPublicGallery()
     // Do not keep JavaScript waiting if the user left instead of answering.
     // A later OS permission result cannot resume a retired recipient route.
     finishCameraPrompt("denied", false)
@@ -100,10 +122,12 @@ class MainActivity : ReactActivity() {
 
   override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
     super.onTopResumedActivityChanged(isTopResumedActivity)
+    if (!isTopResumedActivity) retireEmbeddedPublicGallery()
     recentsPrivacy?.onTopResumedActivityChanged(isTopResumedActivity)
   }
 
   override fun onPause() {
+    retireEmbeddedPublicGallery()
     cameraPermissionRequest?.paused = true
     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     recentsPrivacy?.onPause()

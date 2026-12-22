@@ -1,9 +1,9 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { SelectField } from '@ui/components/SelectField';
-import { ScrollView, Text, TextInput, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
 import { saveContact, type ContactDraft } from '@capabilities/contacts/contacts';
 import type { StellarPaymentMemo } from '@capabilities/stellar/types';
-import { BottomSheet, Field } from '@ui/components';
+import { Field } from '@ui/components';
 import { AppIcon } from '@ui/components/AppIcon';
 import { NativeButton } from '@ui/components/NativeButton';
 import { NativeIconButton } from '@ui/components/NativeIconButton';
@@ -16,7 +16,7 @@ import {
   type ContactBook,
   type ContactScanner,
 } from './contactBook';
-import type { RequestCameraPermissionState } from '@capabilities/request/RequestIngressPort';
+import { LocalQrScanSheet } from './LocalQrScanSheet';
 import { createStyles } from './styles';
 import { AccountAvatar } from './AccountAvatar';
 
@@ -45,12 +45,10 @@ export function ContactEditor({
   const [memoValue, setMemoValue] = useState(initial?.memo?.value ?? '');
   const [error, setError] = useState<string>();
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [scanState, setScanState] = useState<'closed' | 'checking' | 'error' | RequestCameraPermissionState>('closed');
-  const [scanError, setScanError] = useState<string>();
-  const [torchEnabled, setTorchEnabled] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
   const [addressFocused, setAddressFocused] = useState(false);
   const scanSession = useRef(0);
-  const scanHandled = useRef(false);
+  const scanning = useRef(false);
   const live = useRef(true);
   const deleting = useRef(false);
   const generation = useRef(0);
@@ -67,9 +65,8 @@ export function ContactEditor({
   const available = () => live.current && isCurrent() && capturedGeneration === generation.current;
   const closeScanner = () => {
     scanSession.current += 1;
-    setScanState('closed');
-    setScanError(undefined);
-    setTorchEnabled(false);
+    scanning.current = false;
+    setScanOpen(false);
   };
   const close = () => {
     if (!available()) return;
@@ -78,57 +75,15 @@ export function ContactEditor({
     live.current = false;
     onClose();
   };
-  const beginScan = async () => {
-    if (
-      !available() ||
-      scanGeneration !== scanSession.current ||
-      deleting.current ||
-      !scanner ||
-      scanState === 'checking' ||
-      scanState === 'granted'
-    )
-      return;
-    const session = ++scanSession.current;
-    scanHandled.current = false;
-    setScanState('checking');
-    setScanError(undefined);
-    try {
-      const current = await scanner.ingress.checkCameraPermission();
-      if (!available() || session !== scanSession.current) return;
-      const permission = current === 'denied' ? await scanner.ingress.requestCameraPermission() : current;
-      if (!available() || session !== scanSession.current) return;
-      setScanState(permission);
-    } catch {
-      if (!available() || session !== scanSession.current) return;
-      setScanState('error');
-      setScanError(t('contacts.scan.cameraError'));
-    }
-  };
   const scanGeneration = scanSession.current;
-  const scanned = (value: string) => {
-    if (!available() || scanGeneration !== scanSession.current || scanState !== 'granted' || scanHandled.current)
-      return;
-    scanHandled.current = true;
-    try {
-      const recipient = scannedContactRecipient(book, value);
-      setAddress(recipient.address);
-      setMemoType(recipient.memo?.type ?? 'none');
-      setMemoValue(recipient.memo?.value ?? '');
-      setError(undefined);
-      closeScanner();
-    } catch {
-      setScanError(t('contacts.scan.invalid'));
-      setScanState('error');
-    }
+  const scanIsCurrent = () => available() && scanning.current && scanGeneration === scanSession.current;
+  const editorActionAvailable = () => available() && !scanning.current && scanGeneration === scanSession.current;
+  const beginScan = () => {
+    if (!scanner || !editorActionAvailable() || deleting.current) return;
+    scanSession.current += 1;
+    scanning.current = true;
+    setScanOpen(true);
   };
-  const scanFailure = () => {
-    if (!available() || scanGeneration !== scanSession.current || scanState !== 'granted' || scanHandled.current)
-      return;
-    scanHandled.current = true;
-    setScanError(t('contacts.scan.cameraError'));
-    setScanState('error');
-  };
-  const editorActionAvailable = () => available() && scanState === 'closed' && scanGeneration === scanSession.current;
   const save = () => {
     if (!editorActionAvailable() || deleting.current) return;
     try {
@@ -194,7 +149,7 @@ export function ContactEditor({
               <NativeIconButton
                 label={t('contacts.scan.open')}
                 icon={<AppIcon name="scan" size={22} />}
-                onPress={() => { void beginScan(); }}
+                onPress={beginScan}
               />
             ) : null}
           </View>
@@ -211,7 +166,7 @@ export function ContactEditor({
             onChangeText={setAddress}
           />
           {scanner ? (
-            <NativeButton label={t('contacts.scan.open')} icon={<AppIcon name="scan" size={18} />} variant="quiet" onPress={() => void beginScan()} />
+            <NativeButton label={t('contacts.scan.open')} icon={<AppIcon name="scan" size={18} />} variant="quiet" onPress={beginScan} />
           ) : null}
           <Text style={styles.hint}>{t('contacts.classicOnly')}</Text>
         </>
@@ -271,66 +226,30 @@ export function ContactEditor({
           />
         ) : null}
       </View>
-      {scanner && scanState !== 'closed' ? (
-        <BottomSheet
-          visible
+      {scanner && scanOpen ? (
+        <LocalQrScanSheet
+          key={scanGeneration}
+          scanner={scanner}
+          active={scanIsCurrent()}
+          allowPublicGallery={settingsPage}
+          isCurrent={scanIsCurrent}
           title={t('contacts.scan.title')}
+          purpose={t('contacts.scan.purpose')}
+          invalidMessage={t('contacts.scan.invalid')}
           onClose={() => {
             if (scanGeneration === scanSession.current) closeScanner();
           }}
-          closeLabel={t('common.cancel')}
-        >
-          <ScrollView contentContainerStyle={styles.scanContent}>
-            <Text style={styles.hint}>{t('contacts.scan.purpose')}</Text>
-            {scanState === 'granted' ? (
-              <View style={styles.scanFrame}>
-                <scanner.ScannerView
-                  active={available() && scanGeneration === scanSession.current}
-                  torchEnabled={torchEnabled}
-                  onCode={scanned}
-                  onError={scanFailure}
-                />
-              </View>
-            ) : (
-              <Text accessibilityRole="alert" style={styles.hint}>
-                {scanError ?? t(scanState === 'checking' ? 'contacts.scan.checking' : 'contacts.scan.permission')}
-              </Text>
-            )}
-            {scanState === 'granted' ? (
-              <NativeButton
-                label={t(torchEnabled ? 'request.ingress.scan.torchOff' : 'request.ingress.scan.torchOn')}
-                variant="quiet"
-                onPress={() => setTorchEnabled(value => !value)}
-              />
-            ) : scanState === 'error' ? (
-              <NativeButton label={t('activity.retry')} onPress={() => void beginScan()} variant="quiet" />
-            ) : scanState !== 'checking' ? (
-              <>
-                <NativeButton label={t('activity.retry')} onPress={() => void beginScan()} variant="quiet" />
-                {scanState === 'blocked' ? (
-                  <NativeButton
-                    label={t('contacts.scan.settings')}
-                    variant="quiet"
-                    onPress={() => {
-                      const session = scanSession.current;
-                      void scanner.ingress.openCameraSettings().catch(() => {
-                        if (available() && session === scanSession.current)
-                          setScanError(t('contacts.scan.cameraError'));
-                      });
-                    }}
-                  />
-                ) : null}
-              </>
-            ) : null}
-            <NativeButton
-              label={t('common.cancel')}
-              variant="secondary"
-              onPress={() => {
-                if (scanGeneration === scanSession.current) closeScanner();
-              }}
-            />
-          </ScrollView>
-        </BottomSheet>
+          onAccept={value => {
+            if (!scanIsCurrent()) return false;
+            const recipient = scannedContactRecipient(book, value);
+            setAddress(recipient.address);
+            setMemoType(recipient.memo?.type ?? 'none');
+            setMemoValue(recipient.memo?.value ?? '');
+            setError(undefined);
+            closeScanner();
+            return true;
+          }}
+        />
       ) : null}
       {confirmDelete ? (
         <View style={styles.confirmation} accessibilityViewIsModal>

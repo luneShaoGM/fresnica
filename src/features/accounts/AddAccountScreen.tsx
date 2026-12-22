@@ -4,6 +4,7 @@ import { useMnemonicDraftChoices } from '../onboarding/useMnemonicDraftChoices';
 import { RecipientScanSheet, type ClassicAddressScanner } from '../contacts/RecipientScanSheet';
 import { LocalQrScanSheet } from '../contacts/LocalQrScanSheet';
 import { NativeButton } from '@ui/components/NativeButton';
+import { NativeIconButton } from '@ui/components/NativeIconButton';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { NewPassphraseGuidance } from '../security/NewPassphraseGuidance/NewPassphraseGuidance';
 import { AppIcon, type AppIconName } from '@ui/components/AppIcon';
@@ -657,10 +658,6 @@ export function AddAccountScreen({
   const isSecretImport = mode === 'import-secret';
   const importQrKind = isMnemonicImport ? 'mnemonic' : isSecretImport ? 'secret' : undefined;
   const importScanLabel = isMnemonicImport ? t('accounts.add.import.scanMnemonic') : t('accounts.add.import.scanSecret');
-  const scanImportButton = scanner && importQrKind ? (
-    <NativeButton label={importScanLabel} variant="quiet" onPress={openScanner}
-      disabled={busy || !!scanTicket || ticket !== undefined} />
-  ) : null;
   const isHdDerive = mode === 'derive-hd';
   const mnemonicIndexValid = parseAccountImportIndex(mnemonicIndex) !== undefined;
   const mnemonicLanguageValid = isSupportedMnemonicImportLanguage(mnemonicLanguage);
@@ -684,6 +681,14 @@ export function AddAccountScreen({
         : t('accounts.add.create.newPassphraseIntro');
 
   const locked = busy || !!scanTicket || ticket !== undefined;
+  const scanImportButton = scanner && importQrKind ? (
+    <NativeIconButton
+      label={importScanLabel}
+      icon={<AppIcon name="scan" color={styles.fieldLabel.color} />}
+      onPress={openScanner}
+      disabled={locked}
+    />
+  ) : null;
   const operation = isMnemonicImport
     ? 'importMnemonic'
     : isSecretImport
@@ -824,23 +829,21 @@ export function AddAccountScreen({
         <Card inset={false} style={styles.formCard}>
           {creating || watchOnlyUpgradeTarget ? null : labelField}
           {isSecretImport ? (
-            <>
-              <SensitiveField
-                label={t('accounts.add.import.secret')}
-                inputRef={secretInput}
-                onTextChange={value => {
-                  invalidatePromptOnEdit();
-                  setSecretFormat(checkStellarSecretFormat(value, dependencies.validateStellarSecretChecksum));
-                }}
-                fieldError={secretFormat === 'invalid' ? t('accounts.add.import.invalidSecretFormat') : undefined}
-                placeholder={t('accounts.add.import.secretPlaceholder')}
-                editable={!locked}
-                secureTextEntry
-                autoCapitalize="characters"
-                autoCorrect={false}
-              />
-              {scanImportButton}
-            </>
+            <SensitiveField
+              label={t('accounts.add.import.secret')}
+              inputRef={secretInput}
+              onTextChange={value => {
+                invalidatePromptOnEdit();
+                setSecretFormat(checkStellarSecretFormat(value, dependencies.validateStellarSecretChecksum));
+              }}
+              fieldError={secretFormat === 'invalid' ? t('accounts.add.import.invalidSecretFormat') : undefined}
+              placeholder={t('accounts.add.import.secretPlaceholder')}
+              editable={!locked}
+              secureTextEntry
+              autoCapitalize="characters"
+              autoCorrect={false}
+              scanAction={scanImportButton}
+            />
           ) : null}
           {isHdDerive ? (
             <>
@@ -889,8 +892,8 @@ export function AddAccountScreen({
                 multiline
                 autoCapitalize="none"
                 autoCorrect={false}
+                scanAction={scanImportButton}
               />
-              {scanImportButton}
               <SensitiveField
                 label={t('accounts.add.import.mnemonicPassphrase')}
                 inputRef={mnemonicPassphraseInput}
@@ -1100,24 +1103,33 @@ function Field(props: React.ComponentProps<typeof TextInput> & { label: string; 
   );
 }
 
-function SensitiveField({ label, inputRef, fieldError, ...props }: SensitiveTextInputProps & {
+function SensitiveField({ label, inputRef, fieldError, scanAction, ...props }: SensitiveTextInputProps & {
   label: string;
   fieldError?: string;
+  scanAction?: React.ReactElement | null;
   inputRef: React.RefObject<SensitiveTextInputHandle | null>;
 }) {
   const theme = useAppTheme();
   const styles = useThemedStyles(createStyles);
+  const field = (
+    <SensitiveTextInput
+      {...props}
+      ref={inputRef}
+      accessibilityLabel={props.accessibilityLabel ?? label}
+      placeholderTextColor={theme.colors.textTertiary}
+      selectionColor={theme.colors.actionPrimary}
+      style={[styles.input, scanAction && styles.scanInput, props.multiline && styles.multilineInput]}
+    />
+  );
   return (
     <View style={styles.field}>
       <Text style={styles.fieldLabel}>{label}</Text>
-      <SensitiveTextInput
-        {...props}
-        ref={inputRef}
-        accessibilityLabel={props.accessibilityLabel ?? label}
-        placeholderTextColor={theme.colors.textTertiary}
-        selectionColor={theme.colors.actionPrimary}
-        style={[styles.input, props.multiline ? styles.multilineInput : undefined]}
-      />
+      {scanAction ? (
+        <View style={styles.scanField}>
+          <View style={styles.scanInputSlot}>{field}</View>
+          {scanAction}
+        </View>
+      ) : field}
       {fieldError ? <Text accessibilityLiveRegion="polite" style={styles.fieldError}>{fieldError}</Text> : null}
     </View>
   );
@@ -1258,6 +1270,16 @@ function createStyles(theme: AppTheme) {
       color: theme.colors.textPrimary,
       fontSize: 14,
     },
+    scanField: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      borderRadius: 11,
+      borderWidth: 1,
+      borderColor: theme.colors.border,
+      backgroundColor: theme.colors.background,
+    },
+    scanInputSlot: { flex: 1, minWidth: 0 },
+    scanInput: { borderWidth: 0, backgroundColor: 'transparent' },
     multilineInput: { minHeight: 100, fontSize: 13, textAlignVertical: 'top' },
     error: {
       borderRadius: 11,

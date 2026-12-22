@@ -1,18 +1,24 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import type { RequestCameraPermissionState } from '@capabilities/request/RequestIngressPort';
 import { BottomSheet } from '@ui/components';
+import { AppIcon } from '@ui/components/AppIcon';
 import { NativeButton } from '@ui/components/NativeButton';
+import { NativeIconButton } from '@ui/components/NativeIconButton';
+import { QrCameraPanel } from '@ui/components/QrCameraPanel';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
 import type { ContactScanner } from './contactBook';
 import { createStyles } from './styles';
+import { PublicQrGalleryContext } from './publicQrGallery';
 
 type PermissionState = RequestCameraPermissionState | 'checking' | 'error';
 
 type Props = Readonly<{
   scanner: ContactScanner;
   active: boolean;
+  allowPublicGallery?: boolean;
+  isCurrent?(): boolean;
   title: string;
   purpose: string;
   invalidMessage: string;
@@ -20,31 +26,46 @@ type Props = Readonly<{
   onClose(): void;
 }>;
 
-export function LocalQrScanSheet({ scanner, active, title, purpose, invalidMessage, onAccept, onClose }: Props) {
+export function LocalQrScanSheet({
+  scanner,
+  active,
+  allowPublicGallery = false,
+  isCurrent,
+  title,
+  purpose,
+  invalidMessage,
+  onAccept,
+  onClose,
+}: Props) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   const [permission, setPermission] = useState<PermissionState>('checking');
   const [error, setError] = useState<string>();
   const [torchEnabled, setTorchEnabled] = useState(false);
+  const openPublicGallery = useContext(PublicQrGalleryContext);
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const retireGallery = useRef<(() => void) | undefined>(undefined);
   const live = useRef(true);
-  const activeRef = useRef(active);
+  const activeRef = useRef(() => active && (isCurrent?.() ?? true));
   const attempt = useRef(0);
   const handled = useRef(false);
-  activeRef.current = active;
+  const closed = useRef(false);
+  activeRef.current = () => active && (isCurrent?.() ?? true);
 
   const begin = useCallback(async () => {
+    if (!live.current || closed.current || !activeRef.current()) return;
     const currentAttempt = ++attempt.current;
     handled.current = false;
     setPermission('checking');
     setError(undefined);
     try {
       const current = await scanner.ingress.checkCameraPermission();
-      if (!live.current || !activeRef.current || currentAttempt !== attempt.current) return;
+      if (!live.current || closed.current || !activeRef.current() || currentAttempt !== attempt.current) return;
       const granted = current === 'denied' ? await scanner.ingress.requestCameraPermission() : current;
-      if (!live.current || !activeRef.current || currentAttempt !== attempt.current) return;
+      if (!live.current || closed.current || !activeRef.current() || currentAttempt !== attempt.current) return;
       setPermission(granted);
     } catch {
-      if (!live.current || !activeRef.current || currentAttempt !== attempt.current) return;
+      if (!live.current || closed.current || !activeRef.current() || currentAttempt !== attempt.current) return;
       setPermission('error');
       setError(t('contacts.scan.cameraError'));
     }
@@ -59,15 +80,42 @@ export function LocalQrScanSheet({ scanner, active, title, purpose, invalidMessa
     };
   }, [begin]);
 
+  useEffect(
+    () => () => {
+      retireGallery.current?.();
+      retireGallery.current = undefined;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (active || !retireGallery.current) return;
+    retireGallery.current();
+    retireGallery.current = undefined;
+    setGalleryOpen(false);
+  }, [active]);
+
   const close = () => {
-    if (!live.current || !activeRef.current) return;
+    if (!live.current || closed.current) return;
+    closed.current = true;
+    retireGallery.current?.();
+    retireGallery.current = undefined;
     attempt.current += 1;
     handled.current = true;
     onClose();
   };
   const scanAttempt = attempt.current;
   const onCode = (value: string) => {
-    if (!live.current || !activeRef.current || scanAttempt !== attempt.current || permission !== 'granted' || handled.current) return;
+    if (
+      !live.current ||
+      closed.current ||
+      !activeRef.current() ||
+      scanAttempt !== attempt.current ||
+      permission !== 'granted' ||
+      retireGallery.current ||
+      handled.current
+    )
+      return;
     handled.current = true;
     try {
       if (onAccept(value)) {
@@ -77,43 +125,101 @@ export function LocalQrScanSheet({ scanner, active, title, purpose, invalidMessa
     } catch {
       // Never retain or show camera payloads or parser exceptions.
     }
-    if (!live.current || !activeRef.current || scanAttempt !== attempt.current) return;
+    if (!live.current || closed.current || !activeRef.current() || scanAttempt !== attempt.current) return;
     setError(invalidMessage);
     setPermission('error');
   };
   const onScannerError = () => {
-    if (!live.current || !activeRef.current || scanAttempt !== attempt.current || permission !== 'granted' || handled.current) return;
+    if (
+      !live.current ||
+      closed.current ||
+      !activeRef.current() ||
+      scanAttempt !== attempt.current ||
+      permission !== 'granted' ||
+      retireGallery.current ||
+      handled.current
+    )
+      return;
     handled.current = true;
     setError(t('contacts.scan.cameraError'));
     setPermission('error');
   };
 
+  const pickPublicPhoto = () => {
+    if (
+      !allowPublicGallery ||
+      !openPublicGallery ||
+      retireGallery.current ||
+      !live.current ||
+      closed.current ||
+      !activeRef.current() ||
+      permission === 'checking'
+    )
+      return;
+    const galleryAttempt = ++attempt.current;
+    const alive = () => live.current && !closed.current && activeRef.current() && galleryAttempt === attempt.current;
+    const retire = openPublicGallery({
+      isCurrent: alive,
+      onResult: result => {
+        retireGallery.current = undefined;
+        if (!alive()) return;
+        setGalleryOpen(false);
+        if (result.status === 'cancelled') return;
+        if (result.status === 'address') {
+          try {
+            if (onAccept(result.address)) {
+              attempt.current += 1;
+              handled.current = true;
+              return;
+            }
+          } catch {
+            // Invalid public addresses leave the originating form unchanged.
+          }
+        }
+        setError(
+          result.status === 'error'
+            ? t('request.ingress.platformError.photo')
+            : result.status === 'empty'
+              ? t('request.ingress.platformError.photo-empty')
+              : invalidMessage,
+        );
+        setPermission('error');
+      },
+    });
+    if (!retire) return;
+    retireGallery.current = retire;
+    setGalleryOpen(true);
+  };
+
+  if (galleryOpen) return null;
   const ScannerView = scanner.ScannerView;
+  const albumAction = allowPublicGallery && openPublicGallery && permission !== 'checking' ? (
+    <NativeIconButton outlineCircle label={t('request.ingress.scan.photo')} icon={<AppIcon name="images" />} onPress={pickPublicPhoto} />
+  ) : null;
   return (
     <BottomSheet visible title={title} onClose={close} closeLabel={t('common.cancel')}>
       <ScrollView contentContainerStyle={styles.scanContent}>
         <Text style={styles.hint}>{purpose}</Text>
         {permission === 'granted' ? (
-          <View style={styles.scanFrame}>
-            <ScannerView
-              active={active && live.current && scanAttempt === attempt.current}
-              torchEnabled={torchEnabled}
-              onCode={onCode}
-              onError={onScannerError}
-            />
-          </View>
+          <QrCameraPanel
+            compact
+            ScannerView={ScannerView}
+            active={activeRef.current() && live.current && !closed.current && scanAttempt === attempt.current}
+            cameraLabel={t('request.ingress.scan.camera')}
+            torchLabel={t(torchEnabled ? 'request.ingress.scan.torchOff' : 'request.ingress.scan.torchOn')}
+            torchEnabled={torchEnabled}
+            onCode={onCode}
+            onError={onScannerError}
+            onToggleTorch={() => setTorchEnabled(value => !value)}
+          >
+            {albumAction}
+          </QrCameraPanel>
         ) : (
           <Text accessibilityRole="alert" style={styles.hint}>
             {error ?? t(permission === 'checking' ? 'contacts.scan.checking' : 'contacts.scan.permission')}
           </Text>
         )}
-        {permission === 'granted' ? (
-          <NativeButton
-            label={t(torchEnabled ? 'request.ingress.scan.torchOff' : 'request.ingress.scan.torchOn')}
-            variant="quiet"
-            onPress={() => setTorchEnabled(value => !value)}
-          />
-        ) : permission === 'error' || permission === 'denied' || permission === 'blocked' ? (
+        {permission === 'error' || permission === 'denied' || permission === 'blocked' ? (
           <NativeButton label={t('activity.retry')} variant="quiet" onPress={() => void begin()} />
         ) : null}
         {permission === 'blocked' ? (
@@ -123,14 +229,14 @@ export function LocalQrScanSheet({ scanner, active, title, purpose, invalidMessa
             onPress={() => {
               const currentAttempt = attempt.current;
               void scanner.ingress.openCameraSettings().catch(() => {
-                if (live.current && activeRef.current && currentAttempt === attempt.current) {
+                if (live.current && activeRef.current() && currentAttempt === attempt.current) {
                   setError(t('contacts.scan.cameraError'));
                 }
               });
             }}
           />
         ) : null}
-        <NativeButton label={t('common.cancel')} variant="secondary" onPress={close} />
+        {permission !== 'granted' && albumAction ? <View style={styles.scanIconActions}>{albumAction}</View> : null}
       </ScrollView>
     </BottomSheet>
   );

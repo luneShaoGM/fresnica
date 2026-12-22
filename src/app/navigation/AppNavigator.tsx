@@ -1,3 +1,5 @@
+import { PublicQrGalleryHost } from '../../features/contacts/PublicQrGalleryHost';
+import { EmbeddedPublicQrGalleryView } from '@platform/system/embeddedPublicQrGallery';
 import { createSelectRouteSignal, SelectRouteSignal } from '@ui/components/SelectField/SelectOverlay';
 import { AccountAvatarContext } from '@features/contacts/accountAvatarContext';
 import React, {useLayoutEffect, useMemo, useRef, useState} from 'react';
@@ -174,7 +176,9 @@ export function AppNavigator({
         ...sendReviewResume, destination: sendAccount ? sendDestination : undefined,
       } : undefined}>
         <CameraPermissionResumeContext.Provider value={cameraPermissionResume}>
-          {routes}
+          {EmbeddedPublicQrGalleryView ? (
+            <PublicQrGalleryHost GalleryView={EmbeddedPublicQrGalleryView}>{routes}</PublicQrGalleryHost>
+          ) : routes}
         </CameraPermissionResumeContext.Provider>
       </SendReviewResumeContext.Provider>
     </SelectRouteSignal.Provider>

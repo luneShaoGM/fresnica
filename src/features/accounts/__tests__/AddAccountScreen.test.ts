@@ -8,6 +8,8 @@ import type { OnboardingProvisioningDependencies } from '../../onboarding/runOnb
 import { AddAccountScreen } from '../AddAccountScreen';
 import { LocalQrScanSheet } from '../../contacts/LocalQrScanSheet';
 import { Button, Card } from '@ui/components';
+import { AppIcon } from '@ui/components/AppIcon';
+import { NativeIconButton } from '@ui/components/NativeIconButton';
 import { SelectField } from '@ui/components/SelectField';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import type { SensitiveTextInputHandle, SensitiveTextInputProps } from '../../onboarding/SensitiveTextInput';
@@ -310,7 +312,10 @@ describe('AddAccountScreen Existing-wallet account choices', () => {
     expect(tree.find(node => node.type === PassphrasePrompt)?.props.visible).toBe(false);
     expect(tree.find(node => node.props.label === 'Import account')?.props.disabled).toBe(true);
     expect(scoped.requestCameraPermission).not.toHaveBeenCalled();
-    (tree.find(node => node.props.label === scanLabel)?.props.onPress as () => void)();
+    const scanControl = control.props.scanAction as React.ReactElement<React.ComponentProps<typeof NativeIconButton>>;
+    expect(scanControl.type).toBe(NativeIconButton);
+    expect(scanControl.props.label).toBe(scanLabel);
+    scanControl.props.onPress?.();
     expect(render().find(node => node.type === LocalQrScanSheet)?.props.scanner).toMatchObject({ ingress: scoped });
     expect(field.native.read()).toBe('');
     expect(onAccountPersisted).not.toHaveBeenCalled();
@@ -353,14 +358,18 @@ describe('AddAccountScreen Existing-wallet account choices', () => {
       onWatchOnlyComplete: jest.fn(), onCancel: jest.fn(),
     })));
     const button = (label: string) => render().find(node => node.props.label === label)!;
+    const scanControl = () => button(fieldLabel).props.scanAction as
+      React.ReactElement<React.ComponentProps<typeof NativeIconButton>>;
     const scan = () => {
-      (button(scanLabel).props.onPress as () => void)();
+      scanControl().props.onPress?.();
       return render().find(node => node.type === LocalQrScanSheet)!.props as
         React.ComponentProps<typeof LocalQrScanSheet>;
     };
 
     (render().find(node => node.props.title === choice)!.props.onPress as () => void)();
     const control = button(fieldLabel);
+    expect(scanControl().type).toBe(NativeIconButton);
+    expect(scanControl().props).toMatchObject({ label: scanLabel, icon: { type: AppIcon, props: { name: 'scan' } } });
     const field = sensitiveField(control.props as SensitiveTextInputProps,
       control.props.inputRef as React.Ref<SensitiveTextInputHandle>);
     const cancelled = scan();
@@ -380,6 +389,7 @@ describe('AddAccountScreen Existing-wallet account choices', () => {
     expect(background.onAccept(qr)).toBe(false);
 
     const current = scan();
+    expect(scanControl().props.disabled).toBe(true);
     for (const invalid of ['https://example.invalid/', 'web+stellar:pay?amount=1', 'x'.repeat(1025),
       fieldLabel === 'Stellar secret' ? SYNTHETIC_STELLAR_SECRET.replace(/.$/u, 'A') : 'only two']) {
       expect(current.onAccept(invalid)).toBe(false);

@@ -23,6 +23,7 @@ export function RecipientScanSheet({ book, scanner, active, onSelect, onClose }:
     <LocalQrScanSheet
       scanner={scanner}
       active={active}
+      allowPublicGallery
       title={t('contacts.scan.title')}
       purpose={t(addressOnly ? 'accounts.add.watchOnly.scanPurpose' : 'send.scan.purpose')}
       invalidMessage={t(addressOnly ? 'accounts.add.watchOnly.scanInvalid' : 'contacts.scan.invalid')}

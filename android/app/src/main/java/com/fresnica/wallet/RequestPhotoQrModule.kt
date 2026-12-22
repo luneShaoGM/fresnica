@@ -28,6 +28,9 @@ class RequestPhotoQrModule(reactContext: ReactApplicationContext) :
 
   override fun getName(): String = NAME
 
+  override fun getConstants(): Map<String, Any> =
+      mapOf("embeddedPublicQrGallery" to supportsEmbeddedPublicQrGallery(reactApplicationContext))
+
   @ReactMethod
   fun requestCameraPrompt(promise: Promise) {
     UiThreadUtil.runOnUiThread {
@@ -55,7 +58,7 @@ class RequestPhotoQrModule(reactContext: ReactApplicationContext) :
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
           Intent(MediaStore.ACTION_PICK_IMAGES).apply {
             type = "image/*"
-            putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, 1)
+            // The default contract selects one item. EXTRA_PICK_IMAGES_MAX is only valid for multi-select.
           }
         } else {
           Intent(Intent.ACTION_OPEN_DOCUMENT).apply {

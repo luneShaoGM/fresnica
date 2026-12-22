@@ -1,4 +1,7 @@
 import Svg, { Path, Rect } from 'react-native-svg';
+import Flashlight from 'lucide-react-native/icons/flashlight';
+import FlashlightOff from 'lucide-react-native/icons/flashlight-off';
+import Images from 'lucide-react-native/icons/images';
 import House from 'lucide-react-native/icons/house';
 import LockKeyhole from 'lucide-react-native/icons/lock-keyhole';
 import Fingerprint from 'lucide-react-native/icons/fingerprint-pattern';
@@ -101,6 +104,7 @@ const icons = { house: House, navigationDapps: NavigationDapps, navigationSettin
   clipboard: Clipboard,
   listX: ListX,
   copy: Copy, chevronRight: ChevronRight, chevronLeft: ChevronLeft, ellipsis: Ellipsis,
+  flashlight: Flashlight, flashlightOff: FlashlightOff, images: Images,
   arrowDownLeft: ArrowDownLeft, arrowLeftRight: ArrowLeftRight, arrowRightLeft: ArrowRightLeft, arrowUpRight: ArrowUpRight, fileText: FileText, history: History, plus: Plus, refresh: RefreshCw, settings: SlidersHorizontal, switchAssets: ArrowDownUp,
   check: Check, chevronDown: ChevronDown, arrowLeft: ArrowLeft, chevronUp: ChevronUp, wallet: Wallet, close: X, contact: ContactRound,
   search: Search, scan: ScanLine, warning: CircleAlert, clock: Clock, keyboard: Keyboard, list: List, listFilter: ListFilter, star: Star, starFilled: Star } as const;
