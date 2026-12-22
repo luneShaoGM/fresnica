@@ -13,6 +13,7 @@ import { ContactEditor } from '../ContactEditor';
 import { ParticipantCard } from '../ParticipantCard';
 import { AddressBookScreen } from '../AddressBookScreen';
 import { DestinationPicker } from '../DestinationPicker';
+import { LocalQrScanSheet } from '../LocalQrScanSheet';
 import { RecipientScanSheet } from '../RecipientScanSheet';
 import { contactShareUri } from '../contactBook';
 import { SendFlowScreen } from '../../send/SendFlowScreen';
@@ -485,6 +486,19 @@ it('uses the W47 Add Address header and cancels with Back without saving', () =>
   expect(book.store.save).not.toHaveBeenCalled();
 });
 
+it('resumes only the empty Add Address editor, not a previous contact or scanner result', () => {
+  const draw = () => render(() => AddressBookScreen({ book, onBack: jest.fn(), initialAdd: true }));
+  const page = nodes(draw(), SettingsSubpage)[0];
+  expect(page.props.title).toBe('contacts.add');
+  const editor = nodes(draw(), ContactEditor)[0];
+  expect(editor.props.initial).toBeUndefined();
+  expect(editor.props.id).toBeUndefined();
+  expect(editor.props.isCurrent?.()).toBe(true);
+  page.props.onBack?.();
+  expect(nodes(draw(), ContactEditor)).toHaveLength(0);
+  expect(book.store.save).not.toHaveBeenCalled();
+});
+
 it('puts the edit Share entry in the Settings header, not in the form footer', () => {
   const draw = () => render(() => AddressBookScreen({ book, onBack: jest.fn() }));
   nodes(draw(), SectionedList)[0].props.renderItem?.(row).props.onPress?.();
@@ -711,6 +725,10 @@ it('keeps camera denied and blocked permissions out of camera view and supports 
   nodes(draw(), BottomSheet)[0].props.onClose!();
   expect(nodes(draw(), ScannerView)).toHaveLength(0);
 });
+function renderRecipientScanSheet(props: React.ComponentProps<typeof RecipientScanSheet>) {
+  return LocalQrScanSheet(RecipientScanSheet(props).props);
+}
+
 it('Send QR scan requires camera permission and returns only address and exact typed memo', async () => {
   const ScannerView = () => null;
   const scanner: ContactScanner = {
@@ -723,7 +741,7 @@ it('Send QR scan requires camera permission and returns only address and exact t
   };
   const onSelect = jest.fn();
   const draw = () => render(() =>
-    RecipientScanSheet({ book, scanner, active: true, onClose: jest.fn(), onSelect }),
+    renderRecipientScanSheet({ book, scanner, active: true, onClose: jest.fn(), onSelect }),
   );
   draw();
   const mount = jest.mocked(useEffect).mock.calls[0][0];
@@ -755,7 +773,7 @@ it('watch-only QR accepts just a raw G address verified by the scanner and never
     },
   };
   const onSelect = jest.fn();
-  const draw = () => render(() => RecipientScanSheet({ scanner, active: true, onClose: jest.fn(), onSelect }));
+  const draw = () => render(() => renderRecipientScanSheet({ scanner, active: true, onClose: jest.fn(), onSelect }));
   draw();
   jest.mocked(useEffect).mock.calls[0][0]();
   await Promise.resolve();
@@ -786,7 +804,7 @@ it('Send QR retry rechecks and requests OS permission instead of promoting an er
   };
   const onSelect = jest.fn();
   const draw = () => render(() =>
-    RecipientScanSheet({ book, scanner, active: true, onClose: jest.fn(), onSelect }),
+    renderRecipientScanSheet({ book, scanner, active: true, onClose: jest.fn(), onSelect }),
   );
   draw();
   jest.mocked(useEffect).mock.calls[0][0]();
@@ -816,7 +834,7 @@ it('Send QR rejects foreign-network/unsupported QR without filling a recipient',
   };
   const onSelect = jest.fn();
   const draw = () => render(() =>
-    RecipientScanSheet({ book, scanner, active: true, onClose: jest.fn(), onSelect }),
+    renderRecipientScanSheet({ book, scanner, active: true, onClose: jest.fn(), onSelect }),
   );
   draw();
   jest.mocked(useEffect).mock.calls[0][0]();
@@ -850,7 +868,7 @@ it('Send QR cancel retires an in-flight permission check and late camera callbac
   };
   const onClose = jest.fn();
   const onSelect = jest.fn();
-  const draw = () => render(() => RecipientScanSheet({ book, scanner, active: true, onClose, onSelect }));
+  const draw = () => render(() => renderRecipientScanSheet({ book, scanner, active: true, onClose, onSelect }));
   draw();
   jest.mocked(useEffect).mock.calls[0][0]();
   const checking = draw();
@@ -1016,7 +1034,7 @@ it('retains SEP-7 MEMO_RETURN as typed hex when the Send scanner fills Recipient
   expect(qr).toContain('memo_type=MEMO_RETURN');
   const onSelect = jest.fn();
   const draw = () => render(() =>
-    RecipientScanSheet({ book, scanner, active: true, onClose: jest.fn(), onSelect }),
+    renderRecipientScanSheet({ book, scanner, active: true, onClose: jest.fn(), onSelect }),
   );
   draw();
   jest.mocked(useEffect).mock.calls[0][0]();

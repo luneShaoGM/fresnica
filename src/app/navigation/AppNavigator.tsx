@@ -21,9 +21,10 @@ import type {AppRuntimeState} from '../runtimeState';
 import type {RequestDeepLinkResolved} from '../requestDeepLinkRouting';
 import {createStyles} from './AppNavigator.styles';
 import {NetworkSettingsScreen} from '@features/settings/NetworkSettingsScreen';
+import { CameraPermissionResumeContext, cameraPermissionInitialState, cameraPermissionScopeIsCurrent, type CameraPermissionScope, type CameraPermissionResume } from './cameraPermissionResume';
 import type { DappNetworkNavigation } from './dappNetworkResume';
 import {MainTabsNavigator} from './MainTabsNavigator';
-import {selectPersistedAccountAndDefault} from './accountSelection';
+import { resolvePreferredVisibleAccountId, selectPersistedAccountAndDefault } from './accountSelection';
 import type {RootStackParamList} from './navigationTypes';
 import { captureForegroundDestination, foregroundInitialState, type ForegroundResume } from './foregroundResume';
 import { captureLockDestination, lockDestinationInitialState, type LockResume } from './lockDestination';
@@ -36,6 +37,7 @@ type Props = Readonly<{
   foregroundResume?: ForegroundResume;
   lockResume?: LockResume;
   sendReviewResume?: SendReviewResume;
+  cameraPermissionResume?: CameraPermissionResume;
   onLockSurface?: (source?: LockFrostSurfaceId) => void;
   runtime: AppRuntimeState;
   onRefreshBootstrap: () => void;
@@ -52,6 +54,7 @@ export function AppNavigator({
   foregroundResume,
   lockResume,
   sendReviewResume,
+  cameraPermissionResume,
   onRefreshBootstrap,
   deepLink,
   onDismissDeepLink,
@@ -65,6 +68,7 @@ export function AppNavigator({
   // Freeze only the initial draft for this navigator. A restored payload is
   // attached exclusively to its synthesized route with the explicit resume flag.
   const sendDraft = useRef(sendReviewResume?.destination).current;
+  const permissionReturn = useRef(cameraPermissionResume?.returned).current;
   const updateLockSurface = () => {
     const route = navigation.current?.getCurrentRoute()?.name;
     onLockSurface?.(route && Object.prototype.hasOwnProperty.call(lockFrostSurface, route)
@@ -97,7 +101,13 @@ export function AppNavigator({
     sendDestination.networkId === runtime.services.send.network.id &&
     runtime.bootstrap.accounts.find(account => account.id === sendDestination.routeAccountId &&
       account.networkId === sendDestination.networkId && !account.hidden && account.identityKind === 'classic');
-  const initialState = sendAccount
+  const cameraInitialState = canResume && permissionReturn && runtime.bootstrap.kind === 'ready' &&
+    validCameraPermissionScope(runtime, permissionReturn.scope)
+      ? cameraPermissionInitialState(permissionReturn)
+      : undefined;
+  const initialState = cameraInitialState
+    ? cameraInitialState
+    : sendAccount
     ? sendReviewResumeInitialState(sendAccount.id)
     : destination && (destination.kind !== 'fex' || canMountDappWebView())
     ? foregroundInitialState(destination)
@@ -110,6 +120,7 @@ export function AppNavigator({
         theme={navigationTheme}
         initialState={initialState}
         onReady={() => {
+          if (permissionReturn) cameraPermissionResume?.retire();
           updateLockSurface();
           captureLock?.(canResume ? captureLockDestination(navigation.current?.getRootState()) : undefined);
           // A higher-priority route or unavailable WebView can replace a saved
@@ -162,10 +173,30 @@ export function AppNavigator({
       <SendReviewResumeContext.Provider value={sendReviewResume ? {
         ...sendReviewResume, destination: sendAccount ? sendDestination : undefined,
       } : undefined}>
-        {routes}
+        <CameraPermissionResumeContext.Provider value={cameraPermissionResume}>
+          {routes}
+        </CameraPermissionResumeContext.Provider>
       </SendReviewResumeContext.Provider>
     </SelectRouteSignal.Provider>
   );
+}
+
+function validCameraPermissionScope(
+  runtime: Extract<AppRuntimeState, { kind: 'ready' }>,
+  scope: CameraPermissionScope,
+) {
+  if (runtime.bootstrap.kind !== 'ready') return false;
+  const { accounts } = runtime.bootstrap;
+  const networkId = runtime.services.send.network.id;
+  try {
+    const preferred = 'accountId' in scope ? runtime.services.accountSelectionPreferences.getDefaultAccountId(networkId) : undefined;
+    return cameraPermissionScopeIsCurrent(scope, {
+      networkId, accounts, selectedAccountId: resolvePreferredVisibleAccountId(accounts, networkId, preferred),
+      isWatchOnly: id => runtime.services.send.repository.isWatchOnly(id),
+    });
+  } catch {
+    return false;
+  }
 }
 
 function createNavigationTheme(theme: AppTheme) {

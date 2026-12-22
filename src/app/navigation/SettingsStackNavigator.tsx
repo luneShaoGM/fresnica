@@ -41,7 +41,11 @@ import { APP_CONFIG } from '../config/appConfig';
 import type { AppServices } from '../createAppServices';
 import type { SettingsStackParamList } from './navigationTypes';
 
+import { useScopedCameraIngress, type CameraPermissionScope } from './cameraPermissionResume';
+import { AddAccountCameraPermissionRoute } from './AddAccountCameraPermissionRoute';
+
 const Stack = createNativeStackNavigator<SettingsStackParamList>();
+const contactScanner = { ScannerView: ReactNativeRequestQrScannerView, ingress: reactNativeRequestIngress };
 
 type Props = Readonly<{
   accounts: readonly AccountRecord[];
@@ -90,11 +94,12 @@ export function SettingsStackNavigator({
         )}
       </Stack.Screen>
       <Stack.Screen name="address-book">
-        {({ navigation }) => (
+        {({ navigation, route }) => (
           <AddressBookRoute
             key={services.contacts.network.id}
             book={services.contacts}
-            scanner={{ ScannerView: ReactNativeRequestQrScannerView, ingress: reactNativeRequestIngress }}
+            scanner={contactScanner}
+            initialAdd={route.params?.resumeAddContact === true}
             onBack={() => navigation.goBack()}
           />
         )}
@@ -246,10 +251,13 @@ export function SettingsStackNavigator({
         )}
       </Stack.Screen>
       <Stack.Screen name="add-account" options={{ gestureEnabled: false }}>
-        {({ navigation }) => (
-          <AddAccountScreen
+        {({ navigation, route }) => (
+          <AddAccountCameraPermissionRoute
             dependencies={services.onboarding}
-            watchOnlyScanner={{
+            cameraOrigin="settings-watch-only"
+            initialWatchOnly={route.params?.resumeWatchOnly === true}
+            initialImportMode={route.params?.resumeImportMode}
+            scanner={{
               ScannerView: ReactNativeRequestQrScannerView,
               ingress: reactNativeRequestIngress,
               isClassicAccountAddress: value => services.request.gateway.isClassicAccountAddress(value),
@@ -352,7 +360,12 @@ function AccountDetailsRoute(props: React.ComponentProps<typeof AccountDetailsSc
 
 function AddressBookRoute(props: React.ComponentProps<typeof AddressBookScreen>) {
   const active = useIsFocused();
-  return <AddressBookScreen {...props} active={active} />;
+  const networkId = props.book.network.id;
+  const scope = useMemo((): CameraPermissionScope => ({ kind: 'add-contact', networkId }), [networkId]);
+  const ingress = useScopedCameraIngress(props.scanner?.ingress, scope);
+  const addScanner = useMemo(() => props.scanner && ingress ? { ...props.scanner, ingress } : undefined,
+    [props.scanner, ingress]);
+  return <AddressBookScreen {...props} active={active} addScanner={addScanner} />;
 }
 
 function requireAccount(accounts: readonly AccountRecord[], accountId: string): AccountRecord {

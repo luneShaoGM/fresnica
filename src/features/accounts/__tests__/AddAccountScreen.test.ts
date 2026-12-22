@@ -1,15 +1,17 @@
 import React, { useState } from 'react';
+import { AppState } from 'react-native';
 
 import { InMemoryAccountSignerRepository } from '../../../platform/persistence/memory/InMemoryAccountSignerRepository';
 import type { AccountRecord } from '../../../capabilities/account/types';
 import type { SignerRecord } from '../../../capabilities/signer/types';
 import type { OnboardingProvisioningDependencies } from '../../onboarding/runOnboardingProvisioning';
 import { AddAccountScreen } from '../AddAccountScreen';
+import { LocalQrScanSheet } from '../../contacts/LocalQrScanSheet';
 import { Button, Card } from '@ui/components';
 import { SelectField } from '@ui/components/SelectField';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import type { SensitiveTextInputHandle, SensitiveTextInputProps } from '../../onboarding/SensitiveTextInput';
-import { nodes, sensitiveField, SensitiveFlowHarness, SYNTHETIC_STELLAR_SECRET } from '../../onboarding/__tests__/sensitiveFlowHarness';
+import { appStatePort, nodes, sensitiveField, SensitiveFlowHarness, SYNTHETIC_STELLAR_SECRET } from '../../onboarding/__tests__/sensitiveFlowHarness';
 
 jest.mock('react', () => {
   const actual = jest.requireActual('react') as typeof import('react');
@@ -19,6 +21,7 @@ jest.mock('react', () => {
     useRef: jest.fn((initial: unknown) => ({ current: initial })),
     useCallback: jest.fn((callback: unknown) => callback),
     useEffect: jest.fn(),
+    useMemo: (factory: () => unknown) => factory(),
     useLayoutEffect: jest.fn(),
     useImperativeHandle: jest.fn(),
   };
@@ -277,6 +280,132 @@ describe('AddAccountScreen Existing-wallet account choices', () => {
     expect(JSON.stringify(h.states)).not.toContain(input);
     h.unmount();
     material.close();
+  });
+
+  it.each([
+    ['import-secret', 'Stellar secret', 'accounts.add.import.scanSecret'],
+    ['import-mnemonic', 'Recovery phrase', 'accounts.add.import.scanMnemonic'],
+  ] as const)('reopens only an empty %s form after permission; scanning requires a new tap', (mode, fieldLabel, scanLabel) => {
+    const repository = new InMemoryAccountSignerRepository();
+    repository.createAccountWithSigner({ account: sourceAccount(), signer: protectedSigner(), attachedAt: now });
+    const scanner = {
+      ScannerView: () => null,
+      ingress: { checkCameraPermission: jest.fn(), requestCameraPermission: jest.fn(), openCameraSettings: jest.fn() },
+      isClassicAccountAddress: () => false,
+    };
+    const scoped = { ...scanner.ingress, requestCameraPermission: jest.fn() };
+    const onAccountPersisted = jest.fn();
+    const h = new SensitiveFlowHarness();
+    const deps = dependencies(repository);
+    const render = () => nodes(h.render(() => AddAccountScreen({
+      dependencies: deps, scanner, initialImportMode: mode, importCameraIngress: { [mode]: scoped },
+      onAccountPersisted, onCreatedAccountReady: jest.fn(), onWatchOnlyComplete: jest.fn(), onCancel: jest.fn(),
+    })));
+    const tree = render();
+    const control = tree.find(node => node.props.label === fieldLabel)!;
+    const field = sensitiveField(control.props as SensitiveTextInputProps,
+      control.props.inputRef as React.Ref<SensitiveTextInputHandle>);
+    expect(field.native.read()).toBe('');
+    expect(tree.find(node => node.type === LocalQrScanSheet)).toBeUndefined();
+    expect(tree.find(node => node.type === PassphrasePrompt)?.props.visible).toBe(false);
+    expect(tree.find(node => node.props.label === 'Import account')?.props.disabled).toBe(true);
+    expect(scoped.requestCameraPermission).not.toHaveBeenCalled();
+    (tree.find(node => node.props.label === scanLabel)?.props.onPress as () => void)();
+    expect(render().find(node => node.type === LocalQrScanSheet)?.props.scanner).toMatchObject({ ingress: scoped });
+    expect(field.native.read()).toBe('');
+    expect(onAccountPersisted).not.toHaveBeenCalled();
+    h.unmount();
+    field.close();
+  });
+
+  it.each([
+    ['Import recovery phrase', 'Recovery phrase', 'accounts.add.import.scanMnemonic',
+      '  one   two three four five six seven eight nine ten eleven twelve\n',
+      'one two three four five six seven eight nine ten eleven twelve'],
+    ['Import Stellar secret', 'Stellar secret', 'accounts.add.import.scanSecret',
+      `  ${SYNTHETIC_STELLAR_SECRET}\n`, SYNTHETIC_STELLAR_SECRET],
+  ] as const)('fills only the active %s field and still requires explicit import', (choice, fieldLabel, scanLabel, qr, expected) => {
+    const repository = new InMemoryAccountSignerRepository();
+    repository.createAccountWithSigner({ account: sourceAccount(), signer: protectedSigner(), attachedAt: now });
+    const protectSecret = jest.fn();
+    const protectMnemonic = jest.fn();
+    const deps: OnboardingProvisioningDependencies = {
+      ...dependencies(repository),
+      sdk: { protectSecret, protectMnemonic } as never,
+      validateStellarSecretChecksum: value => value === SYNTHETIC_STELLAR_SECRET,
+    };
+    const onAccountPersisted = jest.fn();
+    const scanner = {
+      ScannerView: () => null,
+      ingress: {
+        checkCameraPermission: jest.fn().mockResolvedValue('granted'),
+        requestCameraPermission: jest.fn(),
+        openCameraSettings: jest.fn(),
+      },
+      isClassicAccountAddress: () => false,
+    };
+    const h = new SensitiveFlowHarness();
+    const addEventListener = jest.mocked(AppState.addEventListener);
+    const originalAddImplementation = addEventListener.getMockImplementation();
+    const os = appStatePort();
+    const render = () => nodes(h.render(() => AddAccountScreen({
+      dependencies: deps, scanner, onAccountPersisted, onCreatedAccountReady: jest.fn(),
+      onWatchOnlyComplete: jest.fn(), onCancel: jest.fn(),
+    })));
+    const button = (label: string) => render().find(node => node.props.label === label)!;
+    const scan = () => {
+      (button(scanLabel).props.onPress as () => void)();
+      return render().find(node => node.type === LocalQrScanSheet)!.props as
+        React.ComponentProps<typeof LocalQrScanSheet>;
+    };
+
+    (render().find(node => node.props.title === choice)!.props.onPress as () => void)();
+    const control = button(fieldLabel);
+    const field = sensitiveField(control.props as SensitiveTextInputProps,
+      control.props.inputRef as React.Ref<SensitiveTextInputHandle>);
+    const cancelled = scan();
+    cancelled.onClose();
+    expect(cancelled.onAccept(qr)).toBe(false);
+    expect(field.native.read()).toBe('');
+
+    const blurred = scan();
+    h.blur();
+    h.focus();
+    expect(blurred.onAccept(qr)).toBe(false);
+    expect(field.native.read()).toBe('');
+
+    const background = scan();
+    os.change('background');
+    os.change('active');
+    expect(background.onAccept(qr)).toBe(false);
+
+    const current = scan();
+    for (const invalid of ['https://example.invalid/', 'web+stellar:pay?amount=1', 'x'.repeat(1025),
+      fieldLabel === 'Stellar secret' ? SYNTHETIC_STELLAR_SECRET.replace(/.$/u, 'A') : 'only two']) {
+      expect(current.onAccept(invalid)).toBe(false);
+      expect(field.native.read()).toBe('');
+    }
+    expect(button('Import account').props.disabled).toBe(true);
+    expect(current.onAccept(qr)).toBe(true);
+    expect(field.native.read()).toBe(expected);
+    expect(field.handle.current?.read()).toBe(expected);
+    expect(field.inputProps().secureTextEntry === true).toBe(fieldLabel === 'Stellar secret');
+    expect(current.onAccept(qr)).toBe(false);
+    expect(JSON.stringify(h.states)).not.toContain(expected);
+    expect(render().find(node => node.type === LocalQrScanSheet)).toBeUndefined();
+    expect(render().find(node => node.type === PassphrasePrompt)?.props.visible).toBe(false);
+    expect(onAccountPersisted).not.toHaveBeenCalled();
+    expect(protectMnemonic).not.toHaveBeenCalled();
+    expect(protectSecret).not.toHaveBeenCalled();
+
+    (button('Import account').props.onPress as () => void)();
+    expect(render().find(node => node.type === PassphrasePrompt)?.props.visible).toBe(true);
+    os.change('inactive');
+    expect(field.native.read()).toBe('');
+    h.unmount();
+    os.close();
+    if (originalAddImplementation) addEventListener.mockImplementation(originalAddImplementation);
+    field.close();
   });
 
   it.each([

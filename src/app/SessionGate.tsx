@@ -8,6 +8,12 @@ import { SessionUnlockScreen } from '../features/security/SessionUnlockScreen/Se
 import { SessionControlsContext } from '../features/security/sessionControls';
 import { readNativePrivacyState, revealForegroundSurface } from '../platform/system/privacyShield';
 import type { ForegroundResume } from './navigation/foregroundResume';
+import { requestCameraPermissionPrompt } from '../platform/system/cameraPermissionPrompt';
+import {
+  createCameraPermissionResume,
+  cameraPermissionReturn,
+  type CameraPermissionResume,
+} from './navigation/cameraPermissionResume';
 import type { LockResume } from './navigation/lockDestination';
 import { createSendReviewResumeStore, type SendReviewResume } from './navigation/sendReviewResume';
 import type { ApplicationSessionSnapshot } from './applicationSession';
@@ -34,6 +40,7 @@ export function SessionGate({
     foregroundResume?: ForegroundResume;
     lockResume?: LockResume;
     sendReviewResume?: SendReviewResume;
+    cameraPermissionResume?: CameraPermissionResume;
   }>;
 }>) {
   const acknowledged = useRef({ native: 0, js: 0 });
@@ -46,6 +53,12 @@ export function SessionGate({
     [session, snapshot.locked],
   );
   const sendReviewResumeStore = useMemo(createSendReviewResumeStore, [session]);
+  const recipientPermission = useMemo(
+    () => createCameraPermissionResume(() => session?.getSnapshot(), requestCameraPermissionPrompt),
+    [session],
+  );
+  const recipientPermissionAttempt = useSyncExternalStore(recipientPermission.subscribe, recipientPermission.getSnapshot);
+  const recipientReturn = cameraPermissionReturn(recipientPermissionAttempt, snapshot);
   const lockDestination = useMemo(
     () => ({ session, current: undefined as LockResume['destination'], awaitingRestore: false }),
     [session],
@@ -53,6 +66,9 @@ export function SessionGate({
   useLayoutEffect(() => {
     if (lockDestination.session && snapshot.locked) lockDestination.awaitingRestore = true;
   }, [lockDestination, snapshot.locked]);
+  useLayoutEffect(() => {
+    if (snapshot.locked) recipientPermission.retire();
+  }, [recipientPermission, snapshot.locked]);
   // Frost has a separate lifetime: only the surface identifier survives lock.
   const frost = useMemo(() => ({ session, source: undefined as LockFrostSurfaceId | undefined }), [session]);
   const claimAutomaticUnlock = useMemo(() => {
@@ -78,6 +94,7 @@ export function SessionGate({
     // Queue the drawing before unmount. Never await a cosmetic effect to revoke access.
     if (source) prepareLockFrost(source);
     sendReviewResumeStore.capture(undefined, snapshot.backgroundRevision);
+    recipientPermission.retire();
     session.lock();
   };
   const leasedRuntime = useMemo(
@@ -134,12 +151,19 @@ export function SessionGate({
         unlockWithBiometrics={session.unlockWithBiometrics}
       />
     );
+  if (recipientReturn.waiting) return null;
+
   return (
     <SessionControlsContext.Provider value={session ? { canLock: snapshot.canLock, lock } : undefined}>
       <React.Fragment key={snapshot.revision}>
         {React.cloneElement(children, {
           runtime: leasedRuntime,
           onLockSurface,
+          cameraPermissionResume: session ? {
+            returned: recipientReturn.returned,
+            request: recipientPermission.request,
+            retire: recipientPermission.retire,
+          } : undefined,
           sendReviewResume: session ? {
             destination: snapshot.passphraseChanged ? undefined :
               sendReviewResumeStore.afterBackground(snapshot.backgroundRevision),

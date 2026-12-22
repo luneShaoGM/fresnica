@@ -5,6 +5,7 @@ import { styles as visibilityStyles } from '@ui/components/PassphraseInput/style
 
 export type SensitiveTextInputHandle = Readonly<{
   read: () => string;
+  replace: (value: string) => boolean;
   consume: () => string;
   clear: (notify?: boolean) => void;
 }>;
@@ -33,6 +34,16 @@ export const SensitiveTextInput = forwardRef<SensitiveTextInputHandle, Sensitive
       return {
         // Only synchronous validation may inspect this local buffer.
         read: () => text.current,
+        // Keep machine-filled material in the same native field and local ref
+        // as typed material, never in React state or the route.
+        replace: value => {
+          if (!live.current || !input.current) return false;
+          if (masked) hide();
+          input.current.setNativeProps({ text: value });
+          text.current = value;
+          onTextChange?.(value);
+          return true;
+        },
         consume: () => {
           const value = text.current;
           clear();

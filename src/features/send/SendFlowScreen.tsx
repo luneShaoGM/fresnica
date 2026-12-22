@@ -65,6 +65,7 @@ type Props = Readonly<{
   account: AccountRecord;
   payerDraft?: SendPayerDraft;
   restoredReview?: SendReviewDraft;
+  initialRecipientStep?: boolean;
   onCaptureReviewDraft?: (draft?: SendReviewDraft) => void;
   payerAccounts?: readonly AccountRecord[];
   onChangePayer?: (payer: AccountRecord, draft: SendPayerDraft) => void;
@@ -85,6 +86,7 @@ export function SendFlowScreen({
   account,
   payerDraft,
   restoredReview,
+  initialRecipientStep = false,
   onCaptureReviewDraft,
   payerAccounts = [],
   onChangePayer,
@@ -164,7 +166,7 @@ export function SendFlowScreen({
     setLoadState({ kind: 'loading' });
     reviewAuthority.current = undefined;
     setFlow({ kind: 'form' });
-    setEntryStep(restoredReview ? 'recipient' : 'details');
+    setEntryStep(restoredReview || initialRecipientStep ? 'recipient' : 'details');
     setSelectedAsset(undefined);
     setDestination('');
     pickedRecipientAddress.current = undefined;
@@ -297,7 +299,7 @@ export function SendFlowScreen({
       buildGeneration.current += 1;
       loadVersion.current += 1;
     };
-  }, [account, dependencies.gateway, dependencies.network, dependencies.repository, entryRetry, initialAsset, payerDraft, requestIntent, restoredReview, t]);
+  }, [account, dependencies.gateway, dependencies.network, dependencies.repository, entryRetry, initialAsset, initialRecipientStep, payerDraft, requestIntent, restoredReview, t]);
 
   useEffect(() => {
     if (!active) {

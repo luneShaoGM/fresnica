@@ -846,3 +846,29 @@ it.each([true, false])('restores only draft fields after background (previous re
   }
   expect(submitSendReview).not.toHaveBeenCalled();
 });
+
+it('returns to an empty recipient step without a scanner, amount, review or submit after camera permission', async () => {
+  const onDone = jest.fn();
+  const props = {
+    initialRecipientStep: true, onDone,
+    contacts: { network } as NonNullable<Parameters<typeof SendFlowScreen>[0]['contacts']>,
+    scanner: {
+      ScannerView: () => null,
+      ingress: { checkCameraPermission: jest.fn(), requestCameraPermission: jest.fn(), openCameraSettings: jest.fn() },
+    },
+  };
+  draw(undefined, props);
+  jest.mocked(useEffect).mock.calls[0][0]();
+  await settle();
+  const restored = draw(undefined, props);
+  const form = screen(restored, SendFormScreen).props;
+  expect(form).toMatchObject({ step: 'recipient', amount: '', destination: '', memoType: 'none', memoValue: '' });
+  expect(props.scanner.ingress.requestCameraPermission).not.toHaveBeenCalled();
+  expect(form.onScanRecipient).toBeDefined();
+  form.onContinue();
+  expect(buildSendReview).not.toHaveBeenCalled();
+  expect(submitSendReview).not.toHaveBeenCalled();
+  restored.props.onBack();
+  expect(screen(draw(undefined, props), SendFormScreen).props.step).toBe('details');
+  expect(onDone).not.toHaveBeenCalled();
+});

@@ -73,7 +73,7 @@ it('wires Settings→General→Language and Settings→Advanced→Network with t
   });
   type RouteProps = {
     name: string;
-    children: (context: { navigation: typeof navigation }) => React.ReactElement<ScreenProps>;
+    children: (context: { navigation: typeof navigation; route: { params?: undefined } }) => React.ReactElement<ScreenProps>;
   };
   const screens = React.Children.toArray(root.props.children).filter((node): node is React.ReactElement<RouteProps> =>
     React.isValidElement<RouteProps>(node),
@@ -81,7 +81,7 @@ it('wires Settings→General→Language and Settings→Advanced→Network with t
   const screen = (name: string) => {
     const route = screens.find(node => node.props.name === name);
     if (!route) throw new Error('missing route: ' + name);
-    return route.props.children({ navigation });
+    return route.props.children({ navigation, route: {} });
   };
   const addressBook = screen('address-book');
   expect(addressBook.props.book).toBe(services.contacts);

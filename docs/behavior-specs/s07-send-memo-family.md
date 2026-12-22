@@ -55,3 +55,38 @@ Controls added by this slice must have explicit accessibility roles/labels. Full
 ## Required acceptance
 
 Unit/contract coverage must prove text whitespace/UTF-8 limits, ID canonicalization/bounds, hash canonicalization/length, SEP-29 memo-required acceptance, exact-XDR round-trip for all three supported memo families, `MEMO_RETURN` fail-closed behavior, typed duplicate-intent separation, and unchanged muxed-address rejection.
+
+### Android recipient camera permission
+
+A first-time native camera permission request from ordinary Send can pause the
+Activity. The wallet still retires its navigator and any transaction authority.
+After a completed permission dialog in the same Activity and unlocked session,
+restore only the empty Recipient route for the same payer, network and selected
+wallet account. The amount and recipient are not restored, and the camera is not
+automatically started. A real Activity departure, lock, scope change or a stale
+permission response cannot reopen that route. Existing permissions and iOS
+continue to use the ordinary scanner entry.
+
+### Other Android QR entrances
+
+The same permission-only return applies to Actions Scan, new Address Book
+contacts, Activity contact editing, and the watch-only form from Home or
+Settings. Actions resumes a fresh scanner scoped to the same selected
+account/network. Allow rechecks the grant; deny/blocked stays in the scanner
+with Retry or Settings and does not reprompt automatically. A scanned dApp URL
+still goes through the existing website confirmation.
+
+Address Book starts an empty new-contact editor (tap Scan again); editing an
+existing contact returns to the Address Book list under normal Settings
+foreground recovery. Activity reloads only the original history operation
+under the same account and network (open the contact action and scan again).
+Watch-only returns to a blank watch-only form (tap Scan again). No contact
+draft, result, decoded QR, transaction, wallet authentication, or import
+material carries over. For asset-pinned Send, restart at amount with only
+the public entry asset and the freshly checked same account/network. Never
+fall back to a different asset if that exact asset is unavailable. A scanned
+payment-request Send goes back to a fresh Actions scanner without the original
+parsed request or payer. An externally opened payment link retains the
+existing request-selection screen only and requires a fresh user continuation.
+The photo picker and account upgrade/import do not use a new permission
+resume policy.
