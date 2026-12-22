@@ -7,6 +7,8 @@ import { findContact } from '@capabilities/contacts/contacts';
 import { resolveLocalIdentityDisplay } from '@capabilities/contacts/resolveLocalIdentity';
 import type { AccountRecord } from '@capabilities/account/types';
 import { AccountIdentityCard, BottomSheet } from '@ui/components';
+import { AccountIdentity } from '@ui/components/AccountIdentityCard';
+import { NativeIconButton } from '@ui/components/NativeIconButton';
 import { NativeButton } from '@ui/components/NativeButton';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
@@ -25,9 +27,10 @@ type Props = Recipient &
     editable?: boolean;
     compact?: boolean;
     inline?: boolean;
+    reviewDetails?: boolean;
     displayMemo?: Recipient['memo'];
   }>;
-export function ParticipantCard({ book, label, address, memo, displayMemo, accounts = [], scanner, active = true, editable = true, compact = false, inline = false }: Props) {
+export function ParticipantCard({ book, label, address, memo, displayMemo, accounts = [], scanner, active = true, editable = true, compact = false, inline = false, reviewDetails = false }: Props) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   const { contacts, failed } = useContactList(book);
@@ -129,11 +132,12 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
       {active && sheet ? (
         <BottomSheet
           visible
-          title={sheet === 'editor' ? t(contact ? 'contacts.edit' : 'contacts.add') : displayName || label}
+          title={sheet === 'editor' ? t(contact ? 'contacts.edit' : 'contacts.add') : reviewDetails ? label : displayName || label}
           onClose={close}
-          closeLabel={t('common.cancel')}
+          variant={reviewDetails ? 'content' : 'standard'}
+          closeLabel={t(reviewDetails ? 'common.close' : 'common.cancel')}
         >
-          <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <ScrollView style={reviewDetails ? styles.reviewScroll : undefined} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
             {sheet === 'editor' ? (
               <ContactEditor
                 book={book}
@@ -144,6 +148,37 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
                 onClose={close}
                 isCurrent={() => available() && current.current === 'editor'}
               />
+            ) : reviewDetails ? (
+              <>
+                {displayName ? (
+                  <AccountIdentity
+                    address={address}
+                    name={displayName}
+                    avatar={<AccountAvatar address={address} active={false} size={36} />}
+                    supportingText={sourceLabel}
+                    showAddress={false}
+                  />
+                ) : null}
+                <View>
+                  <View style={styles.reviewFieldHead}>
+                    <Text style={styles.reviewFieldLabel}>{t('contacts.address')}</Text>
+                    <NativeIconButton
+                      label={t('contacts.copy')}
+                      icon={<AppIcon name="copy" size={18} />}
+                      onPress={() => void action('copy')}
+                    />
+                  </View>
+                  <Text selectable style={styles.reviewFieldValue}>{address}</Text>
+                  {memo ? (
+                    <View style={styles.reviewMemo}>
+                      <Text style={styles.hint}>{`${t('contacts.memo')} · ${t(`send.memo.type.${memo.type}`)}`}</Text>
+                      <Text selectable style={styles.reviewFieldValue}>{memo.value}</Text>
+                    </View>
+                  ) : null}
+                </View>
+                <NativeButton appearance="interface-flow" label={t('contacts.share')} variant="secondary" onPress={() => void action('share')} />
+                {failed || error ? <Text accessibilityRole="alert" style={styles.error}>{error ?? t('contacts.error.storage')}</Text> : null}
+              </>
             ) : (
               <>
                 {addressOnlyHint ? <Text style={styles.hint}>{addressOnlyHint}</Text> : null}

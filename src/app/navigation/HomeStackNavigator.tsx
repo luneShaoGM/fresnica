@@ -1,7 +1,9 @@
 import { SendReviewResumeContext } from './sendReviewResume';
+import { useScopedCameraIngress, type CameraPermissionScope } from './cameraPermissionResume';
+import { AddAccountCameraPermissionRoute } from './AddAccountCameraPermissionRoute';
 import { MarketsScreen } from '@features/markets/MarketsScreen';
 import { NetworkSwitchModal } from '@features/settings/NetworkSwitchModal';
-import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Alert, AppState } from 'react-native';
 import { homeBalancesHidden, setHomeAddressesHidden } from '@capabilities/preferences/generalPreferences';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
@@ -23,7 +25,6 @@ import {
   captureSwapCurrentSession,
   type SwapCurrentSelection,
 } from './swapCurrentSession';
-import { AddAccountScreen } from '@features/accounts/AddAccountScreen';
 import { AddAssetSheet } from '@features/trustlines/AddAssetSheet';
 import { ContractAssetsPanel } from '@features/assets/ContractAssetsPanel';
 import { AssetDetailsWithFavorites } from './AssetDetailsWithFavorites';
@@ -49,6 +50,7 @@ import { ActionsSwapEntry } from '@features/swap/ActionsSwapEntry';
 import { SwapPreviewScreen, SwapUnavailableScreen } from '@features/swap/SwapPreviewScreen';
 import { ReactNativeRequestQrScannerView } from '@platform/system/RequestQrScannerView';
 import { reactNativeRequestIngress } from '@platform/system/requestIngress';
+import type { RequestCameraPermissionState } from '@capabilities/request/RequestIngressPort';
 import { sharePublicText } from '@platform/system/requestOutput';
 
 import type { AppServices } from '../createAppServices';
@@ -56,6 +58,7 @@ import { resolveVisibleAccount } from './accountSelection';
 import type { HomeStackParamList, MainTabParamList } from './navigationTypes';
 
 const Stack = createNativeStackNavigator<HomeStackParamList>();
+const sendRecipientScanner = { ScannerView: ReactNativeRequestQrScannerView, ingress: reactNativeRequestIngress };
 
 type Props = Readonly<{
   accounts: readonly AccountRecord[];
@@ -300,10 +303,13 @@ export function HomeStackNavigator({
         }}
       </Stack.Screen>
       <Stack.Screen name="add-account" options={{ gestureEnabled: false }}>
-        {({ navigation }) => (
-          <AddAccountScreen
+        {({ navigation, route }) => (
+          <AddAccountCameraPermissionRoute
             dependencies={services.onboarding}
-            watchOnlyScanner={{
+            cameraOrigin="home-watch-only"
+            initialWatchOnly={route.params?.resumeWatchOnly === true}
+            initialImportMode={route.params?.resumeImportMode}
+            scanner={{
               ScannerView: ReactNativeRequestQrScannerView,
               ingress: reactNativeRequestIngress,
               isClassicAccountAddress: value => services.request.gateway.isClassicAccountAddress(value),
@@ -344,12 +350,13 @@ export function HomeStackNavigator({
               account={account}
               key={JSON.stringify([account.id, account.address, account.networkId, marketSelectionRevision])}
               contacts={services.contacts}
-              scanner={{ ScannerView: ReactNativeRequestQrScannerView, ingress: reactNativeRequestIngress }}
+              scanner={sendRecipientScanner}
               destinationAccounts={accounts}
               dependencies={services.send}
               requestIntent={route.params.requestIntent}
               initialAsset={route.params.initialAsset}
               resumeReview={route.params.resumeReview}
+              resumeRecipient={route.params.resumeRecipient}
               selectedAccountId={selectedAccount.id}
               onDone={() => navigation.popToTop()}
             />
@@ -418,6 +425,7 @@ export function HomeStackNavigator({
             navigation={navigation}
             initialScan={route.params.initialScan === true}
             initialPaste={route.params.initialPaste === true}
+            resumeScanPermission={route.params.resumeScanPermission}
             getCurrentScanSelection={getCurrentSwapSelection}
             onScannedWebsite={url => {
               if (!navigation.isFocused() || selectionRef.current.selectedAccountId !== route.params.accountId) return;
@@ -583,6 +591,7 @@ type RequestRouteProps = Readonly<{
   navigation: NativeStackNavigationProp<HomeStackParamList, 'request'>;
   initialScan?: boolean;
   initialPaste?: boolean;
+  resumeScanPermission?: RequestCameraPermissionState;
   onScannedWebsite?: (url: string) => void;
   getCurrentScanSelection: () => SwapCurrentSelection | undefined;
 }>;
@@ -594,6 +603,7 @@ function RequestRoute({
   navigation,
   initialScan,
   initialPaste,
+  resumeScanPermission,
   onScannedWebsite,
   getCurrentScanSelection,
 }: RequestRouteProps) {
@@ -644,6 +654,14 @@ function RequestRoute({
     [account, focusLifetime, getCurrentScanSelection, navigation, services.request.network],
   );
 
+  const scope = useMemo((): CameraPermissionScope | undefined => initialScan ? {
+    kind: 'request-scan', accountId: account.id, accountAddress: account.address, networkId: account.networkId,
+    selectedAccountId: activeAccountId,
+  } : undefined, [initialScan, account.id, account.address, account.networkId, activeAccountId]);
+  const ingress = useScopedCameraIngress(services.request.ingress, scope);
+  const dependencies = useMemo(() => ingress === undefined || ingress === services.request.ingress
+    ? services.request : { ...services.request, ingress }, [services.request, ingress]);
+
   // Establish the route epoch before the child's initial camera effect runs.
   if (!focusReady) return null;
 
@@ -653,12 +671,13 @@ function RequestRoute({
       activeAccountId={activeAccountId}
       initialScan={initialScan}
       initialPaste={initialPaste}
+      resumeScanPermission={resumeScanPermission}
       foreground={foreground && focused}
       captureScanSession={captureScanSession}
       onScannedWebsite={(url, isCurrent) => {
         scanLifetimeRef.current?.deliverWhenForeground(isCurrent, () => onScannedWebsite?.(url));
       }}
-      dependencies={services.request}
+      dependencies={dependencies}
       xlmQuotes={services.xlmQuotes}
       onDone={() => navigation.popToTop()}
       onContinueSend={async (intent, isCurrent, payer) => {
@@ -1015,11 +1034,13 @@ function SendRoute({
   isForeground,
   getCurrentSelection,
   resumeReview,
+  resumeRecipient,
   selectedAccountId,
   ...props
-}: Omit<React.ComponentProps<typeof SendFlowScreen>, 'active' | 'captureSession' | 'restoredReview' | 'onCaptureReviewDraft'> & {
+}: Omit<React.ComponentProps<typeof SendFlowScreen>, 'active' | 'captureSession' | 'restoredReview' | 'onCaptureReviewDraft' | 'initialRecipientStep'> & {
   foreground: boolean; isForeground: () => boolean; getCurrentSelection: () => SwapCurrentSelection | undefined;
   resumeReview?: true;
+  resumeRecipient?: true;
   selectedAccountId: string;
 }) {
   const resume = React.useContext(SendReviewResumeContext);
@@ -1051,8 +1072,37 @@ function SendRoute({
       networkId: props.dependencies.network.id, selectedAccountId,
     } : undefined);
   }, [account, captureReviewDraft, focused, foreground, ordinary, props.account.id, props.dependencies.network.id, selectedAccountId]);
+  const payerId = account?.id;
+  const payerAddress = account?.address;
+  const payerNetworkId = account?.networkId;
+  const fromScannedRequest = props.requestIntent !== undefined;
+  const pinnedAsset = props.initialAsset;
+  const requestAccount = fromScannedRequest ? props.destinationAccounts?.find(candidate =>
+    candidate.id === selectedAccountId && candidate.networkId === props.dependencies.network.id && !candidate.hidden,
+  ) : undefined;
+  const requestAddress = requestAccount?.address;
+  const requestNetworkId = requestAccount?.networkId;
+  const permissionScope = useMemo((): CameraPermissionScope | undefined => {
+    if (fromScannedRequest) {
+      // Return to a new scan, not to the old SEP-7 payment or its payer choice.
+      return requestAddress && requestNetworkId ? {
+        kind: 'request-scan', accountId: selectedAccountId, accountAddress: requestAddress,
+        selectedAccountId, networkId: requestNetworkId,
+      } : undefined;
+    }
+    if (!payerId || !payerAddress || !payerNetworkId) return undefined;
+    const wallet = { accountId: payerId, accountAddress: payerAddress, selectedAccountId, networkId: payerNetworkId };
+    if (!pinnedAsset) return { ...wallet, kind: 'send-recipient' };
+    const asset = pinnedAsset.kind === 'native' ? { kind: 'native' as const } :
+      { kind: 'credit' as const, code: pinnedAsset.code, issuer: pinnedAsset.issuer };
+    return { ...wallet, kind: 'send-asset', asset };
+  }, [fromScannedRequest, pinnedAsset, payerId, payerAddress, payerNetworkId, selectedAccountId, requestAddress, requestNetworkId]);
+  const scannerIngress = useScopedCameraIngress(props.scanner?.ingress, permissionScope);
+  const scanner = useMemo(() => props.scanner && scannerIngress
+    ? { ...props.scanner, ingress: scannerIngress } : undefined, [props.scanner, scannerIngress]);
   if (!account || (resumeReview && !restoration)) return <AssetAccountUnavailable onBack={props.onDone} />;
   return <SendFlowScreen {...props} key={JSON.stringify([account.id, account.address])} account={account}
+    scanner={scanner} initialRecipientStep={ordinary && resumeRecipient === true}
     payerDraft={ordinary ? chosen?.draft : undefined}
     restoredReview={chosen?.restoredReview}
     onCaptureReviewDraft={captureReviewDraft ? capture : undefined}

@@ -211,6 +211,18 @@ describe('Send credit availability', () => {
     return match;
   }
 
+  it('offers amount entry instead of review on an empty permission return', () => {
+    const onEnterAmount = jest.fn();
+    const onContinue = jest.fn();
+    const { root } = renderForm(jest.fn(), false, 'recipient', { amount: '', destination: '', onEnterAmount, onContinue });
+    const button = continueButton(root);
+    expect(button?.props.disabled).toBe(false);
+    expect(JSON.stringify(button?.props.children)).toContain('send.step.enterAmount');
+    button?.props.onPress?.();
+    expect(onEnterAmount).toHaveBeenCalledTimes(1);
+    expect(onContinue).not.toHaveBeenCalled();
+  });
+
   it('shows exact spendable credit once in the amount card and keeps it eligible', () => {
     const { root } = renderForm(jest.fn(), false, 'details', {
       selectedAsset: asset,

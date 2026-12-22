@@ -21,18 +21,23 @@ export function AddressBookScreen({
   onBack,
   active = true,
   scanner,
-}: Readonly<{ book: ContactBook; onBack(): void; active?: boolean; scanner?: ContactScanner }>) {
+  addScanner = scanner,
+  initialAdd = false,
+}: Readonly<{ book: ContactBook; onBack(): void; active?: boolean; scanner?: ContactScanner;
+  addScanner?: ContactScanner; initialAdd?: boolean }>) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   const [query, setQuery] = useState('');
-  const [selection, setSelection] = useState<Selection>();
-  const selectionRef = useRef<Selection | undefined>(undefined);
+  const [selection, setSelection] = useState<Selection | undefined>(initialAdd ? { kind: 'add' } : undefined);
+  const initialSelection = useRef(selection);
+  const selectionRef = useRef<Selection | undefined>(selection);
   const editor = useRef<ContactEditorHandle>(null);
   const live = useRef(true);
   const activeRef = useRef(active);
   activeRef.current = active;
   useEffect(() => {
     live.current = true;
+    selectionRef.current = initialSelection.current;
     return () => {
       live.current = false;
       selectionRef.current = undefined;
@@ -94,7 +99,7 @@ export function AddressBookScreen({
               <ContactEditor
                 key={selected?.id ?? 'new'}
                 book={book}
-                scanner={scanner}
+                scanner={selection.kind === 'add' ? addScanner : scanner}
                 initial={selected}
                 id={selected?.id}
                 onClose={close}

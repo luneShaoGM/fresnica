@@ -1,4 +1,5 @@
 import { stripAmountPadding } from '@ui/formatDisplayAmount';
+import { QrCameraPanel } from '@ui/components/QrCameraPanel';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -97,27 +98,23 @@ function ScannerState(props: Props) {
   const permission = props.permissionState ?? 'checking';
 
   if (permission === 'granted') {
-    const ScannerView = props.ScannerView;
     return (
       <>
         <Text style={styles.purpose}>
           {t(props.generalScan ? 'actions.scanPurpose' : 'request.ingress.scan.purpose')}
         </Text>
-        <View accessibilityLabel={t('request.ingress.scan.camera')} style={styles.scannerFrame}>
-          <ScannerView
-            active={props.scannerActive}
-            onCode={props.onCode}
-            onError={props.onScannerError}
-            torchEnabled={props.torchEnabled}
-          />
-        </View>
-        <View style={styles.scannerControls}>
-          <IngressAction
-            label={props.torchEnabled ? t('request.ingress.scan.torchOff') : t('request.ingress.scan.torchOn')}
-            onPress={props.onToggleTorch}
-          />
+        <QrCameraPanel
+          ScannerView={props.ScannerView}
+          active={props.scannerActive}
+          cameraLabel={t('request.ingress.scan.camera')}
+          torchLabel={t(props.torchEnabled ? 'request.ingress.scan.torchOff' : 'request.ingress.scan.torchOn')}
+          torchEnabled={props.torchEnabled}
+          onCode={props.onCode}
+          onError={props.onScannerError}
+          onToggleTorch={props.onToggleTorch}
+        >
           <PhotoAction {...props} />
-        </View>
+        </QrCameraPanel>
       </>
     );
   }

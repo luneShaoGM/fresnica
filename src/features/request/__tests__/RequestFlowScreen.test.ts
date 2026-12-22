@@ -291,7 +291,7 @@ describe('Actions-origin general QR scan', () => {
     mockHooks.effects = [];
   });
 
-  function setup(activeAccountId = account.id, paste = false) {
+  function setup(activeAccountId = account.id, paste = false, resumeScanPermission?: 'granted' | 'denied' | 'blocked') {
     const checkCameraPermission = jest.fn().mockResolvedValue('granted');
     const dependencies: RequestProductDependencies = {
       gateway: {
@@ -326,6 +326,7 @@ describe('Actions-origin general QR scan', () => {
       account,
       activeAccountId,
       initialScan: !paste,
+      resumeScanPermission,
       initialPaste: paste,
       captureScanSession: source => lifetime.capture(source, focus.capture()),
       onScannedWebsite: (url, isCurrent) =>
@@ -442,6 +443,30 @@ describe('Actions-origin general QR scan', () => {
     expect(onDone).toHaveBeenCalledTimes(1);
     render();
     expect(checkCameraPermission).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['denied', 'blocked'] as const)('keeps a returned %s scan visible without prompting again', async status => {
+    const h = setup(account.id, false, status);
+    h.render();
+    await Promise.resolve();
+    expect(h.scan().permissionState).toBe(status);
+    expect(h.scan().scannerActive).toBe(false);
+    expect(h.scan().result).toBeUndefined();
+    expect(h.dependencies.ingress.checkCameraPermission).not.toHaveBeenCalled();
+    expect(h.dependencies.ingress.requestCameraPermission).not.toHaveBeenCalled();
+    expect(h.onScannedWebsite).not.toHaveBeenCalled();
+  });
+
+  it('checks a returned grant against current OS permission without re-prompting', async () => {
+    const h = setup(account.id, false, 'granted');
+    jest.mocked(h.dependencies.ingress.checkCameraPermission).mockResolvedValueOnce('denied');
+    h.render();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(h.scan().permissionState).toBe('denied');
+    expect(h.scan().scannerActive).toBe(false);
+    expect(h.dependencies.ingress.checkCameraPermission).toHaveBeenCalledTimes(1);
+    expect(h.dependencies.ingress.requestCameraPermission).not.toHaveBeenCalled();
   });
 
   it('does not grant a website route to unsafe URLs', async () => {

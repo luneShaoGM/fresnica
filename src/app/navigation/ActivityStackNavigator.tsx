@@ -15,8 +15,10 @@ import type { AppServices } from '../createAppServices';
 import { resolveVisibleAccount } from './accountSelection';
 import { activityHistoryPartitionKey } from './activityHistoryPartition';
 import type { ActivityStackParamList } from './navigationTypes';
+import { useScopedCameraIngress, type CameraPermissionScope } from './cameraPermissionResume';
 
 const Stack = createNativeStackNavigator<ActivityStackParamList>();
+const activityContactScanner = { ScannerView: ReactNativeRequestQrScannerView, ingress: reactNativeRequestIngress };
 
 type Props = Readonly<{
   accounts: readonly AccountRecord[];
@@ -70,7 +72,7 @@ export function ActivityStackNavigator({ accounts, selectedAccountId, services }
               accounts={accounts}
               dependencies={services.history}
               contacts={services.contacts}
-              scanner={{ ScannerView: ReactNativeRequestQrScannerView, ingress: reactNativeRequestIngress }}
+              selectedAccountId={account.id}
               operationId={route.params.operationId}
               invalidationRevision={invalidationRevision}
               onBack={() => navigation.goBack()}
@@ -94,10 +96,19 @@ function ActivityRoute({
 
 function OperationDetailsRoute({
   foreground,
+  selectedAccountId,
   ...props
-}: Omit<React.ComponentProps<typeof OperationDetailsScreen>, 'active'> & { foreground: boolean }) {
+}: Omit<React.ComponentProps<typeof OperationDetailsScreen>, 'active' | 'scanner'> &
+  { foreground: boolean; selectedAccountId: string }) {
   const focused = useIsFocused();
-  return <OperationDetailsScreen {...props} active={focused && foreground} />;
+  const { id, address, networkId } = props.account;
+  const { operationId } = props;
+  const scope = useMemo((): CameraPermissionScope | undefined => id === selectedAccountId ? {
+    kind: 'activity-contact', accountId: id, accountAddress: address, selectedAccountId, networkId, operationId,
+  } : undefined, [id, address, networkId, selectedAccountId, operationId]);
+  const ingress = useScopedCameraIngress(activityContactScanner.ingress, scope);
+  const scanner = useMemo(() => ingress ? { ...activityContactScanner, ingress } : activityContactScanner, [ingress]);
+  return <OperationDetailsScreen {...props} scanner={scanner} active={focused && foreground} />;
 }
 
 function requireAccount(accounts: readonly AccountRecord[], accountId: string): AccountRecord {

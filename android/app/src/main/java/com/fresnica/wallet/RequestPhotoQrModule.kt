@@ -11,6 +11,7 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.bridge.WritableMap
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
@@ -27,6 +28,26 @@ class RequestPhotoQrModule(reactContext: ReactApplicationContext) :
 
   override fun getName(): String = NAME
 
+  override fun getConstants(): Map<String, Any> =
+      mapOf("embeddedPublicQrGallery" to supportsEmbeddedPublicQrGallery(reactApplicationContext))
+
+  @ReactMethod
+  fun requestCameraPrompt(promise: Promise) {
+    UiThreadUtil.runOnUiThread {
+      val activity = reactApplicationContext.currentActivity as? MainActivity
+      if (activity == null) {
+        promise.reject("request-camera-permission-failed", "No foreground activity")
+      } else {
+        activity.requestCameraPrompt { status, canRestore ->
+          promise.resolve(Arguments.createMap().apply {
+            putString("status", status)
+            putBoolean("canRestore", canRestore)
+          })
+        }
+      }
+    }
+  }
+
   @ReactMethod
   fun pickQr(promise: Promise) {
     if (pending != null) {
@@ -37,7 +58,7 @@ class RequestPhotoQrModule(reactContext: ReactApplicationContext) :
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
           Intent(MediaStore.ACTION_PICK_IMAGES).apply {
             type = "image/*"
-            putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, 1)
+            // The default contract selects one item. EXTRA_PICK_IMAGES_MAX is only valid for multi-select.
           }
         } else {
           Intent(Intent.ACTION_OPEN_DOCUMENT).apply {

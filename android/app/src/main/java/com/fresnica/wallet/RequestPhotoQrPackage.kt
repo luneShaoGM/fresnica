@@ -1,5 +1,6 @@
 package com.fresnica.wallet
 
+import android.os.Build
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.ReactApplicationContext
@@ -11,5 +12,6 @@ class RequestPhotoQrPackage : ReactPackage {
 
   override fun createViewManagers(
       reactContext: ReactApplicationContext
-  ): List<ViewManager<in Nothing, in Nothing>> = emptyList()
+  ): List<ViewManager<in Nothing, in Nothing>> =
+      if (Build.VERSION.SDK_INT >= 36) listOf(EmbeddedPublicQrGalleryViewManager()) else emptyList()
 }

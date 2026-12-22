@@ -2,18 +2,21 @@ import type { NewMnemonicOption } from '@capabilities/account/newMnemonicLength'
 import { DraftMnemonicBackup } from '../onboarding/DraftMnemonicBackup';
 import { useMnemonicDraftChoices } from '../onboarding/useMnemonicDraftChoices';
 import { RecipientScanSheet, type ClassicAddressScanner } from '../contacts/RecipientScanSheet';
+import { LocalQrScanSheet } from '../contacts/LocalQrScanSheet';
 import { NativeButton } from '@ui/components/NativeButton';
+import { NativeIconButton } from '@ui/components/NativeIconButton';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { NewPassphraseGuidance } from '../security/NewPassphraseGuidance/NewPassphraseGuidance';
 import { AppIcon, type AppIconName } from '@ui/components/AppIcon';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BackHandler, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import {
   checkMnemonicWordFormat,
   checkStellarSecretFormat,
   isSupportedMnemonicImportLanguage,
   parseAccountImportIndex,
+  readAccountImportQr,
   type ImportFormatStatus,
 } from '@capabilities/account/accountImportFormat';
 import { assessNewProtectionPassphrase } from '@capabilities/application-security/newPassphrasePolicy';
@@ -52,6 +55,7 @@ import {
 import { importExistingWalletAccount, type ExistingWalletImportInput } from './importExistingWalletAccount';
 
 type AddMode = 'create' | 'derive-hd' | 'import-mnemonic' | 'import-secret' | 'watch-only';
+type ImportQrMode = Extract<AddMode, 'import-secret' | 'import-mnemonic'>;
 type CreatedState = Readonly<{
   accountId: string;
   signerId: string;
@@ -60,7 +64,10 @@ type CreatedState = Readonly<{
 
 type Props = Readonly<{
   dependencies: OnboardingProvisioningDependencies;
-  watchOnlyScanner?: ClassicAddressScanner;
+  scanner?: ClassicAddressScanner;
+  initialWatchOnly?: boolean;
+  initialImportMode?: ImportQrMode;
+  importCameraIngress?: Readonly<Partial<Record<ImportQrMode, ClassicAddressScanner['ingress']>>>;
   watchOnlyUpgradeTarget?: WatchOnlyUpgradeTarget;
   onCreatedAccountReady: (accountId: string) => void | Promise<void>;
   onAccountPersisted: () => void;
@@ -70,7 +77,10 @@ type Props = Readonly<{
 
 export function AddAccountScreen({
   dependencies,
-  watchOnlyScanner,
+  scanner: originalScanner,
+  initialWatchOnly = false,
+  initialImportMode,
+  importCameraIngress,
   watchOnlyUpgradeTarget,
   onCreatedAccountReady,
   onAccountPersisted,
@@ -79,7 +89,13 @@ export function AddAccountScreen({
 }: Props) {
   const styles = useThemedStyles(createStyles);
   const { t } = useLocalization();
-  const [mode, setMode] = useState<AddMode>();
+  const [mode, setMode] = useState<AddMode | undefined>(
+    watchOnlyUpgradeTarget ? undefined : initialImportMode ?? (initialWatchOnly ? 'watch-only' : undefined),
+  );
+  const scopedImportIngress = !watchOnlyUpgradeTarget && (mode === 'import-secret' || mode === 'import-mnemonic')
+    ? importCameraIngress?.[mode] : undefined;
+  const scanner = useMemo(() => originalScanner && scopedImportIngress
+    ? { ...originalScanner, ingress: scopedImportIngress } : originalScanner, [originalScanner, scopedImportIngress]);
   const [label, setLabel] = useState('');
   const [generationOpen, setGenerationOpen] = useState(false);
   const [generatingMnemonic, setGeneratingMnemonic] = useState(false);
@@ -159,7 +175,22 @@ export function AddAccountScreen({
     if (pendingAuthorization.current) closePassphrasePrompt();
   }
 
-  function closeAddressScan() {
+  function openScanner() {
+    if (!scanner || busy || scanOwner.current || !lifetime.active() ||
+        pendingAuthorization.current || promptEpochAtRender !== promptEpoch.current ||
+        currentPromptDependencies.current !== dependencies) return;
+    const next = Symbol();
+    scanOwner.current = next;
+    if (mode === 'import-mnemonic' || mode === 'import-secret') Keyboard.dismiss();
+    setScanTicket(next);
+  }
+
+  function ownsScanner() {
+    return scanTicket !== undefined && scanOwner.current === scanTicket &&
+      lifetime.active() && currentPromptDependencies.current === dependencies;
+  }
+
+  function closeScanner() {
     scanOwner.current = undefined;
     setScanTicket(undefined);
   }
@@ -560,7 +591,6 @@ export function AddAccountScreen({
   }
 
   if (mode === 'watch-only') {
-    const ownsScanner = () => scanTicket !== undefined && scanOwner.current === scanTicket && lifetime.active();
     return (
       <FlowShell title={t('accounts.add.watchOnly.title')} onBack={backToChoices} backDisabled={busy || !!scanTicket}>
         <View style={styles.formContent}>
@@ -582,17 +612,12 @@ export function AddAccountScreen({
               autoCapitalize="characters"
               autoCorrect={false}
             />
-            {watchOnlyScanner ? (
+            {scanner ? (
               <NativeButton
                 label={t('accounts.add.watchOnly.scan')}
                 variant="quiet"
                 disabled={busy || !!scanTicket}
-                onPress={() => {
-                  if (busy || scanOwner.current || !lifetime.active() || promptEpochAtRender !== promptEpoch.current) return;
-                  const next = Symbol();
-                  scanOwner.current = next;
-                  setScanTicket(next);
-                }}
+                onPress={openScanner}
               />
             ) : null}
           </Card>
@@ -608,16 +633,16 @@ export function AddAccountScreen({
             onPress={submitWatchOnly}
           />
         </View>
-        {watchOnlyScanner && scanTicket ? (
+        {scanner && scanTicket ? (
           <RecipientScanSheet
-            scanner={watchOnlyScanner}
+            scanner={scanner}
             active={ownsScanner()}
             onClose={() => {
-              if (ownsScanner()) closeAddressScan();
+              if (ownsScanner()) closeScanner();
             }}
             onSelect={({ address: scanned }) => {
               if (!ownsScanner()) return;
-              closeAddressScan();
+              closeScanner();
               setAddress(scanned);
               setError(undefined);
             }}
@@ -631,6 +656,8 @@ export function AddAccountScreen({
   const protectionReady = requiresCurrentPassphrase || (mode !== 'derive-hd' && newPassphraseReady);
   const isMnemonicImport = mode === 'import-mnemonic';
   const isSecretImport = mode === 'import-secret';
+  const importQrKind = isMnemonicImport ? 'mnemonic' : isSecretImport ? 'secret' : undefined;
+  const importScanLabel = isMnemonicImport ? t('accounts.add.import.scanMnemonic') : t('accounts.add.import.scanSecret');
   const isHdDerive = mode === 'derive-hd';
   const mnemonicIndexValid = parseAccountImportIndex(mnemonicIndex) !== undefined;
   const mnemonicLanguageValid = isSupportedMnemonicImportLanguage(mnemonicLanguage);
@@ -653,7 +680,15 @@ export function AddAccountScreen({
         ? t('accounts.add.deriveHd.intro')
         : t('accounts.add.create.newPassphraseIntro');
 
-  const locked = busy || ticket !== undefined;
+  const locked = busy || !!scanTicket || ticket !== undefined;
+  const scanImportButton = scanner && importQrKind ? (
+    <NativeIconButton
+      label={importScanLabel}
+      icon={<AppIcon name="scan" color={styles.fieldLabel.color} />}
+      onPress={openScanner}
+      disabled={locked}
+    />
+  ) : null;
   const operation = isMnemonicImport
     ? 'importMnemonic'
     : isSecretImport
@@ -679,7 +714,7 @@ export function AddAccountScreen({
 
   function beginProtectedAction() {
     if (
-      busy ||
+      busy || scanOwner.current ||
       (creating && !generationOpen) ||
       promptEpochAtRender !== promptEpoch.current ||
       currentPromptDependencies.current !== dependencies ||
@@ -807,6 +842,7 @@ export function AddAccountScreen({
               secureTextEntry
               autoCapitalize="characters"
               autoCorrect={false}
+              scanAction={scanImportButton}
             />
           ) : null}
           {isHdDerive ? (
@@ -856,6 +892,7 @@ export function AddAccountScreen({
                 multiline
                 autoCapitalize="none"
                 autoCorrect={false}
+                scanAction={scanImportButton}
               />
               <SensitiveField
                 label={t('accounts.add.import.mnemonicPassphrase')}
@@ -941,6 +978,28 @@ export function AddAccountScreen({
         />
       </View>
       {authorizationPrompt}
+      {scanner && scanTicket && importQrKind ? (
+        <LocalQrScanSheet
+          scanner={scanner}
+          active={ownsScanner()}
+          title={importScanLabel}
+          purpose={t('accounts.add.import.scanPurpose')}
+          invalidMessage={t(isMnemonicImport ? 'accounts.add.import.scanInvalidMnemonic' : 'accounts.add.import.scanInvalidSecret')}
+          onAccept={value => {
+            if (!ownsScanner()) return false;
+            const parsed = readAccountImportQr(importQrKind, value, dependencies.validateStellarSecretChecksum);
+            if (!parsed || !ownsScanner()) return false;
+            const input = isMnemonicImport ? mnemonicInput : secretInput;
+            if (!input.current?.replace(parsed)) return false;
+            closeScanner();
+            setError(undefined);
+            return true;
+          }}
+          onClose={() => {
+            if (ownsScanner()) closeScanner();
+          }}
+        />
+      ) : null}
     </FlowShell>
   );
 }
@@ -1044,24 +1103,33 @@ function Field(props: React.ComponentProps<typeof TextInput> & { label: string; 
   );
 }
 
-function SensitiveField({ label, inputRef, fieldError, ...props }: SensitiveTextInputProps & {
+function SensitiveField({ label, inputRef, fieldError, scanAction, ...props }: SensitiveTextInputProps & {
   label: string;
   fieldError?: string;
+  scanAction?: React.ReactElement | null;
   inputRef: React.RefObject<SensitiveTextInputHandle | null>;
 }) {
   const theme = useAppTheme();
   const styles = useThemedStyles(createStyles);
+  const field = (
+    <SensitiveTextInput
+      {...props}
+      ref={inputRef}
+      accessibilityLabel={props.accessibilityLabel ?? label}
+      placeholderTextColor={theme.colors.textTertiary}
+      selectionColor={theme.colors.actionPrimary}
+      style={[styles.input, scanAction && styles.scanInput, props.multiline && styles.multilineInput]}
+    />
+  );
   return (
     <View style={styles.field}>
       <Text style={styles.fieldLabel}>{label}</Text>
-      <SensitiveTextInput
-        {...props}
-        ref={inputRef}
-        accessibilityLabel={props.accessibilityLabel ?? label}
-        placeholderTextColor={theme.colors.textTertiary}
-        selectionColor={theme.colors.actionPrimary}
-        style={[styles.input, props.multiline ? styles.multilineInput : undefined]}
-      />
+      {scanAction ? (
+        <View style={styles.scanField}>
+          <View style={styles.scanInputSlot}>{field}</View>
+          {scanAction}
+        </View>
+      ) : field}
       {fieldError ? <Text accessibilityLiveRegion="polite" style={styles.fieldError}>{fieldError}</Text> : null}
     </View>
   );
@@ -1202,6 +1270,16 @@ function createStyles(theme: AppTheme) {
       color: theme.colors.textPrimary,
       fontSize: 14,
     },
+    scanField: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      borderRadius: 11,
+      borderWidth: 1,
+      borderColor: theme.colors.border,
+      backgroundColor: theme.colors.background,
+    },
+    scanInputSlot: { flex: 1, minWidth: 0 },
+    scanInput: { borderWidth: 0, backgroundColor: 'transparent' },
     multilineInput: { minHeight: 100, fontSize: 13, textAlignVertical: 'top' },
     error: {
       borderRadius: 11,

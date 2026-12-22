@@ -1,3 +1,4 @@
+import { QrCameraPanel } from '@ui/components/QrCameraPanel';
 import { AccountAvatar } from '../AccountAvatar';
 import React, { useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, Text, TextInput } from 'react-native';
@@ -13,6 +14,8 @@ import { ContactEditor } from '../ContactEditor';
 import { ParticipantCard } from '../ParticipantCard';
 import { AddressBookScreen } from '../AddressBookScreen';
 import { DestinationPicker } from '../DestinationPicker';
+import { LocalQrScanSheet } from '../LocalQrScanSheet';
+import type { OpenPublicGallery, PublicGalleryOwner } from '../publicQrGallery';
 import { RecipientScanSheet } from '../RecipientScanSheet';
 import { contactShareUri } from '../contactBook';
 import { SendFlowScreen } from '../../send/SendFlowScreen';
@@ -31,6 +34,7 @@ jest.mock('@fresnica/ui-native', () => ({ Button: () => null }));
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
   useCallback: (fn: unknown) => fn,
+  useContext: () => mockOpenGallery,
   useState: jest.fn(),
   useLayoutEffect: jest.fn(),
   useRef: jest.fn(),
@@ -47,15 +51,17 @@ jest.mock('../../../ui/theme', () => {
 type Props = {
   appearance?: string;
   fullAddress?: boolean;
-  numberOfLines?: number;
   children?: React.ReactNode;
   header?: React.ReactNode;
+  sourceCard?: React.ReactNode;
   recipientCard?: React.ReactNode;
   avatar?: React.ReactElement<{ address: string; active?: boolean }>;
   label?: string;
   title?: string;
   action?: { label: string; onPress: () => void };
   accessibilityLabel?: string;
+  selectable?: boolean;
+  numberOfLines?: number;
   multiline?: boolean;
   name?: string;
   address?: string;
@@ -96,13 +102,18 @@ function nodes(root: React.ReactNode, type: unknown): React.ReactElement<Props>[
   const visit = (node: React.ReactNode) => {
     if (React.isValidElement<Props>(node)) {
       if (node.type === type) result.push(node);
-      React.Children.forEach(node.props.children, visit);
-      visit(node.props.header);
+      if (node.type === QrCameraPanel) {
+        visit(QrCameraPanel(node.props as React.ComponentProps<typeof QrCameraPanel>));
+      } else {
+        React.Children.forEach(node.props.children, visit);
+        visit(node.props.header);
+      }
     }
   };
   visit(root);
   return result;
 }
+let mockOpenGallery: OpenPublicGallery | undefined;
 let values: unknown[];
 let refs: { current: unknown }[];
 let stateIndex = 0;
@@ -113,7 +124,7 @@ function render<T>(fn: () => T): T {
   return fn();
 }
 function button(root: React.ReactNode, label: string) {
-  const found = nodes(root, NativeButton).find(node => node.props.label === label);
+  const found = [...nodes(root, NativeButton), ...nodes(root, NativeIconButton)].find(node => node.props.label === label);
   if (!found) throw new Error('button missing: ' + label);
   return found.props.onPress!;
 }
@@ -121,6 +132,7 @@ const row: Contact = { id: 'one', networkId: 'test', name: 'Alice', address: 'GV
 let rows: Contact[];
 let book: ContactBook;
 beforeEach(() => {
+  mockOpenGallery = undefined;
   values = [];
   refs = [];
   rows = [row];
@@ -492,6 +504,19 @@ it('uses the W47 Add Address header and cancels with Back without saving', () =>
   expect(book.store.save).not.toHaveBeenCalled();
 });
 
+it('resumes only the empty Add Address editor, not a previous contact or scanner result', () => {
+  const draw = () => render(() => AddressBookScreen({ book, onBack: jest.fn(), initialAdd: true }));
+  const page = nodes(draw(), SettingsSubpage)[0];
+  expect(page.props.title).toBe('contacts.add');
+  const editor = nodes(draw(), ContactEditor)[0];
+  expect(editor.props.initial).toBeUndefined();
+  expect(editor.props.id).toBeUndefined();
+  expect(editor.props.isCurrent?.()).toBe(true);
+  page.props.onBack?.();
+  expect(nodes(draw(), ContactEditor)).toHaveLength(0);
+  expect(book.store.save).not.toHaveBeenCalled();
+});
+
 it('puts the edit Share entry in the Settings header, not in the form footer', () => {
   const draw = () => render(() => AddressBookScreen({ book, onBack: jest.fn() }));
   nodes(draw(), SectionedList)[0].props.renderItem?.(row).props.onPress?.();
@@ -521,6 +546,26 @@ it('renders a two-line address with inline scan and just Save in Settings Add Ad
   expect(nodes(page, SelectField)[0].props.label).toBe('contacts.memo');
 });
 
+// Use the same hook mock for the editor and its sheet, with distinct
+// slots and a fresh sheet lifetime on reopen (as React's keyed mount does).
+function renderContactEditor(props: React.ComponentProps<typeof ContactEditor>) {
+  const root = render(() => ContactEditor(props));
+  const sheet = nodes(root, LocalQrScanSheet)[0] as React.ReactElement<React.ComponentProps<typeof LocalQrScanSheet>> | undefined;
+  if (!sheet) return root;
+  const mount = values[31] !== sheet.key;
+  if (mount) {
+    values.length = 32;
+    refs.length = 32;
+    values[31] = sheet.key;
+  }
+  stateIndex = 32;
+  refIndex = 32;
+  const effectIndex = jest.mocked(useEffect).mock.calls.length;
+  const body = LocalQrScanSheet(sheet.props);
+  if (mount) for (const [setup] of jest.mocked(useEffect).mock.calls.slice(effectIndex)) setup();
+  return React.createElement(React.Fragment, null, root, body);
+}
+
 it('scans a validated recipient and memo into the editor without saving or accepting stale scan events', async () => {
   const ScannerView = () => null;
   const scanner: ContactScanner = {
@@ -531,8 +576,9 @@ it('scans a validated recipient and memo into the editor without saving or accep
       openCameraSettings: jest.fn(),
     },
   };
-  const draw = () => render(() => ContactEditor({ book, scanner, onClose: jest.fn() }));
+  const draw = () => renderContactEditor({ book, scanner, onClose: jest.fn() });
   button(draw(), 'contacts.scan.open')();
+  draw();
   await Promise.resolve();
   let root = draw();
   const first = nodes(root, ScannerView)[0].props.onCode!;
@@ -542,6 +588,7 @@ it('scans a validated recipient and memo into the editor without saving or accep
   expect(nodes(draw(), ScannerView)).toHaveLength(0);
 
   button(draw(), 'contacts.scan.open')();
+  draw();
   await Promise.resolve();
   root = draw();
   first('GVALID');
@@ -563,10 +610,11 @@ it('cannot save from a stale editor callback while scanning or after scanner can
     },
   };
   const onClose = jest.fn();
-  const draw = () => render(() => ContactEditor({ book, scanner, initial: row, id: row.id, onClose }));
+  const draw = () => renderContactEditor({ book, scanner, initial: row, id: row.id, onClose });
   const old = draw();
   const staleSave = button(old, 'contacts.save');
   button(old, 'contacts.scan.open')();
+  draw();
   await Promise.resolve();
   staleSave();
   button(draw(), 'contacts.save')();
@@ -595,7 +643,7 @@ it('closes the camera on cancel and ignores a late camera permission response', 
       openCameraSettings: jest.fn(),
     },
   };
-  const draw = () => render(() => ContactEditor({ book, scanner, onClose: jest.fn() }));
+  const draw = () => renderContactEditor({ book, scanner, onClose: jest.fn() });
   button(draw(), 'contacts.scan.open')();
   let root = draw();
   expect(nodes(root, ScannerView)).toHaveLength(0);
@@ -618,13 +666,14 @@ it('rejects unsupported QR content, permits explicit retry, and does not revive 
       openCameraSettings: jest.fn(),
     },
   };
-  const draw = () => render(() => ContactEditor({ book, scanner, onClose: jest.fn() }));
+  const draw = () => renderContactEditor({ book, scanner, onClose: jest.fn() });
   button(draw(), 'contacts.scan.open')();
+  draw();
   await Promise.resolve();
   let root = draw();
   const stale = nodes(root, ScannerView)[0].props.onCode!;
   stale('web+stellar:tx?xdr=private');
-  expect(values[7]).toBe('contacts.scan.invalid');
+  expect(values[33]).toBe('contacts.scan.invalid');
   expect(values[1]).toBe('');
   expect(nodes(draw(), ScannerView)).toHaveLength(0);
   button(draw(), 'activity.retry')();
@@ -652,8 +701,9 @@ it('rechecks permission after a camera permission query exception before mountin
       openCameraSettings: jest.fn(),
     },
   };
-  const draw = () => render(() => ContactEditor({ book, scanner, onClose: jest.fn() }));
+  const draw = () => renderContactEditor({ book, scanner, onClose: jest.fn() });
   button(draw(), 'contacts.scan.open')();
+  draw();
   await Promise.resolve();
   expect(nodes(draw(), ScannerView)).toHaveLength(0);
 
@@ -679,8 +729,9 @@ it('rechecks and requests permission after a camera permission request exception
       openCameraSettings: jest.fn(),
     },
   };
-  const draw = () => render(() => ContactEditor({ book, scanner, onClose: jest.fn() }));
+  const draw = () => renderContactEditor({ book, scanner, onClose: jest.fn() });
   button(draw(), 'contacts.scan.open')();
+  draw();
   await Promise.resolve();
   await Promise.resolve();
   expect(nodes(draw(), ScannerView)).toHaveLength(0);
@@ -708,8 +759,9 @@ it('keeps camera denied and blocked permissions out of camera view and supports 
       openCameraSettings: jest.fn().mockResolvedValue(undefined),
     },
   };
-  const draw = () => render(() => ContactEditor({ book, scanner, onClose: jest.fn() }));
+  const draw = () => renderContactEditor({ book, scanner, onClose: jest.fn() });
   button(draw(), 'contacts.scan.open')();
+  draw();
   await Promise.resolve();
   await Promise.resolve();
   expect(nodes(draw(), ScannerView)).toHaveLength(0);
@@ -718,6 +770,70 @@ it('keeps camera denied and blocked permissions out of camera view and supports 
   nodes(draw(), BottomSheet)[0].props.onClose!();
   expect(nodes(draw(), ScannerView)).toHaveLength(0);
 });
+function renderRecipientScanSheet(props: React.ComponentProps<typeof RecipientScanSheet>) {
+  return LocalQrScanSheet(RecipientScanSheet(props).props);
+}
+
+it('allows public album selection without letting an old camera frame fill the recipient', async () => {
+  const publicAddress = 'G' + 'A'.repeat(55);
+  const ScannerView = () => null;
+  const scanner: ContactScanner = {
+    ScannerView,
+    ingress: {
+      checkCameraPermission: jest.fn().mockResolvedValue('granted'),
+      requestCameraPermission: jest.fn(),
+      openCameraSettings: jest.fn(),
+    },
+  };
+  let picked: PublicGalleryOwner | undefined;
+  mockOpenGallery = owner => {
+    picked = owner;
+    return () => { picked = undefined; };
+  };
+  const onSelect = jest.fn();
+  const validBook = { ...book, isClassicAccountAddress: (value: string) => value === publicAddress };
+  const draw = () => render(() => renderRecipientScanSheet({ book: validBook, scanner, active: true, onClose: jest.fn(), onSelect }));
+  draw();
+  jest.mocked(useEffect).mock.calls[0][0]();
+  await Promise.resolve();
+  const root = draw();
+  const camera = nodes(root, ScannerView)[0].props.onCode!;
+  expect(nodes(root, NativeIconButton).map(node => node.props.label)).toEqual([
+    'request.ingress.scan.torchOn', 'request.ingress.scan.photo',
+  ]);
+  expect(nodes(root, NativeIconButton).every(node => (node.props as React.ComponentProps<typeof NativeIconButton>).outlineCircle)).toBe(true);
+  expect(nodes(root, BottomSheet)[0].props).toMatchObject({ closeLabel: 'common.cancel', onClose: expect.any(Function) });
+  button(root, 'request.ingress.scan.photo')();
+  camera(publicAddress);
+  expect(onSelect).not.toHaveBeenCalled();
+  expect(draw()).toBeNull();
+  picked?.onResult({ status: 'address', address: publicAddress });
+  expect(onSelect.mock.calls).toEqual([[{ address: publicAddress }]]);
+});
+
+it('keeps the album out of the sensitive camera-only sheet', async () => {
+  mockOpenGallery = jest.fn();
+  const scanner: ContactScanner = {
+    ScannerView: () => null,
+    ingress: {
+      checkCameraPermission: jest.fn().mockResolvedValue('granted'),
+      requestCameraPermission: jest.fn(),
+      openCameraSettings: jest.fn(),
+    },
+  };
+  const draw = () => render(() => LocalQrScanSheet({
+    scanner, active: true, title: 'Import', purpose: 'camera only',
+    invalidMessage: 'Invalid', onClose: jest.fn(), onAccept: jest.fn(),
+  }));
+  draw();
+  jest.mocked(useEffect).mock.calls[0][0]();
+  await Promise.resolve();
+  expect(nodes(draw(), NativeIconButton).map(node => node.props.label)).toEqual([
+    'request.ingress.scan.torchOn',
+  ]);
+  expect(mockOpenGallery).not.toHaveBeenCalled();
+});
+
 it('Send QR scan requires camera permission and returns only address and exact typed memo', async () => {
   const ScannerView = () => null;
   const scanner: ContactScanner = {
@@ -730,7 +846,7 @@ it('Send QR scan requires camera permission and returns only address and exact t
   };
   const onSelect = jest.fn();
   const draw = () => render(() =>
-    RecipientScanSheet({ book, scanner, active: true, onClose: jest.fn(), onSelect }),
+    renderRecipientScanSheet({ book, scanner, active: true, onClose: jest.fn(), onSelect }),
   );
   draw();
   const mount = jest.mocked(useEffect).mock.calls[0][0];
@@ -762,7 +878,7 @@ it('watch-only QR accepts just a raw G address verified by the scanner and never
     },
   };
   const onSelect = jest.fn();
-  const draw = () => render(() => RecipientScanSheet({ scanner, active: true, onClose: jest.fn(), onSelect }));
+  const draw = () => render(() => renderRecipientScanSheet({ scanner, active: true, onClose: jest.fn(), onSelect }));
   draw();
   jest.mocked(useEffect).mock.calls[0][0]();
   await Promise.resolve();
@@ -793,7 +909,7 @@ it('Send QR retry rechecks and requests OS permission instead of promoting an er
   };
   const onSelect = jest.fn();
   const draw = () => render(() =>
-    RecipientScanSheet({ book, scanner, active: true, onClose: jest.fn(), onSelect }),
+    renderRecipientScanSheet({ book, scanner, active: true, onClose: jest.fn(), onSelect }),
   );
   draw();
   jest.mocked(useEffect).mock.calls[0][0]();
@@ -823,7 +939,7 @@ it('Send QR rejects foreign-network/unsupported QR without filling a recipient',
   };
   const onSelect = jest.fn();
   const draw = () => render(() =>
-    RecipientScanSheet({ book, scanner, active: true, onClose: jest.fn(), onSelect }),
+    renderRecipientScanSheet({ book, scanner, active: true, onClose: jest.fn(), onSelect }),
   );
   draw();
   jest.mocked(useEffect).mock.calls[0][0]();
@@ -857,7 +973,7 @@ it('Send QR cancel retires an in-flight permission check and late camera callbac
   };
   const onClose = jest.fn();
   const onSelect = jest.fn();
-  const draw = () => render(() => RecipientScanSheet({ book, scanner, active: true, onClose, onSelect }));
+  const draw = () => render(() => renderRecipientScanSheet({ book, scanner, active: true, onClose, onSelect }));
   draw();
   jest.mocked(useEffect).mock.calls[0][0]();
   const checking = draw();
@@ -1028,7 +1144,7 @@ it('retains SEP-7 MEMO_RETURN as typed hex when the Send scanner fills Recipient
   expect(qr).toContain('memo_type=MEMO_RETURN');
   const onSelect = jest.fn();
   const draw = () => render(() =>
-    RecipientScanSheet({ book, scanner, active: true, onClose: jest.fn(), onSelect }),
+    renderRecipientScanSheet({ book, scanner, active: true, onClose: jest.fn(), onSelect }),
   );
   draw();
   jest.mocked(useEffect).mock.calls[0][0]();
@@ -1180,6 +1296,11 @@ it('keeps another same-network wallet name from recipient selection through Send
   const reviewCard = nodes(draw(), SendReviewScreen)[0].props.recipientCard as React.ReactElement<
     React.ComponentProps<typeof ParticipantCard>
   >;
+  const payerCard = nodes(draw(), SendReviewScreen)[0].props.sourceCard as React.ReactElement<
+    React.ComponentProps<typeof ParticipantCard>
+  >;
+  expect(payerCard.props.reviewDetails).toBe(true);
+  expect(reviewCard.props.reviewDetails).toBe(true);
   expect(display(reviewCard)).toMatchObject({ name: 'Wallet B', secondary: 'contacts.source.account' });
 
   values = state;
@@ -1368,6 +1489,35 @@ it.each([true, false])('qualifies only address-only matches in inline receipts (
   button(menu, 'contacts.share')();
   expect(book.output.shareRequestUri).toHaveBeenCalledWith(contactShareUri(book, { address: row.address }));
 });
+
+it('opens a content-sized review detail and copies and shares the exact reviewed identity', async () => {
+  const address = 'G' + 'A'.repeat(55);
+  const memo = { type: 'id' as const, value: '007' };
+  book = { ...book, isClassicAccountAddress: value => value === address };
+  rows = [{ ...row, address, memo: { ...memo, value: '999' } }];
+  const draw = () => render(() => ParticipantCard({
+    book, address, memo, label: 'Recipient', compact: true, reviewDetails: true, editable: false,
+  }));
+  nodes(draw(), Pressable)[0].props.onPress!();
+  const sheet = draw();
+  const modal = nodes(sheet, BottomSheet)[0];
+  expect(modal.props).toMatchObject({ variant: 'content', title: 'Recipient', closeLabel: 'common.close' });
+  const text = nodes(sheet, Text);
+  expect(text.some(node => node.props.children === 'contacts.local')).toBe(false);
+  const fields = text.filter(node => node.props.selectable);
+  expect(fields.map(field => field.props.children)).toEqual([address, '007']);
+  expect(fields.every(field => field.props.numberOfLines === undefined)).toBe(true);
+  const copy = nodes(sheet, NativeIconButton).find(node => node.props.label === 'contacts.copy');
+  expect(copy).toBeDefined();
+  await copy!.props.onPress!();
+  expect(book.copyPublicText).toHaveBeenCalledWith(address);
+  expect(nodes(sheet, NativeButton).map(node => node.props.label)).toEqual(['contacts.share']);
+  await button(sheet, 'contacts.share')();
+  expect(book.output.shareRequestUri).toHaveBeenCalledWith(contactShareUri(book, { address, memo }));
+  modal.props.onClose!();
+  expect(nodes(draw(), BottomSheet)).toHaveLength(0);
+});
+
 it('uses the shared party sheet, marks the payer, searches the full address, and retires stale taps', () => {
   const previousState = AppState.currentState;
   AppState.currentState = 'active';

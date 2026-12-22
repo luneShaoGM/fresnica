@@ -38,6 +38,14 @@ export function createStyles(theme: AppTheme) {
       textAlignVertical: 'top',
     },
     pageActions: { marginTop: 'auto', paddingTop: theme.spacing.md, gap: theme.spacing.sm },
+    reviewScroll: { flexGrow: 0, flexShrink: 1 },
+    reviewFieldHead: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm },
+    reviewFieldLabel: { ...theme.typography.label, flex: 1, color: theme.colors.textSecondary },
+    reviewFieldValue: { ...theme.typography.body, color: theme.colors.textPrimary, writingDirection: 'ltr' },
+    reviewMemo: {
+      gap: theme.spacing.xs, marginTop: theme.spacing.sm, paddingTop: theme.spacing.sm,
+      borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.border,
+    },
     title: { ...theme.typography.sectionTitle, color: theme.colors.textPrimary },
     hint: { ...theme.typography.caption, color: theme.colors.textSecondary },
     address: { ...theme.typography.body, color: theme.colors.textPrimary },
@@ -52,8 +60,7 @@ export function createStyles(theme: AppTheme) {
     moreActions: { fontSize: 24, lineHeight: 28, color: theme.colors.textSecondary },
     card: { gap: theme.spacing.xs, marginVertical: theme.spacing.sm },
     scanContent: { flexGrow: 1, padding: theme.spacing.md, gap: theme.spacing.md },
-    // Keep a usable preview while allowing controls to scroll on short screens.
-    scanFrame: { flex: 1, minHeight: 160, overflow: 'hidden', borderRadius: theme.radii.md },
+    scanIconActions: { flexDirection: 'row', justifyContent: 'flex-end' },
     confirmation: {
       padding: theme.spacing.md,
       gap: theme.spacing.md,

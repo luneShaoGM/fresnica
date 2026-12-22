@@ -47,6 +47,8 @@ jest.mock('react', () => {
     },
     useState: (initial: unknown) => [mockRequestReady ? true : initial, jest.fn()],
     useCallback: (fn: unknown) => fn,
+    useMemo: (fn: () => unknown) => fn(),
+    useContext: () => undefined,
     useRef: (initial: unknown) => ({ current: initial }),
     useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
   };
@@ -99,6 +101,7 @@ function renderHomeEntry(
     request: {
       network: { id: selectedAccount.networkId, networkPassphrase: 'test' },
       gateway: { isClassicAccountAddress: (address: string) => address.startsWith('G') },
+      ingress: jest.requireMock('@platform/system/requestIngress').reactNativeRequestIngress,
     },
     send: {
       network: { id: selectedAccount.networkId, networkPassphrase: 'test' },
