@@ -1,8 +1,7 @@
 import { isWalletBiometricCancellation } from '@capabilities/transaction/walletReviewAuthentication';
 import { nativeAssetFirst, sendAssetAvailability, sendSelectableBalances } from '../assets/assetSelection';
-import { SelectField } from '@ui/components/SelectField';
 import { findReviewValueCollisions } from '@ui/components/ReviewDetails/ReviewDetails';
-import { formatPublicAddress } from '@ui/formatPublicAddress';
+import { SendPayerPicker } from './SendPayerPicker';
 import { recheckRequestPayer } from '../../capabilities/request/requestPayers';
 import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
 import { AppState } from 'react-native';
@@ -622,8 +621,8 @@ export function SendFlowScreen({
   const recoveryDraft = isOrdinary && !initialAsset && loadState.kind === 'blocked' ? payerDraft : undefined;
   const canSwitch = isOrdinary && !initialAsset && !!onChangePayer && entryStep === 'details' &&
     (loadState.kind === 'ready' || recoveryDraft !== undefined);
+  const payerCollisions = findReviewValueCollisions([account.address, ...payerAccounts.map(payer => payer.address)]);
   const payerOptions = canSwitch ? payerAccounts : [];
-  const collisions = findReviewValueCollisions(payerOptions.map(candidate => candidate.address));
   const changePayer = async (id: string) => {
     const draft = recoveryDraft ?? (selectedAsset ? {
       asset: selectedAsset, destination, amount, memoType, memoValue, pickedRecipient: pickedRecipientAddress.current,
@@ -662,19 +661,12 @@ export function SendFlowScreen({
     }
   };
   const payerPicker = canSwitch && payerOptions.some(candidate => candidate.id !== account.id) ? (
-    <SelectField
+    <SendPayerPicker
       label={t('request.payers.title')}
-      leadingIcon="wallet"
       value={account.id}
-      placeholder={account.label || account.address}
-      options={payerOptions.map(candidate => {
-        const address = collisions.has(candidate.address) ? candidate.address : formatPublicAddress(candidate.address);
-        return {
-          value: candidate.id, label: candidate.label || address,
-          description: candidate.label ? address : undefined,
-          accessibilityLabel: [candidate.label, candidate.address].filter(Boolean).join(', '),
-        };
-      })}
+      account={account}
+      options={payerOptions}
+      collisions={payerCollisions}
       disabled={!active || building || balanceRefresh === 'checking'}
       onValueChange={id => void changePayer(id)}
     />
@@ -755,6 +747,8 @@ export function SendFlowScreen({
         active={active}
         step={entryStep}
         onEnterAmount={initialRecipientStep && entryStep === 'recipient' && !amount ? backToDetails : undefined}
+        accountAddress={account.address}
+        fullPayerAddress={payerCollisions.has(account.address)}
         accountLabel={account.label || account.address}
         payerPicker={payerPicker}
         onMax={isOrdinary && entryStep === 'details' ? () => void refreshBalance(true) : undefined}

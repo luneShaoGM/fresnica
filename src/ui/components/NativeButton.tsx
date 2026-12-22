@@ -6,7 +6,7 @@ import { contrastText } from '@ui/theme/appearanceTheme';
 
 type NativeButtonProps = Omit<ButtonProps, 'variant'> & {
   appearance?: 'interface-flow';
-  variant?: ButtonProps['variant'] | 'danger-outline';
+  variant?: ButtonProps['variant'] | 'danger-outline' | 'quiet-inline';
 };
 
 // Keep external package APIs behind the Fresnica presentation facade.
@@ -32,7 +32,7 @@ export function NativeButton({ appearance, variant, ...props }: NativeButtonProp
       ...appearanceTheme,
       colors: { ...theme.colors, onPrimary: contrastText(theme.colors.negative) },
     };
-  } else if (variant === 'quiet' || variant === 'secondary' || variant === 'danger-outline') {
+  } else if (variant === 'quiet' || variant === 'quiet-inline' || variant === 'secondary' || variant === 'danger-outline') {
     buttonTheme = {
       ...theme,
       ...appearanceTheme,
@@ -43,7 +43,7 @@ export function NativeButton({ appearance, variant, ...props }: NativeButtonProp
     <Button
       {...props}
       theme={buttonTheme}
-      variant={variant === 'danger-outline' ? 'secondary' : variant}
+      variant={variant === 'danger-outline' ? 'secondary' : variant === 'quiet-inline' ? 'quiet' : variant}
       onPress={
         feedback && props.onPress
           ? (...args) => {
