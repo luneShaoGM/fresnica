@@ -1,3 +1,5 @@
+import type { RequestCameraPermissionState } from '@capabilities/request/RequestIngressPort';
+import type { QrImportResumeMode } from './cameraPermissionResume';
 import type { NavigatorScreenParams } from '@react-navigation/native';
 
 import type { MainTab, ProductRouteParams } from './productRoutes';
@@ -14,11 +16,11 @@ export type RootStackParamList = {
 export type HomeStackParamList = {
   orders: { accountId: string };
   home: ProductRouteParams['home'];
-  'add-account': ProductRouteParams['add-account'];
+  'add-account': { resumeWatchOnly?: true; resumeImportMode?: QrImportResumeMode } | undefined;
   'asset-details': ProductRouteParams['asset-details'];
-  'send-form': ProductRouteParams['send-form'] & { resumeReview?: true };
+  'send-form': ProductRouteParams['send-form'] & { resumeReview?: true; resumeRecipient?: true };
   swap: ProductRouteParams['swap'];
-  request: ProductRouteParams['request'];
+  request: ProductRouteParams['request'] & { resumeScanPermission?: RequestCameraPermissionState };
   'manage-assets': ProductRouteParams['manage-assets'];
 };
 
@@ -42,13 +44,13 @@ export type SettingsStackParamList = {
   'account-details': ProductRouteParams['account-details'];
   'complete-account-backup': { accountId: string };
   'upgrade-watch-only': { id: string; address: string; networkId: string };
-  'add-account': ProductRouteParams['add-account'];
+  'add-account': { resumeWatchOnly?: true; resumeImportMode?: QrImportResumeMode } | undefined;
   'security-settings': ProductRouteParams['security-settings'];
   'recovery-material': { accountId: string };
   'change-passphrase': undefined;
   'privacy-settings': undefined;
   'connected-dapps': undefined;
-  'address-book': ProductRouteParams['address-book'];
+  'address-book': { resumeAddContact?: true } | undefined;
   'network-settings': ProductRouteParams['network-settings'];
   'language-settings': ProductRouteParams['language-settings'];
   'theme-settings': undefined;

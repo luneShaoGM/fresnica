@@ -1,3 +1,4 @@
+import type { RequestCameraPermissionState } from '@capabilities/request/RequestIngressPort';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   XLM_QUOTE_TTL_MS,
@@ -48,6 +49,7 @@ type Props = Readonly<{
   onDone: () => void;
   initialScan?: boolean;
   initialPaste?: boolean;
+  resumeScanPermission?: RequestCameraPermissionState;
   foreground?: boolean;
   onScannedWebsite?: (url: string, isCurrent: () => boolean) => void;
   captureScanSession?: (source: 'camera' | 'photo' | 'paste') => () => boolean;
@@ -68,6 +70,7 @@ export function RequestFlowScreen({
   onContinueSend,
   initialScan = false,
   initialPaste = false,
+  resumeScanPermission,
   foreground = true,
   onScannedWebsite,
   captureScanSession,
@@ -291,7 +294,7 @@ export function RequestFlowScreen({
     }
   }, [foreground, account.id, activeAccountId, captureScanSession, dependencies.ingress, parseIngress]);
 
-  const beginScanIngress = useCallback(async () => {
+  const beginScanIngress = useCallback(async (checkOnly = false) => {
     cameraSession.current = captureScanSession?.('camera') ?? (() => !initialScan);
     const session = ingressSession.current + 1;
     ingressSession.current = session;
@@ -305,7 +308,7 @@ export function RequestFlowScreen({
     setTorchEnabled(false);
     scanFrameGate.current.reset();
     try {
-      const permission = await resolveRequestCameraAccess(dependencies.ingress);
+      const permission = await (checkOnly ? dependencies.ingress.checkCameraPermission() : resolveRequestCameraAccess(dependencies.ingress));
       if (ingressSession.current !== session) return;
       setIngressPermission(permission);
     } catch {
@@ -464,9 +467,13 @@ export function RequestFlowScreen({
   useEffect(() => {
     if ((!initialScan && !initialPaste) || initialIngressStarted.current || !foreground) return;
     initialIngressStarted.current = true;
-    if (initialScan) beginScanIngress();
-    else runPasteIngress();
-  }, [initialScan, initialPaste, foreground, beginScanIngress, runPasteIngress]);
+    if (initialScan) {
+      // Returning from Android's permission dialog starts a new scanner
+      // lifetime. Never request camera permission a second time implicitly.
+      if (resumeScanPermission && resumeScanPermission !== 'granted') setIngressPermission(resumeScanPermission);
+      else void beginScanIngress(resumeScanPermission === 'granted');
+    } else runPasteIngress();
+  }, [initialScan, initialPaste, foreground, beginScanIngress, runPasteIngress, resumeScanPermission]);
 
   if (ingressCarrier !== undefined) {
     return (

@@ -846,3 +846,58 @@ it.each([true, false])('restores only draft fields after background (previous re
   }
   expect(submitSendReview).not.toHaveBeenCalled();
 });
+
+it('returns to an empty recipient step without a scanner, amount, review or submit after camera permission', async () => {
+  const onDone = jest.fn();
+  const props = {
+    initialRecipientStep: true, onDone,
+    contacts: { network } as NonNullable<Parameters<typeof SendFlowScreen>[0]['contacts']>,
+    scanner: {
+      ScannerView: () => null,
+      ingress: { checkCameraPermission: jest.fn(), requestCameraPermission: jest.fn(), openCameraSettings: jest.fn() },
+    },
+  };
+  draw(undefined, props);
+  jest.mocked(useEffect).mock.calls[0][0]();
+  await settle();
+  const restored = draw(undefined, props);
+  const form = screen(restored, SendFormScreen).props;
+  expect(form).toMatchObject({ step: 'recipient', amount: '', destination: '', memoType: 'none', memoValue: '' });
+  expect(props.scanner.ingress.requestCameraPermission).not.toHaveBeenCalled();
+  expect(form.onScanRecipient).toBeDefined();
+  form.onContinue();
+  expect(buildSendReview).not.toHaveBeenCalled();
+  expect(submitSendReview).not.toHaveBeenCalled();
+  restored.props.onBack();
+  expect(screen(draw(undefined, props), SendFormScreen).props.step).toBe('details');
+  expect(onDone).not.toHaveBeenCalled();
+});
+
+it('keeps a fresh QR recipient and memo through amount entry after camera permission', async () => {
+  const props = {
+    initialRecipientStep: true,
+    contacts: { network } as NonNullable<Parameters<typeof SendFlowScreen>[0]['contacts']>,
+    scanner: {
+      ScannerView: () => null,
+      ingress: { checkCameraPermission: jest.fn(), requestCameraPermission: jest.fn(), openCameraSettings: jest.fn() },
+    },
+  };
+  const form = await startOrdinary(props);
+  form().onScanRecipient!();
+  const memo = { type: 'id' as const, value: '42' };
+  screen(draw(undefined, props), RecipientScanSheet).props.onSelect({ address: destination, memo });
+  form().onEnterAmount!();
+  expect(form()).toMatchObject({ step: 'details', destination, amount: '', memoType: 'id', memoValue: '42' });
+  form().onContinue();
+  expect(form().step).toBe('details');
+  form().onChangeAmount('1');
+  form().onContinue();
+  expect(form()).toMatchObject({ step: 'recipient', destination, amount: '1', memoType: 'id', memoValue: '42' });
+  expect(form().onEnterAmount).toBeUndefined();
+  expect(buildSendReview).not.toHaveBeenCalled();
+  form().onContinue();
+  await settle();
+  expect(buildSendReview).toHaveBeenCalledWith(dependencies, account, { asset: native, destination, amount: '1', memo });
+  expect(draw(undefined, props).type).toBe(SendReviewScreen);
+  expect(submitSendReview).not.toHaveBeenCalled();
+});

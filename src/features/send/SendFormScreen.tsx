@@ -47,6 +47,7 @@ type Props = Readonly<{
   onChangeMemoValue: (value: string) => void;
   onChooseRecipient?: () => void;
   onScanRecipient?: () => void;
+  onEnterAmount?: () => void;
   onContinue: () => void;
 }>;
 
@@ -100,6 +101,7 @@ export function SendFormScreen({
   onChangeMemoValue,
   onChooseRecipient,
   onScanRecipient,
+  onEnterAmount,
   onContinue,
 }: Props) {
   const theme = useAppTheme();
@@ -122,8 +124,9 @@ export function SendFormScreen({
     (amountError !== undefined && amountError !== 'send.step.amountInvalid');
   const destinationError = step === 'recipient' ? recipientError : undefined;
   const recipientMissing = step === 'recipient' && destination.trim() === '';
-  const continueDisabled = building || !active || canRecheckBalance || amountError !== undefined ||
-    recipientMissing || !!destinationError;
+  const continueDisabled = building || !active || (!onEnterAmount && (
+    canRecheckBalance || amountError !== undefined || recipientMissing || !!destinationError
+  ));
 
   return (
     <>
@@ -193,14 +196,16 @@ export function SendFormScreen({
           </>
         ) : (
           <>
-            <View style={styles.recipientSummary}>
-              <ReviewAssetSummary
-                amount={amount}
-                asset={selectedAsset}
-                active={active && !building}
-                layout="centered"
-              />
-            </View>
+            {!onEnterAmount ? (
+              <View style={styles.recipientSummary}>
+                <ReviewAssetSummary
+                  amount={amount}
+                  asset={selectedAsset}
+                  active={active && !building}
+                  layout="centered"
+                />
+              </View>
+            ) : null}
             <Text style={styles.sectionLabel}>{t('send.step.recipient')}</Text>
             <View style={styles.fieldBox}>
               <TextInput
@@ -306,10 +311,10 @@ export function SendFormScreen({
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ disabled: continueDisabled }}
-          accessibilityHint={destinationError ?? blockedReason ?? amountMessage}
+          accessibilityHint={onEnterAmount ? undefined : destinationError ?? blockedReason ?? amountMessage}
           disabled={continueDisabled}
           onPress={() => {
-            if (!continueDisabled) onContinue();
+            if (!continueDisabled) (onEnterAmount ?? onContinue)();
           }}
           style={({ pressed }) => [
             styles.reviewButton,
@@ -320,7 +325,7 @@ export function SendFormScreen({
           <Text style={styles.reviewButtonText}>
             {building
               ? t('send.step.preparing')
-              : t(step === 'details' ? 'send.step.toRecipient' : 'send.step.toSummary')}
+              : t(onEnterAmount ? 'send.step.enterAmount' : step === 'details' ? 'send.step.toRecipient' : 'send.step.toSummary')}
           </Text>
         </Pressable>
       </View>

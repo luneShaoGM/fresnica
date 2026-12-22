@@ -58,8 +58,7 @@ export function createStyles(theme: AppTheme) {
     moreActions: { fontSize: 24, lineHeight: 28, color: theme.colors.textSecondary },
     card: { gap: theme.spacing.xs, marginVertical: theme.spacing.sm },
     scanContent: { flexGrow: 1, padding: theme.spacing.md, gap: theme.spacing.md },
-    // Keep a usable preview while allowing controls to scroll on short screens.
-    scanFrame: { flex: 1, minHeight: 160, overflow: 'hidden', borderRadius: theme.radii.md },
+    scanIconActions: { flexDirection: 'row', justifyContent: 'flex-end' },
     confirmation: {
       padding: theme.spacing.md,
       gap: theme.spacing.md,

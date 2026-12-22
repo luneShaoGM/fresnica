@@ -62,6 +62,8 @@ Realm persistence failure, duplicate rejection, invalid recovery material, wrong
 
 Import mnemonic fields are mnemonic, optional mnemonic passphrase, derivation index and optional language. Import secret accepts only Stellar `S...` material.
 
+Home and Settings Add Account also accept local camera QR input for these two fields. Scan only bounded raw recovery words or a checksum-valid Stellar secret; do not open URLs, decode payment requests, read the clipboard or write the payload to navigation, telemetry or storage. A successful scan fills the corresponding field without opening the passphrase prompt or importing. The private-key field is masked on fill. The existing Native recovery parser and App Passphrase policy remain authoritative, including language and mnemonic checksum validation. Retiring the form on cancel, route blur or App background prevents further scan callbacks and clears existing sensitive material; Android users may need to reopen Scan after granting camera access.
+
 No imported path displays a backup phrase after success and no imported path creates pending-backup state.
 ## Explicit watch-only upgrade from Account Details
 
@@ -105,3 +107,13 @@ S01 remains `L3 partial` after this slice. HD additional-account and Android+iOS
 Settings → Accounts → Account Details exposes a separate destructive confirmation for a visible Classic account with exactly one exclusively owned, recoverable software signer matching the account address. Pending/deferred and unknown backups, shared or duplicate signing keys, hardware and external signers do not qualify. A verified or previously imported backup state is not proof a usable copy still exists: require the user to explicitly acknowledge their external backup and verify the current wallet passphrase for this exact protected signer.
 
 The conversion runs under the existing wallet-protection gate. Unresolved submissions, loss of foreground authorization, or a stale signer snapshot stop it. Remove only that signer's native biometric enrollment, revoke that account's dApp access, and atomically remove its signer reference and signer record. Keep the Account row, public address, balances, history, preferences and default selection. No on-chain signer, threshold or asset is changed. If native cleanup or the local write fails, the key stays attached; a removed biometric enrollment may need re-enabling. Do not claim physical erasure from device storage or previous backups. Reuse Add signing key to restore local signing to the same address.
+
+### Android first camera permission in account import
+
+For ordinary Add Account (Home or Settings), a confirmed, same-session Android
+system camera permission response may restore only the empty recovery-phrase or
+Stellar-secret form. The route stores the form kind and origin, not a label,
+phrase, private key, derivation setting, passphrase, camera frame, QR callback
+or a watch-only upgrade target. The user must tap Scan again. A lock or actual
+app departure still retires the scanner and sensitive form, and does not resume
+the import. This does not add camera support to the account-upgrade flow.

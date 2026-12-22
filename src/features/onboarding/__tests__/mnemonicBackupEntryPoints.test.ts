@@ -29,6 +29,7 @@ import { mnemonicBackupHarness } from './mnemonicBackupHarness';
 
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
+  useMemo: (factory: () => unknown) => factory(),
   useState: jest.fn(), useRef: jest.fn(), useEffect: jest.fn(), useLayoutEffect: jest.fn(), useCallback: jest.fn(), useImperativeHandle: jest.fn(),
 }));
 jest.mock('@react-navigation/native', () => ({ useFocusEffect: jest.fn(), useIsFocused: jest.fn() }));

@@ -31,6 +31,22 @@ export function checkMnemonicWordFormat(value: string): ImportFormatStatus {
     : 'invalid';
 }
 
+// The QR camera supplies raw, bounded text, never a deep link or a seed container.
+export function readAccountImportQr(
+  kind: 'mnemonic' | 'secret',
+  value: string,
+  validateSecretChecksum?: (secret: string) => boolean,
+): string | undefined {
+  if (typeof value !== 'string' || value.length > 1024) return;
+  if (kind === 'secret') {
+    const secret = value.trim();
+    return validateSecretChecksum && checkStellarSecretFormat(secret, validateSecretChecksum) === 'valid'
+      ? secret : undefined;
+  }
+  const mnemonic = value.normalize('NFKD').split(/\p{White_Space}+/u).filter(Boolean).join(' ');
+  if (checkMnemonicWordFormat(mnemonic) === 'valid') return mnemonic;
+}
+
 export function isSupportedMnemonicImportLanguage(value: string): boolean {
   const language = value.trim();
   return language === '' || supportedLanguages.has(language);
