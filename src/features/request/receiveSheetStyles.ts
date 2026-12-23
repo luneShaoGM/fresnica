@@ -17,10 +17,10 @@ export function createReceiveSheetStyles(theme: AppTheme) {
     identity: { alignItems: 'center', gap: 4 },
     accountName: { fontSize: 16, fontWeight: '700', color: theme.colors.textPrimary, textAlign: 'center' },
     network: { ...theme.typography.caption, color: theme.colors.textSecondary, textAlign: 'center' },
-    qr: { alignSelf: 'center', marginVertical: 20, borderRadius: 12, overflow: 'hidden' },
+    qr: { alignSelf: 'center', marginVertical: 16, borderRadius: 12, overflow: 'hidden' },
     addressCard: address.frame,
     address: address.value,
-    primaryAction: { marginTop: 16 },
+    primaryAction: { marginTop: 16, marginBottom: theme.spacing.sm },
     shareError: { ...theme.typography.caption, color: theme.colors.negative },
   });
 }
