@@ -7,6 +7,7 @@ import {
   type DappCatalogPort,
 } from '@capabilities/dapp-catalog/catalog';
 import { normalizeUntrustedDappUrl } from '@capabilities/dapp-interaction/externalDappUrl';
+import { NativeButton } from '@ui/components/NativeButton';
 import { RefreshAction } from '@ui/components/RefreshAction';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../../locale';
@@ -100,6 +101,7 @@ export function ActionsFeatured({
     owner: DappCatalogPort;
     active: boolean;
     canRetry: boolean;
+    source: Result;
     fresh: boolean;
     entries: readonly DappCatalogEntry[];
   } | undefined>(undefined);
@@ -108,6 +110,7 @@ export function ActionsFeatured({
     active,
     canRetry,
     entries,
+    source: shown,
     fresh: online && state.owner === catalog && !!state.fromLoad && shown.kind === 'ready' && !shown.stale,
   };
   useEffect(
@@ -162,9 +165,34 @@ export function ActionsFeatured({
     };
   }, [catalog, active, online, retry]);
 
+  // Cached suggestions already go through the untrusted website confirmation.
+  const [pending, setPending] = useState<{ entry: DappCatalogEntry; source: Result }>();
+  const pendingRef = useRef<typeof pending>(undefined);
+  useEffect(() => {
+    pendingRef.current = undefined;
+    setPending(undefined);
+  }, [catalog, shown, active, online]);
+  const review = active && online && pending?.source === shown && pending === pendingRef.current ? pending : undefined;
+  const finish = () => {
+    if (!review || pendingRef.current !== review) return;
+    pendingRef.current = undefined;
+    setPending(undefined);
+  };
+  const confirm = () => {
+    if (!review || pendingRef.current !== review || !live.current?.active || !live.current.fresh ||
+        live.current.owner !== catalog || live.current.source !== review.source || !live.current.entries.includes(review.entry)) return;
+    finish();
+    if (onOpen(review.entry, true)) live.current = undefined;
+  };
   const open = (entry: DappCatalogEntry) => {
     if (!live.current?.active || live.current.owner !== catalog || !live.current.entries.includes(entry)) return;
-    if (onOpen(entry, live.current.fresh)) live.current = undefined;
+    if (!live.current.fresh) {
+      if (onOpen(entry, false)) live.current = undefined;
+      return;
+    }
+    if (pendingRef.current || live.current.source !== shown) return;
+    pendingRef.current = { entry, source: shown };
+    setPending(pendingRef.current);
   };
   const retryRefresh = () => {
     if (live.current?.owner !== catalog || !live.current.canRetry || retryRequest.current) return;
@@ -194,7 +222,16 @@ export function ActionsFeatured({
           />
         ) : null}
       </View>
-      {entries.length > 0 ? (
+      {review ? (
+        <View style={styles.section}>
+          <Text style={styles.heading}>{t('dapps.details.launchDestination')}</Text>
+          <Text style={styles.destination} textBreakStrategy="simple">
+            {normalizeUntrustedDappUrl(review.entry.websiteUrl).origin}
+          </Text>
+          <NativeButton label={t('dapps.website.entryTitle')} variant="primary" onPress={confirm} />
+          <NativeButton label={t('common.cancel')} variant="quiet" onPress={finish} />
+        </View>
+      ) : entries.length > 0 ? (
         <FlatList
           horizontal
           key={session.key}
