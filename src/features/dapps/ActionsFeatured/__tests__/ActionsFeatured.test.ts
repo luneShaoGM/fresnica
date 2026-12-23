@@ -126,6 +126,9 @@ function reportVisible(tree: React.ReactNode, indices: readonly number[]) {
 function pressRow(tree: React.ReactNode) {
   return rowElement(tree).props.onPress as () => void;
 }
+function decision(tree: React.ReactNode, label = 'dapps.website.entryTitle') {
+  return find(tree, node => node.props.label === label)!.props.onPress as () => void;
+}
 function refreshAction(tree: React.ReactNode) {
   return find(tree, node => node.type === RefreshAction) as React.ReactElement<React.ComponentProps<typeof RefreshAction>> | undefined;
 }
@@ -164,6 +167,10 @@ describe('Actions featured lifecycle', () => {
     const open = pressRow(refreshed);
     open();
     open();
+    expect(onOpen).not.toHaveBeenCalled();
+    const confirm = decision(render());
+    confirm();
+    confirm();
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
@@ -201,7 +208,7 @@ describe('Actions featured lifecycle', () => {
     expect(find(measured, node => node.type === FlatList)?.props.showsHorizontalScrollIndicator).toBe(false);
   });
 
-  it('shows each canonical website before launch, including a nondefault port, without exposing paths or queries', () => {
+  it('omits visible website text and preserves the canonical origin in the accessibility label', () => {
     const first = { ...entry, websiteUrl: 'https://a.very-long-public-website.example.org/app?mode=preview' };
     const second = { ...entry, id: 'second', websiteUrl: 'https://b.very-long-public-website.example.org:8443/path' };
     const { render, onOpen } = setup({ readCached: () => ready([first, second]), load: jest.fn() });
@@ -212,12 +219,49 @@ describe('Actions featured lifecycle', () => {
       const button = renderWith(`origin-row-${index}`, () => renderTile(row.props));
       const site = new URL(app.websiteUrl);
       expect(button.props.accessibilityLabel).toBe(`${entry.title}: ${site.origin}`);
-      const origin = find(button, node => node.props.children === site.host);
-      expect(origin).toBeDefined();
-      expect(origin?.props.numberOfLines).toBeUndefined();
+      expect(find(button, node => node.props.children === site.host)).toBeUndefined();
       expect(find(button, node => node.props.children === app.websiteUrl)).toBeUndefined();
     });
     expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('reviews same-name destinations with port and retires canceled or inactive confirmations', async () => {
+    const second = { ...entry, id: 'other', websiteUrl: 'https://other.example.org:8443/app?mode=preview' };
+    const { render, onOpen } = setup({ load: async () => ready([entry, second]) });
+    render();
+    await flush();
+    (rowElement(render(), 1).props.onPress as () => void)();
+    const review = render();
+    expect(text(review, 'https://other.example.org:8443')).toBe(true);
+    expect(text(review, second.websiteUrl)).toBe(false);
+    const late = decision(review);
+    decision(review, 'common.cancel')();
+    pressRow(render())();
+    late();
+    expect(onOpen).not.toHaveBeenCalled();
+    const next = render();
+    expect(text(next, 'https://featured.example.org')).toBe(true);
+    const retired = decision(next);
+    render(false);
+    retired();
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('ignores a cached tap after refresh and requires a new confirmation after a rejected launch', async () => {
+    const { render, onOpen } = setup({ readCached: () => ready([entry]), load: async () => ready([entry]) });
+    const staleTap = pressRow(render());
+    await flush();
+    const fresh = render();
+    staleTap();
+    pressRow(fresh)();
+    const confirm = decision(render());
+    onOpen.mockReturnValueOnce(false);
+    confirm();
+    confirm();
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    pressRow(render())();
+    decision(render())();
+    expect(onOpen).toHaveBeenCalledTimes(2);
   });
 
   it('does not mark a cached recommendation fresh, even when the cache omits its stale flag', () => {
@@ -246,6 +290,7 @@ describe('Actions featured lifecycle', () => {
     const tree = render();
     expect(items(tree)).toEqual([entry]);
     pressRow(tree)();
+    decision(render())();
     expect(onOpen).toHaveBeenCalledWith(entry, true);
   });
 
@@ -387,6 +432,7 @@ describe('Actions featured lifecycle', () => {
     const tree = render();
     expect(items(tree)).toEqual(all.slice(0, 4));
     pressRow(tree)();
+    decision(render())();
     expect(onOpen).toHaveBeenCalledWith(all[0], true);
   });
 
