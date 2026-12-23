@@ -21,6 +21,7 @@ type Props = Readonly<{
   appearance?: 'interface-flow';
   buttonOnly?: boolean;
   iconOnly?: boolean;
+  compactInline?: boolean;
 }>;
 
 export function CopyAddressButton({
@@ -33,6 +34,7 @@ export function CopyAddressButton({
   appearance,
   buttonOnly = false,
   iconOnly = false,
+  compactInline = false,
 }: Props) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
@@ -41,6 +43,7 @@ export function CopyAddressButton({
   const isHash = kind === 'transaction-hash';
   const interfaceFlow = appearance === 'interface-flow';
   const showFullHash = isHash && fullHash;
+  const inline = compactInline && kind === 'address' && interfaceFlow;
   const compact = kind === 'address' && numberOfLines === 1;
   const display = isHash && !showFullHash ? formatPublicIdentifier(address) : compact ? formatPublicAddress(address) : address;
   const [status, setStatus] = useState<'idle' | 'copying' | 'copied' | 'error'>('idle');
@@ -109,12 +112,12 @@ export function CopyAddressButton({
 
   return (
     <View style={styles.copyBlock}>
-      <View style={[styles.copyAddressRow, showFullHash ? styles.copyAddressRowSpread : isHash ? styles.copyAddressRowEnd : undefined, interfaceFlow && styles.copyAddressRowFlow]}>
+      <View style={[styles.copyAddressRow, showFullHash ? styles.copyAddressRowSpread : isHash ? styles.copyAddressRowEnd : undefined, interfaceFlow && styles.copyAddressRowFlow, inline && styles.copyAddressRowInline]}>
         <Text
           numberOfLines={showFullHash ? undefined : numberOfLines}
           accessibilityLabel={display === address ? undefined : address}
           selectable={showFullHash || (!isHash && !compact)}
-          style={[styles.address, styles.copyAddressText, interfaceFlow && styles.copyAddressTextFlow, addressStyle]}
+          style={[styles.address, styles.copyAddressText, interfaceFlow && !inline && styles.copyAddressTextFlow, addressStyle]}
         >
           {display}
         </Text>
@@ -123,10 +126,16 @@ export function CopyAddressButton({
           accessibilityLabel={t(copyKey + '.action')}
           accessibilityState={{ disabled: status === 'copying', busy: status === 'copying' }}
           disabled={status === 'copying'}
+          hitSlop={inline ? { top: 10, bottom: 10 } : undefined}
           onPress={copy}
-          style={({ pressed }) => [styles.copyButton, interfaceFlow && styles.copyButtonFlow, pressed || status === 'copying' ? styles.pressed : undefined]}
+          style={({ pressed }) => [
+            styles.copyButton,
+            interfaceFlow && styles.copyButtonFlow,
+            inline && styles.copyAddressInlineButton,
+            pressed || status === 'copying' ? styles.pressed : undefined,
+          ]}
         >
-          {interfaceFlow ? <AppIcon name="copy" size={20} color={theme.colors.textSecondary} /> : <SmallCopy color={theme.colors.textSecondary} />}
+          {interfaceFlow ? <AppIcon name="copy" size={inline ? 14 : 20} color={theme.colors.textSecondary} /> : <SmallCopy color={theme.colors.textSecondary} />}
         </Pressable>
       </View>
       {status === 'copied' || status === 'error' ? (

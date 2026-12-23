@@ -66,6 +66,25 @@ it('shows the full address in a detail or collision row', () => {
   expect(text.props.selectable).toBe(true);
 });
 
+it('centers the full address and small copy glyph in the account detail row', async () => {
+  const address = 'G' + 'B'.repeat(55);
+  const copyPublicText = jest.fn(async () => undefined);
+  const root = CopyAddressButton({
+    address, copyPublicText, numberOfLines: 0, appearance: 'interface-flow', compactInline: true,
+  });
+  const row = root.props.children[0];
+  const [text, copy] = row.props.children;
+  expect(row.props.style[0]).toMatchObject({ alignItems: 'center' });
+  expect(row.props.style[3]).toMatchObject({ minHeight: 24 });
+  expect(text.props).toMatchObject({ children: address, numberOfLines: 0, selectable: true });
+  expect(copy.props.children.props.size).toBe(14);
+  expect(copy.props.style({ pressed: false })[0]).toMatchObject({ width: 44 });
+  expect(copy.props.style({ pressed: false })[2]).toMatchObject({ height: 24 });
+  expect(copy.props.hitSlop).toEqual({ top: 10, bottom: 10 });
+  await copy.props.onPress();
+  expect(copyPublicText).toHaveBeenCalledWith(address);
+});
+
 it('keeps an order ID exact, selectable and labeled as an order rather than an address', async () => {
   const id = '9007199254740993';
   const copyPublicText = jest.fn(async () => undefined);

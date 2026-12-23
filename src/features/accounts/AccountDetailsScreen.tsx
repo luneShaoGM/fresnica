@@ -136,8 +136,17 @@ export function AccountDetailsScreen({
             address={account.address}
             avatar={<AccountAvatar address={account.address} active={active && !account.hidden} size={49} />}
             name={account.label || t('accounts.defaultLabel')}
-            stacked
-            showAddress={false}
+            addressContent={() => (
+              <CopyAddressButton
+                key={account.address}
+                address={account.address}
+                copyPublicText={copyPublicText}
+                numberOfLines={0}
+                addressStyle={styles.address}
+                appearance="interface-flow"
+                compactInline
+              />
+            )}
           />
           <Button label={t('accounts.rename.open')} onPress={openRename} variant="ghost" />
         </View>
@@ -147,9 +156,6 @@ export function AccountDetailsScreen({
           {readOnly ? <DetailRow label={t('accounts.convert.access')} value={t('accounts.access.readOnly')} styles={styles} /> : null}
           <DetailRow label={t('accounts.details.network')} value={account.networkId === 'stellar-mainnet' || account.networkId === 'stellar-testnet' ? t(`networkManage.name.${account.networkId}`) : account.networkId} styles={styles} />
           <DetailRow label={t('accounts.details.visibility')} value={t(account.hidden ? 'accounts.hidden' : 'accounts.visible')} styles={styles} />
-          <View style={styles.addressRow}>
-            <CopyAddressButton key={account.address} address={account.address} copyPublicText={copyPublicText} numberOfLines={0} addressStyle={styles.address} appearance="interface-flow" />
-          </View>
         </View>
 
         {!account.hidden && (onSend || onManageAssets) ? (
@@ -334,13 +340,13 @@ function createStyles(theme: AppTheme) {
   content: {paddingBottom: 34},
   identityBlock: {
     ...surfaceGroupChrome(theme).card,
+    flexDirection: 'row',
     alignItems: 'center',
     margin: 16,
     paddingHorizontal: 16,
     paddingVertical: 20,
     gap: theme.spacing.sm,
   },
-  addressRow: {paddingHorizontal: 13, paddingVertical: 5, minHeight: 55, justifyContent: 'center'},
   address: {fontSize: 11, lineHeight: 17, color: theme.colors.textPrimary, fontVariant: ['tabular-nums']},
   section: {...surfaceGroupChrome(theme).card, marginHorizontal: 16},
   detailRow: {
