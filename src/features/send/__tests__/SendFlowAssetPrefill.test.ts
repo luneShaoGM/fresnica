@@ -21,7 +21,7 @@ const account = { id: 'a', address: 'GA', networkId: 'stellar-testnet', identity
 const dependencies = {
   gateway: {},
   network: { id: account.networkId },
-  repository: {},
+  repository: { isWatchOnly: () => false },
 } as unknown as SendProductDependencies;
 const usd = { kind: 'credit', code: 'usd', issuer: 'GISSUER' } as const;
 const native = { kind: 'native', code: 'XLM' } as const;
@@ -47,7 +47,8 @@ async function prepare(
     ],
     hiddenLiquidityPoolShareCount: 0, nativeAvailable, canPayFee: true,
   });
-  SendFlowScreen({ account, dependencies, initialAsset, onDone: jest.fn() });
+  const entry = SendFlowScreen({ account, dependencies, initialAsset, onDone: jest.fn() });
+  entry.type(entry.props);
   jest.mocked(useEffect).mock.calls[0][0]();
   for (let i = 0; i < 10; i++) await Promise.resolve();
   return setters;
@@ -58,13 +59,14 @@ describe('Send asset-sheet preselection', () => {
     expect(setters[2]).toHaveBeenLastCalledWith(native);
     expect(setters[0]).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'ready' }));
   });
-  it('only falls back to an eligible asset when there is no native choice', async () => {
+  it('does not reinterpret XLM if a balance read lacks the expected native asset', async () => {
     const setters = await prepare(undefined, {}, false);
-    expect(setters[2]).toHaveBeenLastCalledWith(usd);
+    expect(setters[2]).not.toHaveBeenCalled();
+    expect(setters[0]).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'blocked' }));
   });
-  it('skips XLM when only the reserve and fee are covered', async () => {
+  it('keeps XLM when only the reserve and fee are covered', async () => {
     const setters = await prepare(undefined, {}, true, '0.0000000');
-    expect(setters[2]).toHaveBeenLastCalledWith(usd);
+    expect(setters[2]).toHaveBeenLastCalledWith(native);
     expect(setters[0]).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'ready' }));
   });
   it('preserves a one-stroop native default', async () => {
@@ -90,8 +92,7 @@ describe('Send asset-sheet preselection', () => {
     { ...usd, issuer: 'GOTHER' },
   ])('blocks a missing identity rather than changing the intended asset', async asset => {
     const setters = await prepare(asset);
-    expect(setters[2]).toHaveBeenCalledTimes(1);
-    expect(setters[2]).toHaveBeenCalledWith(undefined);
+    expect(setters[2]).not.toHaveBeenCalled();
     expect(setters[0]).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'blocked' }));
   });
   it.each([
@@ -100,7 +101,7 @@ describe('Send asset-sheet preselection', () => {
     [{ sellingLiabilities: '2' }, 'no-available-balance'],
   ] as const)('blocks direct asset-sheet preselection when credit is unavailable: %s', async (fields, reason) => {
     const setters = await prepare(usd, fields);
-    expect(setters[2]).toHaveBeenLastCalledWith(undefined);
+    expect(setters[2]).not.toHaveBeenCalled();
     expect(setters[0]).toHaveBeenLastCalledWith(expect.objectContaining({
       kind: 'blocked', description: `assets.availability.send.${reason}`,
     }));

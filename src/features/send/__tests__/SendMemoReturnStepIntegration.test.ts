@@ -13,6 +13,7 @@ import type { PaymentReview } from '@capabilities/payment/buildPaymentReview';
 import { buildRequestUri, parseRequestInput } from '@capabilities/request/requestUri';
 import type { NetworkContext } from '@capabilities/network/types';
 import type { BalanceLine } from '@capabilities/balance/types';
+import type { StellarLedgerParameters } from '@capabilities/stellar/types';
 import { SendFlowScreen } from '../SendFlowScreen';
 import { SendEntryScreen, SendFormScreen } from '../SendFormScreen';
 import { SendEntryStatus } from '../SendEntryStatus';
@@ -64,12 +65,19 @@ let references: { current: unknown }[] = [];
 let stateIndex = 0;
 let refIndex = 0;
 
-function draw(intent: Parameters<typeof SendFlowScreen>[0]['requestIntent'], overrides: Partial<Parameters<typeof SendFlowScreen>[0]> = {}) {
-  stateIndex = 0;
-  refIndex = 0;
+type SendProps = Parameters<typeof SendFlowScreen>[0];
+
+function scoped(intent: SendProps['requestIntent'], overrides: Partial<SendProps> = {}) {
   return SendFlowScreen({
     account, dependencies, requestIntent: intent, active: true, onDone: jest.fn(), ...overrides,
   });
+}
+
+function draw(intent: SendProps['requestIntent'], overrides: Partial<SendProps> = {}) {
+  stateIndex = 0;
+  refIndex = 0;
+  const entry = scoped(intent, overrides);
+  return entry.type(entry.props);
 }
 
 function screen<T extends React.ElementType>(root: React.ReactNode, type: T): React.ReactElement<React.ComponentProps<T>> {
@@ -136,19 +144,45 @@ async function mount() {
 }
 
 describe('Merged #159 Memo Return with #162 staged Send', () => {
-  it('keeps the first-step screen and replaces its loading content with the form', async () => {
-    const loading = draw(undefined);
-    expect(loading.type).toBe(SendEntryScreen);
-    expect(screen(loading, SendEntryStatus).props.state.kind).toBe('loading');
-
+  it('keeps the form and typed amount while the live ledger parameters are pending', async () => {
+    const actual = jest.requireActual<typeof import('@capabilities/payment/preparePayment')>(
+      '@capabilities/payment/preparePayment',
+    ).loadPaymentSourceBalance;
+    const ledger = deferred<StellarLedgerParameters>();
+    const gateway = {
+      ...dependencies.gateway,
+      loadAccountState: jest.fn(async () => ({
+        status: 'active' as const,
+        account: {
+          address: account.address, subentryCount: 0, numSponsoring: 0, numSponsored: 0,
+          flags: { authRequired: false, authClawbackEnabled: false },
+          balances: [{ kind: 'native' as const, balance: '10', sellingLiabilities: '0' }],
+        },
+      })),
+      loadLedgerParameters: jest.fn(() => ledger.promise),
+    };
+    jest.mocked(loadPaymentSourceBalance).mockImplementationOnce(actual);
+    const opts = { dependencies: { ...dependencies, gateway } };
+    const form = () => screen(draw(undefined, opts), SendFormScreen);
+    const opening = form();
+    expect(opening.props).toMatchObject({ entryBalance: 'loading', selectedAsset: native, balances: [] });
     jest.mocked(useEffect).mock.calls[0][0]();
-    for (let i = 0; i < 4; i++) await Promise.resolve();
+    await settle();
+    expect(gateway.loadLedgerParameters).toHaveBeenCalledTimes(1);
+    opening.props.onChangeAmount('1.5');
+    form().props.onMax?.();
+    form().props.onContinue();
+    expect(gateway.loadAccountState).toHaveBeenCalledTimes(1);
+    expect(form().props).toMatchObject({ step: 'details', entryBalance: 'loading', amount: '1.5' });
 
-    const loaded = draw(undefined);
-    expect(loaded.type).toBe(loading.type);
-    expect(loaded.key).toBe(loading.key);
-    expect(screen(loaded, SendEntryScreen).props.onBack).toBeUndefined();
-    expect(screen(loaded, SendFormScreen).props.step).toBe('details');
+    ledger.resolve({ baseReserveStroops: 5_000_000, baseFeeStroops: 100 });
+    await settle();
+    const ready = form();
+    expect(ready.key).toBe(opening.key);
+    expect(ready.props).toMatchObject({ entryBalance: 'ready', selectedAsset: native, amount: '1.5', nativeAvailable: '8.9999900' });
+    ready.props.onContinue();
+    expect(form().props.step).toBe('recipient');
+    expect(buildSendReview).not.toHaveBeenCalled();
   });
 
   it('cancels the entry while balances are loading and ignores the late result', async () => {
@@ -157,7 +191,7 @@ describe('Merged #159 Memo Return with #162 staged Send', () => {
     screen(loading, SendEntryScreen).props.onCancel();
     for (let i = 0; i < 4; i++) await Promise.resolve();
 
-    expect(screen(draw(undefined), SendEntryStatus).props.state.kind).toBe('loading');
+    expect(screen(draw(undefined), SendFormScreen).props.entryBalance).toBe('loading');
   });
 
   it('preserves validated SEP-7 Return through Details → Recipient → Summary → Back and edit', async () => {
@@ -420,6 +454,74 @@ it('does not restart a cancelled entry through a stale retry callback', async ()
 });
 
 const settle = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(finish => { resolve = finish; });
+  return { promise, resolve };
+}
+
+it('keeps the amount and XLM on failure and retry, even if only a credit asset has available balance', async () => {
+  const credit: BalanceLine = { asset: { kind: 'credit', code: 'USD', issuer: 'GISSUER' },
+    balance: '10', isAuthorized: true, sellingLiabilities: '0' };
+  jest.mocked(loadPaymentSourceBalance).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
+    status: 'active', address: account.address,
+    balances: [credit, { asset: native, balance: '1' }],
+    hiddenLiquidityPoolShareCount: 0, nativeAvailable: '0.0000000', canPayFee: true,
+  });
+  const form = () => screen(draw(undefined), SendFormScreen).props;
+  form().onChangeAmount('2');
+  jest.mocked(useEffect).mock.calls[0][0]();
+  await settle();
+  expect(form()).toMatchObject({ entryBalance: 'failed', amount: '2', selectedAsset: native, balances: [] });
+  form().onRefreshBalance?.();
+  const retryEffect = jest.mocked(useEffect).mock.calls.length;
+  expect(form()).toMatchObject({ entryBalance: 'loading', amount: '2' });
+  jest.mocked(useEffect).mock.calls[retryEffect][0]();
+  await settle();
+  expect(form()).toMatchObject({ entryBalance: 'ready', amount: '2', selectedAsset: native, nativeAvailable: '0.0000000' });
+  form().onContinue();
+  expect(form().step).toBe('details');
+  form().onSelectAsset(credit.asset);
+  expect(form()).toMatchObject({ amount: '', selectedAsset: credit.asset });
+});
+
+it('pins the exact entry asset and cannot show the old payer/network response after a scope change', async () => {
+  const credit = { kind: 'credit' as const, code: 'USD', issuer: 'GISSUER' };
+  const old = deferred<Awaited<ReturnType<typeof loadPaymentSourceBalance>>>();
+  jest.mocked(loadPaymentSourceBalance).mockImplementationOnce(() => old.promise);
+  const previous = { initialAsset: credit };
+  const prior = screen(draw(undefined, previous), SendFormScreen).props;
+  expect(prior).toMatchObject({ selectedAsset: credit, entryBalance: 'loading' });
+  prior.onChangeAmount('2.75');
+  prior.onSelectAsset(native);
+  expect(screen(draw(undefined, previous), SendFormScreen).props).toMatchObject({ selectedAsset: credit, amount: '2.75' });
+  const cleanup = jest.mocked(useEffect).mock.calls[0][0]();
+
+  const nextNetwork = { id: 'stellar-mainnet', networkPassphrase: 'Public Global Stellar Network ; September 2015' };
+  const next = { account: { ...account, networkId: nextNetwork.id }, dependencies: { ...dependencies, network: nextNetwork } };
+  expect(scoped(undefined, previous).key).not.toBe(scoped(undefined, next).key);
+  expect(scoped(undefined, previous).key).not.toBe(scoped(undefined, {
+    ...previous, account: { ...account, id: 'other' },
+  }).key);
+  expect(scoped(undefined, next).key).not.toBe(scoped(undefined, {
+    ...next, dependencies: { ...dependencies, network: { ...nextNetwork, networkPassphrase: 'other binding' } },
+  }).key);
+
+  // The changed key unmounts the previous editor and initializes a clean form.
+  if (typeof cleanup === 'function') cleanup();
+  values = [];
+  references = [];
+  old.resolve({
+    status: 'active', address: account.address,
+    balances: [{ asset: credit, balance: '99', isAuthorized: true, sellingLiabilities: '0' }],
+    hiddenLiquidityPoolShareCount: 0, nativeAvailable: '4', canPayFee: true,
+  });
+  await settle();
+  expect(screen(draw(undefined, next), SendFormScreen).props).toMatchObject({
+    amount: '', selectedAsset: native, balances: [], entryBalance: 'loading',
+  });
+});
 const other = { ...account, id: 'other', address: 'GOTHER', label: 'Other' };
 const switchProps = () => {
   const input = {
@@ -857,7 +959,9 @@ it('returns to an empty recipient step without a scanner, amount, review or subm
       ingress: { checkCameraPermission: jest.fn(), requestCameraPermission: jest.fn(), openCameraSettings: jest.fn() },
     },
   };
-  draw(undefined, props);
+  // Camera-permission recovery remains a blank recipient route, never a temporary amount editor.
+  const loading = draw(undefined, props);
+  expect(screen(loading, SendEntryStatus).props.state.kind).toBe('loading');
   jest.mocked(useEffect).mock.calls[0][0]();
   await settle();
   const restored = draw(undefined, props);

@@ -98,6 +98,11 @@ type Props = {
   onCode?: (value: string) => void;
   onError?: () => void;
 };
+function renderScopedSendFlow(props: Parameters<typeof SendFlowScreen>[0]) {
+  const entry = SendFlowScreen(props);
+  return entry.type(entry.props);
+}
+
 function nodes(root: React.ReactNode, type: unknown): React.ReactElement<Props>[] {
   const result: React.ReactElement<Props>[] = [];
   const visit = (node: React.ReactNode) => {
@@ -993,7 +998,7 @@ it('Send amount and asset step precedes recipient selection and supports Back wi
   const account = { id: 'sender', networkId: book.network.id, label: 'First', address: 'GAAA' + 'X'.repeat(48) + 'ZZZZ' } as AccountRecord;
   const other = { ...account, id: 'other', address: 'GAAA' + 'Y'.repeat(48) + 'ZZZZ' };
   const dependencies = { network: book.network } as SendProductDependencies;
-  const draw = () => render(() => SendFlowScreen({
+  const draw = () => render(() => renderScopedSendFlow({
     account, dependencies, contacts: book, onDone: jest.fn(), payerAccounts: [account, other], onChangePayer: jest.fn(),
   }));
   let form = nodes(draw(), SendFormScreen)[0];
@@ -1030,7 +1035,7 @@ it('Recipient QR fills an exact address/memo and retires a cancelled scan frame'
     },
   };
   const draw = (active = true) => render(() =>
-    SendFlowScreen({ account, dependencies: { network: book.network } as SendProductDependencies,
+    renderScopedSendFlow({ account, dependencies: { network: book.network } as SendProductDependencies,
       contacts: book, scanner, active, onDone: jest.fn() }),
   );
   nodes(draw(), SendFormScreen)[0].props.onContinue!();
@@ -1052,7 +1057,7 @@ it('removing or editing a previously selected contact address does not reuse its
     asset, '', '1', 'none', ''];
   const account = { id: 'sender', networkId: book.network.id } as AccountRecord;
   const draw = () => render(() =>
-    SendFlowScreen({ account, dependencies: { network: book.network } as SendProductDependencies,
+    renderScopedSendFlow({ account, dependencies: { network: book.network } as SendProductDependencies,
       contacts: book, onDone: jest.fn() }),
   );
   nodes(draw(), SendFormScreen)[0].props.onContinue!();
@@ -1108,7 +1113,7 @@ it('keeps Return and Hash contacts distinct through Send selection, Back, and ma
   values = [{ kind: 'ready', balances: [{ asset, balance: '10' }], nativeAvailable: '8.9999900', canPayFee: true }, { kind: 'form' },
     asset, '', '1', 'none', ''];
   const account = { id: 'sender', networkId: book.network.id } as AccountRecord;
-  const draw = () => render(() => SendFlowScreen({
+  const draw = () => render(() => renderScopedSendFlow({
     account, dependencies: { network: book.network } as SendProductDependencies,
     contacts: book, onDone: jest.fn(),
   }));
@@ -1273,7 +1278,7 @@ it('keeps another same-network wallet name from recipient selection through Send
     destinationAccounts: [sender, receiver, foreign],
     onDone: jest.fn(),
   };
-  const draw = () => render(() => SendFlowScreen(props));
+  const draw = () => render(() => renderScopedSendFlow(props));
   expect(nodes(draw(), SendFormScreen)[0].props.step).toBe('details');
   nodes(draw(), SendFormScreen)[0].props.onContinue!();
   expect(nodes(draw(), SendFormScreen)[0].props.step).toBe('recipient');
@@ -1330,7 +1335,7 @@ it('Send picker applies the exact contact memo and ignores late selections after
   ];
   const account = { id: 'a', address: 'GSOURCE', networkId: book.network.id } as AccountRecord;
   const dependencies = { network: book.network, gateway: {}, repository: {} } as unknown as SendProductDependencies;
-  const draw = () => render(() => SendFlowScreen({ account, dependencies, contacts: book, onDone: jest.fn() }));
+  const draw = () => render(() => renderScopedSendFlow({ account, dependencies, contacts: book, onDone: jest.fn() }));
   let root = draw();
   nodes(root, SendFormScreen)[0].props.onContinue!();
   root = draw();
@@ -1369,7 +1374,7 @@ it('route blur immediately blocks a queued picker selection and hides the sheet'
   const account = { id: 'a', networkId: book.network.id } as AccountRecord;
   const dependencies = { network: book.network } as SendProductDependencies;
   const draw = (active: boolean) =>
-    render(() => SendFlowScreen({ account, dependencies, contacts: book, active, onDone: jest.fn() }));
+    render(() => renderScopedSendFlow({ account, dependencies, contacts: book, active, onDone: jest.fn() }));
   let root = draw(true);
   nodes(root, SendFormScreen)[0].props.onContinue!();
   root = draw(true);
@@ -1390,9 +1395,9 @@ it.each(['submitted', 'uncertain', 'rejected'])(
       { kind: 'result', result: { status }, recipient: { address: row.address, memo: { type: 'id', value: '7' } } },
     ];
     const root = render(() =>
-      SendFlowScreen({
+      renderScopedSendFlow({
         account: {} as AccountRecord,
-        dependencies: {} as SendProductDependencies,
+        dependencies: { network: book.network } as SendProductDependencies,
         contacts: book,
         onDone: jest.fn(),
       }),

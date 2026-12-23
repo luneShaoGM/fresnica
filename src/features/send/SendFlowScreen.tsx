@@ -1,5 +1,5 @@
 import { isWalletBiometricCancellation } from '@capabilities/transaction/walletReviewAuthentication';
-import { nativeAssetFirst, sendAssetAvailability, sendSelectableBalances } from '../assets/assetSelection';
+import { assetSelectionKey, nativeAssetFirst, sendAssetAvailability, sendSelectableBalances } from '../assets/assetSelection';
 import { findReviewValueCollisions } from '@ui/components/ReviewDetails/ReviewDetails';
 import { SendPayerPicker } from './SendPayerPicker';
 import { recheckRequestPayer } from '../../capabilities/request/requestPayers';
@@ -34,6 +34,9 @@ import {
 } from './sendProductFlow';
 import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import { resolveRequestSendPrefill } from './requestSendPrefill';
+
+const nativeSendAsset: BalanceAsset = { kind: 'native', code: 'XLM' };
+const emptyBalances: readonly BalanceLine[] = [];
 
 type LoadState =
   | Readonly<{ kind: 'loading' }>
@@ -81,7 +84,18 @@ type Props = Readonly<{
   captureSession?: () => () => boolean;
 }>;
 
-export function SendFlowScreen({
+export function SendFlowScreen(props: Props): React.ReactElement<Props, typeof ScopedSendFlowScreen> {
+  const { account, dependencies, initialAsset, initialRecipientStep = false, requestIntent } = props;
+  // Changing payer, network, or entry asset must discard the old editor before it can render.
+  const scope = JSON.stringify([
+    account.id, account.address, account.identityKind, account.hidden, account.networkId,
+    dependencies.network.id, dependencies.network.networkPassphrase,
+    initialAsset && assetSelectionKey(initialAsset), initialRecipientStep, requestIntent !== undefined,
+  ]);
+  return <ScopedSendFlowScreen key={scope} {...props} />;
+}
+
+function ScopedSendFlowScreen({
   account,
   payerDraft,
   restoredReview,
@@ -117,6 +131,11 @@ export function SendFlowScreen({
   const [entryRetry, setEntryRetry] = useState(0);
   const { t } = useLocalization();
   const isOrdinary = requestIntent === undefined;
+  const entryAsset = isOrdinary && !initialRecipientStep && !payerDraft && !restoredReview &&
+    account.identityKind === 'classic' && !account.hidden && account.networkId === dependencies.network.id
+    ? (initialAsset ?? nativeSendAsset)
+    : undefined;
+  const chosenAsset = useRef<BalanceAsset | undefined>(undefined);
   const excludedRecipientAddress = isOrdinary ? account.address : undefined;
   const selfRecipient = excludedRecipientAddress !== undefined && destination.trim() === excludedRecipientAddress;
   const reviewAuthority = useRef<{ review: PaymentReview; ownsRoute?: () => boolean } | undefined>(undefined);
@@ -166,10 +185,10 @@ export function SendFlowScreen({
     reviewAuthority.current = undefined;
     setFlow({ kind: 'form' });
     setEntryStep(restoredReview || initialRecipientStep ? 'recipient' : 'details');
-    setSelectedAsset(undefined);
+    if (!entryAsset) setSelectedAsset(undefined);
     setDestination('');
     pickedRecipientAddress.current = undefined;
-    setAmount('');
+    if (!entryAsset) setAmount('');
     setMemoType('none');
     setMemoValue('');
     passphraseInput.current?.clear();
@@ -234,16 +253,17 @@ export function SendFlowScreen({
           setMemoType(prefill.memoType);
           setMemoValue(prefill.memoValue);
         } else {
-          const exactAsset = initialAsset ?? restoredReview?.draft.asset ?? payerDraft?.asset;
+          const exactAsset = chosenAsset.current ?? initialAsset ?? restoredReview?.draft.asset ?? payerDraft?.asset ?? entryAsset;
           let requested: BalanceLine | undefined;
           if (exactAsset) {
             requested = selectable.find(line => sameBalanceAsset(line.asset, exactAsset));
           } else {
+            // No provisional editor was shown (e.g. camera-permission recovery). Keep its existing asset selection.
             const eligible = nativeAssetFirst(selectable, line => line.asset)
               .filter(line => sendAssetAvailability(line).blockedReason === undefined);
             requested = eligible.find(line =>
               line.asset.kind !== 'native' || maxSendAmount(snapshot, line.asset) !== undefined,
-            ) ?? eligible[0]; // Keep the form available for a balance recheck when nothing is spendable yet.
+            ) ?? eligible[0];
           }
           if (!requested) {
             setLoadState({
@@ -298,7 +318,7 @@ export function SendFlowScreen({
       buildGeneration.current += 1;
       loadVersion.current += 1;
     };
-  }, [account, dependencies.gateway, dependencies.network, dependencies.repository, entryRetry, initialAsset, initialRecipientStep, payerDraft, requestIntent, restoredReview, t]);
+  }, [account, dependencies.gateway, dependencies.network, dependencies.repository, entryAsset, entryRetry, initialAsset, initialRecipientStep, payerDraft, requestIntent, restoredReview, t]);
 
   useEffect(() => {
     if (!active) {
@@ -619,15 +639,18 @@ export function SendFlowScreen({
   // A payer can lose the asset between selection preflight and the entry read.
   // Keep the captured public draft available even when that entry is blocked.
   const recoveryDraft = isOrdinary && !initialAsset && loadState.kind === 'blocked' ? payerDraft : undefined;
+  const showPartialForm = !!entryAsset &&
+    (loadState.kind === 'loading' || (loadState.kind === 'blocked' && loadState.canRetry === true)) &&
+    !dependencies.repository.isWatchOnly(account.id);
   const canSwitch = isOrdinary && !initialAsset && !!onChangePayer && entryStep === 'details' &&
-    (loadState.kind === 'ready' || recoveryDraft !== undefined);
+    (loadState.kind === 'ready' || showPartialForm || recoveryDraft !== undefined);
   const payerCollisions = findReviewValueCollisions([account.address, ...payerAccounts.map(payer => payer.address)]);
   const payerOptions = canSwitch ? payerAccounts : [];
   const changePayer = async (id: string) => {
     const draft = recoveryDraft ?? (selectedAsset ? {
       asset: selectedAsset, destination, amount, memoType, memoValue, pickedRecipient: pickedRecipientAddress.current,
     } : undefined);
-    if (!canSwitch || !onChangePayer || !draft || !activeRef.current || building || balanceRequest.current ||
+    if (!canSwitch || showPartialForm || !onChangePayer || !draft || !activeRef.current || building || balanceRequest.current ||
       loadVersion.current !== balanceVersion || detailsVersion !== draftRevision.current || id === account.id) return;
     const candidate = payerOptions.find(option => option.id === id);
     if (!candidate) return;
@@ -667,22 +690,27 @@ export function SendFlowScreen({
       account={account}
       options={payerOptions}
       collisions={payerCollisions}
-      disabled={!active || building || balanceRefresh === 'checking'}
+      disabled={!active || building || showPartialForm || balanceRefresh === 'checking'}
       onValueChange={id => void changePayer(id)}
     />
   ) : undefined;
 
-  if (loadState.kind !== 'ready') {
-    const retry = () => {
-      if (!activeRef.current || balanceRequest.current || loadVersion.current !== balanceVersion) return;
-      loadVersion.current += 1;
-      setLoadState({ kind: 'loading' });
-      setEntryRetry(revision => revision + 1);
-    };
+  const retry = () => {
+    if (!activeRef.current || balanceRequest.current || loadVersion.current !== balanceVersion) return;
+    loadVersion.current += 1;
+    setLoadState({ kind: 'loading' });
+    setEntryRetry(revision => revision + 1);
+  };
+  const currentAsset = selectedAsset ?? entryAsset;
+  if (!currentAsset || (loadState.kind !== 'ready' && !showPartialForm)) {
+    // Special prefills wait for the verified asset; an unknown asset must never be substituted.
+    const entryStatus = loadState.kind === 'ready'
+      ? { kind: 'blocked' as const, title: t('home.asset.missing'), description: t('send.request.assetUnavailable') }
+      : loadState;
     return (
       <SendEntryScreen onCancel={cancelEntry}>
         <SendEntryStatus
-          state={loadState}
+          state={entryStatus}
           onRetry={active && !balanceRequest.current && loadState.kind === 'blocked' &&
             (loadState.canRetry || recoveryDraft) ? retry : undefined}
           payerPicker={payerPicker}
@@ -693,8 +721,8 @@ export function SendFlowScreen({
   }
 
   const refreshBalance = async (fillMax = false) => {
-    if (!activeRef.current || building || balanceRequest.current || loadVersion.current !== balanceVersion ||
-      (fillMax && detailsVersion !== draftRevision.current)) return;
+    if (loadState.kind !== 'ready' || !activeRef.current || building || balanceRequest.current ||
+      loadVersion.current !== balanceVersion || (fillMax && detailsVersion !== draftRevision.current)) return;
     if (fillMax) draftRevision.current += 1;
     const request = Symbol();
     balanceRequest.current = request;
@@ -753,10 +781,11 @@ export function SendFlowScreen({
         payerPicker={payerPicker}
         onMax={isOrdinary && entryStep === 'details' ? () => void refreshBalance(true) : undefined}
         requestMessage={requestIntent?.message}
-        balances={loadState.balances}
-        nativeAvailable={loadState.nativeAvailable}
-        canPayFee={loadState.canPayFee}
-        selectedAsset={selectedAsset ?? loadState.balances[0].asset}
+        balances={loadState.kind === 'ready' ? loadState.balances : emptyBalances}
+        nativeAvailable={loadState.kind === 'ready' ? loadState.nativeAvailable : undefined}
+        canPayFee={loadState.kind === 'ready' && loadState.canPayFee}
+        entryBalance={loadState.kind === 'ready' ? 'ready' : loadState.kind === 'loading' ? 'loading' : 'failed'}
+        selectedAsset={currentAsset}
         destination={destination}
         recipientError={selfRecipient ? t('send.form.selfRecipient') :
           invalidRecipient === destination ? t('send.form.invalidRecipient') : undefined}
@@ -776,9 +805,9 @@ export function SendFlowScreen({
         building={building}
         error={error}
         balanceRefresh={balanceRefresh}
-        onRefreshBalance={() => refreshBalance()}
+        onRefreshBalance={loadState.kind === 'ready' ? () => refreshBalance() : retry}
         onSelectAsset={asset => {
-          if (!activeRef.current || building) return;
+          if (loadState.kind !== 'ready' || !activeRef.current || building) return;
           const blockedReason = sendAssetAvailability(
             loadState.balances.find(line => sameBalanceAsset(line.asset, asset)),
           ).blockedReason;
@@ -788,6 +817,7 @@ export function SendFlowScreen({
           }
           draftRevision.current += 1;
           if (editingAction.current) retireBalanceRefresh();
+          chosenAsset.current = asset;
           setSelectedAsset(asset);
           setAmount('');
           setError(undefined);

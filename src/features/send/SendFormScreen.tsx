@@ -14,7 +14,7 @@ import type { BalanceAsset, BalanceLine } from '../../capabilities/balance/types
 import type { StellarPaymentMemo } from '../../capabilities/stellar/types';
 import { useLocalization } from '../../locale';
 import { useAppTheme, useThemedStyles } from '../../ui/theme';
-import { sendAmountError, sendAssetKey } from './sendProductFlow';
+import { maxSendAmount, sendAmountError, sendAssetKey } from './sendProductFlow';
 import { sendAssetAvailability } from '../assets/assetSelection';
 import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import { createSendFormStyles } from './styles';
@@ -30,8 +30,9 @@ type Props = Readonly<{
   onMax?: () => void;
   requestMessage?: string;
   balances: readonly BalanceLine[];
-  nativeAvailable: string;
+  nativeAvailable?: string;
   canPayFee: boolean;
+  entryBalance?: 'loading' | 'failed' | 'ready';
   selectedAsset: BalanceAsset;
   destination: string;
   recipientError?: string;
@@ -88,6 +89,7 @@ export function SendFormScreen({
   balances,
   nativeAvailable,
   canPayFee,
+  entryBalance = 'ready',
   selectedAsset,
   destination,
   recipientError,
@@ -114,11 +116,17 @@ export function SendFormScreen({
   const styles = useThemedStyles(createSendFormStyles);
   const selectedBalance = balances.find(line => sendAssetKey(line.asset) === sendAssetKey(selectedAsset));
   const availability = sendAssetAvailability(selectedBalance);
-  const blockedReason = availability.blockedReason
+  const balancePending = entryBalance !== 'ready';
+  const balanceStatus = balancePending
+    ? t(entryBalance === 'loading' ? 'send.step.checkingBalance' : 'send.blocked.loadErrorTitle')
+    : undefined;
+  const blockedReason = !balancePending && availability.blockedReason
     ? t(`assets.availability.send.${availability.blockedReason}`)
     : undefined;
   const spendable = selectedAsset.kind === 'native' ? nativeAvailable : availability.available;
-  const amountError = sendAmountError(amount, spendable, canPayFee);
+  const amountError = balancePending ? undefined : sendAmountError(amount, spendable, canPayFee);
+  const maxDisabled = building || !active || balancePending || balanceRefresh !== 'idle' ||
+    nativeAvailable === undefined || maxSendAmount({ balances, nativeAvailable, canPayFee }, selectedAsset) === undefined;
   const amountMessage =
     !blockedReason && amountError && (amount.trim() !== '' || amountError !== 'send.step.amountInvalid')
       ? t(amountError)
@@ -130,7 +138,7 @@ export function SendFormScreen({
   const destinationError = step === 'recipient' ? recipientError : undefined;
   const recipientMissing = step === 'recipient' && destination.trim() === '';
   const continueDisabled = building || !active || (!onEnterAmount && (
-    canRecheckBalance || amountError !== undefined || recipientMissing || !!destinationError
+    balancePending || canRecheckBalance || amountError !== undefined || recipientMissing || !!destinationError
   ));
 
   return (
@@ -154,7 +162,7 @@ export function SendFormScreen({
               <AssetPicker
                 balances={balances}
                 selectedAsset={selectedAsset}
-                disabled={building || !active}
+                disabled={building || !active || balancePending}
                 onSelect={onSelectAsset}
                 label={t('send.form.asset')}
                 purpose="send"
@@ -169,7 +177,7 @@ export function SendFormScreen({
               <View style={styles.amountEntry}>
                 <TextInput
                   accessibilityLabel={t('send.form.amount')}
-                  editable={!building}
+                  editable={!building && active}
                   keyboardType="decimal-pad"
                   onChangeText={onChangeAmount}
                   placeholder="0"
@@ -180,16 +188,27 @@ export function SendFormScreen({
                 <Text style={styles.amountAsset}>{selectedAsset.code}</Text>
               </View>
               <View style={styles.amountAvailability}>
-                <Text style={styles.availableLabel}>{t('assets.availability.available')}</Text>
-                <Text style={styles.availableValue}>
-                  {spendable === undefined ? t('assets.availability.unknown') : `${stripAmountPadding(spendable)} ${selectedAsset.code}`}
+                <Text accessibilityLiveRegion={balancePending ? 'polite' : 'none'} style={styles.availableLabel}>
+                  {balanceStatus ?? t('assets.availability.available')}
                 </Text>
+                {balancePending ? null : <Text accessibilityLiveRegion="polite" style={styles.availableValue}>
+                  {spendable === undefined ? t('assets.availability.unknown') : `${stripAmountPadding(spendable)} ${selectedAsset.code}`}
+                </Text>}
+                {entryBalance === 'failed' && onRefreshBalance ? (
+                  <NativeButton
+                    label={t('send.step.retryBalance')}
+                    variant="quiet"
+                    size="sm"
+                    disabled={building || !active}
+                    onPress={onRefreshBalance}
+                  />
+                ) : null}
                 {onMax ? (
                   <NativeButton
                     label={t('swap.form.max')}
                     variant="quiet-inline"
                     size="sm"
-                    disabled={building || !active || balanceRefresh === 'checking'}
+                    disabled={maxDisabled}
                     onPress={onMax}
                   />
                 ) : null}
@@ -300,7 +319,7 @@ export function SendFormScreen({
             {balanceRefresh === 'failed' ? t('send.blocked.loadErrorTitle') : (amountMessage ?? error)}
           </Text>
         ) : null}
-        {onRefreshBalance && canRecheckBalance ? (
+        {!balancePending && onRefreshBalance && canRecheckBalance ? (
           <NativeButton
             label={t(balanceRefresh === 'checking' ? 'send.step.checkingBalance' : 'send.step.recheckBalance')}
             variant="quiet"
@@ -314,7 +333,7 @@ export function SendFormScreen({
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ disabled: continueDisabled }}
-          accessibilityHint={onEnterAmount ? undefined : destinationError ?? blockedReason ?? amountMessage}
+          accessibilityHint={onEnterAmount ? undefined : destinationError ?? balanceStatus ?? blockedReason ?? amountMessage}
           disabled={continueDisabled}
           onPress={() => {
             if (!continueDisabled) (onEnterAmount ?? onContinue)();

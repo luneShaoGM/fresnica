@@ -46,6 +46,9 @@ type NodeProps = Readonly<{
   accessibilityHint?: string;
   onPress?: () => void;
   keyboardType?: string;
+  editable?: boolean;
+  autoFocus?: boolean;
+  accessibilityLiveRegion?: 'none' | 'polite' | 'assertive';
   value?: string;
   options?: readonly { value: string; label: string }[];
   onValueChange?: (value: string) => void;
@@ -263,6 +266,39 @@ describe('Send credit availability', () => {
 });
 
 describe('Send amount and recipient actions', () => {
+  it.each([
+    ['loading', 'send.step.checkingBalance'],
+    ['failed', 'send.blocked.loadErrorTitle'],
+  ] as const)('keeps amount editable with a local balance status (%s) and no actionable Max/Continue', (entryBalance, message) => {
+    const onContinue = jest.fn();
+    const onRefreshBalance = jest.fn();
+    const { root } = renderForm(jest.fn(), false, 'details', {
+      entryBalance, balances: [], nativeAvailable: undefined, canPayFee: false,
+      onMax: jest.fn(), onContinue, onRefreshBalance,
+    });
+    const nodes: React.ReactElement<NodeProps>[] = [];
+    visit(root, node => nodes.push(node));
+    const amount = nodes.find(node => node.type === TextInput);
+    const max = nodes.find(node => node.type === NativeButton && node.props.label === 'swap.form.max');
+    const retry = nodes.find(node => node.type === NativeButton && node.props.label === 'send.step.retryBalance');
+    expect(amount?.props).toMatchObject({ editable: true, value: '1' });
+    expect(amount?.props.autoFocus).toBeUndefined();
+    expect(nodes.find(node => node.type === AssetPicker)?.props.disabled).toBe(true);
+    expect(nodes.find(node => node.type === Text && node.props.children === message)?.props.accessibilityLiveRegion).toBe('polite');
+    expect(nodes.find(node => node.type === Text && ['0 XLM', 'send.step.insufficientFee'].includes(String(node.props.children)))).toBeUndefined();
+    expect(max?.props.disabled).toBe(true);
+    const proceed = nodes.find(node => node.props.accessibilityHint === message);
+    expect(proceed?.props).toMatchObject({ disabled: true, accessibilityState: { disabled: true } });
+    proceed?.props.onPress?.();
+    if (entryBalance === 'failed') {
+      expect(retry?.props.disabled).toBe(false);
+      retry?.props.onPress?.();
+      expect(onRefreshBalance).toHaveBeenCalledTimes(1);
+    } else {
+      expect(retry).toBeUndefined();
+    }
+    expect(onContinue).not.toHaveBeenCalled();
+  });
   it.each([
     ['8.9999900', true, undefined],
     ['8.9999901', true, 'send.step.insufficientBalance'],
