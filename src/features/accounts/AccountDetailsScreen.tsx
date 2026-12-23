@@ -132,13 +132,24 @@ export function AccountDetailsScreen({
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.identityBlock}>
-          <AccountIdentity
-            address={account.address}
-            avatar={<AccountAvatar address={account.address} active={active && !account.hidden} size={49} />}
-            name={account.label || t('accounts.defaultLabel')}
-            stacked
-            showAddress={false}
-          />
+          <View style={styles.identityContent}>
+            <AccountIdentity
+              address={account.address}
+              avatar={<AccountAvatar address={account.address} active={active && !account.hidden} size={49} />}
+              name={account.label || t('accounts.defaultLabel')}
+              addressContent={() => (
+                <CopyAddressButton
+                  key={account.address}
+                  address={account.address}
+                  copyPublicText={copyPublicText}
+                  numberOfLines={0}
+                  addressStyle={styles.address}
+                  appearance="interface-flow"
+                  compactInline
+                />
+              )}
+            />
+          </View>
           <Button label={t('accounts.rename.open')} onPress={openRename} variant="ghost" />
         </View>
 
@@ -147,9 +158,6 @@ export function AccountDetailsScreen({
           {readOnly ? <DetailRow label={t('accounts.convert.access')} value={t('accounts.access.readOnly')} styles={styles} /> : null}
           <DetailRow label={t('accounts.details.network')} value={account.networkId === 'stellar-mainnet' || account.networkId === 'stellar-testnet' ? t(`networkManage.name.${account.networkId}`) : account.networkId} styles={styles} />
           <DetailRow label={t('accounts.details.visibility')} value={t(account.hidden ? 'accounts.hidden' : 'accounts.visible')} styles={styles} />
-          <View style={styles.addressRow}>
-            <CopyAddressButton key={account.address} address={account.address} copyPublicText={copyPublicText} numberOfLines={0} addressStyle={styles.address} appearance="interface-flow" />
-          </View>
         </View>
 
         {!account.hidden && (onSend || onManageAssets) ? (
@@ -334,13 +342,17 @@ function createStyles(theme: AppTheme) {
   content: {paddingBottom: 34},
   identityBlock: {
     ...surfaceGroupChrome(theme).card,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
     alignItems: 'center',
     margin: 16,
     paddingHorizontal: 16,
     paddingVertical: 20,
     gap: theme.spacing.sm,
   },
-  addressRow: {paddingHorizontal: 13, paddingVertical: 5, minHeight: 55, justifyContent: 'center'},
+  // Wrap Rename before the avatar and copy button crowd out the address.
+  identityContent: {flexDirection: 'row', minWidth: 200, maxWidth: '100%', flexGrow: 1, flexShrink: 0},
   address: {fontSize: 11, lineHeight: 17, color: theme.colors.textPrimary, fontVariant: ['tabular-nums']},
   section: {...surfaceGroupChrome(theme).card, marginHorizontal: 16},
   detailRow: {

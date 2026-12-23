@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Platform, Pressable, Text } from 'react-native';
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text } from 'react-native';
 import { AppIcon } from '@ui/components/AppIcon';
 import { CopyAddressButton } from '../CopyAddressButton';
 
@@ -64,6 +64,23 @@ it('shows the full address in a detail or collision row', () => {
   const text = tree.props.children[0].props.children[0];
   expect(text.props.children).toBe(address);
   expect(text.props.selectable).toBe(true);
+});
+
+it('centers the full address and small copy glyph in the account detail row', async () => {
+  const address = 'G' + 'B'.repeat(55);
+  const copyPublicText = jest.fn(async () => undefined);
+  const root = CopyAddressButton({
+    address, copyPublicText, numberOfLines: 0, appearance: 'interface-flow', compactInline: true,
+  });
+  const row = root.props.children[0];
+  const [text, copy] = row.props.children;
+  expect(row.props.style[0]).toMatchObject({ alignItems: 'center' });
+  expect(StyleSheet.flatten(row.props.style)).toMatchObject({ minHeight: 44 });
+  expect(text.props).toMatchObject({ children: address, numberOfLines: 0, selectable: true });
+  expect(copy.props.children.props.size).toBe(14);
+  expect(StyleSheet.flatten(copy.props.style({ pressed: false }))).toMatchObject({ width: 44, height: 44 });
+  await copy.props.onPress();
+  expect(copyPublicText).toHaveBeenCalledWith(address);
 });
 
 it('keeps an order ID exact, selectable and labeled as an order rather than an address', async () => {

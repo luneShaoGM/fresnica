@@ -224,14 +224,27 @@ describe('AccountsScreen sort controls', () => {
     });
     const nodes: React.ReactElement<TestElementProps>[] = [];
     visit(root, node => nodes.push(node));
-    expect(nodes.find(node => node.type === AccountIdentity)?.props).toMatchObject({
-      address: selected.address, name: selected.label, stacked: true, showAddress: false,
+    const identity = nodes.find(node => node.type === AccountIdentity);
+    expect(identity?.props).toMatchObject({ address: selected.address, name: selected.label });
+    expect(identity?.props).not.toHaveProperty('stacked');
+    expect(identity?.props).toHaveProperty('addressContent', expect.any(Function));
+    const hero = nodes.find(node => React.Children.toArray(node.props.children)
+      .some(child => React.isValidElement(child) && child.type === AccountIdentity));
+    expect(StyleSheet.flatten(hero?.props.style as StyleProp<ViewStyle>)).toMatchObject({
+      flexDirection: 'row', minWidth: 200, maxWidth: '100%', flexGrow: 1, flexShrink: 0,
+    });
+    const block = nodes.find(node => React.Children.toArray(node.props.children)
+      .some(child => React.isValidElement<TestElementProps>(child) && child.props.label === 'accounts.rename.open'));
+    expect(StyleSheet.flatten(block?.props.style as StyleProp<ViewStyle>)).toMatchObject({
+      flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
     });
     expect(nodes.find(node => node.type === AccountAvatar)?.props).toEqual({
       address: selected.address, active: false, size: 49,
     });
-    expect(nodes.find(node => node.type === CopyAddressButton)?.props).toMatchObject({
-      address: selected.address, numberOfLines: 0, copyPublicText,
+    const addresses = nodes.filter(node => node.type === CopyAddressButton);
+    expect(addresses).toHaveLength(1);
+    expect(addresses[0]?.props).toMatchObject({
+      address: selected.address, numberOfLines: 0, copyPublicText, compactInline: true,
     });
     expect(nodes.some(node => node.props.label === 'accounts.rename.open' &&
       typeof node.props.onPress === 'function')).toBe(true);

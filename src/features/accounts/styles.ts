@@ -64,6 +64,8 @@ export function createStyles(theme: AppTheme) {
     copyAddressRowSpread: { justifyContent: 'space-between', gap: theme.spacing.xs },
     copyAddressRowEnd: { justifyContent: 'flex-end' },
     copyAddressRowFlow: { gap: 8 },
+    copyAddressRowInline: { minHeight: 44, gap: 4 },
+    copyAddressInlineButton: { alignItems: 'flex-start' },
     copyFeedbackEnd: { textAlign: 'right' },
     copyAddressText: { flexShrink: 1, minWidth: 0 },
     copyAddressTextFlow: { flex: 1 },
