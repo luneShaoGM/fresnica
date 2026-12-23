@@ -11,9 +11,6 @@ export function createStyles(theme: AppTheme) {
     title: {
       width: '100%', textAlign: 'center', fontSize: 11, lineHeight: 15, fontWeight: '500', color: theme.colors.textPrimary,
     },
-    origin: {
-      width: '100%', textAlign: 'center', fontSize: 11, lineHeight: 15, color: theme.colors.textSecondary,
-    },
     appIcon: {
       width: 40,
       height: 40,

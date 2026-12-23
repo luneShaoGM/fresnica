@@ -201,7 +201,7 @@ describe('Actions featured lifecycle', () => {
     expect(find(measured, node => node.type === FlatList)?.props.showsHorizontalScrollIndicator).toBe(false);
   });
 
-  it('shows each canonical website before launch, including a nondefault port, without exposing paths or queries', () => {
+  it('omits visible website text and preserves the canonical origin in the accessibility label', () => {
     const first = { ...entry, websiteUrl: 'https://a.very-long-public-website.example.org/app?mode=preview' };
     const second = { ...entry, id: 'second', websiteUrl: 'https://b.very-long-public-website.example.org:8443/path' };
     const { render, onOpen } = setup({ readCached: () => ready([first, second]), load: jest.fn() });
@@ -212,9 +212,7 @@ describe('Actions featured lifecycle', () => {
       const button = renderWith(`origin-row-${index}`, () => renderTile(row.props));
       const site = new URL(app.websiteUrl);
       expect(button.props.accessibilityLabel).toBe(`${entry.title}: ${site.origin}`);
-      const origin = find(button, node => node.props.children === site.host);
-      expect(origin).toBeDefined();
-      expect(origin?.props.numberOfLines).toBeUndefined();
+      expect(find(button, node => node.props.children === site.host)).toBeUndefined();
       expect(find(button, node => node.props.children === app.websiteUrl)).toBeUndefined();
     });
     expect(onOpen).not.toHaveBeenCalled();
