@@ -6,7 +6,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  View,
   type StyleProp,
   type TextStyle,
   type ViewStyle,
@@ -20,14 +19,18 @@ import type { BalanceProductDependencies } from '../../../capabilities/balance/B
 import { InMemoryBalanceCacheRepository } from '../../../platform/persistence/memory/InMemoryBalanceCacheRepository';
 import { TokenAssetIcon } from '../../assets/TokenAssetIcon';
 import { AssetDetailsSheet } from '../AssetDetailsSheet';
+import { placeIssuerPopover } from '../issuerPopoverPlacement';
 
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null, StateView: () => null }));
 jest.mock('react', () => {
   const actual = jest.requireActual('react') as typeof import('react');
   return {
     ...actual,
-    useState: (initial: unknown) => [typeof initial === 'number' ? mockBodyHeight : initial, jest.fn()],
+    useState: (initial: unknown) => initial === null
+      ? [mockIssuerPopover, (next: typeof mockIssuerPopover) => { mockIssuerPopover = next; }]
+      : [typeof initial === 'number' ? mockBodyHeight : initial, jest.fn()],
     useRef: (initial: unknown) => ({ current: initial }),
+    useEffect: () => undefined,
     useCallback: (callback: unknown) => callback,
     useMemo: (factory: () => unknown) => factory(),
   };
@@ -44,6 +47,11 @@ jest.mock('../../../locale', () => ({
   useLocalization: () => ({ t: (key: string) => key }),
 }));
 let mockBodyHeight = 0;
+let mockIssuerPopover: {
+  issuer: string;
+  placement: { bottom: number; maxHeight: number };
+  copy: 'idle' | 'confirm' | 'copying' | 'copied' | 'failed';
+} | null = null;
 let mockBalanceKind = 'ready';
 let mockBalanceAsset: BalanceAsset = { kind: 'native', code: 'XLM' };
 let mockBalanceFields: Partial<BalanceLine> = {};
@@ -122,6 +130,7 @@ function closeControl(root: React.ReactNode) {
 describe('native asset sheet content', () => {
   beforeEach(() => {
     mockBalanceKind = 'ready';
+    mockIssuerPopover = null;
     mockBalanceAsset = { kind: 'native', code: 'XLM' };
     mockBalanceFields = {};
   });
@@ -171,7 +180,7 @@ describe('native asset sheet content', () => {
     expect(onToggle).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps full issuer and Copy inside a bounded, wrapped field rather than expanding the sheet', () => {
+  it('shows only the 4+4 issuer preview until the address is opened', () => {
     const issuer = 'G' + 'A'.repeat(55);
     const asset: BalanceAsset = { kind: 'credit', code: 'USDC', issuer };
     mockBalanceAsset = asset;
@@ -190,25 +199,92 @@ describe('native asset sheet content', () => {
     const body = React.Children.toArray(result.props.children.props.children).at(-1) as React.ReactElement;
     const renderBody = body.type as (props: unknown) => React.ReactElement;
     const content = renderBody(body.props);
-    const issuerRow = nodes(content).find(
-      node =>
-        node.type === View &&
-        React.Children.toArray(node.props.children).some(
-          child =>
-            React.isValidElement<{ children?: React.ReactNode }>(child) &&
-            child.type === Text &&
-            child.props.children === 'home.asset.issuer',
-        ),
-    );
-    expect(StyleSheet.flatten(issuerRow?.props.style)).toMatchObject({ flexDirection: 'column', minWidth: 0 });
-    const copyButton = nodes(issuerRow).find(node => node.type === HeaderActionButton);
-    expect(copyButton?.props.action).toMatchObject({
-      label: 'home.asset.copyIssuer',
-      icon: expect.objectContaining({ props: expect.objectContaining({ name: 'copy' }) }),
+    const issuerRow = nodes(content).find(node => node.type === Pressable &&
+      node.props.accessibilityLabel === 'home.asset.issuer: GAAA...AAAA');
+    expect(issuerRow?.props.onPress).toBeDefined();
+    expect(StyleSheet.flatten(issuerRow?.props.style)).toMatchObject({ flexDirection: 'row', minWidth: 0 });
+    expect(nodes(content).some(node => node.type === HeaderActionButton)).toBe(false);
+    expect(nodes(content).some(node => node.type === Text && node.props.children === issuer)).toBe(false);
+    expect(nodes(issuerRow).some(node => node.type === Text && node.props.children === 'GAAA...AAAA')).toBe(true);
+  });
+
+  it('opens a wrapping exact address, keeps explicit copy confirmation, and dismisses on outside press', async () => {
+    const issuer = 'G' + 'A'.repeat(55);
+    const asset: BalanceAsset = { kind: 'credit', code: 'USDC', issuer };
+    const copyPublicText = jest.fn(async () => undefined);
+    mockBalanceAsset = asset;
+    mockIssuerPopover = { issuer, placement: { bottom: 396, maxHeight: 206 }, copy: 'idle' };
+    const draw = () => AssetDetailsSheet({
+      asset, account, balanceDependencies, active: true, invalidationRevision: 0, canSign: true,
+      onClose: jest.fn(), copyPublicText, onSend: jest.fn(), onRemove: jest.fn(),
     });
-    const fullAddress = nodes(issuerRow).find(node => node.type === Text && node.props.children === issuer);
-    expect(fullAddress?.props.selectable).toBe(true);
-    expect(StyleSheet.flatten(fullAddress?.props.style)).toMatchObject({ flex: 1, minWidth: 0 });
+    const root = draw();
+    expect(React.Children.toArray(root.props.children)[0]).toMatchObject({ type: ScrollView });
+    const full = nodes(root).find(node => node.type === Text && node.props.children === issuer);
+    expect(full?.props.selectable).toBe(true);
+    expect(StyleSheet.flatten(full?.props.style)).toMatchObject({ flex: 1, minWidth: 0 });
+    const copy = (view: React.ReactNode) => nodes(view).find(node =>
+      node.type === HeaderActionButton && node.props.action?.label === 'home.asset.copyIssuer');
+    copy(root)?.props.action?.onPress();
+    copy(root)?.props.action?.onPress();
+    expect(copyPublicText).not.toHaveBeenCalled();
+    const confirm = draw();
+    expect(nodes(confirm).some(node => node.type === Text && node.props.children === 'home.asset.copyIssuerWarning')).toBe(false);
+    const confirmCopy = nodes(confirm).find(node => node.type === Pressable &&
+      node.props.accessibilityLabel === 'home.asset.confirmCopyIssuer');
+    expect(confirmCopy?.props.accessibilityHint).toBe('home.asset.copyIssuerWarning');
+    expect(confirmCopy?.props.onPress).toBeDefined();
+    confirmCopy?.props.onPress?.();
+    confirmCopy?.props.onPress?.();
+    await Promise.resolve();
+    expect(copyPublicText).toHaveBeenCalledTimes(1);
+    expect(copyPublicText).toHaveBeenCalledWith(issuer);
+    const copied = nodes(draw()).find(node => node.props.action?.label === 'common.copied');
+    expect(copied).toBeDefined();
+    copied?.props.action?.onPress();
+    expect(copyPublicText).toHaveBeenCalledTimes(1);
+    expect(mockIssuerPopover?.copy).toBe('confirm');
+    const backdrop = nodes(draw()).find(node => node.type === Pressable && node.props.accessibilityLabel === 'common.close');
+    expect(backdrop?.props.onPress).toBeDefined();
+    backdrop?.props.onPress?.();
+    expect(mockIssuerPopover).toBeNull();
+  });
+
+  it('shows copy failure, permits retry and ignores old confirmations after dismissal', async () => {
+    const issuer = 'G' + 'B'.repeat(55);
+    const asset: BalanceAsset = { kind: 'credit', code: 'USD', issuer };
+    mockBalanceAsset = asset;
+    const popover = { issuer, placement: { bottom: 396, maxHeight: 206 }, copy: 'confirm' } as const;
+    mockIssuerPopover = popover;
+    const copyPublicText = jest.fn(async () => undefined).mockRejectedValueOnce(new Error('clipboard'));
+    const draw = () => AssetDetailsSheet({
+      asset, account, balanceDependencies, active: true, invalidationRevision: 0, canSign: true,
+      onClose: jest.fn(), copyPublicText, onSend: jest.fn(), onRemove: jest.fn(),
+    });
+    const press = (view: React.ReactNode, label: string) =>
+      nodes(view).find(node => node.props.accessibilityLabel === label)!.props.onPress!();
+    const label = 'home.asset.confirmCopyIssuer';
+    const old = draw();
+    press(old, 'common.close');
+    mockIssuerPopover = { ...popover };
+    press(old, label);
+    expect(copyPublicText).not.toHaveBeenCalled();
+    press(draw(), label);
+    await Promise.resolve();
+    const failed = draw();
+    expect(nodes(failed).some(node => node.props.children === 'accounts.copy.error')).toBe(true);
+    press(failed, label);
+    await Promise.resolve();
+    expect(copyPublicText).toHaveBeenCalledTimes(2);
+    expect(nodes(draw()).some(node => node.props.action?.label === 'common.copied')).toBe(true);
+    expect(nodes(draw()).some(node => node.props.children === 'accounts.copy.error')).toBe(false);
+  });
+
+  it('places the issuer card above the selected row without changing the native scroll view', () => {
+    expect(placeIssuerPopover(360, 610, 220, 44)).toEqual({ bottom: 396, maxHeight: 206 });
+    expect(placeIssuerPopover(360, 610, 36, 44)).toEqual({ top: 86, maxHeight: 516 });
+    expect(placeIssuerPopover(360, 610, -50, 44)).toBeUndefined();
+    expect(placeIssuerPopover(360, 100, 30, 44)).toBeUndefined();
   });
 
   it.each(['loading', 'error'])('retains the first-descendant native scroll container during %s', kind => {
@@ -343,7 +419,7 @@ describe('credit asset availability', () => {
     const send = h.action('home.asset.send');
     expect(send?.props.disabled).toBe(true);
     expect(send?.props.accessibilityHint).toBe(`assets.availability.send.${reason}`);
-    expect(h.all.some(node => node.type === Text && node.props.children === `assets.availability.send.${reason}`)).toBe(true);
+    expect(h.all.some(node => node.type === Text && node.props.children === `assets.availability.send.${reason}`)).toBe(false);
     send?.props.onPress?.();
     expect(h.onSend).not.toHaveBeenCalled();
     if (reason === 'unknown') {
@@ -362,6 +438,7 @@ describe('credit asset availability', () => {
     const remove = h.action('home.asset.remove');
     expect(remove?.props.disabled).toBe(true);
     expect(remove?.props.accessibilityHint).toBe(`assets.availability.remove.${reason}`);
+    expect(h.all.some(node => node.type === Text && node.props.children === `assets.availability.remove.${reason}`)).toBe(false);
     remove?.props.onPress?.();
     expect(h.onRemove).not.toHaveBeenCalled();
   });

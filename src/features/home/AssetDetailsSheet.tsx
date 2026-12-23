@@ -1,6 +1,7 @@
 import { stripAmountPadding } from '@ui/formatDisplayAmount';
-import React, { useState } from 'react';
-import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { BackHandler, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { formatPublicAddress } from '@ui/formatPublicAddress';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppTheme, useThemedStyles } from '@ui/theme';
@@ -29,6 +30,7 @@ import {
   type AssetDetailsSnapshotState,
 } from './assetDetails';
 import { assetDetailsArtworkSize, createAssetDetailsSheetStyles } from './assetDetailsSheetStyles';
+import { placeIssuerPopover, type IssuerPopoverPlacement } from './issuerPopoverPlacement';
 
 type Props = Readonly<{
   asset: BalanceAsset;
@@ -42,6 +44,12 @@ type Props = Readonly<{
   copyPublicText: (text: string) => Promise<void>;
   onSend: (asset: BalanceAsset) => void;
   onRemove: (asset: Extract<BalanceAsset, { kind: 'credit' }>) => void;
+}>;
+
+type IssuerPopover = Readonly<{
+  issuer: string;
+  placement: IssuerPopoverPlacement;
+  copy: 'idle' | 'confirm' | 'copying' | 'copied' | 'failed';
 }>;
 
 type ViewState =
@@ -73,9 +81,80 @@ export function AssetDetailsSheet({
   );
   const state: ViewState =
     balanceState.kind === 'ready' ? resolveAssetDetailsSnapshot(balanceState.snapshot, asset) : balanceState;
-  const [confirmCopy, setConfirmCopy] = useState(false);
-  const [copied, setCopied] = useState(false);
   const line = state.kind === 'ready' ? state.line : undefined;
+  const issuer = active && line && asset.kind === 'credit' ? asset.issuer : undefined;
+  const host = useRef<React.ComponentRef<typeof SafeAreaView>>(null);
+  const anchor = useRef<React.ComponentRef<typeof View>>(null);
+  const measureEpoch = useRef(0);
+  const currentIssuer = useRef(issuer);
+  currentIssuer.current = issuer;
+  const [issuerPopover, setIssuerPopover] = useState<IssuerPopover | null>(null);
+  const livePopover = useRef(issuerPopover);
+  const displayPopover = issuerPopover?.issuer === issuer ? issuerPopover : null;
+  const dismissIssuer = useCallback(() => {
+    measureEpoch.current += 1;
+    livePopover.current = null;
+    setIssuerPopover(null);
+  }, []);
+  useEffect(() => {
+    dismissIssuer();
+    return () => {
+      measureEpoch.current += 1;
+      livePopover.current = null;
+    };
+  }, [issuer, dismissIssuer]);
+  useEffect(() => {
+    if (!displayPopover) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      dismissIssuer();
+      return true;
+    });
+    return () => back.remove();
+  }, [displayPopover, dismissIssuer]);
+
+  const openIssuer = () => {
+    const pane = host.current;
+    const item = anchor.current;
+    if (!issuer || !pane || !item) return;
+    const epoch = ++measureEpoch.current;
+    pane.measureInWindow((_x: number, y: number, width: number, height: number) => {
+      if (epoch !== measureEpoch.current || currentIssuer.current !== issuer) return;
+      item.measureInWindow((_x, rowY, _width, rowHeight) => {
+        if (epoch !== measureEpoch.current || currentIssuer.current !== issuer || anchor.current !== item) return;
+        const placement = placeIssuerPopover(width, height, rowY - y, rowHeight);
+        if (!placement) return;
+        const next = { issuer, placement, copy: 'idle' } as const;
+        livePopover.current = next;
+        setIssuerPopover(next);
+      });
+    });
+  };
+  const requestIssuerCopy = () => {
+    const current = displayPopover;
+    if (!current || livePopover.current !== current || current.issuer !== currentIssuer.current ||
+        (current.copy !== 'idle' && current.copy !== 'copied')) return;
+    const next = { ...current, copy: 'confirm' } as const;
+    livePopover.current = next;
+    setIssuerPopover(next);
+  };
+  const confirmIssuerCopy = async () => {
+    const current = displayPopover;
+    if (!current || livePopover.current !== current || current.issuer !== currentIssuer.current ||
+        (current.copy !== 'confirm' && current.copy !== 'failed')) return;
+    const next = { ...current, copy: 'copying' } as const;
+    livePopover.current = next;
+    setIssuerPopover(next);
+    let copy: IssuerPopover['copy'] = 'copied';
+    try {
+      await copyPublicText(current.issuer);
+    } catch {
+      copy = 'failed';
+    }
+    if (livePopover.current !== next || currentIssuer.current !== current.issuer) return;
+    const updated = { ...next, copy };
+    livePopover.current = updated;
+    setIssuerPopover(updated);
+  };
   const actionable = active && balanceState.kind === 'ready' && !balanceState.stale && !balanceState.refreshing;
   const nativeReady = actionable && asset.kind === 'native' && !!line;
   const nativeDetails = useNativeBalanceBreakdown(
@@ -88,10 +167,13 @@ export function AssetDetailsSheet({
   const safeNativeDetails =
     line && asset.kind === 'native' ? matchingNativeBalance(nativeDetails, line.balance, !nativeReady) : undefined;
 
-  return (
-    <SafeAreaView edges={['bottom']} style={styles.sheet} accessibilityViewIsModal onAccessibilityEscape={onClose}>
+  const body = (
       <ScrollView
+        key="asset-details-scroll"
         nestedScrollEnabled
+        pointerEvents={displayPopover ? 'none' : 'auto'}
+        accessibilityElementsHidden={!!displayPopover}
+        importantForAccessibility={displayPopover ? 'no-hide-descendants' : 'auto'}
         onLayout={Platform.OS === 'android' ? event => setBodyHeight(event.nativeEvent.layout.height) : undefined}
         bounces={Platform.OS === 'ios'}
         overScrollMode="never"
@@ -183,18 +265,10 @@ export function AssetDetailsSheet({
                   ? t('assets.availability.refreshRequired')
                   : undefined
             }
-            confirmCopy={confirmCopy}
-            copied={copied}
+            issuerAnchor={anchor}
+            issuerExpanded={!!displayPopover}
+            onOpenIssuer={openIssuer}
             line={line}
-            onCopy={() => {
-              if (!confirmCopy) {
-                setConfirmCopy(true);
-                return;
-              }
-              void copyPublicText(asset.issuer)
-                .then(() => setCopied(true))
-                .catch(() => setCopied(false));
-            }}
             onRemove={() => onRemove(asset)}
             onSend={() => onSend(asset)}
             styles={styles}
@@ -202,6 +276,52 @@ export function AssetDetailsSheet({
           />
         )}
       </ScrollView>
+  );
+  return (
+    <SafeAreaView ref={host} edges={['bottom']} style={styles.sheet} accessibilityViewIsModal
+      onAccessibilityEscape={displayPopover ? dismissIssuer : onClose} onLayout={dismissIssuer}
+    >
+      {displayPopover ? [
+        body,
+        <View key="issuer-popover" style={styles.issuerOverlay}
+          accessibilityViewIsModal onAccessibilityEscape={dismissIssuer}>
+          <Pressable style={styles.issuerOverlay} accessibilityRole="button"
+            accessibilityLabel={t('common.close')} onPress={dismissIssuer} />
+          <View style={[styles.issuerPopover, displayPopover.placement]}>
+            <ScrollView style={styles.issuerPopoverScroll} bounces={false}>
+              <View style={styles.issuerValue}>
+                <Text selectable style={styles.issuerAddress}>{displayPopover.issuer}</Text>
+                {displayPopover.copy !== 'idle' && displayPopover.copy !== 'copied' ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('home.asset.confirmCopyIssuer')}
+                    accessibilityHint={t('home.asset.copyIssuerWarning')}
+                    accessibilityState={{ disabled: displayPopover.copy === 'copying' }}
+                    disabled={displayPopover.copy === 'copying'}
+                    onPress={() => void confirmIssuerCopy()}
+                    style={styles.issuerConfirm}
+                  >
+                    <Text accessibilityLiveRegion="polite" style={styles.issuerConfirmText}>
+                      {t('home.asset.confirmCopyIssuer')}
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <HeaderActionButton action={{
+                    label: t(displayPopover.copy === 'copied' ? 'common.copied' : 'home.asset.copyIssuer'),
+                    icon: <AppIcon name={displayPopover.copy === 'copied' ? 'check' : 'copy'} size={18} />,
+                    onPress: requestIssuerCopy,
+                  }} />
+                )}
+              </View>
+              {displayPopover.copy === 'failed' ? (
+                <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.warning}>
+                  {t('accounts.copy.error')}
+                </Text>
+              ) : null}
+            </ScrollView>
+          </View>
+        </View>,
+      ] : body}
     </SafeAreaView>
   );
 }
@@ -323,11 +443,11 @@ function IssuedAsset({
   canRemove,
   availability,
   actionUnavailableReason,
-  confirmCopy,
-  copied,
+  issuerAnchor,
+  issuerExpanded,
+  onOpenIssuer,
   onSend,
   onRemove,
-  onCopy,
   styles,
   t,
 }: Readonly<{
@@ -337,11 +457,11 @@ function IssuedAsset({
   canRemove: boolean;
   availability: CreditBalanceAvailability;
   actionUnavailableReason?: string;
-  confirmCopy: boolean;
-  copied: boolean;
+  issuerAnchor: React.RefObject<React.ComponentRef<typeof View> | null>;
+  issuerExpanded: boolean;
+  onOpenIssuer: () => void;
   onSend: () => void;
   onRemove: () => void;
-  onCopy: () => void;
   styles: ReturnType<typeof createAssetDetailsSheetStyles>;
   t: (key: string, params?: Record<string, string>) => string;
 }>): React.JSX.Element {
@@ -363,18 +483,16 @@ function IssuedAsset({
         <Text style={styles.code}>{asset.code}</Text>
       </View>
       <View style={styles.card}>
-        <View style={styles.issuerRow}>
-          <Text style={styles.cardLabel}>{t('home.asset.issuer')}</Text>
-          <View style={styles.issuerValue}>
-            <Text selectable style={styles.issuerAddress}>{asset.issuer}</Text>
-            <HeaderActionButton action={{
-              label: copied ? t('common.copied') : t('home.asset.copyIssuer'),
-              icon: <AppIcon name={copied ? 'check' : 'copy'} size={18} />,
-              onPress: onCopy,
-            }} />
-          </View>
+        <View ref={issuerAnchor} collapsable={false}>
+          <Pressable style={styles.cardRow} accessibilityRole="button"
+            accessibilityState={{ expanded: issuerExpanded }}
+            accessibilityLabel={t('home.asset.issuer') + ': ' + formatPublicAddress(asset.issuer)}
+            onPress={onOpenIssuer}>
+            <Text style={styles.cardLabel}>{t('home.asset.issuer')}</Text>
+            <Text style={styles.cardValue}>{formatPublicAddress(asset.issuer)}</Text>
+            <AppIcon name="chevronUp" size={14} color={styles.cardLabel.color} />
+          </Pressable>
         </View>
-        {confirmCopy && !copied ? <Text style={styles.warning}>{t('home.asset.copyIssuerWarning')}</Text> : null}
         <BalanceDetailRow
           label={t('assets.availability.available')}
           value={availability.available ?? t('assets.availability.unknown')}
@@ -430,7 +548,6 @@ function IssuedAsset({
           <Text style={styles.actionText}>{t('home.asset.send')}</Text>
         </Pressable>
       </View>
-      {sendReason ? <Text style={styles.helper}>{sendReason}</Text> : null}
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ disabled: !canRemove }}
@@ -443,7 +560,6 @@ function IssuedAsset({
       >
         <Text style={styles.removeText}>{t('home.asset.remove')}</Text>
       </Pressable>
-      {removeReason ? <Text style={styles.helper}>{removeReason}</Text> : null}
     </View>
   );
 }

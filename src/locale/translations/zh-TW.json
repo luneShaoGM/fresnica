@@ -1008,6 +1008,7 @@
   "home.asset.missing": "目前餘額中已經沒有這項資產。",
   "home.asset.issuer": "發行方",
   "home.asset.copyIssuer": "複製發行方",
+  "home.asset.confirmCopyIssuer": "確認複製",
   "home.asset.copyIssuerWarning": "複製發行方地址並不能證明這項資產可信。分享前請先核對發行方。",
   "home.asset.limit": "限額",
   "home.asset.send": "傳送",
