@@ -90,3 +90,4 @@ The dependency model below is the target for all new and materially rewritten co
 - ESLint/Prettier/import-alias tooling should be added only with a normally generated npm lockfile; never hand-author dependency lock data.
 - A product rewrite is not complete until relevant typecheck/lint/tests execute successfully, or an external CI/runtime blocker is recorded explicitly.
 - `steps:null` or other pre-execution CI failures are not a pass.
+- Follow `docs/mobile-development-workflow.md` §6 for on-demand builds, compatible cache reuse and cleanup of task-owned temporary outputs on success, failure or cancellation.
