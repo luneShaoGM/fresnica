@@ -49,7 +49,7 @@ type Props = Readonly<{
 type IssuerPopover = Readonly<{
   issuer: string;
   placement: IssuerPopoverPlacement;
-  copy: 'idle' | 'confirm' | 'copying' | 'copied';
+  copy: 'idle' | 'confirm' | 'copying' | 'copied' | 'failed';
 }>;
 
 type ViewState =
@@ -129,18 +129,26 @@ export function AssetDetailsSheet({
       });
     });
   };
-  const copyIssuer = async () => {
-    const current = livePopover.current;
-    if (!current || current.issuer !== currentIssuer.current || current.copy === 'copying') return;
-    const next = { ...current, copy: current.copy === 'idle' ? 'confirm' : 'copying' } as const;
+  const requestIssuerCopy = () => {
+    const current = displayPopover;
+    if (!current || livePopover.current !== current || current.issuer !== currentIssuer.current ||
+        (current.copy !== 'idle' && current.copy !== 'copied')) return;
+    const next = { ...current, copy: 'confirm' } as const;
     livePopover.current = next;
     setIssuerPopover(next);
-    if (next.copy !== 'copying') return;
+  };
+  const confirmIssuerCopy = async () => {
+    const current = displayPopover;
+    if (!current || livePopover.current !== current || current.issuer !== currentIssuer.current ||
+        (current.copy !== 'confirm' && current.copy !== 'failed')) return;
+    const next = { ...current, copy: 'copying' } as const;
+    livePopover.current = next;
+    setIssuerPopover(next);
     let copy: IssuerPopover['copy'] = 'copied';
     try {
       await copyPublicText(current.issuer);
     } catch {
-      copy = 'confirm';
+      copy = 'failed';
     }
     if (livePopover.current !== next || currentIssuer.current !== current.issuer) return;
     const updated = { ...next, copy };
@@ -283,14 +291,14 @@ export function AssetDetailsSheet({
             <ScrollView style={styles.issuerPopoverScroll} bounces={false}>
               <View style={styles.issuerValue}>
                 <Text selectable style={styles.issuerAddress}>{displayPopover.issuer}</Text>
-                {displayPopover.copy === 'confirm' || displayPopover.copy === 'copying' ? (
+                {displayPopover.copy !== 'idle' && displayPopover.copy !== 'copied' ? (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={t('home.asset.confirmCopyIssuer')}
                     accessibilityHint={t('home.asset.copyIssuerWarning')}
                     accessibilityState={{ disabled: displayPopover.copy === 'copying' }}
                     disabled={displayPopover.copy === 'copying'}
-                    onPress={() => void copyIssuer()}
+                    onPress={() => void confirmIssuerCopy()}
                     style={styles.issuerConfirm}
                   >
                     <Text accessibilityLiveRegion="polite" style={styles.issuerConfirmText}>
@@ -301,10 +309,15 @@ export function AssetDetailsSheet({
                   <HeaderActionButton action={{
                     label: t(displayPopover.copy === 'copied' ? 'common.copied' : 'home.asset.copyIssuer'),
                     icon: <AppIcon name={displayPopover.copy === 'copied' ? 'check' : 'copy'} size={18} />,
-                    onPress: () => void copyIssuer(),
+                    onPress: requestIssuerCopy,
                   }} />
                 )}
               </View>
+              {displayPopover.copy === 'failed' ? (
+                <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.warning}>
+                  {t('accounts.copy.error')}
+                </Text>
+              ) : null}
             </ScrollView>
           </View>
         </View>,
