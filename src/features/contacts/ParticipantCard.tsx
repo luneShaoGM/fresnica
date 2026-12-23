@@ -8,7 +8,7 @@ import { resolveLocalIdentityDisplay } from '@capabilities/contacts/resolveLocal
 import type { AccountRecord } from '@capabilities/account/types';
 import { AccountIdentityCard, BottomSheet } from '@ui/components';
 import { AccountIdentity } from '@ui/components/AccountIdentityCard';
-import { NativeIconButton } from '@ui/components/NativeIconButton';
+import { CopyAddressButton } from '@features/accounts/CopyAddressButton';
 import { NativeButton } from '@ui/components/NativeButton';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
@@ -160,15 +160,18 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
                   />
                 ) : null}
                 <View>
-                  <View style={styles.reviewFieldHead}>
-                    <Text style={styles.reviewFieldLabel}>{t('contacts.address')}</Text>
-                    <NativeIconButton
-                      label={t('contacts.copy')}
-                      icon={<AppIcon name="copy" size={18} />}
-                      onPress={() => void action('copy')}
+                  <View style={styles.reviewAddressCard}>
+                    <CopyAddressButton
+                      address={address}
+                      addressStyle={styles.reviewAddress}
+                      appearance="interface-flow"
+                      numberOfLines={0}
+                      copyPublicText={async value => {
+                        if (!available() || current.current !== 'menu') throw new Error('participant-sheet-closed');
+                        await book.copyPublicText(value);
+                      }}
                     />
                   </View>
-                  <Text selectable style={styles.reviewFieldValue}>{address}</Text>
                   {memo ? (
                     <View style={styles.reviewMemo}>
                       <Text style={styles.hint}>{`${t('contacts.memo')} · ${t(`send.memo.type.${memo.type}`)}`}</Text>

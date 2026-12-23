@@ -6,6 +6,7 @@ import { AccountIdentityCard, BottomSheet, SectionedList } from '@ui/components'
 import { AccountIdentity } from '@ui/components/AccountIdentityCard';
 import { NativeButton } from '@ui/components/NativeButton';
 import { NativeIconButton } from '@ui/components/NativeIconButton';
+import { CopyAddressButton } from '@features/accounts/CopyAddressButton';
 import { SettingsSubpage } from '../../settings/SettingsSubpage';
 import { ListSearchField } from '@ui/components/ListQueryHeader';
 import { SelectField } from '@ui/components/SelectField';
@@ -1505,16 +1506,19 @@ it('opens a content-sized review detail and copies and shares the exact reviewed
   const text = nodes(sheet, Text);
   expect(text.some(node => node.props.children === 'contacts.local')).toBe(false);
   const fields = text.filter(node => node.props.selectable);
-  expect(fields.map(field => field.props.children)).toEqual([address, '007']);
+  expect(fields.map(field => field.props.children)).toEqual(['007']);
   expect(fields.every(field => field.props.numberOfLines === undefined)).toBe(true);
-  const copy = nodes(sheet, NativeIconButton).find(node => node.props.label === 'contacts.copy');
-  expect(copy).toBeDefined();
-  await copy!.props.onPress!();
+  expect(nodes(sheet, Text).some(node => node.props.children === 'contacts.address')).toBe(false);
+  const copy = nodes(sheet, CopyAddressButton)[0] as React.ReactElement<React.ComponentProps<typeof CopyAddressButton>>;
+  expect(copy.props).toMatchObject({ address, appearance: 'interface-flow', numberOfLines: 0 });
+  await copy.props.copyPublicText(address);
   expect(book.copyPublicText).toHaveBeenCalledWith(address);
   expect(nodes(sheet, NativeButton).map(node => node.props.label)).toEqual(['contacts.share']);
   await button(sheet, 'contacts.share')();
   expect(book.output.shareRequestUri).toHaveBeenCalledWith(contactShareUri(book, { address, memo }));
   modal.props.onClose!();
+  await expect(copy.props.copyPublicText(address)).rejects.toThrow('participant-sheet-closed');
+  expect(book.copyPublicText).toHaveBeenCalledTimes(1);
   expect(nodes(draw(), BottomSheet)).toHaveLength(0);
 });
 
