@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Platform, Pressable, Text } from 'react-native';
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text } from 'react-native';
 import { AppIcon } from '@ui/components/AppIcon';
 import { CopyAddressButton } from '../CopyAddressButton';
 
@@ -75,12 +75,10 @@ it('centers the full address and small copy glyph in the account detail row', as
   const row = root.props.children[0];
   const [text, copy] = row.props.children;
   expect(row.props.style[0]).toMatchObject({ alignItems: 'center' });
-  expect(row.props.style[3]).toMatchObject({ minHeight: 24 });
+  expect(StyleSheet.flatten(row.props.style)).toMatchObject({ minHeight: 44 });
   expect(text.props).toMatchObject({ children: address, numberOfLines: 0, selectable: true });
   expect(copy.props.children.props.size).toBe(14);
-  expect(copy.props.style({ pressed: false })[0]).toMatchObject({ width: 44 });
-  expect(copy.props.style({ pressed: false })[2]).toMatchObject({ height: 24 });
-  expect(copy.props.hitSlop).toEqual({ top: 10, bottom: 10 });
+  expect(StyleSheet.flatten(copy.props.style({ pressed: false }))).toMatchObject({ width: 44, height: 44 });
   await copy.props.onPress();
   expect(copyPublicText).toHaveBeenCalledWith(address);
 });

@@ -231,7 +231,12 @@ describe('AccountsScreen sort controls', () => {
     const hero = nodes.find(node => React.Children.toArray(node.props.children)
       .some(child => React.isValidElement(child) && child.type === AccountIdentity));
     expect(StyleSheet.flatten(hero?.props.style as StyleProp<ViewStyle>)).toMatchObject({
-      flexDirection: 'row', alignItems: 'center',
+      flexDirection: 'row', minWidth: 200, maxWidth: '100%', flexGrow: 1, flexShrink: 0,
+    });
+    const block = nodes.find(node => React.Children.toArray(node.props.children)
+      .some(child => React.isValidElement<TestElementProps>(child) && child.props.label === 'accounts.rename.open'));
+    expect(StyleSheet.flatten(block?.props.style as StyleProp<ViewStyle>)).toMatchObject({
+      flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
     });
     expect(nodes.find(node => node.type === AccountAvatar)?.props).toEqual({
       address: selected.address, active: false, size: 49,

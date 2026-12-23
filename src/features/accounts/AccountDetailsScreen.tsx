@@ -132,22 +132,24 @@ export function AccountDetailsScreen({
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.identityBlock}>
-          <AccountIdentity
-            address={account.address}
-            avatar={<AccountAvatar address={account.address} active={active && !account.hidden} size={49} />}
-            name={account.label || t('accounts.defaultLabel')}
-            addressContent={() => (
-              <CopyAddressButton
-                key={account.address}
-                address={account.address}
-                copyPublicText={copyPublicText}
-                numberOfLines={0}
-                addressStyle={styles.address}
-                appearance="interface-flow"
-                compactInline
-              />
-            )}
-          />
+          <View style={styles.identityContent}>
+            <AccountIdentity
+              address={account.address}
+              avatar={<AccountAvatar address={account.address} active={active && !account.hidden} size={49} />}
+              name={account.label || t('accounts.defaultLabel')}
+              addressContent={() => (
+                <CopyAddressButton
+                  key={account.address}
+                  address={account.address}
+                  copyPublicText={copyPublicText}
+                  numberOfLines={0}
+                  addressStyle={styles.address}
+                  appearance="interface-flow"
+                  compactInline
+                />
+              )}
+            />
+          </View>
           <Button label={t('accounts.rename.open')} onPress={openRename} variant="ghost" />
         </View>
 
@@ -341,12 +343,16 @@ function createStyles(theme: AppTheme) {
   identityBlock: {
     ...surfaceGroupChrome(theme).card,
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
     alignItems: 'center',
     margin: 16,
     paddingHorizontal: 16,
     paddingVertical: 20,
     gap: theme.spacing.sm,
   },
+  // Wrap Rename before the avatar and copy button crowd out the address.
+  identityContent: {flexDirection: 'row', minWidth: 200, maxWidth: '100%', flexGrow: 1, flexShrink: 0},
   address: {fontSize: 11, lineHeight: 17, color: theme.colors.textPrimary, fontVariant: ['tabular-nums']},
   section: {...surfaceGroupChrome(theme).card, marginHorizontal: 16},
   detailRow: {

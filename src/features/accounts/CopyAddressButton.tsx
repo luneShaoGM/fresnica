@@ -126,7 +126,6 @@ export function CopyAddressButton({
           accessibilityLabel={t(copyKey + '.action')}
           accessibilityState={{ disabled: status === 'copying', busy: status === 'copying' }}
           disabled={status === 'copying'}
-          hitSlop={inline ? { top: 10, bottom: 10 } : undefined}
           onPress={copy}
           style={({ pressed }) => [
             styles.copyButton,
