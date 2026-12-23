@@ -1,4 +1,5 @@
 import { StyleSheet } from 'react-native';
+import { publicAddressField } from '@ui/theme/publicAddressField';
 import type { AppTheme } from '@ui/theme';
 
 export function createStyles(theme: AppTheme) {
@@ -39,8 +40,8 @@ export function createStyles(theme: AppTheme) {
     },
     pageActions: { marginTop: 'auto', paddingTop: theme.spacing.md, gap: theme.spacing.sm },
     reviewScroll: { flexGrow: 0, flexShrink: 1 },
-    reviewFieldHead: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm },
-    reviewFieldLabel: { ...theme.typography.label, flex: 1, color: theme.colors.textSecondary },
+    reviewAddressCard: publicAddressField(theme).frame,
+    reviewAddress: publicAddressField(theme).value,
     reviewFieldValue: { ...theme.typography.body, color: theme.colors.textPrimary, writingDirection: 'ltr' },
     reviewMemo: {
       gap: theme.spacing.xs, marginTop: theme.spacing.sm, paddingTop: theme.spacing.sm,
