@@ -4,6 +4,7 @@ import { Linking, Share } from 'react-native';
 import { RecoveryMaterialScreen } from '@features/security/RecoveryManagement/RecoveryMaterialScreen';
 import { ChangePassphraseScreen } from '@features/security/RecoveryManagement/ChangePassphraseScreen';
 import { createSensitiveClipboard } from '@platform/system/sensitiveClipboard';
+import { startRecoveryCaptureProtection } from '@platform/system/recoveryCaptureProtection';
 import React, { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { useIsFocused } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -284,8 +285,7 @@ export function SettingsStackNavigator({
           return services.recoveryManagement ? (
             <RecoveryMaterialRoute
               dependencies={services.recoveryManagement}
-              accountId={account.id}
-              accountIdentity={`${account.label ? `${account.label}\n` : ''}${account.address}`}
+              account={account}
               onBack={() => navigation.goBack()}
             />
           ) : null;
@@ -418,10 +418,10 @@ function GeneralSettingsRoute(props: Omit<React.ComponentProps<typeof GeneralSet
   return <GeneralSettingsScreen {...props} active={active} />;
 }
 
-function RecoveryMaterialRoute(props: Omit<React.ComponentProps<typeof RecoveryMaterialScreen>, 'active' | 'clipboard'>) {
+function RecoveryMaterialRoute(props: Omit<React.ComponentProps<typeof RecoveryMaterialScreen>, 'active' | 'clipboard' | 'startCaptureProtection'>) {
   const active = useIsFocused();
   const clipboard = useMemo(() => createSensitiveClipboard(), []);
-  return <RecoveryMaterialScreen {...props} active={active} clipboard={clipboard} />;
+  return <RecoveryMaterialScreen {...props} active={active} clipboard={clipboard} startCaptureProtection={startRecoveryCaptureProtection} />;
 }
 function ChangePassphraseRoute(props: Omit<React.ComponentProps<typeof ChangePassphraseScreen>, 'active'>) {
   const active = useIsFocused();
