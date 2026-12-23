@@ -1008,6 +1008,7 @@
   "home.asset.missing": "This asset is no longer in the current balance.",
   "home.asset.issuer": "Issuer",
   "home.asset.copyIssuer": "Copy issuer",
+  "home.asset.confirmCopyIssuer": "Confirm copy",
   "home.asset.copyIssuerWarning": "Copying an issuer address does not verify the asset. Confirm the issuer before sharing it.",
   "home.asset.limit": "Limit",
   "home.asset.send": "Send",
