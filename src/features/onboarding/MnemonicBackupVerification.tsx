@@ -26,6 +26,7 @@ type Props = Readonly<{
   loadingWordCount?: number;
   largeWordGlyphs?: boolean;
   onVerified: () => void | Promise<void>;
+  onCaptureUnavailable?: () => void;
   onVerifyLater?: () => void;
   onPhrasePhaseChange?: (showPhrase: boolean) => void;
 }>;
@@ -37,7 +38,7 @@ export type MnemonicBackupVerificationHandle = Readonly<{
 
 export const MnemonicBackupVerification = forwardRef<MnemonicBackupVerificationHandle, Props>(
 function MnemonicBackupVerification({
-  appearance, disabled = false, beforePhrase, loadingWordCount, largeWordGlyphs, onVerified, onVerifyLater, onPhrasePhaseChange,
+  appearance, disabled = false, beforePhrase, loadingWordCount, largeWordGlyphs, onVerified, onCaptureUnavailable, onVerifyLater, onPhrasePhaseChange,
 }, ref) {
   const theme = useAppTheme();
   const startRecoveryCaptureProtection = useBackupCaptureProtection();
@@ -87,6 +88,12 @@ function MnemonicBackupVerification({
     }
   }, [clearAnswers, onPhrasePhaseChange]);
 
+  const captureUnavailable = useCallback(() => {
+    clear();
+    setCaptureError(true);
+    onCaptureUnavailable?.();
+  }, [clear, onCaptureUnavailable]);
+
   useImperativeHandle(ref, () => ({
     load(mnemonic) {
       clear();
@@ -106,8 +113,7 @@ function MnemonicBackupVerification({
       }
       const unavailable = () => {
         if (!live.current || epoch.current !== owner) return;
-        clear();
-        setCaptureError(true);
+        captureUnavailable();
       };
       if (!startRecoveryCaptureProtection) { unavailable(); return; }
       try {
@@ -126,7 +132,7 @@ function MnemonicBackupVerification({
       }
     },
     clear,
-  }), [clear, startRecoveryCaptureProtection]);
+  }), [clear, captureUnavailable, startRecoveryCaptureProtection]);
 
   useEffect(() => {
     live.current = true;
@@ -165,8 +171,7 @@ function MnemonicBackupVerification({
       const protectedNow = await lease?.canShow();
       if (!live.current || epoch.current !== owner || capture.current !== lease) return;
       if (!protectedNow) {
-        clear();
-        setCaptureError(true);
+        captureUnavailable();
       } else display();
     })();
   }
@@ -401,7 +406,6 @@ function PrimaryAction({
   busy?: boolean;
 }>) {
   const theme = useAppTheme();
-  const startRecoveryCaptureProtection = useBackupCaptureProtection();
   const styles = useThemedStyles(createStyles);
   const accountStyles = useThemedStyles(createAccountBackupStyles);
 

@@ -609,7 +609,7 @@ it('sizes the mnemonic display to measured native content and resets it on hide'
   jest.mocked(revealRecoveryMaterial).mockResolvedValue({ kind: 'mnemonic', mnemonic: phrase });
   const h = setup();
   await (await h.open()).onConfirm();
-  let material = h.render().material!;
+  const material = h.render().material!;
   expect(material.scrollEnabled).toBe(false);
   expect(StyleSheet.flatten(material.style)).toMatchObject({ minHeight: 48, paddingVertical: 8, fontSize: 13, lineHeight: 22 });
   const reportHeight = (height: number) => material.onContentSizeChange?.({

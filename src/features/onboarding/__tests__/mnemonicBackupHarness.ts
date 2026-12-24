@@ -8,7 +8,7 @@ export function mnemonicBackupHarness(
   onVerified: () => void | Promise<void>,
   ref?: React.Ref<MnemonicBackupVerificationHandle>,
   appearance?: React.ComponentProps<typeof MnemonicBackupVerification>['appearance'],
-  options?: Pick<React.ComponentProps<typeof MnemonicBackupVerification>, 'beforePhrase' | 'disabled' | 'loadingWordCount' | 'onVerifyLater' | 'onPhrasePhaseChange'>,
+  options?: Pick<React.ComponentProps<typeof MnemonicBackupVerification>, 'beforePhrase' | 'disabled' | 'loadingWordCount' | 'onCaptureUnavailable' | 'onVerifyLater' | 'onPhrasePhaseChange'>,
 ) {
   const h = new SensitiveFlowHarness();
   const handle = { current: null as MnemonicBackupVerificationHandle | null };
