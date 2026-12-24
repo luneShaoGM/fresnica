@@ -180,6 +180,7 @@ public final class ScreenCaptureProtectionNativeTest extends Instrumentation {
     });
     try {
       assertWindowColor(host.getWindow(), neutral, "cover-before-resume");
+      assertBrandedCover(host.getWindow(), neutral);
       onUi(() -> {
         cover[0].onResume();
         cover[0].onTopResumedActivityChanged(true);
@@ -188,6 +189,7 @@ public final class ScreenCaptureProtectionNativeTest extends Instrumentation {
       // Android Overview can transition the Activity out of top-resumed without pausing it.
       onUi(() -> cover[0].onTopResumedActivityChanged(false));
       assertWindowColor(host.getWindow(), neutral, "live-overview-without-host-pause");
+      assertBrandedCover(host.getWindow(), neutral);
       onUi(() -> cover[0].onTopResumedActivityChanged(true));
       assertWindowColor(host.getWindow(), Color.MAGENTA, "return-without-host-resume");
       onUi(() -> {
@@ -210,11 +212,39 @@ public final class ScreenCaptureProtectionNativeTest extends Instrumentation {
       Bitmap pixel = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
       try {
         Canvas canvas = new Canvas(pixel);
-        canvas.translate(-decor.getWidth() / 2f, -decor.getHeight() / 2f);
+        canvas.translate(-decor.getWidth() / 4f, -decor.getHeight() / 4f);
         decor.draw(canvas);
         check(pixel.getPixel(0, 0) == expected, message);
       } finally {
         pixel.recycle();
+      }
+    });
+  }
+
+  private void assertBrandedCover(Window window, int background) {
+    onUi(() -> {
+      // Only draw the central half of our synthetic fixture, never real wallet
+      // pixels. Check that branding exists and the fixture cannot show through.
+      View decor = window.getDecorView();
+      Bitmap bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888);
+      try {
+        Canvas canvas = new Canvas(bitmap);
+        canvas.scale(192f / decor.getWidth(), 192f / decor.getHeight());
+        canvas.translate(-decor.getWidth() / 4f, -decor.getHeight() / 4f);
+        decor.draw(canvas);
+        int branding = 0;
+        for (int y = 0; y < bitmap.getHeight(); y++) {
+          for (int x = 0; x < bitmap.getWidth(); x++) {
+            int pixel = bitmap.getPixel(x, y);
+            check(pixel != Color.MAGENTA && Color.alpha(pixel) == 255,
+                "opaque-cover-no-fixture-pixels");
+            if (pixel != background) branding++;
+          }
+        }
+        check(branding > 0, "static-branding-present");
+        check(bitmap.getPixel(0, 0) == background, "full-opaque-background");
+      } finally {
+        bitmap.recycle();
       }
     });
   }

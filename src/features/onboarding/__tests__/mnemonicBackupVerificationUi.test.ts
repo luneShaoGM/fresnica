@@ -1,13 +1,16 @@
 import React from 'react';
 import { AppIcon } from '@ui/components/AppIcon';
 import { NativeButton } from '@ui/components/NativeButton';
-import { StyleSheet, TextInput, type StyleProp, type ViewStyle } from 'react-native';
+import { NativeModules, Platform, StyleSheet, TextInput, type StyleProp, type ViewStyle } from 'react-native';
 
 import { MnemonicBackupVerification, type MnemonicBackupVerificationHandle } from '../MnemonicBackupVerification';
 import { SensitiveTextInput } from '../SensitiveTextInput';
 import { mnemonicBackupHarness } from './mnemonicBackupHarness';
-import { nativeField, nodes, renderForwardRef, SensitiveFlowHarness } from './sensitiveFlowHarness';
+import { appStatePort, nativeField, nodes, renderForwardRef, SensitiveFlowHarness } from './sensitiveFlowHarness';
 
+jest.mock('../backupCaptureProtection', () => ({
+  useBackupCaptureProtection: () => jest.requireActual('@platform/system/recoveryCaptureProtection').startRecoveryCaptureProtection,
+}));
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
   useState: jest.fn(), useRef: jest.fn(), useEffect: jest.fn(), useLayoutEffect: jest.fn(), useCallback: jest.fn(), useImperativeHandle: jest.fn(),
@@ -248,4 +251,93 @@ it('replaces a same-length phrase through native fields and rejects callbacks fr
   h.press('backup.verify.start'); h.render();
   expect(h.fields()).toHaveLength(3);
   h.close();
+});
+
+describe('Android mnemonic screen capture protection', () => {
+  const native = NativeModules as Record<string, unknown>;
+  const original = native.ScreenCaptureProtection;
+  const platform = Object.getOwnPropertyDescriptor(Platform, 'OS')!;
+  const settle = async () => { for (let i = 0; i < 32; i += 1) await Promise.resolve(); };
+
+  beforeEach(() => Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' }));
+  afterEach(() => {
+    if (original === undefined) delete native.ScreenCaptureProtection;
+    else native.ScreenCaptureProtection = original;
+    Object.defineProperty(Platform, 'OS', platform);
+  });
+
+  it('does not display until the native protection lease and live check acknowledge, keeps protection through verification, clears before release', async () => {
+    let acknowledge!: (value: boolean) => void;
+    const start = jest.fn(() => new Promise<boolean>(resolve => { acknowledge = resolve; }));
+    const check = jest.fn(async () => true);
+    const stop = jest.fn();
+    native.ScreenCaptureProtection = {
+      startRecoveryCaptureProtection: start,
+      isRecoveryCaptureProtected: check,
+      stopRecoveryCaptureProtection: stop,
+    };
+    const h = mnemonicBackupHarness(jest.fn());
+    h.handle.current!.load(mnemonic);
+    h.render();
+    expect(h.outputs()).toHaveLength(0);
+    await settle();
+    expect(start).toHaveBeenCalledTimes(1);
+    acknowledge(true);
+    await settle();
+    h.render();
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(h.outputs().map(field => field.read())).toEqual(mnemonic.split(' '));
+    h.press('backup.verify.start');
+    h.render();
+    expect(stop).not.toHaveBeenCalled();
+    h.press('backup.verify.showPhrase');
+    await settle();
+    h.render();
+    expect(h.outputs().map(field => field.read())).toEqual(mnemonic.split(' '));
+    const words = h.outputs();
+    stop.mockImplementation(() => { expect(words.every(field => field.read() === '')).toBe(true); });
+    h.handle.current!.clear();
+    expect(stop).toHaveBeenCalledTimes(1);
+    h.close();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails closed if the native protection lease cannot be verified', async () => {
+    const stop = jest.fn();
+    native.ScreenCaptureProtection = {
+      startRecoveryCaptureProtection: jest.fn(async () => true),
+      isRecoveryCaptureProtected: jest.fn(async () => false),
+      stopRecoveryCaptureProtection: stop,
+    };
+    const h = mnemonicBackupHarness(jest.fn());
+    h.handle.current!.load(mnemonic);
+    await settle();
+    const root = h.render();
+    expect(h.outputs()).toHaveLength(0);
+    expect(nodes(root).some(node => node.props.children === 'recovery.capture.unavailable')).toBe(true);
+    expect(stop).toHaveBeenCalledTimes(1);
+    h.close();
+  });
+
+  it('clears the words on actual background, ignores late acknowledgments, and retires only the current lease', async () => {
+    const lifecycle = appStatePort();
+    let acknowledge!: (value: boolean) => void;
+    const stop = jest.fn();
+    native.ScreenCaptureProtection = {
+      startRecoveryCaptureProtection: jest.fn(() => new Promise<boolean>(resolve => { acknowledge = resolve; })),
+      isRecoveryCaptureProtected: jest.fn(async () => true),
+      stopRecoveryCaptureProtection: stop,
+    };
+    const h = mnemonicBackupHarness(jest.fn());
+    h.handle.current!.load(mnemonic);
+    await settle();
+    lifecycle.change('background');
+    acknowledge(true);
+    await settle();
+    h.render();
+    expect(h.outputs()).toHaveLength(0);
+    expect(stop).toHaveBeenCalledTimes(1);
+    h.close();
+    lifecycle.close();
+  });
 });

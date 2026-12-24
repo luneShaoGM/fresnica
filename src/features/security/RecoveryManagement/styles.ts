@@ -40,5 +40,10 @@ export function createStyles(theme: AppTheme) {
       minHeight: 168,
       textAlignVertical: 'top',
     },
+    mnemonicMaterial: {
+      minHeight: 48,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+    },
   });
 }

@@ -1,5 +1,5 @@
 import React from 'react';
-import { AppState, TextInput, type AppStateStatus } from 'react-native';
+import { AppState, StyleSheet, TextInput, type AppStateStatus } from 'react-native';
 import { Path } from 'react-native-svg';
 import { AccountIdentity } from '@ui/components/AccountIdentityCard';
 import { AccountAvatarImage } from '@ui/components/AccountAvatarImage';
@@ -94,6 +94,7 @@ function setup() {
     const actions = new Map<string, () => void>();
     let prompt!: React.ComponentProps<typeof PassphrasePrompt>;
     let identity: React.ComponentProps<typeof AccountIdentity> | undefined;
+    let material: React.ComponentProps<typeof TextInput> | undefined;
     const mounted = new Set<unknown>();
     function visit(node: React.ReactNode) {
       if (
@@ -109,6 +110,9 @@ function setup() {
       if (node.props.label && node.props.onPress) actions.set(node.props.label, node.props.onPress);
       if (node.type === PassphrasePrompt) prompt = node.props as React.ComponentProps<typeof PassphrasePrompt>;
       if (node.type === AccountIdentity) identity = node.props as React.ComponentProps<typeof AccountIdentity>;
+      if (node.type === TextInput && node.props.accessibilityLabel === 'recovery.phrase') {
+        material = node.props as React.ComponentProps<typeof TextInput>;
+      }
       const target =
         node.type === Path
           ? qr
@@ -127,7 +131,7 @@ function setup() {
     attached.clear();
     for (const target of mounted) attached.add(target);
     mockEffects[0]?.();
-    return { root, show: actions.get('recovery.reveal')!, prompt, actions, identity };
+    return { root, show: actions.get('recovery.reveal')!, prompt, actions, identity, material };
   }
   const initial = render();
   mockRefs[0].current = input;
@@ -443,6 +447,22 @@ it('honors address privacy for the account card and signer choices', () => {
   h.cleanup?.();
 });
 
+it('replaces Reveal while a phrase is visible and restores it after hiding', async () => {
+  jest.mocked(revealRecoveryMaterial).mockResolvedValue({ kind: 'mnemonic', mnemonic: phrase });
+  const h = setup();
+  expect(h.render().actions.has('recovery.reveal')).toBe(true);
+  await (await h.open()).onConfirm();
+  const visible = h.render().actions;
+  expect(visible.has('recovery.reveal')).toBe(false);
+  expect(visible.has('recovery.copyPhrase')).toBe(true);
+  visible.get('recovery.hide')!();
+  const hidden = h.render().actions;
+  expect(hidden.has('recovery.reveal')).toBe(true);
+  expect(hidden.has('recovery.hide')).toBe(false);
+  expect(hidden.has('recovery.copyPhrase')).toBe(false);
+  h.cleanup?.();
+});
+
 it('does not reopen a QR or copy after the wallet session has been retired', async () => {
   const encode = jest.spyOn(qrEncoder, 'create');
   jest.mocked(revealRecoveryMaterial).mockResolvedValue({ kind: 'mnemonic', mnemonic: phrase });
@@ -584,3 +604,30 @@ it.each(['before consumption', 'before disclosure'] as const)(
     h.cleanup?.();
   },
 );
+
+it('sizes the mnemonic display to measured native content and resets it on hide', async () => {
+  jest.mocked(revealRecoveryMaterial).mockResolvedValue({ kind: 'mnemonic', mnemonic: phrase });
+  const h = setup();
+  await (await h.open()).onConfirm();
+  let material = h.render().material!;
+  expect(material.scrollEnabled).toBe(false);
+  expect(StyleSheet.flatten(material.style)).toMatchObject({ minHeight: 48, paddingVertical: 8, fontSize: 13, lineHeight: 22 });
+  const reportHeight = (height: number) => material.onContentSizeChange?.({
+    nativeEvent: { contentSize: { width: 270, height } },
+  } as Parameters<NonNullable<typeof material.onContentSizeChange>>[0]);
+  reportHeight(82.5);
+  expect(StyleSheet.flatten(h.render().material!.style)?.minHeight).toBe(85);
+  reportHeight(154);
+  expect(StyleSheet.flatten(h.render().material!.style)?.minHeight).toBe(156);
+  reportHeight(60);
+  expect(StyleSheet.flatten(h.render().material!.style)?.minHeight).toBe(62);
+  reportHeight(NaN);
+  expect(StyleSheet.flatten(h.render().material!.style)?.minHeight).toBe(62);
+  h.render().actions.get('recovery.hide')!();
+  expect(h.render().material).toBeUndefined();
+  reportHeight(150); // delayed layout event from the removed field
+  await (await h.open()).onConfirm();
+  expect(StyleSheet.flatten(h.render().material!.style)?.minHeight).toBe(48);
+  expect(JSON.stringify(h.render().root)).not.toContain(phrase);
+  h.cleanup?.();
+});

@@ -1530,7 +1530,7 @@
   "security.settings.timeout300000": "5 minutes",
   "security.settings.capture": "Protect screenshots (Android)",
   "security.settings.captureNote": "Only Developer Mode allows main-screen capture. Dialogs and background previews stay protected.",
-  "security.settings.captureWarning": "Allowing screenshots takes effect immediately. Wallet screens, including recovery material, can be captured or recorded. Only allow this on a trusted development device.",
+  "security.settings.captureWarning": "Allowing screenshots takes effect immediately. Ordinary wallet screens can be captured or recorded. Recovery material and backup verification remain protected. Only allow this on a trusted development device.",
   "security.settings.captureIOS": "Hide wallet during screen recording",
   "security.settings.captureIOSNote": "Hides wallet content during recording or mirroring, not individual screenshots. Only Developer Mode can turn this off.",
   "security.settings.captureIOSWarning": "Allowing screen recording takes effect immediately. Recording or mirroring can expose wallet and recovery information. Background previews stay hidden.",

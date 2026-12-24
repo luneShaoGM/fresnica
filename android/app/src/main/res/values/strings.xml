@@ -1,4 +1,5 @@
 <resources>
   <string name="dapp_notifications">dApp notifications</string>
     <string name="app_name">Fresnica</string>
+    <string name="privacy_cover_active">Privacy protected</string>
 </resources>

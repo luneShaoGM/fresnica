@@ -1,9 +1,14 @@
 package com.fresnica.wallet
 
+import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
+import android.util.TypedValue
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.Window
@@ -23,7 +28,7 @@ internal class RecentsPrivacyCover(private val activityWindow: Window) {
 
   fun watch(window: Window) {
     if (windows.containsKey(window)) return
-    windows[window] = Layer(window.decorView)
+    windows[window] = Layer(window.decorView, window === activityWindow)
     update()
   }
 
@@ -60,8 +65,8 @@ internal class RecentsPrivacyCover(private val activityWindow: Window) {
     windows.values.forEach { it.show(cover, color) }
   }
 
-  private inner class Layer(val decor: View) {
-    private val fill = ColorDrawable()
+  private inner class Layer(val decor: View, branded: Boolean) {
+    private val fill = if (branded) PrivacyCoverDrawable(decor.context) else ColorDrawable()
     private var covered = false
     private val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { update() }
     private val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
@@ -89,6 +94,51 @@ internal class RecentsPrivacyCover(private val activityWindow: Window) {
       decor.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
       decor.removeOnLayoutChangeListener(layoutListener)
       decor.overlay.remove(fill)
+    }
+  }
+
+  /**
+   * Draw only static brand assets over the existing fully opaque cover.
+   * This does not change focus policy, touch handling, or capture protection.
+   */
+  private class PrivacyCoverDrawable(private val context: Context) : ColorDrawable() {
+    private val logo = context.getDrawable(R.mipmap.ic_launcher_round)?.mutate()
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      textAlign = Paint.Align.CENTER
+      typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
+
+    override fun draw(canvas: Canvas) {
+      super.draw(canvas)
+      val density = context.resources.displayMetrics.density
+      val width = bounds.width().toFloat()
+      val height = bounds.height().toFloat()
+      if (width < 120 * density || height < 120 * density) return
+      val iconSize = minOf(56 * density, width / 4, height / 3)
+      val gap = 12 * density
+      val padding = 16 * density
+      val label = context.getString(R.string.privacy_cover_active)
+      text.color = if (color == Color.BLACK) 0xffd1d5db.toInt() else 0xff475569.toInt()
+      text.textSize = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_SP, 14f, context.resources.displayMetrics,
+      )
+      // Fit the status line in narrow/small windows rather than clipping it.
+      val labelWidth = text.measureText(label)
+      if (labelWidth > width - 2 * padding) text.textSize *= (width - 2 * padding) / labelWidth
+      val metrics = text.fontMetrics
+      val textHeight = metrics.descent - metrics.ascent
+      if (iconSize + gap + textHeight + 2 * padding > height) return
+
+      val cx = bounds.exactCenterX()
+      val top = bounds.exactCenterY() - (iconSize + gap + textHeight) / 2
+      logo?.let {
+        it.setBounds(
+          (cx - iconSize / 2).toInt(), top.toInt(),
+          (cx + iconSize / 2).toInt(), (top + iconSize).toInt(),
+        )
+        it.draw(canvas)
+      }
+      canvas.drawText(label, cx, top + iconSize + gap - metrics.ascent, text)
     }
   }
 

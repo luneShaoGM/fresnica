@@ -27,6 +27,9 @@ import { runSecretImportOnboarding, type OnboardingProvisioningDependencies } fr
 import { SYNTHETIC_STELLAR_SECRET, appStatePort, nodes, sensitiveField, SensitiveFlowHarness } from './sensitiveFlowHarness';
 import { mnemonicBackupHarness } from './mnemonicBackupHarness';
 
+jest.mock('../backupCaptureProtection', () => ({
+  useBackupCaptureProtection: () => jest.requireActual('@platform/system/recoveryCaptureProtection').startRecoveryCaptureProtection,
+}));
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
   useMemo: (factory: () => unknown) => factory(),

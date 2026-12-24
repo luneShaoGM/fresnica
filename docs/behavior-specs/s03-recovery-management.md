@@ -12,3 +12,5 @@ Phase 0 foundations reused; S03 Adapt / clean-room from current Fresnica SDK con
 - After successful commit, use the new passphrase for protected actions. If a timed-out native registration is still writing, signing and further protection updates remain blocked until it settles. Never treat App unlock as signing/export authority. Raw SDK errors are not displayed or logged.
 
 Validation must include wrong passphrase, kind/identity mismatch, cancel/late completion, shared/cross-network signers, staged failure, stale-inventory CAS, commit rollback/reopen and old/new passphrase behavior. Native clipboard expiry/background and real-device privacy/reading acceptance remain explicit separate gates.
+
+- Android generated and deferred backup require a page-owned, acknowledged capture-protection lease before native phrase fields mount. The lease stays active during verification and is rechecked before returning to the words. Background or invalid protection clears the phrase and answers before release. The ordinary screenshot preference is unchanged. iOS cannot prevent still screenshots.
