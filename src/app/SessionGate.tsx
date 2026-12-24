@@ -111,16 +111,20 @@ export function SessionGate({
   // Publishing the one-shot camera return first makes the fresh form immediately
   // lose its service lease when the account inventory arrives, closing its camera.
   const refreshRevision = runtime.kind === 'ready' ? (runtime.bootstrapRevision ?? 0) : -1;
-  const foregroundRefresh = useMemo((): { before?: number } => ({}),
-    [session, snapshot.foreground, snapshot.backgroundRevision]);
+  const foregroundRefresh = useMemo(() => ({
+    session,
+    foreground: snapshot.foreground,
+    backgroundRevision: snapshot.backgroundRevision,
+    before: undefined as number | undefined,
+  }), [session, snapshot.foreground, snapshot.backgroundRevision]);
   const currentRefresh = useRef(refreshRevision);
   useLayoutEffect(() => { currentRefresh.current = refreshRevision; }, [refreshRevision]);
   useEffect(() => {
-    if (session && snapshot.foreground) {
+    if (foregroundRefresh.session && foregroundRefresh.foreground) {
       foregroundRefresh.before = currentRefresh.current;
       refresh();
     }
-  }, [session, snapshot.foreground, foregroundRefresh, refresh]);
+  }, [foregroundRefresh, refresh]);
   useLayoutEffect(() => {
     if (!snapshot.foreground) return;
     let live = true;

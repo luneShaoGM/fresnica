@@ -47,5 +47,17 @@ test('a granted recipient scanner cannot consume its one-shot return before the 
     const child = (fragment.props as {children: React.ReactElement}).children;
     expect((child.props as {cameraPermissionResume: camera.CameraPermissionResume}).cameraPermissionResume.returned)
       .toEqual(returned);
+    // A second permission cycle must not inherit the previous bootstrap acknowledgement.
+    snapshot.foreground = false;
+    snapshot.backgroundRevision += 1;
+    snapshot.revision += 1;
+    expect(render(6)).toBeNull();
+    snapshot.foreground = true;
+    expect(render(6)).toBeNull();
+    layout.slice(0, -1).forEach(fn => fn());
+    effects.forEach(fn => fn());
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(render(6)).toBeNull();
+    expect(render(7)).not.toBeNull();
   } finally { jest.restoreAllMocks(); }
 });
