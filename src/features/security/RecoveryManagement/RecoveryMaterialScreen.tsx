@@ -241,13 +241,17 @@ export function RecoveryMaterialScreen({
       currentScope.current.accountId === scope.accountId &&
       currentScope.current.dependencies === scope.dependencies;
     try {
-      const matchesSigner = recoverySigners(scope.dependencies.repository, scope.accountId).some(
-        s => s.id === scope.signerId && s.publicKey === scope.publicKey && s.envelopeJson === scope.envelopeJson,
-      );
-      if (!matchesSigner) {
-        clear();
-        return;
-      }
+      const confirmSigner = () => {
+        const matches = recoverySigners(scope.dependencies.repository, scope.accountId).some(
+          s => s.id === scope.signerId && s.publicKey === scope.publicKey && s.envelopeJson === scope.envelopeJson,
+        );
+        if (!matches) {
+          clear();
+          setStatus('idle');
+        }
+        return matches;
+      };
+      if (!confirmSigner()) return;
       setAuthorizationError(false);
       setStatus('busy');
       const canUsePassphrase = await lease.canShow();
@@ -256,6 +260,7 @@ export function RecoveryMaterialScreen({
         captureUnavailable();
         return;
       }
+      if (!confirmSigner()) return;
       const passphrase = input.current?.consume();
       if (!passphrase) {
         setStatus('idle');
@@ -274,6 +279,7 @@ export function RecoveryMaterialScreen({
         captureUnavailable();
         return;
       }
+      if (!confirmSigner()) return;
       closePrompt();
       const details =
         material.kind === 'mnemonic'
@@ -415,11 +421,13 @@ export function RecoveryMaterialScreen({
                   />
                 ))
               : null}
-            <Button
-              label={t('recovery.reveal')}
-              disabled={!active || ticket !== undefined || status === 'busy'}
-              onPress={beginReveal}
-            />
+            {!shown ? (
+              <Button
+                label={t('recovery.reveal')}
+                disabled={!active || ticket !== undefined || status === 'busy'}
+                onPress={beginReveal}
+              />
+            ) : null}
           </>
         )}
         {shown ? (

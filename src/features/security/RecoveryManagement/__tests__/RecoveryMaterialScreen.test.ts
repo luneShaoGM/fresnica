@@ -340,6 +340,7 @@ it('shows separate recovery details, copies only the raw phrase and generates no
   expect(h.render().actions.has('recovery.qr.show')).toBe(false);
   await (await h.open()).onConfirm();
   const visible = h.render();
+  expect(visible.actions.has('recovery.reveal')).toBe(false);
   expect(h.output.setNativeProps).toHaveBeenLastCalledWith({ text: phrase });
   expect(h.details.setNativeProps).toHaveBeenLastCalledWith({
     text: [
@@ -355,6 +356,7 @@ it('shows separate recovery details, copies only the raw phrase and generates no
 
   await visible.actions.get('recovery.qr.show')!();
   const opened = h.render();
+  expect(opened.actions.has('recovery.reveal')).toBe(false);
   expect(encode).toHaveBeenCalledWith(phrase, { errorCorrectionLevel: 'M' });
   expect(h.qr.setNativeProps).toHaveBeenCalledWith({ d: expect.stringMatching(/^M\d+ \d+h\d+v\d+/) });
   const props = JSON.stringify(opened.root);
@@ -413,6 +415,7 @@ it('keeps the private-key path unchanged and never offers a recovery phrase QR',
   const h = setup();
   await (await h.open()).onConfirm();
   const visible = h.render();
+  expect(visible.actions.has('recovery.reveal')).toBe(false);
   expect(h.output.setNativeProps).toHaveBeenCalledWith({ text: 'fixture private key' });
   await visible.actions.get('recovery.copy')!();
   expect(h.clipboard.copy).toHaveBeenCalledWith('fixture private key');
@@ -556,3 +559,28 @@ it('does not present a dialog on an exited page after native protection is ackno
   expect(h.render().prompt.visible).toBe(false);
   h.cleanup?.();
 });
+
+it.each(['before consumption', 'before disclosure'] as const)(
+  'requires fresh verification if the signer changes during the protection check %s',
+  async stage => {
+    jest.mocked(revealRecoveryMaterial).mockResolvedValue({ kind: 'mnemonic', mnemonic: phrase });
+    const h = setup();
+    const late = stage === 'before disclosure';
+    if (late) h.lease.canShow.mockResolvedValueOnce(true);
+    h.lease.canShow.mockImplementationOnce(async () => {
+      await Promise.resolve();
+      mockSigners = late ? [] : [{ ...signer, envelopeJson: 'replacement' }];
+      return true;
+    });
+    await (await h.open()).onConfirm();
+    expect(h.input.consume).toHaveBeenCalledTimes(late ? 1 : 0);
+    expect(revealRecoveryMaterial).toHaveBeenCalledTimes(late ? 1 : 0);
+    expect(h.render().prompt.visible).toBe(false);
+    expect(h.output.setNativeProps).not.toHaveBeenCalled();
+    expect(h.render().actions.has('recovery.qr.show')).toBe(false);
+    expect(h.lease.release).toHaveBeenCalledTimes(1);
+    mockSigners = [signer];
+    expect((await h.open()).visible).toBe(true);
+    h.cleanup?.();
+  },
+);
