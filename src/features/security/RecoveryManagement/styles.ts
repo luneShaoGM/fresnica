@@ -23,6 +23,9 @@ export function createStyles(theme: AppTheme) {
       fontSize: 14,
       minHeight: 48,
     },
+    qrBlock: { gap: 8, alignItems: 'center' },
+    qr: { width: 240, maxWidth: '100%', aspectRatio: 1 },
+    materialDetails: { ...theme.typography.caption, color: theme.colors.textSecondary, padding: 0 },
     material: {
       ...theme.typography.body,
       color: theme.colors.textPrimary,

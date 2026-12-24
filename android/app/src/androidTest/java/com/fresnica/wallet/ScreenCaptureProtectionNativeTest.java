@@ -49,6 +49,7 @@ public final class ScreenCaptureProtectionNativeTest extends Instrumentation {
       assertSecure(host, true, "explicit-protection");
       onUi(() -> module[0].setProtected(false, promise));
       assertSecure(host, false, "foreground-opt-in");
+      verifyRecoveryCapture(host, module[0], promise);
       onUi(() -> {
         modal[0] = new ReactModalHostView(new ThemedReactContext(context[0], host, "capture-test", -1));
         // No JS surface is mounted; layout state is unrelated to the actual Dialog window under test.
@@ -92,7 +93,7 @@ public final class ScreenCaptureProtectionNativeTest extends Instrumentation {
       assertSecure(dialogWindow, true, "open-dialog-invalidation-protected");
       assertSecure(modal[0].getDialog().getWindow(), true, "new-dialog-invalidation-protected");
       success = true;
-      detail = "Activity and real RN Modal: foreground opt-out, dialog creation/reopen, background refusal, resume, explicit protection and invalidation passed. Opaque Recents cover and focus restoration passed. " + frostResult;
+      detail = "Activity, recovery leases and real RN Modal: foreground opt-out, protected recovery acknowledgement, overlapping owners, background refusal, resume, explicit protection and invalidation passed. Opaque Recents cover and focus restoration passed. " + frostResult;
     } catch (Throwable error) { detail = error.toString(); }
     finally {
       if (modal[0] != null) runOnMainSync(() -> modal[0].onDropInstance());
@@ -102,6 +103,72 @@ public final class ScreenCaptureProtectionNativeTest extends Instrumentation {
       finish(success ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
     }
   }
+  private void verifyRecoveryCapture(Activity host, ScreenCaptureProtectionModule module, Promise ignore) throws InterruptedException {
+    assertSecure(host, false, "ordinary-page-before-recovery");
+    check(readAck(p -> module.startRecoveryCaptureProtection("recovery-one", p)), "first-recovery-owner-acknowledged");
+    assertSecure(host, true, "recovery-flag-before-reveal");
+    onUi(() -> module.setProtected(false, ignore));
+    assertSecure(host, true, "global-opt-out-cannot-clear-recovery");
+    check(readAck(p -> module.isRecoveryCaptureProtected("recovery-one", p)), "qr-check-requires-secure-window");
+    check(readAck(p -> module.startRecoveryCaptureProtection("recovery-two", p)), "new-recovery-owner-acknowledged");
+    onUi(() -> module.stopRecoveryCaptureProtection("recovery-one"));
+    awaitReleased(module, "recovery-one");
+    assertSecure(host, true, "old-release-does-not-clear-new-owner");
+    onUi(() -> module.onHostPause());
+    assertSecure(host, true, "capture-protected-while-backgrounded");
+    check(!readAck(p -> module.isRecoveryCaptureProtected("recovery-two", p)), "background-invalidates-owner");
+    check(!readAck(p -> module.startRecoveryCaptureProtection("background-owner", p)), "background-cannot-acquire");
+    onUi(() -> {
+      module.onHostResume();
+      module.setProtected(false, ignore);
+    });
+    check(!readAck(p -> module.isRecoveryCaptureProtected("recovery-two", p)), "resume-does-not-reactivate-owner");
+    onUi(() -> module.stopRecoveryCaptureProtection("recovery-two"));
+    awaitReleased(module, "recovery-two");
+    awaitSecure(host, false, "ordinary-page-after-recovery");
+    check(readAck(p -> module.startRecoveryCaptureProtection("recovery-three", p)), "fresh-owner-after-resume");
+    onUi(() -> {
+      module.setProtected(true, ignore);
+      module.stopRecoveryCaptureProtection("recovery-three");
+    });
+    awaitReleased(module, "recovery-three");
+    assertSecure(host, true, "global-protection-remains-enabled");
+    onUi(() -> module.setProtected(false, ignore));
+  }
+
+  private boolean readAck(java.util.function.Consumer<Promise> call) throws InterruptedException {
+    java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+    java.util.concurrent.atomic.AtomicBoolean result = new java.util.concurrent.atomic.AtomicBoolean(false);
+    Promise promise = (Promise) Proxy.newProxyInstance(Promise.class.getClassLoader(), new Class<?>[]{Promise.class}, (proxy, method, args) -> {
+      if ("resolve".equals(method.getName())) {
+        result.set(Boolean.TRUE.equals(args[0]));
+        latch.countDown();
+      }
+      return null;
+    });
+    onUi(() -> call.accept(promise));
+    check(latch.await(3, java.util.concurrent.TimeUnit.SECONDS), "native-recovery-ack-deadline");
+    return result.get();
+  }
+
+  private void awaitReleased(ScreenCaptureProtectionModule module, String owner) throws InterruptedException {
+    for (int i = 0; i < 30; i++) {
+      if (!readAck(p -> module.isRecoveryCaptureProtected(owner, p))) return;
+      Thread.sleep(20);
+    }
+    check(false, "recovery-lease-not-released");
+  }
+
+  private void awaitSecure(Activity activity, boolean expected, String message) throws InterruptedException {
+    java.util.concurrent.atomic.AtomicBoolean secure = new java.util.concurrent.atomic.AtomicBoolean();
+    for (int i = 0; i < 30; i++) {
+      onUi(() -> secure.set((activity.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0));
+      if (secure.get() == expected) return;
+      Thread.sleep(20);
+    }
+    check(false, message);
+  }
+
   private void verifyRecentsCover(Activity host) {
     RecentsPrivacyCover[] cover = new RecentsPrivacyCover[1];
     int neutral = RecentsPrivacyCover.Companion.backgroundColor(host.getResources().getConfiguration());

@@ -176,7 +176,11 @@ class FresnicaLockBlurManager: RCTViewManager {
 }
 
 @objc(PrivacyShield)
-class PrivacyShield: NSObject {
+class PrivacyShield: RCTEventEmitter {
+  private static let recoveryInterruptedEvent = "FresnicaRecoveryCaptureInterrupted"
+  private static weak var eventEmitter: PrivacyShield?
+  private static var recoveryOwners = Set<String>()
+  private static var interruptedRecoveryOwners = Set<String>()
   private static var shield: UIWindow?
   private static var lifecycleCovered = true
   private static var captureProtected = true
@@ -184,8 +188,14 @@ class PrivacyShield: NSObject {
   private static var captureObserver: NSObjectProtocol?
   private static var generation = 0
   private static var backgroundCount = 0
-  @objc static func requiresMainQueueSetup() -> Bool { true }
-  @objc var methodQueue: DispatchQueue { DispatchQueue.main }
+  override static func requiresMainQueueSetup() -> Bool { true }
+  @objc override var methodQueue: DispatchQueue { DispatchQueue.main }
+
+  override func supportedEvents() -> [String] { [Self.recoveryInterruptedEvent] }
+  override func startObserving() { Self.eventEmitter = self }
+  override func stopObserving() {
+    if Self.eventEmitter === self { Self.eventEmitter = nil }
+  }
 
   @MainActor static func observeCapture(in window: UIWindow) {
     contentWindow = window
@@ -214,11 +224,24 @@ class PrivacyShield: NSObject {
   static func cover() {
     generation += 1
     lifecycleCovered = true
+    interruptRecovery()
     refreshVisibility()
   }
 
+  private static func interruptRecovery() {
+    let current = recoveryOwners.subtracting(interruptedRecoveryOwners)
+    interruptedRecoveryOwners.formUnion(current)
+    for owner in current {
+      eventEmitter?.sendEvent(withName: recoveryInterruptedEvent, body: ["owner": owner])
+    }
+  }
+
   private static func refreshVisibility() {
-    let covered = lifecycleCovered || (captureProtected && captureActive)
+    let captured = captureActive
+    if captured { interruptRecovery() }
+    // After an interruption keep the cover up even if mirroring stops before
+    // React has cleared the previously visible words, passphrase and QR.
+    let covered = lifecycleCovered || !interruptedRecoveryOwners.isEmpty || (captureProtected && captured)
     if covered, shield == nil {
       let cover = UIWindow(frame: UIScreen.main.bounds)
       cover.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 1)
@@ -243,6 +266,37 @@ class PrivacyShield: NSObject {
     PrivacyShield.captureProtected = required
     PrivacyShield.refreshVisibility()
     resolve(true)
+  }
+
+  @objc func startRecoveryCaptureProtection(_ owner: String, resolver resolve: RCTPromiseResolveBlock, rejecter reject: RCTPromiseRejectBlock) {
+    guard UIApplication.shared.applicationState == .active,
+          PrivacyShield.contentWindow != nil,
+          PrivacyShield.eventEmitter != nil,
+          !PrivacyShield.lifecycleCovered,
+          !PrivacyShield.captureActive,
+          PrivacyShield.recoveryOwners.insert(owner).inserted else {
+      resolve(false)
+      return
+    }
+    resolve(true)
+  }
+
+  @objc func isRecoveryCaptureProtected(_ owner: String, resolver resolve: RCTPromiseResolveBlock, rejecter reject: RCTPromiseRejectBlock) {
+    PrivacyShield.refreshVisibility()
+    resolve(UIApplication.shared.applicationState == .active &&
+            !PrivacyShield.lifecycleCovered &&
+            !PrivacyShield.captureActive &&
+            PrivacyShield.recoveryOwners.contains(owner) &&
+            !PrivacyShield.interruptedRecoveryOwners.contains(owner))
+  }
+
+  @objc func stopRecoveryCaptureProtection(_ owner: String) {
+    // Defer uncovering until the cleared/unmounted surface has been committed.
+    DispatchQueue.main.async {
+      PrivacyShield.recoveryOwners.remove(owner)
+      PrivacyShield.interruptedRecoveryOwners.remove(owner)
+      PrivacyShield.refreshVisibility()
+    }
   }
 
   @objc func configureLockFrost(_ source: String?) {
