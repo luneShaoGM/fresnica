@@ -135,6 +135,7 @@ function ScopedSendFlowScreen({
     account.identityKind === 'classic' && !account.hidden && account.networkId === dependencies.network.id
     ? (initialAsset ?? nativeSendAsset)
     : undefined;
+  const amountAsset = useRef<BalanceAsset | undefined>(undefined);
   const chosenAsset = useRef<BalanceAsset | undefined>(undefined);
   const excludedRecipientAddress = isOrdinary ? account.address : undefined;
   const selfRecipient = excludedRecipientAddress !== undefined && destination.trim() === excludedRecipientAddress;
@@ -253,12 +254,12 @@ function ScopedSendFlowScreen({
           setMemoType(prefill.memoType);
           setMemoValue(prefill.memoValue);
         } else {
-          const exactAsset = chosenAsset.current ?? initialAsset ?? restoredReview?.draft.asset ?? payerDraft?.asset ?? entryAsset;
+          const exactAsset = chosenAsset.current ?? initialAsset ?? restoredReview?.draft.asset ?? payerDraft?.asset ?? amountAsset.current;
           let requested: BalanceLine | undefined;
           if (exactAsset) {
             requested = selectable.find(line => sameBalanceAsset(line.asset, exactAsset));
           } else {
-            // No provisional editor was shown (e.g. camera-permission recovery). Keep its existing asset selection.
+            // An empty provisional XLM field is not an explicit asset choice.
             const eligible = nativeAssetFirst(selectable, line => line.asset)
               .filter(line => sendAssetAvailability(line).blockedReason === undefined);
             requested = eligible.find(line =>
@@ -748,8 +749,10 @@ function ScopedSendFlowScreen({
       }
       if (fillMax && selectedAsset) {
         const maximum = maxSendAmount(snapshot, selectedAsset);
-        if (maximum !== undefined) setAmount(stripAmountPadding(maximum));
-        else setError(t(snapshot.canPayFee ? 'send.step.insufficientBalance' : 'send.step.insufficientFee'));
+        if (maximum !== undefined) {
+          amountAsset.current = selectedAsset;
+          setAmount(stripAmountPadding(maximum));
+        } else setError(t(snapshot.canPayFee ? 'send.step.insufficientBalance' : 'send.step.insufficientFee'));
       }
       setLoadState({
         kind: 'ready',
@@ -817,6 +820,7 @@ function ScopedSendFlowScreen({
           }
           draftRevision.current += 1;
           if (editingAction.current) retireBalanceRefresh();
+          amountAsset.current = undefined;
           chosenAsset.current = asset;
           setSelectedAsset(asset);
           setAmount('');
@@ -846,6 +850,7 @@ function ScopedSendFlowScreen({
           if (!activeRef.current || building) return;
           draftRevision.current += 1;
           if (editingAction.current) retireBalanceRefresh();
+          amountAsset.current = value ? currentAsset : undefined;
           setAmount(value);
           setError(undefined);
         }}

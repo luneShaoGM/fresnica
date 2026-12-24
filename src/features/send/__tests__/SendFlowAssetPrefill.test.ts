@@ -59,14 +59,14 @@ describe('Send asset-sheet preselection', () => {
     expect(setters[2]).toHaveBeenLastCalledWith(native);
     expect(setters[0]).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'ready' }));
   });
-  it('does not reinterpret XLM if a balance read lacks the expected native asset', async () => {
+  it('defaults an empty form to an eligible asset when XLM is missing', async () => {
     const setters = await prepare(undefined, {}, false);
-    expect(setters[2]).not.toHaveBeenCalled();
-    expect(setters[0]).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'blocked' }));
+    expect(setters[2]).toHaveBeenLastCalledWith(usd);
+    expect(setters[0]).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'ready' }));
   });
-  it('keeps XLM when only the reserve and fee are covered', async () => {
+  it('skips XLM on an empty form when only the reserve and fee are covered', async () => {
     const setters = await prepare(undefined, {}, true, '0.0000000');
-    expect(setters[2]).toHaveBeenLastCalledWith(native);
+    expect(setters[2]).toHaveBeenLastCalledWith(usd);
     expect(setters[0]).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'ready' }));
   });
   it('preserves a one-stroop native default', async () => {
