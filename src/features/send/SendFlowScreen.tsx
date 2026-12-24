@@ -161,6 +161,7 @@ function ScopedSendFlowScreen({
   const pickerGeneration = useRef(0);
   const capturedPickerGeneration = pickerGeneration.current;
   const scanLive = useRef(false);
+  const returningFromGrant = useRef(false);
   const scanGeneration = useRef(0);
   const buildGeneration = useRef(0);
   const pickedRecipientAddress = useRef<string | undefined>(undefined);
@@ -328,8 +329,13 @@ function ScopedSendFlowScreen({
       buildGeneration.current += 1;
       setBuilding(false);
       retireBalanceRefresh();
+    } else if (initialRecipientStep && entryStep === 'recipient' && loadState.kind === 'ready' &&
+        contacts?.network.id === account.networkId && scanner?.ingress.claimGrantedScan?.()) {
+      returningFromGrant.current = true;
+      scanLive.current = true;
+      setScanOpen(true);
     }
-  }, [active, retireBalanceRefresh]);
+  }, [active, retireBalanceRefresh, initialRecipientStep, entryStep, loadState.kind, contacts, account.networkId, scanner]);
 
   const buildReview = useCallback(async () => {
     if (!activeRef.current || building || entryStep !== 'recipient' || loadState.kind !== 'ready' || !selectedAsset) {
@@ -873,6 +879,7 @@ function ScopedSendFlowScreen({
           scanner && contacts && contacts.network.id === account.networkId
             ? () => {
                 if (activeRef.current && !building && entryStep === 'recipient' && !pickerOpen) {
+                  returningFromGrant.current = false;
                   scanLive.current = true;
                   setScanOpen(true);
                 }
@@ -883,7 +890,7 @@ function ScopedSendFlowScreen({
       {active && scanOpen && contacts && scanner ? (
         <RecipientScanSheet
           book={contacts}
-          scanner={scanner}
+          scanner={returningFromGrant.current ? { ...scanner, recheckPermissionOnly: true } : scanner}
           active={active}
           onClose={closeScan}
           onSelect={recipient => {

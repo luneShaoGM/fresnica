@@ -62,7 +62,7 @@ Realm persistence failure, duplicate rejection, invalid recovery material, wrong
 
 Import mnemonic fields are mnemonic, optional mnemonic passphrase, derivation index and optional language. Import secret accepts only Stellar `S...` material.
 
-Home and Settings Add Account also accept local camera QR input for these two fields. Scan only bounded raw recovery words or a checksum-valid Stellar secret; do not open URLs, decode payment requests, read the clipboard or write the payload to navigation, telemetry or storage. A successful scan fills the corresponding field without opening the passphrase prompt or importing. The private-key field is masked on fill. The existing Native recovery parser and App Passphrase policy remain authoritative, including language and mnemonic checksum validation. Retiring the form on cancel, route blur or App background prevents further scan callbacks and clears existing sensitive material; Android users may need to reopen Scan after granting camera access.
+Home and Settings Add Account also accept local camera QR input for these two fields. Scan only bounded raw recovery words or a checksum-valid Stellar secret; do not open URLs, decode payment requests, read the clipboard or write the payload to navigation, telemetry or storage. A successful scan fills the corresponding field without opening the passphrase prompt or importing. The private-key field is masked on fill. The existing Native recovery parser and App Passphrase policy remain authoritative, including language and mnemonic checksum validation. Retiring the form on cancel, route blur or App background prevents further scan callbacks and clears existing sensitive material; See the scoped Android permission return below.
 
 No imported path displays a backup phrase after success and no imported path creates pending-backup state.
 ## Explicit watch-only upgrade from Account Details
@@ -114,6 +114,11 @@ For ordinary Add Account (Home or Settings), a confirmed, same-session Android
 system camera permission response may restore only the empty recovery-phrase or
 Stellar-secret form. The route stores the form kind and origin, not a label,
 phrase, private key, derivation setting, passphrase, camera frame, QR callback
-or a watch-only upgrade target. The user must tap Scan again. A lock or actual
+or a watch-only upgrade target. Only the original, confirmed camera grant may
+reopen one fresh scanner for that same empty form. Recheck camera permission
+without reprompting and never import automatically. A lock or actual
 app departure still retires the scanner and sensitive form, and does not resume
 the import. This does not add camera support to the account-upgrade flow.
+
+### Recovery QR from a photo (Android 16+)
+Only an embedded system picker with the dedicated recovery capability offers the photo action in standard mnemonic and private-key import. Open one local photo, decode a single QR on this device, check it with the same import parser, and fill only the current field. Import is still a separate, explicit action. The app does not save or upload the photo, and recommends not keeping recovery QR images in a gallery or cloud backup. Cloud-provider or unrecognized URIs are rejected before file access. Cancel, app background/lock, leaving the form, and a changed import mode invalidate the ephemeral result. On older app binaries, iOS, older Android and watch-only upgrades, sensitive gallery import remains unavailable. Existing camera and public-address gallery routes are independent.

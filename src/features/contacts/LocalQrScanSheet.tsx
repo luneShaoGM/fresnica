@@ -8,6 +8,7 @@ import { NativeIconButton } from '@ui/components/NativeIconButton';
 import { QrCameraPanel } from '@ui/components/QrCameraPanel';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
+import type { PublicQrGalleryResult, RecoveryQrGalleryResult, RecoveryQrKind } from '@capabilities/request/RequestScannerViewPort';
 import type { ContactScanner } from './contactBook';
 import { createStyles } from './styles';
 import { PublicQrGalleryContext } from './publicQrGallery';
@@ -18,6 +19,7 @@ type Props = Readonly<{
   scanner: ContactScanner;
   active: boolean;
   allowPublicGallery?: boolean;
+  recoveryGalleryKind?: RecoveryQrKind;
   isCurrent?(): boolean;
   title: string;
   purpose: string;
@@ -30,6 +32,7 @@ export function LocalQrScanSheet({
   scanner,
   active,
   allowPublicGallery = false,
+  recoveryGalleryKind,
   isCurrent,
   title,
   purpose,
@@ -52,7 +55,7 @@ export function LocalQrScanSheet({
   const closed = useRef(false);
   activeRef.current = () => active && (isCurrent?.() ?? true);
 
-  const begin = useCallback(async () => {
+  const begin = useCallback(async (promptIfDenied = true) => {
     if (!live.current || closed.current || !activeRef.current()) return;
     const currentAttempt = ++attempt.current;
     handled.current = false;
@@ -61,7 +64,7 @@ export function LocalQrScanSheet({
     try {
       const current = await scanner.ingress.checkCameraPermission();
       if (!live.current || closed.current || !activeRef.current() || currentAttempt !== attempt.current) return;
-      const granted = current === 'denied' ? await scanner.ingress.requestCameraPermission() : current;
+      const granted = current === 'denied' && promptIfDenied ? await scanner.ingress.requestCameraPermission() : current;
       if (!live.current || closed.current || !activeRef.current() || currentAttempt !== attempt.current) return;
       setPermission(granted);
     } catch {
@@ -73,12 +76,12 @@ export function LocalQrScanSheet({
 
   useEffect(() => {
     live.current = true;
-    void begin();
+    void begin(!scanner.recheckPermissionOnly);
     return () => {
       live.current = false;
       attempt.current += 1;
     };
-  }, [begin]);
+  }, [begin, scanner.recheckPermissionOnly]);
 
   useEffect(
     () => () => {
@@ -145,9 +148,10 @@ export function LocalQrScanSheet({
     setPermission('error');
   };
 
-  const pickPublicPhoto = () => {
+  const galleryAvailable = recoveryGalleryKind ? !!openPublicGallery?.openRecovery : allowPublicGallery && !!openPublicGallery;
+  const pickPhoto = () => {
     if (
-      !allowPublicGallery ||
+      !galleryAvailable ||
       !openPublicGallery ||
       retireGallery.current ||
       !live.current ||
@@ -158,34 +162,34 @@ export function LocalQrScanSheet({
       return;
     const galleryAttempt = ++attempt.current;
     const alive = () => live.current && !closed.current && activeRef.current() && galleryAttempt === attempt.current;
-    const retire = openPublicGallery({
-      isCurrent: alive,
-      onResult: result => {
-        retireGallery.current = undefined;
-        if (!alive()) return;
-        setGalleryOpen(false);
-        if (result.status === 'cancelled') return;
-        if (result.status === 'address') {
-          try {
-            if (onAccept(result.address)) {
-              attempt.current += 1;
-              handled.current = true;
-              return;
-            }
-          } catch {
-            // Invalid public addresses leave the originating form unchanged.
+    const onResult = (result: PublicQrGalleryResult | RecoveryQrGalleryResult) => {
+      retireGallery.current = undefined;
+      if (!alive()) return;
+      setGalleryOpen(false);
+      if (result.status === 'cancelled') return;
+      if ((result.status === 'address' && !recoveryGalleryKind) || (result.status === 'recovery' && recoveryGalleryKind)) {
+        try {
+          if (onAccept(result.status === 'address' ? result.address : result.value)) {
+            attempt.current += 1;
+            handled.current = true;
+            return;
           }
+        } catch {
+          // Invalid data leaves the originating form unchanged; never expose the raw result.
         }
-        setError(
-          result.status === 'error'
-            ? t('request.ingress.platformError.photo')
-            : result.status === 'empty'
-              ? t('request.ingress.platformError.photo-empty')
-              : invalidMessage,
-        );
-        setPermission('error');
-      },
-    });
+      }
+      setError(
+        result.status === 'error'
+          ? t('request.ingress.platformError.photo')
+          : result.status === 'empty'
+            ? t('request.ingress.platformError.photo-empty')
+            : invalidMessage,
+      );
+      setPermission('error');
+    };
+    const owner = { isCurrent: alive, onResult };
+    const retire = recoveryGalleryKind ? openPublicGallery.openRecovery?.({ ...owner, kind: recoveryGalleryKind })
+      : openPublicGallery(owner);
     if (!retire) return;
     retireGallery.current = retire;
     setGalleryOpen(true);
@@ -193,13 +197,14 @@ export function LocalQrScanSheet({
 
   if (galleryOpen) return null;
   const ScannerView = scanner.ScannerView;
-  const albumAction = allowPublicGallery && openPublicGallery && permission !== 'checking' ? (
-    <NativeIconButton outlineCircle label={t('request.ingress.scan.photo')} icon={<AppIcon name="images" />} onPress={pickPublicPhoto} />
+  const albumAction = galleryAvailable && permission !== 'checking' ? (
+    <NativeIconButton outlineCircle label={t('request.ingress.scan.photo')} icon={<AppIcon name="images" />} onPress={pickPhoto} />
   ) : null;
   return (
     <BottomSheet visible title={title} onClose={close} closeLabel={t('common.cancel')}>
       <ScrollView contentContainerStyle={styles.scanContent}>
         <Text style={styles.hint}>{purpose}</Text>
+        {recoveryGalleryKind && galleryAvailable ? <Text style={styles.hint}>{t('accounts.add.import.photoWarning')}</Text> : null}
         {permission === 'granted' ? (
           <QrCameraPanel
             compact

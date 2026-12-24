@@ -27,6 +27,7 @@ type PermissionResult = Readonly<{ status: RequestCameraPermissionState; canRest
 
 export type CameraPermissionResume = Readonly<{
   returned?: CameraPermissionReturn;
+  claimScan?: (scope: CameraPermissionScope) => boolean;
   request: (scope: CameraPermissionScope) => Promise<RequestCameraPermissionState>;
   retire: () => void;
 }>;
@@ -44,11 +45,37 @@ export function useScopedCameraIngress<T extends Pick<RequestIngressPort, 'reque
   ingress: T | undefined,
   scope: CameraPermissionScope | undefined,
 ): T | undefined {
-  const request = useContext(CameraPermissionResumeContext)?.request;
+  const context = useContext(CameraPermissionResumeContext);
+  const request = context?.request;
+  const claim = context?.claimScan;
   return useMemo(() => {
     if (!ingress || !scope || !request || !supportsCameraPermissionResume()) return ingress;
-    return { ...ingress, requestCameraPermission: () => request(scope) };
-  }, [ingress, request, scope]);
+    return { ...ingress, requestCameraPermission: () => request(scope),
+      claimGrantedScan: claim ? () => claim(scope) : undefined };
+  }, [claim, ingress, request, scope]);
+}
+
+// One fresh scanner, never the old callback, permission, form data or camera view.
+export function createCameraScanHandoff(confirmed?: CameraPermissionReturn, now = () => performance.now()) {
+  let expected = confirmed?.status === 'granted' ? confirmed.scope : undefined;
+  const expires = now() + 30_000;
+  return {
+    claim(scope: CameraPermissionScope) {
+      if (!expected || now() >= expires || expected.kind !== scope.kind ||
+          expected.networkId !== scope.networkId) return false;
+      if ('accountId' in expected && (!('accountId' in scope) || scope.accountId !== expected.accountId ||
+          scope.accountAddress !== expected.accountAddress || scope.selectedAccountId !== expected.selectedAccountId)) return false;
+      if (expected.kind === 'account-import' && (scope.kind !== 'account-import' ||
+          expected.origin !== scope.origin || expected.mode !== scope.mode)) return false;
+      if (expected.kind === 'activity-contact' || expected.kind === 'request-scan') return false;
+      if (expected.kind === 'send-asset' && (scope.kind !== 'send-asset' || scope.asset.kind !== expected.asset.kind ||
+          (expected.asset.kind === 'credit' && (scope.asset.kind !== 'credit' || scope.asset.code !== expected.asset.code ||
+            scope.asset.issuer !== expected.asset.issuer)))) return false;
+      expected = undefined;
+      return true;
+    },
+    retire() { expected = undefined; },
+  };
 }
 
 // Held only above the foreground navigator, for one native request in the
@@ -133,7 +160,8 @@ export function cameraPermissionInitialState({ scope, status }: CameraPermission
       // This is the public asset from the Asset Details entry alone. The
       // standard Send mount reloads balances and refuses a missing exact asset.
       return cameraStack('home', [{ name: 'home' }, {
-        name: 'send-form', params: { accountId: scope.accountId, initialAsset: scope.asset },
+        name: 'send-form', params: { accountId: scope.accountId, initialAsset: scope.asset,
+          ...(status === 'granted' ? { resumeRecipient: true } : {}) },
       }]);
     case 'request-scan':
       return cameraStack('home', [{ name: 'home' }, {
@@ -150,7 +178,7 @@ export function cameraPermissionInitialState({ scope, status }: CameraPermission
         { name: 'settings-home' }, { name: 'address-book', params: { resumeAddContact: true } },
       ]);
     case 'account-import': {
-      // Restore only the active empty form. A new Scan tap is mandatory.
+      // A granted return may open a fresh scanner for this exact empty form.
       const page = { name: 'add-account', params: { resumeImportMode: scope.mode } };
       return scope.origin === 'home'
         ? cameraStack('home', [{ name: 'home' }, page])

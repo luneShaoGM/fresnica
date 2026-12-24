@@ -103,6 +103,7 @@ export function AddAccountScreen({
   const [address, setAddress] = useState('');
   const [scanTicket, setScanTicket] = useState<symbol>();
   const scanOwner = useRef<symbol | undefined>(undefined);
+  const returningFromGrant = useRef(false);
   const secretInput = useRef<SensitiveTextInputHandle>(null);
   const mnemonicInput = useRef<SensitiveTextInputHandle>(null);
   const mnemonicPassphraseInput = useRef<SensitiveTextInputHandle>(null);
@@ -175,15 +176,23 @@ export function AddAccountScreen({
     if (pendingAuthorization.current) closePassphrasePrompt();
   }
 
-  function openScanner() {
+  function openScanner(fromGrant = false) {
     if (!scanner || busy || scanOwner.current || !lifetime.active() ||
         pendingAuthorization.current || promptEpochAtRender !== promptEpoch.current ||
         currentPromptDependencies.current !== dependencies) return;
     const next = Symbol();
+    returningFromGrant.current = fromGrant;
     scanOwner.current = next;
     if (mode === 'import-mnemonic' || mode === 'import-secret') Keyboard.dismiss();
     setScanTicket(next);
   }
+
+  // Only a newly restored, empty form may claim the confirmed Android prompt.
+  useEffect(() => {
+    if (watchOnlyUpgradeTarget || created || busy || !lifetime.active() || !scanner ||
+        !((initialImportMode && mode === initialImportMode) || (initialWatchOnly && mode === 'watch-only'))) return;
+    if (scanner.ingress.claimGrantedScan?.()) openScanner(true);
+  });
 
   function ownsScanner() {
     return scanTicket !== undefined && scanOwner.current === scanTicket &&
@@ -617,7 +626,7 @@ export function AddAccountScreen({
                 label={t('accounts.add.watchOnly.scan')}
                 variant="quiet"
                 disabled={busy || !!scanTicket}
-                onPress={openScanner}
+                onPress={() => openScanner()}
               />
             ) : null}
           </Card>
@@ -635,7 +644,7 @@ export function AddAccountScreen({
         </View>
         {scanner && scanTicket ? (
           <RecipientScanSheet
-            scanner={scanner}
+            scanner={returningFromGrant.current ? { ...scanner, recheckPermissionOnly: true } : scanner}
             active={ownsScanner()}
             onClose={() => {
               if (ownsScanner()) closeScanner();
@@ -685,7 +694,7 @@ export function AddAccountScreen({
     <NativeIconButton
       label={importScanLabel}
       icon={<AppIcon name="scan" color={styles.fieldLabel.color} />}
-      onPress={openScanner}
+      onPress={() => openScanner()}
       disabled={locked}
     />
   ) : null;
@@ -980,8 +989,10 @@ export function AddAccountScreen({
       {authorizationPrompt}
       {scanner && scanTicket && importQrKind ? (
         <LocalQrScanSheet
-          scanner={scanner}
+          scanner={returningFromGrant.current ? { ...scanner, recheckPermissionOnly: true } : scanner}
           active={ownsScanner()}
+          recoveryGalleryKind={watchOnlyUpgradeTarget ? undefined : importQrKind}
+          isCurrent={ownsScanner}
           title={importScanLabel}
           purpose={t('accounts.add.import.scanPurpose')}
           invalidMessage={t(isMnemonicImport ? 'accounts.add.import.scanInvalidMnemonic' : 'accounts.add.import.scanInvalidSecret')}

@@ -19,7 +19,10 @@ export type Recipient = Readonly<{ address: string; memo?: StellarPaymentMemo }>
 
 export type ContactScanner = Readonly<{
   ScannerView: React.ComponentType<RequestScannerViewProps>;
-  ingress: Pick<RequestIngressPort, 'checkCameraPermission' | 'requestCameraPermission' | 'openCameraSettings'>;
+  recheckPermissionOnly?: boolean;
+  ingress: Pick<RequestIngressPort, 'checkCameraPermission' | 'requestCameraPermission' | 'openCameraSettings'> & {
+    claimGrantedScan?: () => boolean;
+  };
 }>;
 
 // A scanned SEP-7 payment request supplies only its destination identity here.

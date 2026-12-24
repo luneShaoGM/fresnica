@@ -49,6 +49,7 @@ export function ContactEditor({
   const [addressFocused, setAddressFocused] = useState(false);
   const scanSession = useRef(0);
   const scanning = useRef(false);
+  const returningFromGrant = useRef(false);
   const live = useRef(true);
   const deleting = useRef(false);
   const generation = useRef(0);
@@ -78,12 +79,18 @@ export function ContactEditor({
   const scanGeneration = scanSession.current;
   const scanIsCurrent = () => available() && scanning.current && scanGeneration === scanSession.current;
   const editorActionAvailable = () => available() && !scanning.current && scanGeneration === scanSession.current;
-  const beginScan = () => {
+  const beginScan = (fromGrant = false) => {
     if (!scanner || !editorActionAvailable() || deleting.current) return;
+    returningFromGrant.current = fromGrant;
     scanSession.current += 1;
     scanning.current = true;
     setScanOpen(true);
   };
+  useEffect(() => {
+    if (settingsPage && !id && !initial && editorActionAvailable() && scanner?.ingress.claimGrantedScan?.()) {
+      beginScan(true);
+    }
+  });
   const save = () => {
     if (!editorActionAvailable() || deleting.current) return;
     try {
@@ -149,7 +156,7 @@ export function ContactEditor({
               <NativeIconButton
                 label={t('contacts.scan.open')}
                 icon={<AppIcon name="scan" size={22} />}
-                onPress={beginScan}
+                onPress={() => beginScan()}
               />
             ) : null}
           </View>
@@ -166,7 +173,7 @@ export function ContactEditor({
             onChangeText={setAddress}
           />
           {scanner ? (
-            <NativeButton label={t('contacts.scan.open')} icon={<AppIcon name="scan" size={18} />} variant="quiet" onPress={beginScan} />
+            <NativeButton label={t('contacts.scan.open')} icon={<AppIcon name="scan" size={18} />} variant="quiet" onPress={() => beginScan()} />
           ) : null}
           <Text style={styles.hint}>{t('contacts.classicOnly')}</Text>
         </>
@@ -229,7 +236,7 @@ export function ContactEditor({
       {scanner && scanOpen ? (
         <LocalQrScanSheet
           key={scanGeneration}
-          scanner={scanner}
+          scanner={returningFromGrant.current ? { ...scanner, recheckPermissionOnly: true } : scanner}
           active={scanIsCurrent()}
           allowPublicGallery={settingsPage}
           isCurrent={scanIsCurrent}

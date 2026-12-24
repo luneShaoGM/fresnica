@@ -1005,3 +1005,31 @@ it('keeps a fresh QR recipient and memo through amount entry after camera permis
   expect(draw(undefined, props).type).toBe(SendReviewScreen);
   expect(submitSendReview).not.toHaveBeenCalled();
 });
+
+it('reopens a fresh scanner exactly once after permission and account revalidation, without restoring or submitting a payment', async () => {
+  const claim = jest.fn().mockReturnValueOnce(true).mockReturnValue(false);
+  const props = {
+    initialRecipientStep: true, contacts: { network } as NonNullable<SendProps['contacts']>,
+    scanner: { ScannerView: () => null, ingress: { claimGrantedScan: claim,
+      checkCameraPermission: jest.fn(), requestCameraPermission: jest.fn(), openCameraSettings: jest.fn() } },
+  };
+  draw(undefined, props);
+  const [load] = jest.mocked(useEffect).mock.calls[0];
+  const [mount] = jest.mocked(useEffect).mock.calls[1];
+  load(); mount();
+  expect(claim).not.toHaveBeenCalled();
+  await settle();
+  jest.mocked(useEffect).mockClear();
+  draw(undefined, props);
+  jest.mocked(useEffect).mock.calls[1][0]();
+  const after = draw(undefined, props);
+  const scan = screen(after, RecipientScanSheet);
+  expect(scan.props.scanner.recheckPermissionOnly).toBe(true);
+  expect(scan.props.active).toBe(true);
+  expect(screen(after, SendFormScreen).props).toMatchObject({ amount: '', destination: '', memoValue: '' });
+  scan.props.onClose();
+  jest.mocked(useEffect).mock.calls[1][0]();
+  const closed = draw(undefined, props);
+  expect(React.Children.toArray(closed.props.children).some(node => React.isValidElement(node) && node.type === RecipientScanSheet)).toBe(false);
+  expect(submitSendReview).not.toHaveBeenCalled();
+});

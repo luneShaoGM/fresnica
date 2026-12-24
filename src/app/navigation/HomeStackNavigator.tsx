@@ -1102,7 +1102,7 @@ function SendRoute({
     ? { ...props.scanner, ingress: scannerIngress } : undefined, [props.scanner, scannerIngress]);
   if (!account || (resumeReview && !restoration)) return <AssetAccountUnavailable onBack={props.onDone} />;
   return <SendFlowScreen {...props} key={JSON.stringify([account.id, account.address])} account={account}
-    scanner={scanner} initialRecipientStep={ordinary && resumeRecipient === true}
+    scanner={scanner} initialRecipientStep={!fromScannedRequest && resumeRecipient === true}
     payerDraft={ordinary ? chosen?.draft : undefined}
     restoredReview={chosen?.restoredReview}
     onCaptureReviewDraft={captureReviewDraft ? capture : undefined}

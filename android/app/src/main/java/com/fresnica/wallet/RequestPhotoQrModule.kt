@@ -29,7 +29,17 @@ class RequestPhotoQrModule(reactContext: ReactApplicationContext) :
   override fun getName(): String = NAME
 
   override fun getConstants(): Map<String, Any> =
-      mapOf("embeddedPublicQrGallery" to supportsEmbeddedPublicQrGallery(reactApplicationContext))
+      mapOf(
+          "embeddedPublicQrGallery" to supportsEmbeddedPublicQrGallery(reactApplicationContext),
+          "embeddedRecoveryQrGalleryV1" to supportsEmbeddedPublicQrGallery(reactApplicationContext),
+      )
+
+  @ReactMethod
+  fun takeRecoveryQr(ticket: String, kind: String, promise: Promise) {
+    // RN receives no URI or secret via its UI/event channel. Retrieval is
+    // scoped to a still-focused view and atomically retires this result.
+    UiThreadUtil.runOnUiThread { promise.resolve(RecoveryQrHandoff.take(ticket, kind)) }
+  }
 
   @ReactMethod
   fun requestCameraPrompt(promise: Promise) {
@@ -132,5 +142,21 @@ class RequestPhotoQrModule(reactContext: ReactApplicationContext) :
     const val NAME = "RequestPhotoQr"
     const val REQUEST_CODE = 41009
     const val FAILURE = "request-photo-qr-failed"
+  }
+}
+
+// Main thread only. Short-lived memory, never persistent. Only a random ticket
+// travels in the RN event; every attempt must match the originating view/mode.
+internal object RecoveryQrHandoff {
+  private class Entry(val id: String, val mode: String, val read: () -> String?)
+  private var pending: Entry? = null
+
+  fun offer(id: String, mode: String, read: () -> String?) { pending = Entry(id, mode, read) }
+  fun revoke(id: String) { if (pending?.id == id) pending = null }
+  fun take(id: String, mode: String): String? {
+    val entry = pending ?: return null
+    if (entry.id != id || entry.mode != mode) return null
+    pending = null
+    return entry.read()
   }
 }

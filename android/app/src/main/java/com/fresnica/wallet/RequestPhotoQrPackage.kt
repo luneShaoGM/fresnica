@@ -13,5 +13,9 @@ class RequestPhotoQrPackage : ReactPackage {
   override fun createViewManagers(
       reactContext: ReactApplicationContext
   ): List<ViewManager<in Nothing, in Nothing>> =
-      if (Build.VERSION.SDK_INT >= 36) listOf(EmbeddedPublicQrGalleryViewManager()) else emptyList()
+      if (Build.VERSION.SDK_INT >= 36) listOf(
+          EmbeddedPublicQrGalleryViewManager(),
+          EmbeddedPublicQrGalleryViewManager(GalleryPurpose.MNEMONIC),
+          EmbeddedPublicQrGalleryViewManager(GalleryPurpose.SECRET),
+      ) else emptyList()
 }

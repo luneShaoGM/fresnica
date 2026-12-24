@@ -1,5 +1,5 @@
 import { PublicQrGalleryHost } from '../../features/contacts/PublicQrGalleryHost';
-import { EmbeddedPublicQrGalleryView } from '@platform/system/embeddedPublicQrGallery';
+import { EmbeddedPublicQrGalleryView, EmbeddedRecoveryQrGalleryView } from '@platform/system/embeddedPublicQrGallery';
 import { createSelectRouteSignal, SelectRouteSignal } from '@ui/components/SelectField/SelectOverlay';
 import { AccountAvatarContext } from '@features/contacts/accountAvatarContext';
 import React, {useLayoutEffect, useMemo, useRef, useState} from 'react';
@@ -23,7 +23,7 @@ import type {AppRuntimeState} from '../runtimeState';
 import type {RequestDeepLinkResolved} from '../requestDeepLinkRouting';
 import {createStyles} from './AppNavigator.styles';
 import {NetworkSettingsScreen} from '@features/settings/NetworkSettingsScreen';
-import { CameraPermissionResumeContext, cameraPermissionInitialState, cameraPermissionScopeIsCurrent, type CameraPermissionScope, type CameraPermissionResume } from './cameraPermissionResume';
+import { CameraPermissionResumeContext, createCameraScanHandoff, cameraPermissionInitialState, cameraPermissionScopeIsCurrent, type CameraPermissionScope, type CameraPermissionResume } from './cameraPermissionResume';
 import type { DappNetworkNavigation } from './dappNetworkResume';
 import {MainTabsNavigator} from './MainTabsNavigator';
 import { resolvePreferredVisibleAccountId, selectPersistedAccountAndDefault } from './accountSelection';
@@ -71,6 +71,7 @@ export function AppNavigator({
   // attached exclusively to its synthesized route with the explicit resume flag.
   const sendDraft = useRef(sendReviewResume?.destination).current;
   const permissionReturn = useRef(cameraPermissionResume?.returned).current;
+  const cameraHandoff = useMemo(() => createCameraScanHandoff(permissionReturn), [permissionReturn]);
   const updateLockSurface = () => {
     const route = navigation.current?.getCurrentRoute()?.name;
     onLockSurface?.(route && Object.prototype.hasOwnProperty.call(lockFrostSurface, route)
@@ -134,6 +135,7 @@ export function AppNavigator({
           }
         }}
         onStateChange={state => {
+          cameraHandoff.retire();
           selectRouteSignal.dismiss();
           if (sendReviewResume) {
             const next = canResume ? ordinarySendRouteKey(state) : undefined;
@@ -175,9 +177,12 @@ export function AppNavigator({
       <SendReviewResumeContext.Provider value={sendReviewResume ? {
         ...sendReviewResume, destination: sendAccount ? sendDestination : undefined,
       } : undefined}>
-        <CameraPermissionResumeContext.Provider value={cameraPermissionResume}>
+        <CameraPermissionResumeContext.Provider value={cameraPermissionResume && {
+          ...cameraPermissionResume,
+          claimScan: cameraInitialState ? cameraHandoff.claim : undefined,
+        }}>
           {EmbeddedPublicQrGalleryView ? (
-            <PublicQrGalleryHost GalleryView={EmbeddedPublicQrGalleryView}>{routes}</PublicQrGalleryHost>
+            <PublicQrGalleryHost GalleryView={EmbeddedPublicQrGalleryView} RecoveryView={EmbeddedRecoveryQrGalleryView}>{routes}</PublicQrGalleryHost>
           ) : routes}
         </CameraPermissionResumeContext.Provider>
       </SendReviewResumeContext.Provider>

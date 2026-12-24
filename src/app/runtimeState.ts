@@ -8,5 +8,7 @@ export type AppRuntimeState =
   | Readonly<{
       kind: 'ready';
       services: AppServices;
+      /** Completed bootstrap refreshes for this service runtime, not a security lease. */
+      bootstrapRevision?: number;
       bootstrap: OnboardingBootstrapState;
     }>;

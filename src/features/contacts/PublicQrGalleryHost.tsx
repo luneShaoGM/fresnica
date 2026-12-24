@@ -1,24 +1,26 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AppState, BackHandler, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { useThemedStyles } from '@ui/theme';
-import type { PublicQrGalleryViewProps } from '@capabilities/request/RequestScannerViewPort';
+import type { PublicQrGalleryViewProps, RecoveryQrGalleryViewProps } from '@capabilities/request/RequestScannerViewPort';
 import { useLocalization } from '../../locale';
 import { createStyles } from './PublicQrGalleryHost.styles';
-import { createPublicQrGallerySession, PublicQrGalleryContext, type PublicGalleryOwner } from './publicQrGallery';
+import { createPublicQrGallerySession, PublicQrGalleryContext, type GalleryOwner } from './publicQrGallery';
 
 export function PublicQrGalleryHost({
   GalleryView,
+  RecoveryView,
   children,
 }: Readonly<{
   GalleryView: React.ComponentType<PublicQrGalleryViewProps>;
+  RecoveryView?: React.ComponentType<RecoveryQrGalleryViewProps>;
   children: React.ReactNode;
 }>) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets();
-  const [visible, setVisible] = useState<PublicGalleryOwner>();
+  const [visible, setVisible] = useState<GalleryOwner>();
   const [session] = useState(() => createPublicQrGallerySession(() => AppState.currentState === 'active', setVisible));
   useEffect(() => {
     if (!visible) return;
@@ -29,8 +31,11 @@ export function PublicQrGalleryHost({
     return () => back.remove();
   }, [session, visible]);
 
+  const open = useMemo(() => Object.assign((owner: Parameters<typeof session.open>[0]) => session.open(owner),
+    { openRecovery: RecoveryView ? session.open : undefined }), [session, RecoveryView]);
+
   return (
-    <PublicQrGalleryContext.Provider value={session.open}>
+    <PublicQrGalleryContext.Provider value={open}>
       <View
         style={styles.container}
         accessibilityElementsHidden={!!visible}
@@ -49,7 +54,10 @@ export function PublicQrGalleryHost({
             close
             onBack={() => session.finish(visible, { status: 'cancelled' })}
           />
-          <GalleryView active onResult={result => session.finish(visible, result)} />
+          {'kind' in visible ? RecoveryView && (
+            <RecoveryView active kind={visible.kind} isCurrent={() => session.isCurrent(visible)}
+              onResult={result => session.finish(visible, result)} />
+          ) : <GalleryView active onResult={result => session.finish(visible, result)} />}
         </View>
       ) : null}
     </PublicQrGalleryContext.Provider>
