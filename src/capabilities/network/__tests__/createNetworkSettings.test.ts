@@ -215,6 +215,75 @@ describe('confirmed node and network settings', () => {
     await s.settings.selectNode(testnet, NETWORKS[testnet].horizonUrl);
     expect(s.restart).toHaveBeenCalledTimes(1);
   });
+  it('replaces an unselected custom node in-place with one write after validating the network', async () => {
+    const old = 'https://old.test';
+    const next = 'https://new.test/horizon';
+    const other = 'https://other.test';
+    const s = setup(true, {
+      ...DEFAULT_NETWORK_PREFERENCES,
+      developerMode: true,
+      customNodes: { ...DEFAULT_NETWORK_PREFERENCES.customNodes, [main]: [other, old] },
+    });
+    const verification = deferred<string>();
+    s.probe.mockReturnValueOnce(verification.promise);
+    const editing = s.settings.editNode(main, old, next);
+    expect(s.settings.getSnapshot().busy).toBe(true);
+    expect(s.saved().customNodes[main]).toEqual([other, old]);
+    expect(s.store.save).not.toHaveBeenCalled();
+    verification.resolve(NETWORKS[main].networkPassphrase);
+    await editing;
+    expect(s.store.save).toHaveBeenCalledTimes(1);
+    expect(s.saved().customNodes[main]).toEqual([other, next]);
+    expect(s.saved().endpoints).toEqual(DEFAULT_NETWORK_PREFERENCES.endpoints);
+    expect(s.restart).not.toHaveBeenCalled();
+  });
+
+  it('refuses edits of built-ins, saved defaults, and duplicates without probing or persisting', async () => {
+    const selected = 'https://selected.test';
+    const other = 'https://other.test';
+    const builtIn = NETWORKS[main].horizonUrl;
+    const s = setup(true, {
+      ...DEFAULT_NETWORK_PREFERENCES,
+      developerMode: true,
+      customNodes: { ...DEFAULT_NETWORK_PREFERENCES.customNodes, [main]: [selected, other], [testnet]: [selected] },
+      endpoints: { ...DEFAULT_NETWORK_PREFERENCES.endpoints, [main]: selected, [testnet]: selected },
+    });
+    await expect(s.settings.editNode(main, builtIn, other)).rejects.toThrow('built-in-node');
+    await expect(s.settings.editNode(main, selected, other)).rejects.toThrow('selected-node-protected');
+    await expect(s.settings.editNode(testnet, selected, other)).rejects.toThrow('selected-node-protected');
+    await expect(s.settings.editNode(main, other, builtIn)).rejects.toThrow('duplicate-node');
+    await expect(s.settings.editNode(main, other, selected)).rejects.toThrow('duplicate-node');
+    expect(s.probe).not.toHaveBeenCalled();
+    expect(s.store.save).not.toHaveBeenCalled();
+  });
+
+  it('leaves the prior custom node untouched on wrong-network, failed persistence or cancellation', async () => {
+    const old = 'https://old.test';
+    const next = 'https://new.test';
+    const s = setup(false, {
+      ...DEFAULT_NETWORK_PREFERENCES,
+      customNodes: { ...DEFAULT_NETWORK_PREFERENCES.customNodes, [main]: [old] },
+    });
+    s.probe.mockResolvedValueOnce(NETWORKS[testnet].networkPassphrase);
+    await expect(s.settings.editNode(main, old, next)).rejects.toThrow('wrong-network');
+    expect(s.store.save).not.toHaveBeenCalled();
+    s.store.save.mockImplementationOnce(() => { throw new Error('disk-full'); });
+    await expect(s.settings.editNode(main, old, next)).rejects.toThrow('disk-full');
+    expect(s.saved().customNodes[main]).toEqual([old]);
+    expect(s.settings.getSnapshot().preferences.customNodes[main]).toEqual([old]);
+
+    s.store.save.mockClear();
+    const verification = deferred<string>();
+    s.probe.mockReturnValueOnce(verification.promise);
+    const pending = s.settings.editNode(main, old, next);
+    s.settings.cancel();
+    verification.resolve(NETWORKS[main].networkPassphrase);
+    await expect(pending).rejects.toThrow('operation-cancelled');
+    expect(s.store.save).not.toHaveBeenCalled();
+    expect(s.saved().customNodes[main]).toEqual([old]);
+    expect(s.restart).not.toHaveBeenCalled();
+  });
+
   it('protects the built-in node and verifies fallback before atomically deleting the selected custom node', async () => {
     const s = setup();
     await s.settings.addNode(main, 'https://custom.test');

@@ -240,12 +240,7 @@ export function HomeStackNavigator({
                 settings={services.networkSettings}
                 monitor={services.nodeReadSession}
                 onClose={closeNetworkSwitch}
-                onOpenDeveloperMode={() =>
-                  (navigation.getParent() as BottomTabNavigationProp<MainTabParamList> | undefined)?.navigate(
-                    'settings',
-                    { screen: 'advanced-settings' },
-                  )
-                }
+                mode="home"
               />
             ) : null}
           </>
