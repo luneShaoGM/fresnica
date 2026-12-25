@@ -431,9 +431,6 @@ export function NetworkSwitchModal({
     let content: React.ReactNode;
     let reviewHeader: React.ReactNode;
     let reviewFooter: React.ReactNode;
-    const backFromReview = () => {
-      if (!settings.getSnapshot().busy) dismissPrompt();
-    };
     if (homeCrossNetworkReview && prompt?.kind === 'select') {
       const candidates = availableNodes(prompt.id);
       const endpoint = prompt.endpoint;
@@ -445,9 +442,7 @@ export function NetworkSwitchModal({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('common.back')}
-            accessibilityState={{ disabled: busy }}
-            disabled={busy}
-            onPress={backFromReview}
+            onPress={dismissPrompt}
             style={styles.action}
           >
             <AppIcon name="arrowLeft" size={20} color={styles.glyph.color} />
@@ -669,7 +664,7 @@ export function NetworkSwitchModal({
         title={homeCrossNetworkReview ? undefined : title}
         swipeHeader={reviewHeader}
         closeLabel={t(homeCrossNetworkReview || managedReview ? 'common.back' : 'common.close')}
-        onClose={homeCrossNetworkReview || (managedReview && prompt) ? backFromReview : managedReview ? back : cancel}
+        onClose={homeCrossNetworkReview || (managedReview && prompt) ? dismissPrompt : managedReview ? back : cancel}
         variant="content"
         avoidAndroidKeyboard
       >

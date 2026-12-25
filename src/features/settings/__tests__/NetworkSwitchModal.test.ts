@@ -528,7 +528,7 @@ describe('Home network picker', () => {
     expect(deps.settings.getSnapshot().preferences.networkId).toBe('stellar-testnet');
   });
 
-  it('disables duplicate confirmation during verification and cancels back without changing networks', async () => {
+  it.each(['sheet', 'footer', 'header'])('cancels verification via %s and ignores late success', async source => {
     const deps = setup();
     let resolve!: (value: string) => void;
     deps.probe.mockImplementationOnce(() => new Promise<string>(done => { resolve = done; }));
@@ -539,12 +539,17 @@ describe('Home network picker', () => {
     expect(button(inFlight.all, 'Confirm switch')).toMatchObject({
       disabled: true, loading: true, loadingLabel: 'Checking node…',
     });
-    (inFlight.all.find(node => node.type === BottomSheet)?.props as React.ComponentProps<typeof BottomSheet>).onClose();
-    expect(inFlight.setPrompt).not.toHaveBeenCalled();
+    const sheet = inFlight.all.find(node => node.type === BottomSheet)?.props as React.ComponentProps<typeof BottomSheet>;
     expect(deps.settings.getSnapshot().busy).toBe(true);
     await button(selection.all, 'Confirm switch').onPress?.(); // Even a stale button cannot start a second verification.
     expect(deps.probe).toHaveBeenCalledTimes(1);
-    button(inFlight.all, 'Cancel').onPress?.();
+    if (source === 'sheet') sheet.onClose();
+    else if (source === 'header') {
+      const back = button(nodes(sheet.swipeHeader), 'Back');
+      expect(back.disabled).not.toBe(true);
+      back.onPress?.();
+    } else button(inFlight.all, 'Cancel').onPress?.();
+    expect(deps.probe).toHaveBeenCalledWith(testPrompt.endpoint, expect.objectContaining({ aborted: true }));
     resolve(NETWORKS['stellar-testnet'].networkPassphrase);
     await pending;
     expect(inFlight.setPrompt).toHaveBeenCalledWith(undefined);
