@@ -3,7 +3,7 @@ import { BottomSheet } from '@ui/components/BottomSheet/BottomSheet';
 import { NativeButton } from '@ui/components/NativeButton';
 import { SkeletonBlock } from '@ui/components/SkeletonBlock/SkeletonBlock';
 import React from 'react';
-import { BackHandler, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import { BackHandler, NativeModules, Platform, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { defaultTheme } from '@ui/theme';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
@@ -27,6 +27,9 @@ import { runSecretImportOnboarding, type OnboardingProvisioningDependencies } fr
 import { SYNTHETIC_STELLAR_SECRET, appStatePort, nodes, sensitiveField, SensitiveFlowHarness } from './sensitiveFlowHarness';
 import { mnemonicBackupHarness } from './mnemonicBackupHarness';
 
+jest.mock('../backupCaptureProtection', () => ({
+  useBackupCaptureProtection: () => jest.requireActual('@platform/system/recoveryCaptureProtection').startRecoveryCaptureProtection,
+}));
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
   useMemo: (factory: () => unknown) => factory(),
@@ -216,6 +219,7 @@ function screenHarness(renderScreen: () => React.ReactElement) {
           beforePhrase: node.props.beforePhrase as React.ReactNode,
           disabled: node.props.disabled as boolean | undefined,
           loadingWordCount: node.props.loadingWordCount as number | undefined,
+          onCaptureUnavailable: node.props.onCaptureUnavailable as (() => void) | undefined,
           onVerifyLater: node.props.onVerifyLater as (() => void) | undefined,
           onPhrasePhaseChange: node.props.onPhrasePhaseChange as ((showPhrase: boolean) => void) | undefined,
         });
@@ -1329,4 +1333,57 @@ it('opens the watch-only upgrade import choices, verifies a matching key, and ke
   expect(importExistingWalletAccount).not.toHaveBeenCalled();
   expect(JSON.stringify(h.h.states)).not.toContain(SYNTHETIC_STELLAR_SECRET);
   h.close();
+});
+
+it.each(['initial', 'return'] as const)('requires fresh authorization after %s Android backup protection failure', async stage => {
+  const platform = Object.getOwnPropertyDescriptor(Platform, 'OS')!;
+  const original = NativeModules.ScreenCaptureProtection;
+  const check = jest.fn(async () => true);
+  if (stage === 'return') check.mockResolvedValueOnce(true);
+  check.mockResolvedValueOnce(false);
+  const stop = jest.fn();
+  const f = fixture();
+  f.persist();
+  const onComplete = jest.fn();
+  const h = screenHarness(() => PendingMnemonicBackupScreen({ dependencies: f.dependencies, signerId: signer.id, onComplete }));
+  try {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    NativeModules.ScreenCaptureProtection = {
+      startRecoveryCaptureProtection: jest.fn(async () => true),
+      isRecoveryCaptureProtected: check,
+      stopRecoveryCaptureProtection: stop,
+    };
+    h.press('Reveal recovery phrase');
+    await h.authorize(passphrase);
+    h.render();
+    const v = h.verifier();
+    await settle();
+    v.render();
+    if (stage === 'return') {
+      v.press('backup.verify.start');
+      v.render();
+      v.press('backup.verify.showPhrase');
+      await settle();
+    }
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(nodes(h.render()).some(node => node.type === MnemonicBackupVerification)).toBe(false);
+    v.close();
+    expect(f.repository.getSigner(signer.id)?.backupState).toBe('pending');
+    expect(onComplete).not.toHaveBeenCalled();
+    h.press('Reveal recovery phrase');
+    expect(f.reveal).toHaveBeenCalledTimes(1);
+    await h.authorize(passphrase);
+    h.render();
+    const retry = h.verifier();
+    await settle();
+    retry.render();
+    expect(f.reveal).toHaveBeenCalledTimes(2);
+    expect(retry.outputs().map(field => field.read())).toEqual(mnemonic.split(' '));
+    retry.close();
+  } finally {
+    h.close();
+    Object.defineProperty(Platform, 'OS', platform);
+    if (original === undefined) delete NativeModules.ScreenCaptureProtection;
+    else NativeModules.ScreenCaptureProtection = original;
+  }
 });

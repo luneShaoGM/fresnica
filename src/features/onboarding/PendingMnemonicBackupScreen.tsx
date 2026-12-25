@@ -80,6 +80,13 @@ export function PendingMnemonicBackupScreen({
     if (pending && owns(pending.owner)) input.load(pending.mnemonic);
   }, [owns]);
 
+  const onCaptureUnavailable = useCallback(() => {
+    pendingPhrase.current = undefined;
+    verifiedSigner.current = undefined;
+    setBackupVisible(false);
+    setError(t('recovery.capture.unavailable'));
+  }, [t]);
+
   function clearOwnedMaterial(updateUi: boolean) {
     if (updateUi) clearPrompt();
     else passphraseInput.current?.clear();
@@ -225,7 +232,8 @@ export function PendingMnemonicBackupScreen({
         </Text> : null}
 
         {backupVisible ? (
-          <MnemonicBackupVerification ref={attachVerifier} appearance={appearance} disabled={busy} onVerified={confirm} />
+          <MnemonicBackupVerification ref={attachVerifier} appearance={appearance} disabled={busy} onVerified={confirm}
+            onCaptureUnavailable={onCaptureUnavailable} />
         ) : null}
 
         {systemAuthRepairRequired ? (

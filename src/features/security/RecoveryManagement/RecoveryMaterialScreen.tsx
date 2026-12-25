@@ -76,6 +76,7 @@ export function RecoveryMaterialScreen({
     if (node && qrPath.current) node.setNativeProps({ d: qrPath.current });
   }, []);
   const [qrVisible, setQrVisible] = useState(false);
+  const [mnemonicHeight, setMnemonicHeight] = useState<number | undefined>();
   const clearQr = useCallback(() => {
     qrPath.current = '';
     qrOutput.current?.setNativeProps({ d: 'M0 0' });
@@ -131,6 +132,7 @@ export function RecoveryMaterialScreen({
     if (timer.current) clearTimeout(timer.current);
     timer.current = undefined;
     disclosure.current = undefined;
+    setMnemonicHeight(undefined);
     clearQr();
     output.current?.clear();
     detailsOutput.current?.clear();
@@ -438,11 +440,26 @@ export function RecoveryMaterialScreen({
               defaultValue=""
               editable={false}
               multiline
+              scrollEnabled={shown.kind !== 'mnemonic'}
               contextMenuHidden
               autoComplete="off"
               importantForAutofill="no"
               textContentType="none"
-              style={styles.material}
+              onContentSizeChange={
+                shown.kind === 'mnemonic'
+                  ? ({ nativeEvent: { contentSize: { height } } }) => {
+                      // Only layout dimensions enter React state, never the recovery words.
+                      if (disclosure.current === shown && Number.isFinite(height) && height > 0) {
+                        setMnemonicHeight(Math.max(48, Math.ceil(height) + 2));
+                      }
+                    }
+                  : undefined
+              }
+              style={[
+                styles.material,
+                shown.kind === 'mnemonic' && styles.mnemonicMaterial,
+                shown.kind === 'mnemonic' && mnemonicHeight !== undefined && { minHeight: mnemonicHeight },
+              ]}
             />
             <Button
               label={t(shown.kind === 'mnemonic' ? 'recovery.copyPhrase' : 'recovery.copy')}

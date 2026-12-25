@@ -2,7 +2,8 @@ import { AppIcon } from '@ui/components/AppIcon';
 import { NativeButton } from '@ui/components/NativeButton';
 import { SkeletonBlock } from '@ui/components/SkeletonBlock/SkeletonBlock';
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, AppState, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useBackupCaptureProtection } from './backupCaptureProtection';
 
 import { useLocalization } from '../../locale';
 import { useAppTheme, useThemedStyles } from '../../ui/theme';
@@ -25,6 +26,7 @@ type Props = Readonly<{
   loadingWordCount?: number;
   largeWordGlyphs?: boolean;
   onVerified: () => void | Promise<void>;
+  onCaptureUnavailable?: () => void;
   onVerifyLater?: () => void;
   onPhrasePhaseChange?: (showPhrase: boolean) => void;
 }>;
@@ -36,14 +38,17 @@ export type MnemonicBackupVerificationHandle = Readonly<{
 
 export const MnemonicBackupVerification = forwardRef<MnemonicBackupVerificationHandle, Props>(
 function MnemonicBackupVerification({
-  appearance, disabled = false, beforePhrase, loadingWordCount, largeWordGlyphs, onVerified, onVerifyLater, onPhrasePhaseChange,
+  appearance, disabled = false, beforePhrase, loadingWordCount, largeWordGlyphs, onVerified, onCaptureUnavailable, onVerifyLater, onPhrasePhaseChange,
 }, ref) {
   const theme = useAppTheme();
+  const startRecoveryCaptureProtection = useBackupCaptureProtection();
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   const accountStyles = useThemedStyles(createAccountBackupStyles);
   const accountAppearance = appearance === 'account';
   const phrase = useRef('');
+  const capture = useRef<ReturnType<NonNullable<typeof startRecoveryCaptureProtection>> | undefined>(undefined);
+  const [captureError, setCaptureError] = useState(false);
   type WordInput = React.ElementRef<typeof TextInput>;
   const outputs = useRef<Array<WordInput | null>>([]);
   const outputRefs = useRef<{ revision: number; refs: Array<React.RefCallback<WordInput>> }>({ revision: -1, refs: [] });
@@ -68,7 +73,13 @@ function MnemonicBackupVerification({
     outputs.current = [];
     clearAnswers();
     completingNow.current = false;
+    const lease = capture.current;
+    capture.current = undefined;
+    // Clear native word and answer fields before releasing the shield. The
+    // Android module keeps FLAG_SECURE through the following two frames.
+    lease?.release();
     if (updateUi && live.current) {
+      setCaptureError(false);
       setRevision(epoch.current);
       setWordCount(0);
       setState(MNEMONIC_BACKUP_PRESENTATION);
@@ -77,21 +88,63 @@ function MnemonicBackupVerification({
     }
   }, [clearAnswers, onPhrasePhaseChange]);
 
+  const captureUnavailable = useCallback(() => {
+    clear();
+    setCaptureError(true);
+    onCaptureUnavailable?.();
+  }, [clear, onCaptureUnavailable]);
+
   useImperativeHandle(ref, () => ({
     load(mnemonic) {
       clear();
       if (!live.current || !mnemonic.trim()) return;
-      phrase.current = mnemonic;
-      setWordCount(mnemonic.trim().split(/\s+/u).length);
+      const owner = epoch.current;
+      const display = () => {
+        if (!live.current || epoch.current !== owner) return;
+        phrase.current = mnemonic;
+        setWordCount(mnemonic.trim().split(/\s+/u).length);
+      };
+      // iOS cannot prevent still screenshots; keep the existing platform
+      // behavior. Android requires an acknowledged page-owned secure window
+      // before mounting any native recovery-word fields.
+      if (Platform.OS !== 'android') {
+        display();
+        return;
+      }
+      const unavailable = () => {
+        if (!live.current || epoch.current !== owner) return;
+        captureUnavailable();
+      };
+      if (!startRecoveryCaptureProtection) { unavailable(); return; }
+      try {
+        const lease = startRecoveryCaptureProtection(unavailable);
+        capture.current = lease;
+        void (async () => {
+          const ready = await lease.ready;
+          if (capture.current !== lease || epoch.current !== owner || !live.current) return;
+          const protectedNow = ready && await lease.canShow();
+          if (capture.current !== lease || epoch.current !== owner || !live.current) return;
+          if (!protectedNow) unavailable();
+          else display();
+        })().catch(unavailable);
+      } catch {
+        unavailable();
+      }
     },
     clear,
-  }), [clear]);
+  }), [clear, captureUnavailable, startRecoveryCaptureProtection]);
 
   useEffect(() => {
     live.current = true;
+    const subscription = Platform.OS === 'android'
+      ? AppState.addEventListener('change', next => {
+          if (next !== 'active') clear();
+        })
+      : undefined;
     return () => {
       live.current = false;
       clear(false);
+      subscription?.remove();
     };
   }, [clear]);
 
@@ -105,9 +158,22 @@ function MnemonicBackupVerification({
 
   function showPhraseAgain() {
     if (revision !== epoch.current || blocked || completingNow.current || !phrase.current) return;
-    clearAnswers();
-    setState(returnToMnemonicBackupPresentation());
-    onPhrasePhaseChange?.(true);
+    const owner = epoch.current;
+    const display = () => {
+      if (!live.current || epoch.current !== owner || !phrase.current) return;
+      clearAnswers();
+      setState(returnToMnemonicBackupPresentation());
+      onPhrasePhaseChange?.(true);
+    };
+    if (Platform.OS !== 'android') { display(); return; }
+    const lease = capture.current;
+    void (async () => {
+      const protectedNow = await lease?.canShow();
+      if (!live.current || epoch.current !== owner || capture.current !== lease) return;
+      if (!protectedNow) {
+        captureUnavailable();
+      } else display();
+    })();
   }
 
   function changeAnswer(answerIndex: number, value: string) {
@@ -184,6 +250,7 @@ function MnemonicBackupVerification({
           </View>
         ) : null}
         {beforePhrase}
+        {captureError ? <Text accessibilityRole="alert" style={styles.captureWarningText}>{t('recovery.capture.unavailable')}</Text> : null}
         <View
           accessible={loading ? true : undefined}
           accessibilityLabel={loading ? t('common.loading') : undefined}

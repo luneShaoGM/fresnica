@@ -1530,7 +1530,7 @@
   "security.settings.timeout300000": "5 分钟",
   "security.settings.capture": "保护截屏（Android）",
   "security.settings.captureNote": "仅开发者模式可允许主页面截屏；弹窗和后台预览始终受保护。",
-  "security.settings.captureWarning": "点击「允许截屏」后立即生效。钱包页面（包括恢复材料）将可被截屏或录制。请仅在可信的开发设备上允许截屏。",
+  "security.settings.captureWarning": "点击「允许截屏」后立即生效。普通钱包页面可以截屏或录制，恢复材料及助记词备份验证仍受保护。请仅在可信的开发设备上允许截屏。",
   "security.settings.captureIOS": "录屏时隐藏钱包",
   "security.settings.captureIOSNote": "检测到录屏或投屏时隐藏内容，不阻止单张截屏。仅开发者模式可关闭。",
   "security.settings.captureIOSWarning": "点击「允许录屏」后立即生效。录屏或投屏可能暴露钱包和恢复资料。后台预览仍会隐藏。",

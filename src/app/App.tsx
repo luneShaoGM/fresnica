@@ -1,6 +1,8 @@
 import { PresentationPreferences } from './PresentationPreferences';
 import { DEFAULT_GENERAL_PREFERENCES } from '@capabilities/preferences/generalPreferences';
 import type { NetworkAccessContinuation } from './applicationSession';
+import { BackupCaptureProtectionContext } from '../features/onboarding/backupCaptureProtection';
+import { startRecoveryCaptureProtection } from '../platform/system/recoveryCaptureProtection';
 import { SessionGate } from './SessionGate';
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState, StatusBar } from 'react-native';
@@ -349,6 +351,7 @@ export function App() {
             numberLocale={preferences.systemSeparators ? getDeviceNumberLocale() : 'en'}
             displayPreferences={preferences}
           >
+            <BackupCaptureProtectionContext.Provider value={startRecoveryCaptureProtection}>
             <OverlayHost>
               <SessionGate runtime={runtime} refresh={refreshBootstrap}>
                 <AppNavigator
@@ -390,6 +393,7 @@ export function App() {
                 />
               </SessionGate>
             </OverlayHost>
+            </BackupCaptureProtectionContext.Provider>
           </LocalizationProvider>
         </UiNativeProvider>
       </PresentationPreferences>
