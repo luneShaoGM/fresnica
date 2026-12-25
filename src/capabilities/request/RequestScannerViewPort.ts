@@ -13,3 +13,14 @@ export type PublicQrGalleryViewProps = Readonly<{
   active: boolean;
   onResult: (result: PublicQrGalleryResult) => void;
 }>;
+
+export type RecoveryQrKind = 'mnemonic' | 'secret';
+export type RecoveryQrGalleryResult =
+  | Readonly<{ status: 'recovery'; value: string }>
+  | Readonly<{ status: 'cancelled' | 'empty' | 'error' | 'invalid' }>;
+export type RecoveryQrGalleryViewProps = Readonly<{
+  active: boolean;
+  kind: RecoveryQrKind;
+  isCurrent(): boolean;
+  onResult(result: RecoveryQrGalleryResult): void;
+}>;

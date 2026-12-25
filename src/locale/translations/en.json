@@ -212,6 +212,7 @@
   "accounts.add.import.scanMnemonic": "Scan recovery phrase",
   "accounts.add.import.scanSecret": "Scan private key",
   "accounts.add.import.scanPurpose": "Scan a trusted QR code. The code only fills this form on this device.",
+  "accounts.add.import.photoWarning": "Only choose a photo stored on this device. Do not keep recovery QR codes in your gallery or cloud backups.",
   "accounts.add.import.scanInvalidMnemonic": "This QR code does not contain recovery words in a supported format.",
   "accounts.add.import.scanInvalidSecret": "This QR code does not contain a valid Stellar private key.",
   "accounts.add.import.secret": "Stellar secret",

@@ -107,9 +107,24 @@ export function SessionGate({
   useEffect(() => {
     session?.refreshInventory();
   }, [session, runtime]);
+  // A system permission Activity causes an ordinary foreground bootstrap refresh.
+  // Publishing the one-shot camera return first makes the fresh form immediately
+  // lose its service lease when the account inventory arrives, closing its camera.
+  const refreshRevision = runtime.kind === 'ready' ? (runtime.bootstrapRevision ?? 0) : -1;
+  const foregroundRefresh = useMemo(() => ({
+    session,
+    foreground: snapshot.foreground,
+    backgroundRevision: snapshot.backgroundRevision,
+    before: undefined as number | undefined,
+  }), [session, snapshot.foreground, snapshot.backgroundRevision]);
+  const currentRefresh = useRef(refreshRevision);
+  useLayoutEffect(() => { currentRefresh.current = refreshRevision; }, [refreshRevision]);
   useEffect(() => {
-    if (session && snapshot.foreground) refresh();
-  }, [session, snapshot.foreground, refresh]);
+    if (foregroundRefresh.session && foregroundRefresh.foreground) {
+      foregroundRefresh.before = currentRefresh.current;
+      refresh();
+    }
+  }, [foregroundRefresh, refresh]);
   useLayoutEffect(() => {
     if (!snapshot.foreground) return;
     let live = true;
@@ -151,7 +166,8 @@ export function SessionGate({
         unlockWithBiometrics={session.unlockWithBiometrics}
       />
     );
-  if (recipientReturn.waiting) return null;
+  if (recipientReturn.waiting || (recipientReturn.returned &&
+    (foregroundRefresh.before === undefined || refreshRevision <= foregroundRefresh.before))) return null;
 
   return (
     <SessionControlsContext.Provider value={session ? { canLock: snapshot.canLock, lock } : undefined}>

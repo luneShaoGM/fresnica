@@ -62,11 +62,10 @@ A first-time native camera permission request from ordinary Send can pause the
 Activity. The wallet still retires its navigator and any transaction authority.
 After a completed permission dialog in the same Activity and unlocked session,
 restore only the empty Recipient route for the same payer, network and selected
-wallet account. The amount and recipient are not restored, and the camera is not
-automatically started. The restored recipient step offers Enter amount instead
-of Review payment. Preserve any newly scanned recipient and memo while entering
-the amount, then return to recipient confirmation before review.
-A real Activity departure, lock, scope change or a stale
+wallet account. The amount and recipient are not restored. Only a confirmed
+grant may continue the initiating tap by opening one fresh scanner once the
+account and asset have been revalidated. Recheck OS permission without
+reprompting; disallow continuation after a navigation change or timeout. The restored recipient step offers Enter amount instead of Review payment. Preserve any newly scanned recipient and memo while entering the amount, then return to recipient confirmation before review. A real Activity departure, lock, scope change or a stale
 permission response cannot reopen that route. Existing permissions and iOS
 continue to use the ordinary scanner entry.
 
@@ -79,17 +78,23 @@ account/network. Allow rechecks the grant; deny/blocked stays in the scanner
 with Retry or Settings and does not reprompt automatically. A scanned dApp URL
 still goes through the existing website confirmation.
 
-Address Book starts an empty new-contact editor (tap Scan again); editing an
+Address Book starts an empty new-contact editor (continue scanning once on grant); editing an
 existing contact returns to the Address Book list under normal Settings
 foreground recovery. Activity reloads only the original history operation
 under the same account and network (open the contact action and scan again).
-Watch-only returns to a blank watch-only form (tap Scan again). No contact
+Watch-only returns to a blank watch-only form (continue scanning once on grant). No contact
 draft, result, decoded QR, transaction, wallet authentication, or import
-material carries over. For asset-pinned Send, restart at amount with only
-the public entry asset and the freshly checked same account/network. Never
+material carries over. For asset-pinned Send, retain only the public entry
+asset and freshly checked same account/network: on grant open a fresh scanner
+for the empty recipient step; otherwise restart at amount. Never
 fall back to a different asset if that exact asset is unavailable. A scanned
 payment-request Send goes back to a fresh Actions scanner without the original
 parsed request or payer. An externally opened payment link retains the
 existing request-selection screen only and requires a fresh user continuation.
-The photo picker and account upgrade/import do not use a new permission
-resume policy.
+The photo picker and watch-only upgrade are unchanged. Ordinary recovery-phrase
+and private-key import follow the empty-form rule in the account import spec.
+
+On a verified first camera grant, wait for the foreground bootstrap to commit before
+handing the one-shot scan intent to the matching recipient route. Its account and
+network are verified again against the refreshed inventory. An ordinary reactivation,
+denial, lock, or account/network change never automatically opens the camera.

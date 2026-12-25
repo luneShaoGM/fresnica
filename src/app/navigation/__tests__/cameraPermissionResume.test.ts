@@ -1,5 +1,6 @@
 import {
   createCameraPermissionResume,
+  createCameraScanHandoff,
   cameraPermissionReturn,
   cameraPermissionInitialState,
   cameraPermissionScopeIsCurrent,
@@ -119,4 +120,39 @@ it('rejects stale network, account selection, changed identity, and newly read-o
   expect(cameraPermissionScopeIsCurrent({ ...scope, kind: 'activity-contact', operationId: 'id' },
     { ...current, selectedAccountId: 'another' })).toBe(false);
   expect(cameraPermissionScopeIsCurrent({ kind: 'add-contact', networkId: 'stellar-mainnet' }, current)).toBe(false);
+});
+
+it('makes a single-use scanner handoff for the exact confirmed network/account/asset or import destination', () => {
+  const pinned = { ...scope, kind: 'send-asset' as const, asset: { kind: 'credit' as const, code: 'USD', issuer: 'ISSUER' } };
+  const handoff = createCameraScanHandoff({ scope: pinned, status: 'granted' });
+  expect(handoff.claim(scope)).toBe(false);
+  expect(handoff.claim({ ...pinned, asset: { kind: 'native' } })).toBe(false);
+  expect(handoff.claim({ ...pinned, asset: { ...pinned.asset, issuer: 'OTHER' } })).toBe(false);
+  expect(handoff.claim({ ...pinned, selectedAccountId: 'other' })).toBe(false);
+  expect(handoff.claim({ ...pinned, networkId: 'other' })).toBe(false);
+  expect(handoff.claim(pinned)).toBe(true);
+  expect(handoff.claim(pinned)).toBe(false);
+  const path = { kind: 'account-import' as const, networkId: 'n', origin: 'settings' as const, mode: 'import-secret' as const };
+  const form = createCameraScanHandoff({ scope: path, status: 'granted' });
+  expect(form.claim({ ...path, origin: 'home' })).toBe(false);
+  expect(form.claim({ ...path, mode: 'import-mnemonic' })).toBe(false);
+  expect(form.claim(path)).toBe(true);
+  for (const status of ['denied', 'blocked', 'unavailable'] as const) {
+    expect(createCameraScanHandoff({ scope, status }).claim(scope)).toBe(false);
+  }
+  let time = 10;
+  const stale = createCameraScanHandoff({ scope, status: 'granted' }, () => time);
+  time += 30_000;
+  expect(stale.claim(scope)).toBe(false);
+  const left = createCameraScanHandoff({ scope, status: 'granted' });
+  left.retire();
+  expect(left.claim(scope)).toBe(false);
+});
+
+it('returns a granted pinned asset scan to the recipient step without restoring transaction data', () => {
+  const src = { ...scope, kind: 'send-asset' as const, asset: { kind: 'native' as const } };
+  const state = cameraPermissionInitialState({ scope: src, status: 'granted' });
+  expect(state.routes[0].state?.routes[0].state?.routes.at(-1)?.params).toEqual({
+    accountId: src.accountId, initialAsset: src.asset, resumeRecipient: true,
+  });
 });

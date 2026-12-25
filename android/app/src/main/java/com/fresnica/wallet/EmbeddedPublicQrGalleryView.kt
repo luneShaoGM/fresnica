@@ -29,6 +29,7 @@ import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 
@@ -40,8 +41,29 @@ internal fun supportsEmbeddedPublicQrGallery(context: Context): Boolean =
             Intent(EMBEDDED_PICKER_SERVICE), PackageManager.MATCH_SYSTEM_ONLY,
         ).isNotEmpty()
 
+
+internal enum class GalleryPurpose(val viewName: String, val mode: String?) {
+  PUBLIC("FresnicaEmbeddedPublicQrGallery", null),
+  MNEMONIC("FresnicaEmbeddedMnemonicQrGallery", "mnemonic"),
+  SECRET("FresnicaEmbeddedSecretQrGallery", "secret"),
+}
+
+// AOSP Photo Picker wraps the backing provider in the URI. Unknown/OEM and
+// cloud-backed items are rejected before decoding; never query a URI to learn
+// if it is local. Accept only the OS's local, non-transcoded picker contract.
+internal fun isLocalRecoveryItem(uri: Uri): Boolean =
+    uri.scheme == ContentResolver.SCHEME_CONTENT && uri.authority == "media" &&
+        uri.query == null && uri.fragment == null && isLocalRecoveryPath(uri.pathSegments)
+
+internal fun isLocalRecoveryPath(p: List<String>): Boolean {
+  return p.size == 5 && p[0] == "picker" &&
+      p[1].isNotEmpty() && p[1].all { it in '0'..'9' } &&
+      p[2] == "com.android.providers.media.photopicker" && p[3] == "media" &&
+      p[4].isNotEmpty() && p[4].all { it in '0'..'9' }
+}
+
 @RequiresApi(36)
-internal class EmbeddedPublicQrGalleryView(private val reactContext: ThemedReactContext) :
+internal class EmbeddedPublicQrGalleryView(private val reactContext: ThemedReactContext, private val purpose: GalleryPurpose) :
     SurfaceView(reactContext), SurfaceHolder.Callback, LifecycleEventListener {
 
   private class Lease(val activity: MainActivity, val retire: () -> Unit) {
@@ -57,6 +79,7 @@ internal class EmbeddedPublicQrGalleryView(private val reactContext: ThemedReact
     val grants = linkedSetOf<Uri>()
   }
 
+  private var expireRecovery: Runnable? = null
   private var active = false
   private var finished = false
   private var returnCancelled = false
@@ -90,6 +113,7 @@ internal class EmbeddedPublicQrGalleryView(private val reactContext: ThemedReact
   override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
     super.onWindowFocusChanged(hasWindowFocus)
     val owner = lease
+    if (!hasWindowFocus) expireRecovery?.run()
     if (hasWindowFocus) {
       if (returnCancelled && hostFocused()) {
         returnCancelled = false
@@ -227,7 +251,7 @@ internal class EmbeddedPublicQrGalleryView(private val reactContext: ThemedReact
     owner.focusTimer = null
     owner.focusDeadline = null
     val uri = owner.grants.singleOrNull()?.takeIf { it.scheme == ContentResolver.SCHEME_CONTENT }
-    if (uri == null) {
+    if (uri == null || (purpose.mode != null && !isLocalRecoveryItem(uri))) {
       finish("invalid")
       return
     }
@@ -264,6 +288,22 @@ internal class EmbeddedPublicQrGalleryView(private val reactContext: ThemedReact
                     finish("error")
                   } else {
                     // A second binary QR with no text representation must also fail closed.
+                    if (purpose.mode != null) {
+                      // Never choose arbitrarily among two symbols (even duplicates).
+                      val values = task.result
+                      val value = values.singleOrNull()?.rawValue
+                      if (value != null && value.length in 1..1024 && when (purpose) {
+                            GalleryPurpose.SECRET -> SECRET.matches(value.trim())
+                            GalleryPurpose.MNEMONIC -> {
+                              val words = value.trim().split(WORD_SEPARATOR)
+                              words.size in setOf(12, 15, 18, 21, 24) && words.all { WORD.matches(it) }
+                            }
+                            GalleryPurpose.PUBLIC -> false
+                          }) {
+                        finishRecovery(value)
+                      } else finish(if (values.isEmpty()) "empty" else "invalid")
+                      return@addOnCompleteListener
+                    }
                     val values = task.result.map { it.rawValue }.distinct()
                     val value = values.singleOrNull()
                     if (value != null && CLASSIC_ADDRESS.matches(value)) finish("address", value)
@@ -302,6 +342,7 @@ internal class EmbeddedPublicQrGalleryView(private val reactContext: ThemedReact
   }
 
   private fun stop() {
+    expireRecovery?.run()
     finished = true
     release()
   }
@@ -314,6 +355,32 @@ internal class EmbeddedPublicQrGalleryView(private val reactContext: ThemedReact
     if (canDeliver) dispatch("cancelled")
   }
 
+  private fun finishRecovery(value: String) {
+    val mode = purpose.mode ?: return
+    if (finished || !hostFocused()) { cancel(); return }
+    val activity = reactContext.currentActivity as? MainActivity ?: run { cancel(); return }
+    stop() // revoke the photo grant, close the picker and release its decoder first
+    val ticket = UUID.randomUUID().toString()
+    val deadline = SystemClock.uptimeMillis() + 3_000L
+    lateinit var retire: () -> Unit
+    val expire = Runnable {
+      RecoveryQrHandoff.revoke(ticket)
+      activity.forgetEmbeddedPublicGallery(retire)
+      expireRecovery?.let(::removeCallbacks)
+      expireRecovery = null
+    }
+    retire = { expire.run() }
+    if (!activity.registerEmbeddedPublicGallery(retire)) { dispatch("cancelled"); return }
+    expireRecovery = expire
+    RecoveryQrHandoff.offer(ticket, mode) {
+      val ok = hostFocused() && reactContext.currentActivity === activity && SystemClock.uptimeMillis() < deadline
+      expire.run()
+      if (ok) value else null
+    }
+    postDelayed(expire, 3_000L)
+    dispatch("ready", ticket = ticket)
+  }
+
   private fun finish(result: String, address: String? = null) {
     if (finished) return
     if (!hostFocused()) {
@@ -324,14 +391,17 @@ internal class EmbeddedPublicQrGalleryView(private val reactContext: ThemedReact
     dispatch(result, address)
   }
 
-  private fun dispatch(result: String, address: String? = null) {
+  private fun dispatch(result: String, address: String? = null, ticket: String? = null) {
     if (!hostFocused()) return
     val surfaceId = UIManagerHelper.getSurfaceId(reactContext)
     UIManagerHelper.getEventDispatcherForReactTag(reactContext, id)
-        ?.dispatchEvent(GalleryResultEvent(surfaceId, id, result, address))
+        ?.dispatchEvent(GalleryResultEvent(surfaceId, id, result, address, ticket))
   }
 
   private companion object {
+    val SECRET = Regex("^S[A-Z2-7]{55}$")
+    val WORD = Regex("""^\p{L}[\p{L}\p{M}]*$""")
+    val WORD_SEPARATOR = Regex("""[\p{Z}\s]+""")
     val CLASSIC_ADDRESS = Regex("^G[A-Z2-7]{55}$")
     val decoder = Executors.newSingleThreadExecutor()
     const val MAX_SIDE = 2048
@@ -339,12 +409,13 @@ internal class EmbeddedPublicQrGalleryView(private val reactContext: ThemedReact
   }
 }
 
-private class GalleryResultEvent(surfaceId: Int, tag: Int, private val result: String, private val address: String?) :
+private class GalleryResultEvent(surfaceId: Int, tag: Int, private val result: String, private val address: String?, private val ticket: String?) :
     Event<GalleryResultEvent>(surfaceId, tag) {
   override fun getEventName(): String = NAME
   override fun getEventData(): WritableMap = Arguments.createMap().apply {
     putString("status", result)
     if (address != null) putString("address", address)
+    if (ticket != null) putString("ticket", ticket)
   }
 
   companion object {
@@ -353,9 +424,9 @@ private class GalleryResultEvent(surfaceId: Int, tag: Int, private val result: S
 }
 
 @RequiresApi(36)
-internal class EmbeddedPublicQrGalleryViewManager : SimpleViewManager<EmbeddedPublicQrGalleryView>() {
-  override fun getName(): String = "FresnicaEmbeddedPublicQrGallery"
-  override fun createViewInstance(context: ThemedReactContext) = EmbeddedPublicQrGalleryView(context)
+internal class EmbeddedPublicQrGalleryViewManager(private val purpose: GalleryPurpose = GalleryPurpose.PUBLIC) : SimpleViewManager<EmbeddedPublicQrGalleryView>() {
+  override fun getName(): String = purpose.viewName
+  override fun createViewInstance(context: ThemedReactContext) = EmbeddedPublicQrGalleryView(context, purpose)
   override fun getExportedCustomDirectEventTypeConstants(): Map<String, Any> =
       mapOf(GalleryResultEvent.NAME to mapOf("registrationName" to "onGalleryResult"))
 

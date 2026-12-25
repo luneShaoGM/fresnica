@@ -323,6 +323,7 @@ export function App() {
 
       return {
         ...current,
+        bootstrapRevision: (current.bootstrapRevision ?? 0) + 1,
         bootstrap: resolveAppBootstrap({
           onboarding: current.services.onboarding,
           accountSelectionPreferences: current.services.accountSelectionPreferences,

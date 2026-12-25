@@ -212,6 +212,7 @@
   "accounts.add.import.scanMnemonic": "扫描助记词",
   "accounts.add.import.scanSecret": "扫描私钥",
   "accounts.add.import.scanPurpose": "请扫描可信来源的二维码。扫码仅在本机填入表单。",
+  "accounts.add.import.photoWarning": "仅选择保存在本机的照片。请勿将助记词或私钥二维码留在相册或云备份中。",
   "accounts.add.import.scanInvalidMnemonic": "此二维码不包含格式受支持的助记词。",
   "accounts.add.import.scanInvalidSecret": "此二维码不包含有效的 Stellar 私钥。",
   "accounts.add.import.secret": "Stellar 私钥",

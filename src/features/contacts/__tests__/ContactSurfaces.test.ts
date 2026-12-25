@@ -16,7 +16,7 @@ import { ParticipantCard } from '../ParticipantCard';
 import { AddressBookScreen } from '../AddressBookScreen';
 import { DestinationPicker } from '../DestinationPicker';
 import { LocalQrScanSheet } from '../LocalQrScanSheet';
-import type { OpenPublicGallery, PublicGalleryOwner } from '../publicQrGallery';
+import type { OpenPublicGallery, PublicGalleryOwner, RecoveryGalleryOwner } from '../publicQrGallery';
 import { RecipientScanSheet } from '../RecipientScanSheet';
 import { contactShareUri } from '../contactBook';
 import { SendFlowScreen } from '../../send/SendFlowScreen';
@@ -817,7 +817,27 @@ it('allows public album selection without letting an old camera frame fill the r
   expect(onSelect.mock.calls).toEqual([[{ address: publicAddress }]]);
 });
 
-it('keeps the album out of the sensitive camera-only sheet', async () => {
+it('rechecks the returned grant before opening and never automatically reprompts if revoked', async () => {
+  const ScannerView = () => null;
+  const ingress = { checkCameraPermission: jest.fn().mockResolvedValue('denied'),
+    requestCameraPermission: jest.fn().mockResolvedValue('granted'), openCameraSettings: jest.fn() };
+  const draw = () => render(() => LocalQrScanSheet({
+    scanner: { ScannerView, ingress, recheckPermissionOnly: true }, active: true, title: 'Scan',
+    purpose: '', invalidMessage: '', onClose: jest.fn(), onAccept: jest.fn(),
+  }));
+  draw();
+  jest.mocked(useEffect).mock.calls[0][0]();
+  await Promise.resolve();
+  expect(ingress.checkCameraPermission).toHaveBeenCalledTimes(1);
+  expect(ingress.requestCameraPermission).not.toHaveBeenCalled();
+  expect(nodes(draw(), ScannerView)).toHaveLength(0);
+  button(draw(), 'activity.retry')();
+  await Promise.resolve(); await Promise.resolve();
+  expect(ingress.requestCameraPermission).toHaveBeenCalledTimes(1);
+  expect(nodes(draw(), ScannerView)).toHaveLength(1);
+});
+
+it('keeps the sensitive album hidden on an older APK with only a public picker', async () => {
   mockOpenGallery = jest.fn();
   const scanner: ContactScanner = {
     ScannerView: () => null,
@@ -828,7 +848,7 @@ it('keeps the album out of the sensitive camera-only sheet', async () => {
     },
   };
   const draw = () => render(() => LocalQrScanSheet({
-    scanner, active: true, title: 'Import', purpose: 'camera only',
+    scanner, active: true, recoveryGalleryKind: 'mnemonic', title: 'Import', purpose: 'camera only',
     invalidMessage: 'Invalid', onClose: jest.fn(), onAccept: jest.fn(),
   }));
   draw();
@@ -838,6 +858,30 @@ it('keeps the album out of the sensitive camera-only sheet', async () => {
     'request.ingress.scan.torchOn',
   ]);
   expect(mockOpenGallery).not.toHaveBeenCalled();
+});
+
+it.each(['mnemonic', 'secret'] as const)('routes %s gallery results only to the original live form', async kind => {
+  let picked: RecoveryGalleryOwner | undefined;
+  const openRecovery = (owner: RecoveryGalleryOwner) => { picked = owner; return () => { picked = undefined; }; };
+  mockOpenGallery = Object.assign(jest.fn(), { openRecovery });
+  const accept = jest.fn(() => true);
+  const scanner = { ScannerView: () => null, ingress: {
+    checkCameraPermission: jest.fn().mockResolvedValue('blocked'), requestCameraPermission: jest.fn(), openCameraSettings: jest.fn(),
+  } };
+  const live = jest.fn(() => true);
+  const draw = () => render(() => LocalQrScanSheet({ scanner, active: true, isCurrent: live, recoveryGalleryKind: kind,
+    title: '', purpose: '', invalidMessage: '', onClose: jest.fn(), onAccept: accept }));
+  draw();
+  jest.mocked(useEffect).mock.calls[0][0]();
+  await Promise.resolve();
+  button(draw(), 'request.ingress.scan.photo')();
+  expect(mockOpenGallery).not.toHaveBeenCalled();
+  expect(picked?.kind).toBe(kind);
+  expect(scanner.ingress.requestCameraPermission).not.toHaveBeenCalled();
+  const value = 'synthetic fixture (not a recovery credential)';
+  picked?.onResult({ status: 'recovery', value });
+  picked?.onResult({ status: 'recovery', value }); // a stale delivery after acceptance
+  expect(accept.mock.calls).toHaveLength(1);
 });
 
 it('Send QR scan requires camera permission and returns only address and exact typed memo', async () => {
