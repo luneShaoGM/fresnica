@@ -68,8 +68,6 @@ it('wires Settings→General→Language and Settings→Advanced→Network with t
     services,
     onAccountsChanged: jest.fn(),
     onCreatedAccountReady: jest.fn(),
-    onSend: jest.fn(),
-    onManageAssets: jest.fn(),
   });
   type RouteProps = {
     name: string;
@@ -162,8 +160,6 @@ it.each(['native-back', 'background-gate'] as const)(
       services: { diagnostics: { sessionId: 'fixture' }, themeImageSelection: selection } as unknown as AppServices,
       onAccountsChanged: jest.fn(),
       onCreatedAccountReady: jest.fn(),
-      onSend: jest.fn(),
-      onManageAssets: jest.fn(),
     });
     type Route = { name: string; listeners?: { beforeRemove(): void } };
     const route = React.Children.toArray(root.props.children).find(
@@ -196,38 +192,27 @@ it.each(['native-back', 'background-gate'] as const)(
 );
 
 it.each([
-  ['signable', 'stellar-mainnet', false, false, true, true],
-  ['watch-only', 'stellar-mainnet', false, true, false, true],
-  ['other network', 'stellar-testnet', false, false, false, false],
-  ['hidden', 'stellar-mainnet', true, false, false, false],
-] as const)('scopes account-detail entry points for %s', (_label, networkId, hidden, watchOnly, send, assets) => {
+  ['signable', 'stellar-mainnet', false, false],
+  ['watch-only', 'stellar-mainnet', false, true],
+  ['other network', 'stellar-testnet', false, false],
+  ['hidden', 'stellar-mainnet', true, false],
+] as const)('keeps account details limited to management for %s', (_label, networkId, hidden, watchOnly) => {
   const account = { id: 'fixture', address: 'GTEST', identityKind: 'classic' as const, networkId, hidden,
     label: 'Fixture', sortOrder: 0, createdAt: new Date(0), updatedAt: new Date(0) };
-  const network = { id: 'stellar-mainnet' };
-  const services = {
-    send: { network },
-    trustline: { network },
-    onboarding: { repository: { isWatchOnly: () => watchOnly } },
-  } as unknown as AppServices;
-  const onSend = jest.fn();
-  const onManageAssets = jest.fn();
-  const onAccountsChanged = jest.fn();
+  const copyPublicText = jest.fn();
+  const services = { onboarding: { repository: { isWatchOnly: () => watchOnly } }, copyPublicText } as unknown as AppServices;
   const root = SettingsStackNavigator({
-    accounts: [account], services, onAccountsChanged, onCreatedAccountReady: jest.fn(), onSend, onManageAssets,
+    accounts: [account], services, onAccountsChanged: jest.fn(), onCreatedAccountReady: jest.fn(),
   });
   type Context = { navigation: { goBack: () => void }; route: { params: { accountId: string } } };
-  type DetailProps = { onSend?: () => void; onManageAssets?: () => void; copyPublicText?: unknown };
-  type Route = { name: string; children: (context: Context) => React.ReactElement<DetailProps> };
+  type Route = { name: string; children: (context: Context) => React.ReactElement<Record<string, unknown>> };
   const route = React.Children.toArray(root.props.children).find((child): child is React.ReactElement<Route> =>
     React.isValidElement<Route>(child) && child.props.name === 'account-details');
   if (!route) throw new Error('missing account details');
-  const details = route.props.children({ navigation: { goBack: jest.fn() }, route: { params: { accountId: account.id } } });
-  expect(typeof details.props.onSend === 'function').toBe(send);
-  expect(typeof details.props.onManageAssets === 'function').toBe(assets);
-  details.props.onSend?.();
-  details.props.onManageAssets?.();
-  expect(onSend.mock.calls).toEqual(send ? [[account.id]] : []);
-  expect(onManageAssets.mock.calls).toEqual(assets ? [[account.id]] : []);
+  const { props } = route.props.children({ navigation: { goBack: jest.fn() }, route: { params: { accountId: account.id } } });
+  expect(props).toMatchObject({ account, readOnly: watchOnly, copyPublicText });
+  expect(props).not.toHaveProperty('onSend');
+  expect(props).not.toHaveProperty('onManageAssets');
 });
 
 it('uses the shared Settings backup route and rejects stale or different-account recovery links', () => {
@@ -326,7 +311,7 @@ it('opens the bound upgrade from Account Details and returns without changing de
   expect(render('account-details', { accountId: watch.id }).props.onUpgradeWatchOnly).toBeUndefined();
 });
 
-it('converts through the account-detail action and immediately changes Send to Add signing key', async () => {
+it('converts through the account-detail action and immediately offers Add signing key', async () => {
   const target: AccountRecord = {
     id: 'owned', address: 'G' + 'A'.repeat(55), identityKind: 'classic', networkId: 'stellar-mainnet', label: 'Owned', hidden: false,
     sortOrder: 3, createdAt: new Date(0), updatedAt: new Date(0),
@@ -352,17 +337,17 @@ it('converts through the account-detail action and immediately changes Send to A
     },
   } as unknown as AppServices;
   const root = SettingsStackNavigator({
-    accounts: [target], services, onAccountsChanged, onCreatedAccountReady: jest.fn(), onSend: jest.fn(),
+    accounts: [target], services, onAccountsChanged, onCreatedAccountReady: jest.fn(),
   });
   type DetailProps = { prepareWatchOnlyConversion?: () => WatchOnlyConversion; readOnly?: boolean;
-    onConverted?(): void; onSend?(): void; onUpgradeWatchOnly?(): void };
+    onConverted?(): void; onUpgradeWatchOnly?(): void };
   type Route = { name: string; children: (context: object) => React.ReactElement<DetailProps> };
   const route = React.Children.toArray(root.props.children).find((child): child is React.ReactElement<Route> =>
     React.isValidElement<Route>(child) && child.props.name === 'account-details');
   if (!route) throw new Error('missing account details');
   const render = () => route.props.children({ navigation: { goBack: jest.fn() }, route: { params: { accountId: target.id } } });
   const original = render().props;
-  expect(original.onSend).toBeDefined();
+  expect(original.readOnly).toBe(false);
   const convert = original.prepareWatchOnlyConversion?.();
   expect(convert).toBeDefined();
   await convert?.({ passphrase: 'fixture-only', backupAcknowledged: true, signal: new AbortController().signal });
@@ -372,7 +357,6 @@ it('converts through the account-detail action and immediately changes Send to A
   const observed = render().props;
   expect(observed.prepareWatchOnlyConversion).toBeUndefined();
   expect(observed.readOnly).toBe(true);
-  expect(observed.onSend).toBeUndefined();
   expect(observed.onUpgradeWatchOnly).toBeDefined();
   expect(repository.getAccount(target.id)).toEqual(target);
 });

@@ -530,7 +530,7 @@ function MainTabsWithSelection({
       </Tab.Screen>
       <Tab.Screen name="dapps">{renderDApps}</Tab.Screen>
       <Tab.Screen name="settings">
-        {({ navigation }) => (
+        {() => (
           <SettingsStackNavigator
             accounts={accounts}
             pendingDraft={pendingDraft}
@@ -538,10 +538,6 @@ function MainTabsWithSelection({
             services={services}
             onAccountsChanged={onAccountsChanged}
             onCreatedAccountReady={completeCreatedAccount}
-            onSend={accountId => navigation.navigate('home', { screen: 'send-form', initial: false, params: { accountId } })}
-            onManageAssets={accountId =>
-              navigation.navigate('home', { screen: 'manage-assets', initial: false, params: { accountId } })
-            }
           />
         )}
       </Tab.Screen>

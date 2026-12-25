@@ -1,11 +1,11 @@
 import type { WatchOnlyConversion } from '@capabilities/account/watchOnlyConversion';
 import { WatchOnlyConversionAction } from './WatchOnlyConversionAction';
 import { AccountAvatar } from '../contacts/AccountAvatar';
-import React, {useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {ScrollView, StyleSheet, Text, View} from 'react-native';
 
 import { BottomSheet } from '@ui/components/BottomSheet';
-import {Button, Field, Screen} from '@ui/components';
+import {Button, Field, ListRow, Screen} from '@ui/components';
 import { AccountIdentity } from '@ui/components/AccountIdentityCard';
 import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
@@ -15,14 +15,16 @@ import {useLocalization} from '../../locale';
 import { CopyAddressButton } from './CopyAddressButton';
 import {useThemedStyles, type AppTheme} from '@ui/theme';
 import { NativeButton } from '@ui/components/NativeButton';
+import { NativeIconButton } from '@ui/components/NativeIconButton';
+import { AppIcon } from '@ui/components/AppIcon';
+import { AccountAvatarImage } from '@ui/components/AccountAvatarImage';
+import { discreetAccountLabel } from './discreetAccountLabel';
 
 type Props = Readonly<{
   account: AccountRecord;
   canHide: boolean;
   protectsLegacyBackup?: boolean;
   active?: boolean;
-  onSend?: () => void;
-  onManageAssets?: () => void;
   onRename: (label: string) => void | Promise<void>;
   onToggleHidden: () => void | Promise<void>;
   onDelete: () => void | Promise<void>;
@@ -43,8 +45,6 @@ export function AccountDetailsScreen({
   canHide,
   protectsLegacyBackup = false,
   active = true,
-  onSend,
-  onManageAssets,
   onRename,
   onToggleHidden,
   onDelete,
@@ -57,18 +57,32 @@ export function AccountDetailsScreen({
   onConverted,
   onCompleteBackup,
 }: Props) {
-  const {t} = useLocalization();
+  const {t, displayPreferences} = useLocalization();
+  const hideAddress = displayPreferences?.discreetHome === true;
+  const editableLabel = hideAddress ? discreetAccountLabel(account) ?? '' : account.label;
+  const name = editableLabel || t('accounts.defaultLabel');
+  const network = account.networkId === 'stellar-mainnet' || account.networkId === 'stellar-testnet'
+    ? t(`networkManage.name.${account.networkId}`) : account.networkId;
+  const recoveryAction = onCompleteBackup
+    ? {title: t('accounts.backup.complete'), onPress: onCompleteBackup}
+    : onOpenRecovery
+      ? {title: t('recovery.title'), onPress: onOpenRecovery}
+      : onUpgradeWatchOnly
+        ? {title: t('accounts.upgrade.title'), onPress: onUpgradeWatchOnly}
+        : undefined;
   const styles = useThemedStyles(createStyles);
   const [renameVisible, setRenameVisible] = useState(false);
-  const [draftLabel, setDraftLabel] = useState(account.label);
+  const [draftLabel, setDraftLabel] = useState(editableLabel);
   const [renameState, setRenameState] = useState<'idle' | 'saving' | 'error'>('idle');
+  const [hideConfirmation, setHideConfirmation] = useState<string>();
+  const visibilityBusy = useRef(false);
   const [visibilityState, setVisibilityState] = useState<'idle' | 'saving' | 'error'>('idle');
   const [deleteVisible, setDeleteVisible] = useState(false);
   const [deleteState, setDeleteState] = useState<'idle' | 'deleting'>('idle');
   const [deleteError, setDeleteError] = useState<DeleteError | undefined>();
 
   const openRename = () => {
-    setDraftLabel(account.label);
+    setDraftLabel(editableLabel);
     setRenameState('idle');
     setRenameVisible(true);
   };
@@ -79,8 +93,10 @@ export function AccountDetailsScreen({
     setRenameState('idle');
   };
 
+  // An empty privacy placeholder must not overwrite the stored label.
+  const renameDisabled = renameState === 'saving' || (hideAddress && !!account.label && !editableLabel && !draftLabel.trim());
   const saveRename = async () => {
-    if (renameState === 'saving') return;
+    if (renameDisabled) return;
     setRenameState('saving');
     try {
       await onRename(draftLabel);
@@ -91,14 +107,38 @@ export function AccountDetailsScreen({
     }
   };
 
-  const toggleHidden = async () => {
-    if (visibilityState === 'saving') return;
+  const canHideNow = canHide && !protectsLegacyBackup;
+  const confirmVisible = active && !account.hidden && canHideNow && hideConfirmation === account.id;
+  useEffect(() => {
+    if (!active) setHideConfirmation(undefined);
+  }, [active]);
+  const closeHide = () => {
+    if (visibilityBusy.current) return;
+    setHideConfirmation(undefined);
+    setVisibilityState('idle');
+  };
+
+  const saveVisibility = async (hide: boolean) => {
+    if (!active || visibilityBusy.current || (hide ? !confirmVisible : !account.hidden)) return;
+    visibilityBusy.current = true;
     setVisibilityState('saving');
     try {
       await onToggleHidden();
+      setHideConfirmation(undefined);
       setVisibilityState('idle');
     } catch {
       setVisibilityState('error');
+    } finally {
+      visibilityBusy.current = false;
+    }
+  };
+
+  const requestVisibility = () => {
+    if (!active || visibilityBusy.current) return;
+    if (account.hidden) void saveVisibility(false);
+    else if (canHideNow) {
+      setVisibilityState('idle');
+      setHideConfirmation(account.id);
     }
   };
 
@@ -131,104 +171,80 @@ export function AccountDetailsScreen({
       <CenteredPageHeader compact title={t('accounts.details.title')} backLabel={t('common.back')} onBack={onBack} />
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <View style={styles.identityBlock}>
-          <View style={styles.identityContent}>
+        <View style={styles.section}>
+          <View style={styles.identityBlock}>
             <AccountIdentity
-              address={account.address}
-              avatar={<AccountAvatar address={account.address} active={active && !account.hidden} size={49} />}
-              name={account.label || t('accounts.defaultLabel')}
+              address={hideAddress ? '' : account.address}
+              avatar={hideAddress
+                ? <AccountAvatarImage seed={account.address} size={38} />
+                : <AccountAvatar address={account.address} active={active && !account.hidden} size={38} />}
+              name={name}
+              showAddress={!hideAddress}
               addressContent={() => (
                 <CopyAddressButton
                   key={account.address}
                   address={account.address}
                   copyPublicText={copyPublicText}
-                  numberOfLines={0}
                   addressStyle={styles.address}
                   appearance="interface-flow"
+                  expandableAddress
                   compactInline
                 />
               )}
             />
+            <NativeIconButton
+              label={t('accounts.rename.open')}
+              icon={<AppIcon name="pencil" size={16} color={styles.detailValue.color} />}
+              onPress={openRename}
+            />
           </View>
-          <Button label={t('accounts.rename.open')} onPress={openRename} variant="ghost" />
+          <View style={styles.metadata}>
+            <DetailRow label={t('accounts.details.network')} value={network} styles={styles} />
+            <DetailRow label={t('accounts.details.identity')} value={t(`accounts.select.kind.${account.identityKind}`)} styles={styles} />
+            {readOnly ? <DetailRow label={t('accounts.convert.access')} value={t('accounts.access.readOnly')} styles={styles} /> : null}
+          </View>
         </View>
 
-        <View style={styles.section}>
-          <DetailRow label={t('accounts.details.identity')} value={t(`accounts.select.kind.${account.identityKind}`)} styles={styles} />
-          {readOnly ? <DetailRow label={t('accounts.convert.access')} value={t('accounts.access.readOnly')} styles={styles} /> : null}
-          <DetailRow label={t('accounts.details.network')} value={account.networkId === 'stellar-mainnet' || account.networkId === 'stellar-testnet' ? t(`networkManage.name.${account.networkId}`) : account.networkId} styles={styles} />
-          <DetailRow label={t('accounts.details.visibility')} value={t(account.hidden ? 'accounts.hidden' : 'accounts.visible')} styles={styles} />
-        </View>
-
-        {!account.hidden && (onSend || onManageAssets) ? (
-          <>
-            <Text style={styles.sectionLabel}>{t('accounts.details.walletActions')}</Text>
-            <View style={styles.walletActions}>
-              {onSend ? (
-                <View style={styles.walletAction}><NativeButton appearance="interface-flow" label={t('nav.send')} variant="primary" onPress={onSend} /></View>
-              ) : null}
-              {onManageAssets ? (
-                <View style={styles.walletAction}><NativeButton appearance="interface-flow" label={t('accounts.details.manageAssets')} variant="secondary" onPress={onManageAssets} /></View>
-              ) : null}
-            </View>
-          </>
-        ) : null}
-
-        {onOpenRecovery || onCompleteBackup || onUpgradeWatchOnly || prepareWatchOnlyConversion ? (
-          <>
-            <Text style={styles.sectionLabel}>{t('settings.security')}</Text>
-            <View style={styles.actionRow}>
-              {onCompleteBackup ? (
-                <Button label={t('accounts.backup.complete')} onPress={onCompleteBackup} variant="secondary" />
-              ) : onOpenRecovery ? (
-                <Button label={t('recovery.title')} onPress={onOpenRecovery} variant="secondary" />
-              ) : onUpgradeWatchOnly ? (
-                <Button label={t('accounts.upgrade.title')} onPress={onUpgradeWatchOnly} variant="secondary" />
-              ) : null}
-              {prepareWatchOnlyConversion && onConverted ? (
-                <WatchOnlyConversionAction
-                  key={account.id}
-                  active={active}
-                  prepare={prepareWatchOnlyConversion}
-                  onConverted={onConverted}
-                />
-              ) : null}
-            </View>
-          </>
-        ) : null}
-        <Text style={styles.sectionLabel}>{t('accounts.localActions')}</Text>
-        <View style={styles.actionRow}>
-          <Button
-            disabled={visibilityState === 'saving' || (!account.hidden && (!canHide || protectsLegacyBackup))}
-            label={
+        <View style={[styles.section, styles.actions]}>
+          {recoveryAction ? <ListRow appearance="settings" navigation {...recoveryAction} /> : null}
+          {prepareWatchOnlyConversion && onConverted ? (
+            <WatchOnlyConversionAction
+              key={account.id}
+              active={active}
+              prepare={prepareWatchOnlyConversion}
+              onConverted={onConverted}
+            />
+          ) : null}
+          <ListRow
+            appearance="settings"
+            disabled={visibilityState === 'saving' || (!account.hidden && !canHideNow)}
+            title={
               visibilityState === 'saving'
                 ? t('accounts.visibility.saving')
                 : account.hidden
                   ? t('accounts.visibility.restore')
                   : t('accounts.visibility.hide')
             }
-            onPress={toggleHidden}
-            variant="secondary"
+            onPress={requestVisibility}
           />
-          {!account.hidden && (!canHide || protectsLegacyBackup) ? (
+          {!account.hidden && !canHideNow ? (
             <Text style={styles.lifecycleNote}>{t(protectsLegacyBackup ? 'accounts.backup.beforeRemovingSigner' : 'accounts.visibility.lastVisible')}</Text>
           ) : null}
-          {visibilityState === 'error' ? (
-            <Text accessibilityLiveRegion="polite" style={styles.lifecycleError}>
+          {visibilityState === 'error' && !confirmVisible ? (
+            <Text accessibilityLiveRegion="polite" style={[styles.lifecycleNote, styles.lifecycleError]}>
               {t('accounts.visibility.error')}
             </Text>
           ) : null}
-          <NativeButton
-            appearance="interface-flow"
-            size="lg"
-            label={t('accounts.delete.open')}
+          <ListRow
+            appearance="settings"
+            last
+            title={t('accounts.delete.open')}
             disabled={!!onCompleteBackup || protectsLegacyBackup}
             onPress={openDelete}
-            variant="danger-outline"
+            trailing={<AppIcon name="trash" size={18} color={styles.lifecycleError.color} />}
           />
           {onCompleteBackup ? <Text style={styles.lifecycleNote}>{t('accounts.backup.beforeDelete')}</Text> : null}
         </View>
-
       </ScrollView>
 
       <BottomSheet
@@ -261,12 +277,39 @@ export function AccountDetailsScreen({
               variant="secondary"
             /></View>
             <View style={styles.walletAction}><Button
-              disabled={renameState === 'saving'}
+              disabled={renameDisabled}
               label={renameState === 'saving' ? t('accounts.rename.saving') : t('accounts.rename.save')}
               onPress={saveRename}
             /></View>
           </View>
         </ScrollView>
+      </BottomSheet>
+
+      <BottomSheet
+        variant="content"
+        title={t('accounts.visibility.hide')}
+        visible={confirmVisible}
+        closeDisabled={visibilityState === 'saving'}
+        onClose={closeHide}>
+        <View style={styles.renameContent}>
+          <Text style={styles.sheetNote}>{t('accounts.visibility.confirmDescription')}</Text>
+          {visibilityState === 'error' ? (
+            <Text accessibilityLiveRegion="polite" style={styles.lifecycleError}>{t('accounts.visibility.error')}</Text>
+          ) : null}
+          <View style={styles.renameActions}>
+            <View style={styles.walletAction}><Button
+              disabled={visibilityState === 'saving'}
+              label={t('common.cancel')}
+              onPress={closeHide}
+              variant="secondary"
+            /></View>
+            <View style={styles.walletAction}><Button
+              disabled={visibilityState === 'saving'}
+              label={t(visibilityState === 'saving' ? 'accounts.visibility.saving' : 'accounts.visibility.hide')}
+              onPress={() => void saveVisibility(true)}
+            /></View>
+          </View>
+        </View>
       </BottomSheet>
 
       <BottomSheet
@@ -326,52 +369,22 @@ function DetailRow({label, value, styles}: Readonly<{label: string; value: strin
 
 function createStyles(theme: AppTheme) {
   return StyleSheet.create({
-  header: {
-    minHeight: 58,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: theme.colors.border,
-  },
-  backButton: {width: 42, height: 42, alignItems: 'center', justifyContent: 'center'},
-  backGlyph: {fontSize: 36, lineHeight: 38, fontWeight: '300', color: theme.colors.surfaceStrong},
-  title: {flex: 1, textAlign: 'center', paddingVertical: theme.spacing.sm, fontSize: 18, lineHeight: 22, fontWeight: '800', color: theme.colors.textPrimary},
-  headerSpacer: {width: 42},
-  content: {paddingBottom: 34},
-  identityBlock: {
-    ...surfaceGroupChrome(theme).card,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-    margin: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 20,
-    gap: theme.spacing.sm,
-  },
-  // Wrap Rename before the avatar and copy button crowd out the address.
-  identityContent: {flexDirection: 'row', minWidth: 200, maxWidth: '100%', flexGrow: 1, flexShrink: 0},
+  content: {paddingTop: 12, paddingHorizontal: 16, paddingBottom: 34},
+  identityBlock: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: 13, paddingVertical: 6},
   address: {fontSize: 11, lineHeight: 17, color: theme.colors.textPrimary, fontVariant: ['tabular-nums']},
-  section: {...surfaceGroupChrome(theme).card, marginHorizontal: 16},
+  section: surfaceGroupChrome(theme).card,
+  metadata: {paddingHorizontal: 13, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.border},
   detailRow: {
-    minHeight: 47,
+    minHeight: 23,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 13,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: theme.colors.border,
     gap: 12,
   },
   detailLabel: {maxWidth: '45%', flexShrink: 1, fontSize: 11, lineHeight: 16, color: theme.colors.textSecondary},
   detailValue: {flex: 1, fontSize: 11, lineHeight: 16, color: theme.colors.textPrimary, fontWeight: '600', textAlign: 'right'},
-  sectionLabel: {paddingHorizontal: 17, paddingTop: 19, paddingBottom: 9, fontSize: 12, color: theme.colors.textSecondary, fontWeight: '700'},
-  actionRow: {paddingHorizontal: 16, gap: 10},
-  walletActions: {paddingHorizontal: 16, flexDirection: 'row', flexWrap: 'wrap', gap: 9},
   walletAction: {flexGrow: 1, flexBasis: 125, minWidth: 0},
-  lifecycleNote: {...theme.typography.caption, color: theme.colors.textTertiary},
+  actions: {marginTop: 12},
+  lifecycleNote: {...theme.typography.caption, color: theme.colors.textSecondary, paddingHorizontal: 13, paddingVertical: 6},
   lifecycleError: {...theme.typography.body, color: theme.colors.negative},
   renameContent: {gap: 13, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 10},
   renameActions: {flexDirection: 'row', flexWrap: 'wrap', gap: 9},
