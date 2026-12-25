@@ -55,8 +55,6 @@ type Props = Readonly<{
   services: AppServices;
   onAccountsChanged: () => void;
   onCreatedAccountReady: (accountId: string) => void | Promise<void>;
-  onSend?: (accountId: string) => void;
-  onManageAssets?: (accountId: string) => void;
 }>;
 
 export function SettingsStackNavigator({
@@ -66,8 +64,6 @@ export function SettingsStackNavigator({
   services,
   onAccountsChanged,
   onCreatedAccountReady,
-  onSend,
-  onManageAssets,
 }: Props) {
   const visibleAccountCount = accounts.filter(account => !account.hidden).length;
   const draftAccount = pendingDraft ? services.onboarding.repository.getAccount(pendingDraft.accountId) : undefined;
@@ -154,7 +150,6 @@ export function SettingsStackNavigator({
         {({ navigation }) => (
           <AccountsRoute
             accounts={orderedAccountList}
-            copyPublicText={services.copyPublicText}
             deferredBackupAccountIds={deferredBackupAccountIds}
             pendingBackup={draftAccount ? {
               accountId: draftAccount.id,
@@ -175,7 +170,6 @@ export function SettingsStackNavigator({
         {({ navigation, route }) => {
           const account = requireAccount(accounts, route.params.accountId);
           const readOnly = () => isAccountReadOnly(account.identityKind, !services.onboarding.repository.isWatchOnly(account.id));
-          const canOpenSend = () => !account.hidden && account.networkId === services.send.network.id && !readOnly();
           const recovery = services.recoveryManagement;
           const protection = recovery?.wholeTransactionProtection;
           const prepareConversion = recovery && protection && watchOnlyConversionSigner(recovery.repository, account)
@@ -186,7 +180,6 @@ export function SettingsStackNavigator({
             }, account) : undefined;
           const protectsLegacyBackup = !account.hidden && !!pendingDraft &&
             !canKeepLegacyMnemonicDraft(services.onboarding.repository, account.id);
-          const canOpenAssets = () => !account.hidden && account.networkId === services.trustline.network.id;
           return (
             <AccountDetailsRoute
               account={account}
@@ -218,12 +211,6 @@ export function SettingsStackNavigator({
                 navigation.popToTop();
                 onAccountsChanged();
               }}
-              onSend={onSend && canOpenSend() ? () => {
-                if (canOpenSend()) onSend(account.id);
-              } : undefined}
-              onManageAssets={onManageAssets && canOpenAssets() ? () => {
-                if (canOpenAssets()) onManageAssets(account.id);
-              } : undefined}
             />
           );
         }}

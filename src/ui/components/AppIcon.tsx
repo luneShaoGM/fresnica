@@ -36,6 +36,7 @@ import History from 'lucide-react-native/icons/history';
 import Clipboard from 'lucide-react-native/icons/clipboard';
 import ListX from 'lucide-react-native/icons/list-x';
 import Plus from 'lucide-react-native/icons/plus';
+import Pencil from 'lucide-react-native/icons/pencil';
 import RefreshCw from 'lucide-react-native/icons/refresh-cw';
 import SlidersHorizontal from 'lucide-react-native/icons/sliders-horizontal';
 import ArrowDownUp from 'lucide-react-native/icons/arrow-down-up';
@@ -103,7 +104,7 @@ const icons = { house: House, navigationDapps: NavigationDapps, navigationSettin
   lockKeyhole: LockKeyhole,
   clipboard: Clipboard,
   listX: ListX,
-  copy: Copy, chevronRight: ChevronRight, chevronLeft: ChevronLeft, ellipsis: Ellipsis,
+  pencil: Pencil, copy: Copy, chevronRight: ChevronRight, chevronLeft: ChevronLeft, ellipsis: Ellipsis,
   flashlight: Flashlight, flashlightOff: FlashlightOff, images: Images,
   arrowDownLeft: ArrowDownLeft, arrowLeftRight: ArrowLeftRight, arrowRightLeft: ArrowRightLeft, arrowUpRight: ArrowUpRight, fileText: FileText, history: History, plus: Plus, refresh: RefreshCw, settings: SlidersHorizontal, switchAssets: ArrowDownUp,
   check: Check, chevronDown: ChevronDown, arrowLeft: ArrowLeft, chevronUp: ChevronUp, wallet: Wallet, close: X, contact: ContactRound,

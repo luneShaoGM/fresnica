@@ -21,6 +21,7 @@ type Props = Readonly<{
   appearance?: 'interface-flow';
   buttonOnly?: boolean;
   iconOnly?: boolean;
+  expandableAddress?: boolean;
   compactInline?: boolean;
 }>;
 
@@ -34,6 +35,7 @@ export function CopyAddressButton({
   appearance,
   buttonOnly = false,
   iconOnly = false,
+  expandableAddress = false,
   compactInline = false,
 }: Props) {
   const { t } = useLocalization();
@@ -43,8 +45,10 @@ export function CopyAddressButton({
   const isHash = kind === 'transaction-hash';
   const interfaceFlow = appearance === 'interface-flow';
   const showFullHash = isHash && fullHash;
-  const inline = compactInline && kind === 'address' && interfaceFlow;
-  const compact = kind === 'address' && numberOfLines === 1;
+  const [expanded, setExpanded] = useState(false);
+  const expandable = kind === 'address' && expandableAddress;
+  const inline = expandable && compactInline;
+  const compact = kind === 'address' && numberOfLines === 1 && !(expandable && expanded);
   const display = isHash && !showFullHash ? formatPublicIdentifier(address) : compact ? formatPublicAddress(address) : address;
   const [status, setStatus] = useState<'idle' | 'copying' | 'copied' | 'error'>('idle');
   const mounted = useRef(true);
@@ -113,26 +117,36 @@ export function CopyAddressButton({
   return (
     <View style={styles.copyBlock}>
       <View style={[styles.copyAddressRow, showFullHash ? styles.copyAddressRowSpread : isHash ? styles.copyAddressRowEnd : undefined, interfaceFlow && styles.copyAddressRowFlow, inline && styles.copyAddressRowInline]}>
-        <Text
-          numberOfLines={showFullHash ? undefined : numberOfLines}
-          accessibilityLabel={display === address ? undefined : address}
-          selectable={showFullHash || (!isHash && !compact)}
-          style={[styles.address, styles.copyAddressText, interfaceFlow && !inline && styles.copyAddressTextFlow, addressStyle]}
-        >
-          {display}
-        </Text>
+        {expandable ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded }}
+            accessibilityLabel={address}
+            accessibilityHint={t(expanded ? 'accounts.address.collapse' : 'accounts.address.expand')}
+            hitSlop={inline ? { top: 10, bottom: 10 } : undefined}
+            onPress={() => setExpanded(value => !value)}
+            style={[!inline && styles.copyAddressTextFlow, styles.copyAddressText, styles.copyAddressExpand, inline && styles.copyAddressInlineText]}
+          >
+            <Text numberOfLines={expanded ? undefined : 1} style={[styles.address, addressStyle]}>{display}</Text>
+          </Pressable>
+        ) : (
+          <Text
+            numberOfLines={showFullHash ? undefined : numberOfLines}
+            accessibilityLabel={display === address ? undefined : address}
+            selectable={showFullHash || (!isHash && !compact)}
+            style={[styles.address, styles.copyAddressText, interfaceFlow && styles.copyAddressTextFlow, addressStyle]}
+          >
+            {display}
+          </Text>
+        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t(copyKey + '.action')}
           accessibilityState={{ disabled: status === 'copying', busy: status === 'copying' }}
           disabled={status === 'copying'}
+          hitSlop={inline ? { top: 10, bottom: 10 } : undefined}
           onPress={copy}
-          style={({ pressed }) => [
-            styles.copyButton,
-            interfaceFlow && styles.copyButtonFlow,
-            inline && styles.copyAddressInlineButton,
-            pressed || status === 'copying' ? styles.pressed : undefined,
-          ]}
+          style={({ pressed }) => [styles.copyButton, interfaceFlow && styles.copyButtonFlow, inline && styles.copyAddressInlineButton, pressed || status === 'copying' ? styles.pressed : undefined]}
         >
           {interfaceFlow ? <AppIcon name="copy" size={inline ? 14 : 20} color={theme.colors.textSecondary} /> : <SmallCopy color={theme.colors.textSecondary} />}
         </Pressable>

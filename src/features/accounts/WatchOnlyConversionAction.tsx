@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, Text } from 'react-native';
 import type { WatchOnlyConversion } from '@capabilities/account/watchOnlyConversion';
 import { BottomSheet } from '@ui/components/BottomSheet';
-import { NativeButton } from '@ui/components/NativeButton';
+import { ListRow } from '@ui/components';
+import { AppIcon } from '@ui/components/AppIcon';
 import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { useReviewAuthorization } from '@ui/components/PassphrasePrompt/useReviewAuthorization';
@@ -93,7 +94,13 @@ export function WatchOnlyConversionAction({ active, prepare, onConverted }: Read
 
   return (
     <>
-      <NativeButton appearance="interface-flow" label={t('accounts.convert.title')} variant="danger-outline" onPress={begin} />
+      <ListRow
+        appearance="settings"
+        navigation
+        title={t('accounts.convert.title')}
+        trailing={<AppIcon name="warning" size={18} color={styles.error.color} />}
+        onPress={begin}
+      />
       {!ticket && error ? <Text accessibilityRole="alert" style={styles.error}>{t(error)}</Text> : null}
       <BottomSheet
         variant="content"
@@ -140,7 +147,7 @@ function createStyles(theme: AppTheme) {
   return {
     content: { padding: theme.spacing.md, gap: theme.spacing.sm },
     body: { ...theme.typography.body, color: theme.colors.textSecondary },
-    error: { ...theme.typography.caption, color: theme.colors.negative },
+    error: { ...theme.typography.caption, color: theme.colors.negative, paddingHorizontal: 13, paddingBottom: 8 },
     backupCheck: { minHeight: 44, paddingVertical: theme.spacing.sm },
   };
 }

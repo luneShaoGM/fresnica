@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text } from 'react-native';
+import { AccessibilityInfo, Platform, Pressable, Text } from 'react-native';
 import { AppIcon } from '@ui/components/AppIcon';
 import { CopyAddressButton } from '../CopyAddressButton';
 
@@ -66,19 +66,40 @@ it('shows the full address in a detail or collision row', () => {
   expect(text.props.selectable).toBe(true);
 });
 
-it('centers the full address and small copy glyph in the account detail row', async () => {
+it('expands a shortened address without changing the distinct copy action', async () => {
+  const address = 'G' + 'B'.repeat(55);
+  const copyPublicText = jest.fn();
+  const setExpanded = jest.fn();
+  mockedUseState.mockReturnValueOnce([false, setExpanded]);
+  const root = CopyAddressButton({ address, copyPublicText, expandableAddress: true });
+  const [text, copy] = root.props.children[0].props.children;
+  expect(text.props.accessibilityState.expanded).toBe(false);
+  expect(text.props.children.props.children).toBe('GBBB...BBBB');
+  text.props.onPress();
+  expect(setExpanded.mock.calls[0][0](false)).toBe(true);
+  expect(copyPublicText).not.toHaveBeenCalled();
+  await copy.props.onPress();
+  expect(copyPublicText).toHaveBeenCalledWith(address);
+  mockedUseState.mockReturnValueOnce([true, setExpanded]);
+  const expanded = CopyAddressButton({ address, copyPublicText, expandableAddress: true });
+  expect(expanded.props.children[0].props.children[0].props.children.props.children).toBe(address);
+});
+
+it('centers the visible address and copy icon in a compact row with extra touch padding', async () => {
   const address = 'G' + 'B'.repeat(55);
   const copyPublicText = jest.fn(async () => undefined);
+  mockedUseState.mockReturnValueOnce([false, jest.fn()]);
   const root = CopyAddressButton({
-    address, copyPublicText, numberOfLines: 0, appearance: 'interface-flow', compactInline: true,
+    address, copyPublicText, expandableAddress: true, appearance: 'interface-flow', compactInline: true,
   });
-  const row = root.props.children[0];
-  const [text, copy] = row.props.children;
-  expect(row.props.style[0]).toMatchObject({ alignItems: 'center' });
-  expect(StyleSheet.flatten(row.props.style)).toMatchObject({ minHeight: 44 });
-  expect(text.props).toMatchObject({ children: address, numberOfLines: 0, selectable: true });
+  const [text, copy] = root.props.children[0].props.children;
+  expect(text.props.style[0]).toBe(false);
+  expect(text.props.children.props.children).toBe('GBBB...BBBB');
   expect(copy.props.children.props.size).toBe(14);
-  expect(StyleSheet.flatten(copy.props.style({ pressed: false }))).toMatchObject({ width: 44, height: 44 });
+  expect(text.props.style.at(-1)).toMatchObject({ minHeight: 24, justifyContent: 'center' });
+  expect(copy.props.style({ pressed: false })[0]).toMatchObject({ width: 44 });
+  expect(copy.props.style({ pressed: false })[2]).toMatchObject({ height: 24 });
+  expect(copy.props.hitSlop).toEqual({ top: 10, bottom: 10 });
   await copy.props.onPress();
   expect(copyPublicText).toHaveBeenCalledWith(address);
 });
