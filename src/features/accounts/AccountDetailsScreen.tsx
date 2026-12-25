@@ -59,7 +59,8 @@ export function AccountDetailsScreen({
 }: Props) {
   const {t, displayPreferences} = useLocalization();
   const hideAddress = displayPreferences?.discreetHome === true;
-  const name = (hideAddress ? discreetAccountLabel(account) : account.label) || t('accounts.defaultLabel');
+  const editableLabel = hideAddress ? discreetAccountLabel(account) ?? '' : account.label;
+  const name = editableLabel || t('accounts.defaultLabel');
   const network = account.networkId === 'stellar-mainnet' || account.networkId === 'stellar-testnet'
     ? t(`networkManage.name.${account.networkId}`) : account.networkId;
   const recoveryAction = onCompleteBackup
@@ -71,7 +72,7 @@ export function AccountDetailsScreen({
         : undefined;
   const styles = useThemedStyles(createStyles);
   const [renameVisible, setRenameVisible] = useState(false);
-  const [draftLabel, setDraftLabel] = useState(account.label);
+  const [draftLabel, setDraftLabel] = useState(editableLabel);
   const [renameState, setRenameState] = useState<'idle' | 'saving' | 'error'>('idle');
   const [hideConfirmation, setHideConfirmation] = useState<string>();
   const visibilityBusy = useRef(false);
@@ -81,7 +82,7 @@ export function AccountDetailsScreen({
   const [deleteError, setDeleteError] = useState<DeleteError | undefined>();
 
   const openRename = () => {
-    setDraftLabel(account.label);
+    setDraftLabel(editableLabel);
     setRenameState('idle');
     setRenameVisible(true);
   };
@@ -92,8 +93,10 @@ export function AccountDetailsScreen({
     setRenameState('idle');
   };
 
+  // An empty privacy placeholder must not overwrite the stored label.
+  const renameDisabled = renameState === 'saving' || (hideAddress && !!account.label && !editableLabel && !draftLabel.trim());
   const saveRename = async () => {
-    if (renameState === 'saving') return;
+    if (renameDisabled) return;
     setRenameState('saving');
     try {
       await onRename(draftLabel);
@@ -274,7 +277,7 @@ export function AccountDetailsScreen({
               variant="secondary"
             /></View>
             <View style={styles.walletAction}><Button
-              disabled={renameState === 'saving'}
+              disabled={renameDisabled}
               label={renameState === 'saving' ? t('accounts.rename.saving') : t('accounts.rename.save')}
               onPress={saveRename}
             /></View>

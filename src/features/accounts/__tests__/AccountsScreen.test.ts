@@ -485,6 +485,35 @@ describe('AccountsScreen sort controls', () => {
     }
   });
 
+  it.each([
+    [true, 'Wallet ' + 'G' + 'A'.repeat(55), ''],
+    [true, 'Travel', 'Travel'],
+    [false, 'G' + 'A'.repeat(55), 'G' + 'A'.repeat(55)],
+  ] as const)('prefills rename safely with privacy=%s and label=%s', (privacy, label, expected) => {
+    mockHideAddresses = privacy;
+    const setDraft = jest.fn();
+    const onRename = jest.fn();
+    mockedUseState.mockImplementationOnce(() => [false, jest.fn()])
+      .mockImplementationOnce((initial: string) => [initial, setDraft]);
+    const detail = AccountDetailsScreen({
+      account: { ...account('rename'), address: 'G' + 'A'.repeat(55), label },
+      canHide: true, onRename, onToggleHidden: jest.fn(), onDelete: jest.fn(),
+      copyPublicText: jest.fn(), onBack: jest.fn(),
+    });
+    const nodes: React.ReactElement<TestElementProps>[] = [];
+    visit(detail, node => nodes.push(node));
+    const edit = nodes.find(node => node.props.label === 'accounts.rename.open');
+    (edit?.props.onPress as () => void)();
+    expect(setDraft).toHaveBeenCalledWith(expected);
+    expect(nodes.find(node => node.props.label === 'accounts.rename.field')?.props).toMatchObject({ value: expected });
+    const save = nodes.find(node => node.props.label === 'accounts.rename.save');
+    expect(save?.props.disabled).toBe(!expected);
+    if (!expected) {
+      (save?.props.onPress as () => void)();
+      expect(onRename).not.toHaveBeenCalled();
+    }
+  });
+
   it('renders distinct colliding addresses without abbreviation', () => {
     const first = 'GABC' + 'A'.repeat(48) + 'CDEF';
     const second = 'GABC' + 'B'.repeat(48) + 'CDEF';
