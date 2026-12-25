@@ -24,7 +24,8 @@ export function createStyles(theme: AppTheme) {
       borderColor: theme.colors.border,
     },
     ghost: {
-      borderWidth: 0,
+      backgroundColor: 'transparent',
+      borderColor: theme.colors.textPrimary,
     },
     pressed: {
       opacity: 0.82,

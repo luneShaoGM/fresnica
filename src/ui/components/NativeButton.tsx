@@ -13,7 +13,7 @@ type NativeButtonProps = Omit<ButtonProps, 'variant'> & {
 export function NativeButton({ appearance, variant, ...props }: NativeButtonProps) {
   const feedback = useContext(FeedbackContext);
   const theme = useUiTheme(props.theme);
-  // The library shares its primary token between filled surfaces and quiet text.
+  // Standalone transparent text actions share the confirmation button's outline.
   // Only unfilled controls need the app's readable content color on app surfaces.
   const destructive = variant === 'danger' || variant === 'danger-outline';
   const appearanceTheme = appearance === 'interface-flow' || destructive
@@ -43,7 +43,7 @@ export function NativeButton({ appearance, variant, ...props }: NativeButtonProp
     <Button
       {...props}
       theme={buttonTheme}
-      variant={variant === 'danger-outline' ? 'secondary' : variant === 'quiet-inline' ? 'quiet' : variant}
+      variant={variant === 'danger-outline' || variant === 'quiet' ? 'secondary' : variant === 'quiet-inline' ? 'quiet' : variant}
       onPress={
         feedback && props.onPress
           ? (...args) => {

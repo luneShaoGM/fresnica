@@ -30,6 +30,7 @@ export type SelectFieldProps<Value extends string> = Readonly<{
   leading?: React.ReactNode;
   appearance?: 'asset' | 'form' | 'setting';
   search?: Readonly<{ label: string; emptyLabel: string }>;
+  menuAction?: Readonly<{ label: string; onPress: () => void }>;
 }>;
 
 /** The option menu floats in the nearest screen or native sheet, not in the form layout. */
@@ -44,6 +45,7 @@ export function SelectField<Value extends string>({
   leading,
   appearance,
   search,
+  menuAction,
 }: SelectFieldProps<Value>): React.JSX.Element {
   const styles = useThemedStyles(createStyles);
   const [expanded, setExpanded] = useState(false);
@@ -53,8 +55,8 @@ export function SelectField<Value extends string>({
   const generation = useRef(0);
   const session = generation.current;
   const open = useRef(false);
-  const current = useRef({ value, options, onValueChange, disabled });
-  current.current = { value, options, onValueChange, disabled };
+  const current = useRef({ value, options, onValueChange, disabled, menuAction });
+  current.current = { value, options, onValueChange, disabled, menuAction };
   const selected = options.find(option => option.value === value);
   const visible = expanded && !disabled;
   // Identifier searches must not depend on the device's locale-specific casing rules.
@@ -153,7 +155,7 @@ export function SelectField<Value extends string>({
       )}
       {visible ? (
         <SelectPopup anchor={anchor} preferredOption={preferredOption} compact={appearance === 'setting'}
-          desiredHeight={Math.max(1, matches.length) * 52 + (search ? 52 : 0) + 16} dismiss={close}>
+          desiredHeight={Math.max(1, matches.length) * 52 + (search ? 52 : 0) + (menuAction ? 52 : 0) + 16} dismiss={close}>
           {search ? (
             <ListSearchField
               label={search.label}
@@ -197,6 +199,23 @@ export function SelectField<Value extends string>({
             );
           })}
           {search && matches.length === 0 ? <Text style={styles.description}>{search.emptyLabel}</Text> : null}
+          {menuAction ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={menuAction.label}
+              onPress={() => {
+                const latest = current.current;
+                if (!open.current || generation.current !== session || latest.value !== value || latest.disabled ||
+                  !latest.menuAction || (AppState.currentState != null && AppState.currentState !== 'active')) return;
+                close();
+                latest.menuAction.onPress();
+              }}
+              style={({ pressed }) => [styles.option, pressed && styles.pressed]}
+            >
+              <View style={styles.copy}><Text style={styles.value}>{menuAction.label}</Text></View>
+              <AppIcon name="chevronRight" size={16} />
+            </Pressable>
+          ) : null}
         </SelectPopup>
       ) : null}
     </View>

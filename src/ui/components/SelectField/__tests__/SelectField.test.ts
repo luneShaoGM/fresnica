@@ -144,6 +144,20 @@ it('searches hidden identity text and keeps a normal subtitle to one line', () =
   expect(elements(root).find(node => node.type === Text && node.props.children === 'two.example')?.props.numberOfLines).toBe(1);
 });
 
+it('runs the separate menu action without choosing a value, and retires stale taps', () => {
+  const h = harness();
+  const onPress = jest.fn();
+  buttons(h.draw({ menuAction: { label: 'Manage nodes', onPress } }))[0].props.onPress?.({} as never);
+  const root = h.draw();
+  const action = buttons(root).find(button => button.props.accessibilityLabel === 'Manage nodes');
+  expect(action?.props.accessibilityRole).toBe('button');
+  action?.props.onPress?.({} as never);
+  action?.props.onPress?.({} as never);
+  expect(onPress).toHaveBeenCalledTimes(1);
+  expect(h.onValueChange).not.toHaveBeenCalled();
+  expect(buttons(h.draw())).toHaveLength(1);
+});
+
 it('reselecting the current option only closes and does not clear a consumer input', () => {
   const h = harness();
   buttons(h.draw())[0].props.onPress?.({} as never);

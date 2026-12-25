@@ -31,6 +31,7 @@ const safeErrors = new Set([
   'wrong-network',
   'node-unavailable',
   'built-in-node',
+  'selected-node-protected',
   'network-session-busy',
   'pending-backup',
   'pending-submission',
@@ -193,10 +194,12 @@ export function NetworkManagement({
                             style={styles.listNodeIdentity}
                           >
                             <Text style={styles.nodeEndpoint}>{node}</Text>
-                            <Text style={styles.noticeText}>
-                              {[t(node === NETWORKS[id].horizonUrl ? 'networkManage.defaultNode' : 'networkManage.customNode'),
-                                current ? t('networkHealth.currentNode') : ''].filter(Boolean).join(' · ')}
-                            </Text>
+                            <View style={styles.nodeMeta}>
+                              <Text style={styles.noticeText}>
+                                {t(node === NETWORKS[id].horizonUrl ? 'networkManage.defaultNode' : 'networkManage.customNode')}
+                              </Text>
+                              {current ? <Text style={styles.currentNodeBadge}>{t('networkHealth.currentNode')}</Text> : null}
+                            </View>
                           </Pressable>
                           {current && monitor ? <NetworkNodeHealth monitor={monitor} compact /> : null}
                           {health ? (

@@ -222,6 +222,33 @@ export function createNetworkSettings(
         );
       });
     },
+    editNode(id: NetworkId, existing: string, input: string) {
+      return run(async signal => {
+        if (id !== 'stellar-mainnet') requireDeveloper();
+        const endpoint = normalizeHorizonEndpoint(existing);
+        requireNode(id, endpoint);
+        if (endpoint === NETWORKS[id].horizonUrl) throw new Error('built-in-node');
+        const p = snapshot.preferences;
+        // A saved default is a future switching target even on an inactive network.
+        // Editing this list must never change it or restart a live wallet session.
+        if (p.endpoints[id] === endpoint) throw new Error('selected-node-protected');
+        const replacement = normalizeHorizonEndpoint(input);
+        if (replacement === NETWORKS[id].horizonUrl || p.customNodes[id].includes(replacement))
+          throw new Error('duplicate-node');
+        await verify(id, replacement, signal);
+        save(
+          {
+            ...p,
+            customNodes: {
+              ...p.customNodes,
+              [id]: p.customNodes[id].map(node => node === endpoint ? replacement : node),
+            },
+          },
+          signal,
+          false,
+        );
+      });
+    },
     testNode(id: NetworkId, input: string) {
       return run(async signal => {
         const endpoint = normalizeHorizonEndpoint(input);

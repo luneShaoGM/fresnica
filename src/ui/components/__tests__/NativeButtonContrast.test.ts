@@ -7,6 +7,7 @@ import { defaultTheme } from '@ui/theme';
 import { createAppearanceTheme } from '@ui/theme/appearanceTheme';
 import { toNativeUiTheme } from '@ui/theme/toNativeUiTheme';
 import { NativeButton } from '../NativeButton';
+import { createStyles as createLegacyButtonStyles } from '../Button/styles';
 
 let mockTheme = toNativeUiTheme(createAppearanceTheme(false), themes.light);
 let mockFeedback: (() => void) | undefined;
@@ -76,6 +77,21 @@ it.each(['quiet', 'secondary'] as const)('renders readable %s text on normal and
       }
     }
   }
+});
+
+it.each([false, true])('gives transparent text actions the same outline as the network confirm cancel button (%s)', dark => {
+  const appTheme = createAppearanceTheme(dark);
+  mockTheme = toNativeUiTheme(appTheme, dark ? themes.dark : themes.light);
+  const outline = (variant: 'quiet' | 'secondary') =>
+    StyleSheet.flatten(renderFacade({ label: 'Back', appearance: 'interface-flow', variant }).props.style({ pressed: false }));
+  expect(outline('quiet')).toEqual(outline('secondary'));
+  expect(outline('quiet')).toMatchObject({
+    backgroundColor: 'transparent', borderColor: appTheme.colors.textPrimary, borderWidth: 1,
+  });
+  const legacy = createLegacyButtonStyles(appTheme);
+  expect(StyleSheet.flatten([legacy.base, legacy.ghost])).toMatchObject({
+    backgroundColor: 'transparent', borderColor: appTheme.colors.textPrimary, borderWidth: 1,
+  });
 });
 
 it.each([false, true])('uses one danger red and readable contrast in the default and custom palettes (%s)', dark => {
