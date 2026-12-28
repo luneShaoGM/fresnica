@@ -142,6 +142,13 @@ describe('SendFormScreen memo families', () => {
     expect(onSelectMemoType).toHaveBeenCalledWith('text');
   });
 
+  it.each(['text', 'id', 'hash', 'return'] as const)('keeps %s Memo guidance in the placeholder only', memoType => {
+    const { root } = renderForm(jest.fn(), false, { memoType, memoValue: '' });
+    const text: unknown[] = [];
+    visit(root, node => { if (node.type === Text) text.push(node.props.children); });
+    expect(text).not.toContain(memoType === 'id' ? 'Decimal ID hint' : `send.memo.hint.${memoType}`);
+  });
+
   it('keeps all five memo families in the selected-value field and a numeric ID input', () => {
     const { root } = renderForm();
     const picker = memoSelector(root);

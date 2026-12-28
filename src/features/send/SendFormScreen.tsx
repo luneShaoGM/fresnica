@@ -298,23 +298,20 @@ export function SendFormScreen({
           </View>
         )}
         {memoType !== 'none' ? (
-          <>
-            <View style={styles.fieldBox}>
-              <TextInput
-                accessibilityLabel={t(`send.memo.input.${memoType}`)}
-                autoCapitalize={memoType === 'hash' || memoType === 'return' ? 'characters' : 'none'}
-                autoCorrect={false}
-                editable={!building && active}
-                keyboardType={memoType === 'id' ? 'number-pad' : 'default'}
-                onChangeText={onChangeMemoValue}
-                placeholder={t(`send.memo.placeholder.${memoType}`)}
-                placeholderTextColor={theme.colors.textSecondary}
-                style={styles.fieldInput}
-                value={memoValue}
-              />
-            </View>
-            <Text style={styles.fieldHint}>{t(`send.memo.hint.${memoType}`)}</Text>
-          </>
+          <View style={styles.fieldBox}>
+            <TextInput
+              accessibilityLabel={t(`send.memo.input.${memoType}`)}
+              autoCapitalize={memoType === 'hash' || memoType === 'return' ? 'characters' : 'none'}
+              autoCorrect={false}
+              editable={!building && active}
+              keyboardType={memoType === 'id' ? 'number-pad' : 'default'}
+              onChangeText={onChangeMemoValue}
+              placeholder={t(`send.memo.placeholder.${memoType}`)}
+              placeholderTextColor={theme.colors.textSecondary}
+              style={styles.fieldInput}
+              value={memoValue}
+            />
+          </View>
         ) : null}
 
         {requestMessage ? (
