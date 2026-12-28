@@ -132,8 +132,8 @@ export function AssetPicker({
     // A domain is a display hint, not a substitute for the exact issuer.
     return needsIssuer(asset) ? (domain ? `${domain} · ${issuer}` : issuer) : assetIssuerSublabel(asset.issuer, domain);
   };
-  const compactAsset = flow && (purpose === 'swap' ||
-    (purpose === 'send' && compactTrigger && selectedAsset?.kind === 'native'));
+  const compactSend = flow && purpose === 'send' && compactTrigger && selectedAsset?.kind === 'native';
+  const compactAsset = compactSend || (flow && purpose === 'swap');
   const pickerSearch = (
     <ListSearchField
       label={t('assets.picker.search')}
@@ -169,10 +169,11 @@ export function AssetPicker({
           hitSlop={compactAsset ? { top: 2, bottom: 2 } : undefined}
           style={({ pressed }) => [
             ...(compactAsset ? [styles.flowCompactTrigger] : [styles.row, styles.flowTrigger]),
+            compactSend && styles.sendTrigger,
             pressed && styles.flowPressed,
           ]}
         >
-          {selectedAsset ? <TokenAssetIcon asset={selectedAsset} size={compactAsset ? 26 : undefined} /> : null}
+          {selectedAsset ? <TokenAssetIcon asset={selectedAsset} size={compactSend ? 22 : compactAsset ? 26 : undefined} /> : null}
           {!selectedAsset ? (
             <View style={styles.flowRowBody}><Text style={styles.code}>{label}</Text></View>
           ) : compactAsset ? (

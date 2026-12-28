@@ -37,6 +37,7 @@ export function createAssetPickerStyles(theme: AppTheme) {
       borderColor: theme.colors.border,
       backgroundColor: theme.colors.background,
     },
+    sendTrigger: { minHeight: 40, paddingVertical: 4 },
     flowCompactCode: { flexShrink: 1, minWidth: 0, fontWeight: '700' },
     flowPressed: { backgroundColor: theme.colors.actionPrimarySubtle },
     flowSearchSpacing: {

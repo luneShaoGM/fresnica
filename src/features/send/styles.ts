@@ -70,7 +70,7 @@ export function createSendFormStyles(theme: AppTheme) {
       backgroundColor: theme.colors.surface,
       padding: theme.spacing.md,
     },
-    amountEntry: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm },
+    amountEntry: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm, paddingBottom: theme.spacing.sm },
     amountInput: {
       flex: 1,
       minWidth: 0,

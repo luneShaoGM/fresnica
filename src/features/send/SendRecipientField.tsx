@@ -1,5 +1,6 @@
 import React from 'react';
 import type { AccountRecord } from '@capabilities/account/types';
+import { validatePaymentMemo } from '@capabilities/payment/preparePayment';
 import { resolveLocalIdentityDisplay } from '@capabilities/contacts/resolveLocalIdentity';
 import { AccountIdentityCard } from '@ui/components';
 import { NativeIconButton } from '@ui/components/NativeIconButton';
@@ -20,7 +21,20 @@ type Props = Recipient &
 export function SendRecipientField({ address, memo, book, accounts, active, onClear }: Props) {
   const { t } = useLocalization();
   const { contacts } = useContactList(book);
-  const identity = resolveLocalIdentityDisplay({ address, memo, contacts, accounts, networkId: book.network.id });
+  // A partial Memo is editable, but cannot identify a saved contact.
+  let displayMemo: Recipient['memo'];
+  try {
+    displayMemo = validatePaymentMemo(memo);
+  } catch {
+    displayMemo = undefined;
+  }
+  const identity = resolveLocalIdentityDisplay({
+    address,
+    memo: displayMemo,
+    contacts: memo && !displayMemo ? [] : contacts,
+    accounts,
+    networkId: book.network.id,
+  });
   return (
     <AccountIdentityCard
       presentation="inline-field"
