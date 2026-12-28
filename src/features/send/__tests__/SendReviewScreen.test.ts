@@ -43,7 +43,7 @@ jest.mock('../../../locale', () => ({
         'send.memo.type.text': 'Text',
         'send.authorization.passphraseRequired': 'localized:passphrase-required',
         'send.authorization.passphraseHint': 'localized:passphrase-hint',
-        'passphrase.review.continue': 'localized:continue',
+        'send.review.confirm': 'localized:continue',
         'send.authorization.appPassphrase': 'localized:app-passphrase',
       })[key] ?? key,
   }),
@@ -107,13 +107,13 @@ describe('SendReviewScreen authorization stages', () => {
       if (e.type === NativeButton) slide = e as typeof slide;
       if (e.type === PassphrasePrompt) prompt = e as typeof prompt;
     });
-    expect(prompt?.props.visible).toBe(false);
+    expect(prompt).toBeUndefined();
     slide?.props.onPress();
     root = renderReview({ passphraseRequired: true, passphraseInput: inputRef });
     visit(root, e => {
       if (e.type === PassphrasePrompt) prompt = e as typeof prompt;
     });
-    expect(prompt?.props.visible).toBe(true);
+    expect(prompt?.props).toMatchObject({ visible: true, embedded: true });
     expect(prompt?.props.inputRef).toBe(inputRef);
     prompt?.props.onCancel();
     expect(inputRef.current.clear).toHaveBeenCalled();

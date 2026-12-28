@@ -12,6 +12,9 @@ export function createStyles(theme: AppTheme) {
       borderRadius: theme.radii.md,
       backgroundColor: theme.colors.surfaceMuted,
     },
+    inlineField: { paddingVertical: theme.spacing.sm, minHeight: 52 },
+    inlineIdentity: { flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', columnGap: theme.spacing.sm, alignItems: 'center' },
+    inlineName: { flexShrink: 1 },
     fieldCard: formPickerFrame(theme),
     selectable: {
       flexDirection: 'row',

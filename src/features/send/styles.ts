@@ -7,9 +7,9 @@ import type { AppTheme } from '@ui/theme';
 export function createSendFormStyles(theme: AppTheme) {
   return StyleSheet.create({
     content: { paddingTop: theme.spacing.md, paddingBottom: theme.spacing.xl },
-    assetPicker: { marginHorizontal: theme.spacing.lg },
+    assetPicker: { maxWidth: '52%' },
+    memoAdd: { marginHorizontal: theme.spacing.lg, marginTop: theme.spacing.sm, alignSelf: 'flex-start' },
     payerField: { marginHorizontal: theme.spacing.lg },
-    recipientSummary: { marginHorizontal: theme.spacing.lg },
     fromCard: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -82,7 +82,6 @@ export function createSendFormStyles(theme: AppTheme) {
       fontVariant: ['tabular-nums'],
       paddingVertical: theme.spacing.xs,
     },
-    amountAsset: { maxWidth: '40%', flexShrink: 1, ...theme.typography.label, color: theme.colors.textSecondary },
     amountAvailability: {
       flexDirection: 'row',
       flexWrap: 'wrap',

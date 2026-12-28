@@ -40,7 +40,6 @@ export function AssetPicker({
   const { t } = useLocalization();
   const { service: tokenIcons, snapshot: iconSettings } = useTokenIconContext();
   const flow = appearance === 'interface-flow';
-  const compactSwap = flow && purpose === 'swap';
   const close = () => {
     if (flow) Keyboard.dismiss();
     setOpen(false);
@@ -133,6 +132,8 @@ export function AssetPicker({
     // A domain is a display hint, not a substitute for the exact issuer.
     return needsIssuer(asset) ? (domain ? `${domain} · ${issuer}` : issuer) : assetIssuerSublabel(asset.issuer, domain);
   };
+  const compactAsset = flow && (purpose === 'swap' ||
+    (purpose === 'send' && compactTrigger && selectedAsset?.kind === 'native'));
   const pickerSearch = (
     <ListSearchField
       label={t('assets.picker.search')}
@@ -165,16 +166,16 @@ export function AssetPicker({
           accessibilityState={{ disabled: !canOpen, expanded: open && canOpen }}
           disabled={!canOpen}
           onPress={() => setOpen(true)}
-          hitSlop={compactSwap ? { top: 2, bottom: 2 } : undefined}
+          hitSlop={compactAsset ? { top: 2, bottom: 2 } : undefined}
           style={({ pressed }) => [
-            ...(compactSwap ? [styles.flowCompactTrigger] : [styles.row, styles.flowTrigger]),
+            ...(compactAsset ? [styles.flowCompactTrigger] : [styles.row, styles.flowTrigger]),
             pressed && styles.flowPressed,
           ]}
         >
-          {selectedAsset ? <TokenAssetIcon asset={selectedAsset} size={compactSwap ? 26 : undefined} /> : null}
+          {selectedAsset ? <TokenAssetIcon asset={selectedAsset} size={compactAsset ? 26 : undefined} /> : null}
           {!selectedAsset ? (
             <View style={styles.flowRowBody}><Text style={styles.code}>{label}</Text></View>
-          ) : compactSwap ? (
+          ) : compactAsset ? (
             <Text numberOfLines={1} style={[styles.code, styles.flowCompactCode]}>{selectedAsset.code}</Text>
           ) : (
             <View style={styles.flowRowBody}>
@@ -182,7 +183,7 @@ export function AssetPicker({
               <Text numberOfLines={needsIssuer(selectedAsset) ? undefined : 1} style={styles.detail}>{flowSubtitle(selectedAsset)}</Text>
             </View>
           )}
-          {hasChoices ? <AppIcon name="chevronDown" size={compactSwap ? 14 : 18} /> : null}
+          {hasChoices ? <AppIcon name="chevronDown" size={compactAsset ? 14 : 18} /> : null}
         </Pressable>
         <BottomSheet
           variant="picker"

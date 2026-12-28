@@ -1,0 +1,32 @@
+import React from 'react';
+import { View, useWindowDimensions } from 'react-native';
+import { styles } from './styles';
+import { BottomSheet } from '../BottomSheet';
+
+type Props = React.PropsWithChildren<
+  Readonly<{
+    busy: boolean;
+    onClose: () => void;
+    closeLabel: string;
+    title?: string;
+  }>
+>;
+
+export function TransactionReviewSheet({ busy, onClose, closeLabel, title, children }: Props) {
+  const { height } = useWindowDimensions();
+  return (
+    <BottomSheet
+      visible
+      variant="content"
+      avoidAndroidKeyboard
+      title={title}
+      closeLabel={closeLabel}
+      closeDisabled={busy}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+    >
+      <View style={[styles.body, { maxHeight: Math.round(height * 0.85) - 40 }]}>{children}</View>
+    </BottomSheet>
+  );
+}

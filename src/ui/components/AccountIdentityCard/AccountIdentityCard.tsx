@@ -25,7 +25,7 @@ export function AccountIdentityCard({
   address: string;
   name: string;
   label: string;
-  presentation?: 'card' | 'compact' | 'compact-card' | 'selectable' | 'field';
+  presentation?: 'card' | 'compact' | 'compact-card' | 'selectable' | 'field' | 'inline-field';
   appearance?: 'contacts' | 'recipient';
   secondary?: string;
   avatar?: React.ReactNode;
@@ -37,6 +37,20 @@ export function AccountIdentityCard({
   selected?: boolean;
 }>) {
   const styles = useThemedStyles(createStyles);
+  if (presentation === 'inline-field') {
+    return (
+      <View style={[styles.card, styles.fieldCard, styles.inlineField]}>
+        {avatar ?? <AccountAvatarImage seed={address} size={32} />}
+        <View style={styles.inlineIdentity}>
+          {name.trim() ? <Text numberOfLines={1} style={[styles.name, styles.inlineName]}>{name}</Text> : null}
+          <Text accessibilityLabel={address} selectable style={styles.address}>
+            {fullAddress ? address : formatPublicAddress(address)}
+          </Text>
+        </View>
+        {trailing}
+      </View>
+    );
+  }
   if (presentation === 'compact') {
     return (
       <View style={styles.compact}>
