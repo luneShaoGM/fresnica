@@ -1038,3 +1038,19 @@ it('opens Memo on a required-memo error and only prepares another review after e
   expect(form().active).toBe(false);
   expect(submitSendReview).not.toHaveBeenCalled();
 });
+
+it('toggles Memo without losing a draft, removing a value only through None', async () => {
+  const form = await startOrdinary();
+  form().onToggleMemo();
+  expect(form().memoType).toBe('text');
+  form().onToggleMemo();
+  expect(form().memoType).toBe('none');
+  form().onToggleMemo();
+  form().onChangeMemoValue('invoice');
+  form().onToggleMemo();
+  expect(form()).toMatchObject({ memoCollapsed: true, memoValue: 'invoice' });
+  form().onToggleMemo();
+  expect(form()).toMatchObject({ memoCollapsed: false, memoValue: 'invoice' });
+  form().onSelectMemoType('none');
+  expect(form()).toMatchObject({ memoType: 'none', memoValue: '' });
+});

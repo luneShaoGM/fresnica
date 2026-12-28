@@ -363,7 +363,7 @@
   "send.step.enterAmount": "Enter amount",
   "send.step.toRecipient": "Continue to recipient",
   "send.recipient.change": "Change recipient",
-  "send.memo.add": "＋ Add Memo",
+  "send.memo.typeLabel": "Type",
   "send.review.confirm": "Confirm and send",
   "send.step.toSummary": "Review payment",
   "send.step.preparing": "Preparing…",

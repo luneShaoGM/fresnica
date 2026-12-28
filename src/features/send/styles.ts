@@ -8,7 +8,9 @@ export function createSendFormStyles(theme: AppTheme) {
   return StyleSheet.create({
     content: { paddingTop: theme.spacing.md, paddingBottom: theme.spacing.xl },
     assetPicker: { maxWidth: '52%' },
-    memoAdd: { marginHorizontal: theme.spacing.lg, marginTop: theme.spacing.sm, alignSelf: 'flex-start' },
+    memoRow: { marginTop: theme.spacing.lg, paddingEnd: theme.spacing.md, gap: theme.spacing.sm },
+    memoLabel: { ...theme.typography.label, color: theme.colors.textPrimary, marginEnd: 'auto' },
+    memoPreview: { ...theme.typography.caption, color: theme.colors.textSecondary, flexShrink: 1 },
     payerField: { marginHorizontal: theme.spacing.lg },
     fromCard: {
       flexDirection: 'row',
@@ -61,7 +63,7 @@ export function createSendFormStyles(theme: AppTheme) {
       paddingHorizontal: theme.spacing.lg,
       paddingTop: theme.spacing.xs,
     },
-    memoPicker: { marginHorizontal: theme.spacing.lg, marginTop: theme.spacing.lg, marginBottom: theme.spacing.sm },
+    memoPicker: { marginHorizontal: theme.spacing.lg, marginTop: theme.spacing.sm, marginBottom: theme.spacing.sm },
     amountBox: {
       marginHorizontal: theme.spacing.lg,
       borderRadius: theme.radii.md,

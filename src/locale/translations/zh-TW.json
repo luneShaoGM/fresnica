@@ -363,7 +363,7 @@
   "send.step.enterAmount": "填寫金額",
   "send.step.toRecipient": "下一步：選擇收款人",
   "send.recipient.change": "更換收款人",
-  "send.memo.add": "＋ 新增 Memo",
+  "send.memo.typeLabel": "類型",
   "send.review.confirm": "確認傳送",
   "send.step.toSummary": "覆核付款",
   "send.step.preparing": "正在準備…",

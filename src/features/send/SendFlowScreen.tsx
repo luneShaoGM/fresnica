@@ -121,7 +121,7 @@ function ScopedSendFlowScreen({
   const [selectedAsset, setSelectedAsset] = useState<BalanceAsset | undefined>();
   const [destination, setDestination] = useState('');
   const [amount, setAmount] = useState('');
-  const [memoType, setMemoType] = useState<'none' | StellarPaymentMemo['type']>('none');
+  const [memoType, updateMemoType] = useState<'none' | StellarPaymentMemo['type']>('none');
   const [memoValue, setMemoValue] = useState('');
   const [building, setBuilding] = useState(false);
   const [balanceRefresh, setBalanceRefresh] = useState<'idle' | 'checking' | 'failed'>('idle');
@@ -155,6 +155,11 @@ function ScopedSendFlowScreen({
   const attemptRestore = useRef(restoredReview !== undefined);
   const [scanOpen, setScanOpen] = useState(false);
   const [invalidRecipient, setInvalidRecipient] = useState<string>();
+  const [memoCollapsed, setMemoCollapsed] = useState(false);
+  const setMemoType = useCallback((type: typeof memoType) => {
+    setMemoCollapsed(false);
+    updateMemoType(type);
+  }, []);
   const pickerLive = useRef(false);
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -321,7 +326,7 @@ function ScopedSendFlowScreen({
       buildGeneration.current += 1;
       loadVersion.current += 1;
     };
-  }, [account, dependencies.gateway, dependencies.network, dependencies.repository, entryAsset, entryRetry, initialAsset, initialRecipientStep, payerDraft, requestIntent, restoredReview, t]);
+  }, [account, dependencies.gateway, dependencies.network, dependencies.repository, entryAsset, entryRetry, initialAsset, initialRecipientStep, payerDraft, requestIntent, restoredReview, setMemoType, t]);
 
   useEffect(() => {
     if (!active) {
@@ -382,6 +387,7 @@ function ScopedSendFlowScreen({
         if (caught instanceof Error && caught.message === 'invalid-stellar-destination') {
           setInvalidRecipient(destination);
         } else {
+          if (caught instanceof Error && caught.message.includes('memo')) setMemoCollapsed(false);
           if (caught instanceof Error && caught.message === 'payment-destination-requires-memo' && memoType === 'none') {
             setMemoType('text');
             pickedRecipientAddress.current = destination;
@@ -406,6 +412,7 @@ function ScopedSendFlowScreen({
     memoValue,
     onCaptureReviewDraft,
     selectedAsset,
+    setMemoType,
     t,
   ]);
 
@@ -818,6 +825,17 @@ function ScopedSendFlowScreen({
           }
         }}
         amount={amount}
+        memoCollapsed={memoCollapsed}
+        onToggleMemo={() => {
+          if (!activeRef.current || building || reviewAuthority.current) return;
+          if (memoType === 'none' || !memoCollapsed && !memoValue) {
+            editRecipient();
+            setMemoType(memoType === 'none' ? 'text' : 'none');
+            setError(undefined);
+          } else {
+            setMemoCollapsed(!memoCollapsed);
+          }
+        }}
         memoType={memoType}
         memoValue={memoValue}
         building={building || !!reviewSheet}

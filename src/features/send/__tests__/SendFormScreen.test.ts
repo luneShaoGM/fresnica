@@ -1,6 +1,6 @@
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import React from 'react';
-import { ScrollView, Text, TextInput } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput } from 'react-native';
 
 import { Screen } from '@ui/components';
 import { SelectField } from '@ui/components/SelectField';
@@ -95,6 +95,7 @@ function renderForm(onSelectMemoType = jest.fn(), building = false,
       onChangeAmount: jest.fn(),
       onSelectMemoType,
       onChangeMemoValue: jest.fn(),
+      onToggleMemo: jest.fn(),
       onContinue: jest.fn(),
       ...overrides,
     }),
@@ -129,17 +130,18 @@ describe('SendFormScreen memo families', () => {
   });
 
   it('shows the recipient before the amount and expands an optional text memo on demand', () => {
-    const { root, onSelectMemoType } = renderForm(jest.fn(), false, { memoType: 'none', memoValue: '' });
+    const onToggleMemo = jest.fn();
+    const { root } = renderForm(jest.fn(), false, { memoType: 'none', memoValue: '', onToggleMemo });
     const fields: unknown[] = [];
     let add: React.ReactElement<NodeProps> | undefined;
     visit(root, node => {
       if (node.type === TextInput) fields.push(node.props.value);
-      if (node.type === NativeButton && node.props.label === 'send.memo.add') add = node;
+      if (node.type === Pressable && node.props.accessibilityLabel === 'send.form.memo') add = node;
     });
     expect(fields).toEqual(['GDESTINATION', '1']);
     expect(memoSelector(root)).toBeUndefined();
     add?.props.onPress?.();
-    expect(onSelectMemoType).toHaveBeenCalledWith('text');
+    expect(onToggleMemo).toHaveBeenCalledTimes(1);
   });
 
   it.each(['text', 'id', 'hash', 'return'] as const)('keeps %s Memo guidance in the placeholder only', memoType => {

@@ -39,6 +39,8 @@ type Props = Readonly<{
   amount: string;
   memoType: 'none' | StellarPaymentMemo['type'];
   memoValue: string;
+  memoCollapsed?: boolean;
+  onToggleMemo: () => void;
   building: boolean;
   balanceRefresh?: 'idle' | 'checking' | 'failed';
   onRefreshBalance?: () => void;
@@ -90,6 +92,8 @@ export function SendFormScreen({
   amount,
   memoType,
   memoValue,
+  memoCollapsed = false,
+  onToggleMemo,
   building,
   balanceRefresh = 'idle',
   onRefreshBalance,
@@ -133,6 +137,7 @@ export function SendFormScreen({
     balanceRefresh !== 'idle' ||
     blockedReason !== undefined ||
     (amountError !== undefined && amountError !== 'send.step.amountInvalid');
+  const memoExpanded = memoType !== 'none' && !memoCollapsed;
   const destinationError = recipientError;
   const recipientMissing = destination.trim() === '';
   const continueDisabled =
@@ -268,22 +273,23 @@ export function SendFormScreen({
             ) : null}
           </View>
         </View>
-        {memoType === 'none' ? (
-          <View style={styles.memoAdd}>
-            <NativeButton
-              label={t('send.memo.add')}
-              variant="quiet-inline"
-              size="sm"
-              disabled={building || !active}
-              onPress={() => {
-                if (!building && active) onSelectMemoType('text');
-              }}
-            />
-          </View>
-        ) : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('send.form.memo')}
+          accessibilityState={{ expanded: memoExpanded, disabled: building || !active }}
+          disabled={building || !active}
+          onPress={onToggleMemo}
+          style={[styles.fieldBox, styles.memoRow]}
+        >
+          <Text style={styles.memoLabel}>{t('send.form.memo')}</Text>
+          {memoCollapsed && memoValue ? <Text numberOfLines={1} style={styles.memoPreview}>{memoValue}</Text> : null}
+          <AppIcon name={memoExpanded ? 'chevronUp' : 'chevronDown'} size={18} color={theme.colors.textSecondary} />
+        </Pressable>
+        {memoExpanded ? (
           <View style={styles.memoPicker}>
             <SelectField
-              label={t('send.form.memo')}
+              appearance="setting"
+              label={t('send.memo.typeLabel')}
               iconStyle="lucide"
               value={memoType}
               options={(['none', 'text', 'id', 'hash', 'return'] as const).map(type => ({
@@ -296,8 +302,8 @@ export function SendFormScreen({
               }}
             />
           </View>
-        )}
-        {memoType !== 'none' ? (
+        ) : null}
+        {memoExpanded ? (
           <View style={styles.fieldBox}>
             <TextInput
               accessibilityLabel={t(`send.memo.input.${memoType}`)}
