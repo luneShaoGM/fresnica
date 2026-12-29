@@ -171,7 +171,7 @@ describe('Swap Preview user-visible scope', () => {
     expect(buttons).not.toContain('swap.preview.done');
     expect(buttons).not.toContain('swap.preview.review');
     expect(buttons).not.toContain('swap.preview.getQuotes');
-    expect(texts).toContain('swap.execution.authorizationNotice');
+    expect(texts).not.toContain('swap.execution.authorizationNotice');
     expect(details?.appearance).toBe('card');
     expect(details?.alwaysOpen).toBeFalsy();
     expect(accountRows).toHaveLength(1);

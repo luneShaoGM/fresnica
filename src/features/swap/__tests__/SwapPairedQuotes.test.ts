@@ -810,7 +810,7 @@ it('shares the quote card and header refresh action without confusing estimated 
   const reviewRefresh = quoteRefresh(root);
   expect(reviewRefresh.icon).toBe('refresh');
   expect(find(root, node => node.type === Text && node.props.children === 'swap.execution.authorizationNotice'))
-    .toBeDefined();
+    .toBeUndefined();
   firstRefresh.onPress?.();
   expect(request).toHaveBeenCalledTimes(1);
   button(root, 'swap.preview.confirm').props.onPress?.();

@@ -1210,7 +1210,6 @@ export function SwapPreviewScreen({
                   />
                 </ReviewRows>
               </ReviewDetails>
-              <Text style={styles.reviewDisclosure}>{t('swap.execution.authorizationNotice')}</Text>
               {unresolved ? (
                 <View style={styles.notice}>
                   <Text style={styles.error}>{t('swap.error.pending')}</Text>

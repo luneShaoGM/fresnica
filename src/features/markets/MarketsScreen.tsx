@@ -775,7 +775,6 @@ export function MarketsScreen({
             {prompt}
             <ScrollView contentContainerStyle={[styles.pageContent, styles.content]} keyboardShouldPersistTaps="handled">
                   {orderHero ?? <>
-                    <Text style={styles.label}>{t('market.reviewWarning')}</Text>
                     <View style={styles.card}>
                       {flow.review.facts.filter(fact => fact.key === 'action' || fact.key === 'side' || fact.key === 'mode').map(fact => (
                         <View key={fact.key}>
