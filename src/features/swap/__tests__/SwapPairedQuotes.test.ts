@@ -604,7 +604,15 @@ it('blocks a quote that is already expired before the user requests Review', asy
   button(root, 'swap.preview.review').props.onPress?.();
   await settle();
   expect(prepare).not.toHaveBeenCalled();
-  expect(button(h.draw(), 'swap.preview.requote').props.disabled).toBe(false);
+  const retry = button(h.draw(), 'swap.preview.requote');
+  expect(retry.props.disabled).toBe(false);
+  const fresh = quote('2', '3');
+  request.mockResolvedValueOnce({ quotes: [fresh], best: fresh });
+  retry.props.onPress?.();
+  await settle();
+  root = h.draw();
+  expect(find(root, node => node.type === Text && node.props.children === 'swap.error.expired')).toBeUndefined();
+  expect(button(root, 'swap.preview.review').props.disabled).toBe(false);
   h.dispose();
 });
 

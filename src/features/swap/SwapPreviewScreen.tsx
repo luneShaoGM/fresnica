@@ -433,6 +433,7 @@ export function SwapPreviewScreen({
         );
         if (valid()) {
           draftRevision.current += 1;
+          setError(undefined);
           setView({ kind: 'quotes', ...result, selected: result.best });
         }
       } catch (caught) {
@@ -1501,7 +1502,7 @@ export function SwapPreviewScreen({
               </SwapQuoteDetails>
             ) : null}
             {routeSettings}
-            {quoteExpired ? (
+            {quoteExpired && error !== t('swap.error.expired') ? (
               <Text accessibilityLiveRegion="assertive" style={styles.error}>
                 {t('swap.error.expired')}
               </Text>
