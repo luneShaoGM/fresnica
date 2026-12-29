@@ -36,16 +36,25 @@ describe('Android native compatibility', () => {
     expect(source).toContain('debug signing fallback is forbidden');
   });
 
-  it('qualifies only the pinned Android release and scopes fingerprint signing to reviewed entry points', () => {
+  it('qualifies the pinned Android release or explicit development preview and scopes fingerprint signing to reviewed entry points', () => {
     const pins = JSON.parse(readFileSync('config/native-sdk-integrity.json', 'utf8'));
     expect(Object.keys(pins.androidAdapterSha256ByRevision)).toEqual([pins.adapterSourceRevision]);
     expect(pins.androidAdapterSha256ByRevision[pins.adapterSourceRevision]).toMatch(/^[0-9a-f]{64}$/);
     const bridge = readFileSync('android/app/src/main/java/com/fresnica/wallet/SessionAuthenticationModule.kt', 'utf8');
-    expect(bridge).toContain('if (!BuildConfig.DEBUG && context.packageName == "com.fresnica.wallet.test")');
+    expect(bridge).toContain('if (context.packageName != "com.fresnica.wallet.test") emptyMap()');
+    expect(bridge).toContain('else if (!BuildConfig.DEBUG)');
+    expect(bridge).toContain('else if (BuildConfig.REVIEWED_SIGNING_PREVIEW)');
+    expect(bridge).toContain(
+      `"reviewedTransactionSigningQualification" to "android:strong-biometric-reviewed-transaction-preview-v3:${pins.version}:${pins.adapterSourceRevision}"`,
+    );
     expect(bridge).toContain(
       `"reviewedTransactionSigningQualification" to "android:strong-biometric-reviewed-transaction-v3:${pins.version}:${pins.adapterSourceRevision}"`,
     );
-    expect(readAndroidAppBuildGradle()).toContain("'scripts/verify-native-sdk.mjs', 'android', '--with-adapter'");
+    const build = readAndroidAppBuildGradle();
+    expect(build).toContain("buildConfigField \"boolean\", \"REVIEWED_SIGNING_PREVIEW\", \"false\"");
+    expect(build).toContain('previewLocalProperties.getProperty("fresnicaReviewedSigningPreview", "false")');
+    expect(build).toMatch(/debug \{[\s\S]*?buildConfigField "boolean", "REVIEWED_SIGNING_PREVIEW", reviewedSigningPreviewEnabled.toString\(\)/);
+    expect(build).toContain("'scripts/verify-native-sdk.mjs', 'android', '--with-adapter'");
     const wiring = readFileSync('src/app/createAppServices.ts', 'utf8');
     expect(wiring).toContain('createWalletReviewAuthentication(sdk, usableRepository, network, () => false)');
     expect(wiring).toMatch(/send: \{\s+walletAuthentication,/);

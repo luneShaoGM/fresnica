@@ -20,11 +20,14 @@ class SessionAuthenticationModule(
   init { context.addLifecycleEventListener(this) }
   override fun getName() = "SessionAuthentication"
 
-  // This attests only the audited Android release artifact pair. The JS binder
-  // compares the exact SDK version and adapter source revision before enabling.
+  // The same pinned SDK/adapter is verified at preBuild for both variants.
+  // A Metro preview must never claim the release qualification.
   override fun getConstants(): Map<String, Any> =
-    if (!BuildConfig.DEBUG && context.packageName == "com.fresnica.wallet.test")
+    if (context.packageName != "com.fresnica.wallet.test") emptyMap()
+    else if (!BuildConfig.DEBUG)
       mapOf("reviewedTransactionSigningQualification" to "android:strong-biometric-reviewed-transaction-v3:0.6.0:5c396777ef9985c221ae52956852f5ccd787cc3a")
+    else if (BuildConfig.REVIEWED_SIGNING_PREVIEW)
+      mapOf("reviewedTransactionSigningQualification" to "android:strong-biometric-reviewed-transaction-preview-v3:0.6.0:5c396777ef9985c221ae52956852f5ccd787cc3a")
     else emptyMap()
 
   @ReactMethod fun canAuthenticate(promise: Promise) {

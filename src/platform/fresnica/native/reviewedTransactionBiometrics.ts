@@ -22,12 +22,16 @@ export function bindQualifiedAndroidReviewedTransactionBiometrics(
   platform: string,
   nativeBuild: { reviewedTransactionSigningQualification?: unknown } | undefined,
   isAuthorized: () => boolean | Promise<boolean>,
+  allowQualifiedDevelopmentPreview = false,
 ): ReviewedTransactionBiometrics | undefined {
   const qualification = nativeBuild?.reviewedTransactionSigningQualification;
   const expected = `android:strong-biometric-reviewed-transaction-v3:${FRESNICA_SDK_COMPATIBILITY.nativeSdkVersion}:${FRESNICA_SDK_COMPATIBILITY.adapterSourceRevision}`;
+  // Only a separately qualified native development build may emit this preview marker.
+  const preview = `android:strong-biometric-reviewed-transaction-preview-v3:${FRESNICA_SDK_COMPATIBILITY.nativeSdkVersion}:${FRESNICA_SDK_COMPATIBILITY.adapterSourceRevision}`;
+  const qualified = qualification === expected || (allowQualifiedDevelopmentPreview && qualification === preview);
   const sign = native.signReviewedTransactionWithSystemAuth;
   const cancel = native.cancelReviewedTransactionSystemAuth;
-  if (platform !== 'android' || qualification !== expected || typeof sign !== 'function' ||
+  if (platform !== 'android' || !qualified || typeof sign !== 'function' ||
       typeof native.registerSignersSystemAuth !== 'function' ||
       typeof native.getReviewedSigningEnrollmentReceipt !== 'function' ||
       typeof native.initializeReviewedSigningDomainIfAbsent !== 'function' ||

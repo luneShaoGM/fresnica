@@ -284,6 +284,7 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
           Platform.OS,
           NativeModules.SessionAuthentication,
           () => permitsReviewedSigning(),
+          __DEV__ === true,
         )
       : undefined;
     const rawSdk = session.bind(
