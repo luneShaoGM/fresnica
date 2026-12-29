@@ -758,7 +758,7 @@ export function MarketsScreen({
     const reviewSheet = (
       <TransactionReviewSheet
         busy={busy}
-        title={ticket !== undefined ? t('passphrase.prompt.title') : t(flow.review.operation.type === 'exit' ? 'market.review' : 'market.reviewOffer')}
+        authorizing={ticket !== undefined}
         closeLabel={t('common.back')}
         onClose={() => {
           if (running.current || epoch.current !== presentedEpoch) return;
@@ -773,7 +773,7 @@ export function MarketsScreen({
         ) : (
           <>
             {prompt}
-            <ScrollView contentContainerStyle={[styles.pageContent, styles.content]} keyboardShouldPersistTaps="handled">
+            <ScrollView contentContainerStyle={[styles.content, styles.reviewContent]} keyboardShouldPersistTaps="handled">
                   {orderHero ?? <>
                     <View style={styles.card}>
                       {flow.review.facts.filter(fact => fact.key === 'action' || fact.key === 'side' || fact.key === 'mode').map(fact => (
@@ -812,9 +812,9 @@ export function MarketsScreen({
                   ) : null}
               {error ? <Text accessibilityRole="alert" style={styles.error}>{t(error)}</Text> : null}
             </ScrollView>
-            <View style={styles.footer}>
+            <View style={styles.reviewFooter}>
                 <NativeButton
-                  label={t(flow.review.operation.type === 'exit' ? 'market.exit' : cancelReview ? 'market.cancelOffer' : createReview ? 'market.create' : 'market.update')}
+                  label={t(flow.review.operation.type === 'exit' ? 'market.op.withdraw' : cancelReview ? 'market.cancelOffer' : createReview ? 'market.create' : 'market.update')}
                   disabled={busy || !canSign || !active || ticket !== undefined}
                   loading={busy}
                   loadingLabel={t('passphrase.review.submitting')}

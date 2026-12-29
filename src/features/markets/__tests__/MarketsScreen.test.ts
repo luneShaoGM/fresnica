@@ -218,7 +218,7 @@ function showsText(tree: Node[], pattern: RegExp) {
 }
 function reviewAction(tree: Node[]) {
   const sheet = tree.find(node => node.type === TransactionReviewSheet);
-  return nodes(sheet).find(node => node.type === NativeButton && ['market.create', 'market.update', 'market.cancelOffer', 'market.exit'].includes(String(node.props.label)))!;
+  return nodes(sheet).find(node => node.type === NativeButton && ['market.create', 'market.update', 'market.cancelOffer', 'market.op.withdraw'].includes(String(node.props.label)))!;
 }
 function prompt(tree: Node[]) {
   const node = tree.find(node => node.type === PassphrasePrompt);
@@ -693,7 +693,7 @@ describe('existing SDEX order edit', () => {
       node.type === View && React.Children.toArray(node.props.children as React.ReactNode)
         .some(child => React.isValidElement(child) && child.type === continueButton.type && child.props === continueButton.props),
     );
-    const horizontalInset = defaultTheme.spacing.md;
+    const horizontalInset = defaultTheme.spacing.lg;
     expect(StyleSheet.flatten(body?.props.contentContainerStyle as StyleProp<ViewStyle>)).toMatchObject({
       paddingHorizontal: horizontalInset,
     });

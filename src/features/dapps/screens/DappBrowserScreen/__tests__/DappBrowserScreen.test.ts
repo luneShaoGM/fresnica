@@ -2399,14 +2399,14 @@ describe('Classic dApp transaction review', () => {
     } }],
   ] as const;
 
-  it.each(titleCases)('shows %s in the review sheet header without a duplicate heading', (title, selection) => {
+  it.each(titleCases)('keeps %s visible in the review body under the shared header', (title, selection) => {
     const tree = DappSignSheet({
       ...selection,
       visible: true, origin: 'https://example.org', network: 'Testnet', passphraseRequired: true,
       failed: false, onConfirm: jest.fn(), onReject: jest.fn(),
     });
-    expect(tree.props.title).toBe(title);
-    expect(find(tree, node => node.props.children === title)).toBeUndefined();
+    expect(tree.props.authorizing).toBe(false);
+    expect(find(tree, node => node.props.children === title)).toBeDefined();
   });
 
   it('places the explicit Memo acknowledgement ahead of passphrase and confirmation', () => {

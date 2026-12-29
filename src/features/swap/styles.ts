@@ -1,3 +1,4 @@
+import { reviewFooterStyle } from '@ui/components/TransactionReviewSheet/styles';
 import { StyleSheet } from 'react-native';
 import { assetAmountPanelStyles } from '@ui/components/AssetAmountPanel/styles';
 import type { AppTheme } from '../../ui/theme';
@@ -134,6 +135,7 @@ export function createSwapPreviewStyles(theme: AppTheme) {
     rowValue: { flex: 1, textAlign: 'right', fontSize: 13, lineHeight: 19, color: theme.colors.textPrimary },
     notice: { borderRadius: theme.radii.sm, padding: 12, backgroundColor: theme.colors.surfaceMuted, gap: 5 },
     error: { color: theme.colors.negativeStrong, fontSize: 13, lineHeight: 20 },
+    reviewFooter: reviewFooterStyle(theme),
     footer: {
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: theme.colors.border,

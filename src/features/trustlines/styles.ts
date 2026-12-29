@@ -1,3 +1,4 @@
+import { reviewFooterStyle } from '@ui/components/TransactionReviewSheet/styles';
 import { StyleSheet } from 'react-native';
 
 import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
@@ -157,7 +158,7 @@ export function createManageAssetsStyles(theme: AppTheme) {
       alignItems: 'center',
       gap: 18,
       paddingVertical: 12,
-      paddingHorizontal: 18,
+      paddingHorizontal: theme.spacing.lg,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: theme.colors.border,
     },
@@ -171,14 +172,7 @@ export function createManageAssetsStyles(theme: AppTheme) {
       textAlign: 'right',
     },
     mono: { fontSize: 10, lineHeight: 14, color: theme.colors.textSecondary, fontWeight: '400' },
-    bottomBar: {
-      paddingHorizontal: 18,
-      paddingTop: 10,
-      paddingBottom: 12,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: theme.colors.border,
-      backgroundColor: theme.colors.surface,
-    },
+    bottomBar: reviewFooterStyle(theme),
     messageBody: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 34, paddingVertical: 24, gap: 10 },
     messageIcon: {
       width: 58,

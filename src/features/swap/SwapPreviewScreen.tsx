@@ -1133,7 +1133,7 @@ export function SwapPreviewScreen({
       <TransactionReviewSheet
         busy={submitting}
         headerActions={authorizing ? undefined : [{ ...refreshQuote, icon: 'refresh' }]}
-        title={authorizing ? t('passphrase.prompt.title') : t('swap.preview.exactReview')}
+        authorizing={authorizing}
         closeLabel={t('common.back')}
         onClose={() => {
           if (submitLocked.current || renderedDraftRevision !== draftRevision.current) return;
@@ -1218,7 +1218,7 @@ export function SwapPreviewScreen({
               ) : null}
               {error ? <Text accessibilityLiveRegion="assertive" style={styles.error}>{error}</Text> : null}
             </ScrollView>
-            <View style={styles.footer} testID="swap-primary-footer">
+            <View style={styles.reviewFooter} testID="swap-primary-footer">
               <NativeButton
                 label={t('swap.preview.confirm')}
                 loading={submitting}

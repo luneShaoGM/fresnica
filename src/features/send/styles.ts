@@ -1,3 +1,4 @@
+import { reviewFooterStyle } from '@ui/components/TransactionReviewSheet/styles';
 import { StyleSheet } from 'react-native';
 
 import { tokenAvatarSize } from '@ui/components/TokenFallbackAvatar/styles';
@@ -180,14 +181,7 @@ export function createSendReviewStyles(theme: AppTheme) {
       fontSize: 11,
       lineHeight: 16,
     },
-    bottomBar: {
-      paddingHorizontal: theme.spacing.lg,
-      paddingTop: 10,
-      paddingBottom: 12,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: theme.colors.border,
-      backgroundColor: theme.colors.surface,
-    },
+    bottomBar: reviewFooterStyle(theme),
   });
 }
 

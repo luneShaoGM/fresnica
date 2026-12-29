@@ -232,8 +232,7 @@ export function DappSignSheet(props: Props) {
   };
   return (
     <TransactionReviewSheet
-      title={t(prompt ? 'passphrase.prompt.title' : authorizationIntent
-        ? 'dapps.signAuth.title' : intent ? 'dapps.sign.title' : 'dapps.signMessage.title')}
+      authorizing={!!prompt}
       busy={!!busy}
       closeLabel={t(prompt ? 'dapps.sign.backToReview' : 'dapps.sign.reject')}
       onClose={prompt ? backToReview : reject}
@@ -268,6 +267,9 @@ export function DappSignSheet(props: Props) {
           />
         ) : (
           <>
+            <Text style={styles.message}>
+              {t(authorizationIntent ? 'dapps.signAuth.title' : intent ? 'dapps.sign.title' : 'dapps.signMessage.title')}
+            </Text>
             <Text selectable style={styles.origin}>
               {origin}
             </Text>

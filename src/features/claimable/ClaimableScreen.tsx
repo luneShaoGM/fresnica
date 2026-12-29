@@ -391,7 +391,7 @@ export function ClaimableScreen({
   const presentedReviewEpoch = operationGeneration.current;
   const renderReview = () => {
     if (flow.kind === 'preparing') return (
-      <TransactionReviewSheet title={t('claimable.review')} busy={false} closeLabel={t('common.back')} onClose={closeReview}>
+      <TransactionReviewSheet busy={false} closeLabel={t('common.back')} onClose={closeReview}>
         <View style={styles.content}>
           <ActivityIndicator color={theme.colors.actionPrimary} />
           <Text style={styles.helper}>{t('claimable.preparing')}</Text>
@@ -432,7 +432,7 @@ export function ClaimableScreen({
     const reviewSheet = (
       <TransactionReviewSheet
         busy={submitting}
-        title={ticket !== undefined ? t('passphrase.prompt.title') : t('claimable.review')}
+        authorizing={ticket !== undefined}
         closeLabel={t('common.back')}
         onClose={() => {
           if (running.current || operationGeneration.current !== presentedReviewEpoch) return;

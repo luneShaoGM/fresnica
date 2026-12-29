@@ -411,7 +411,7 @@ export function ManageAssetsScreen({
     const reviewSheet = (
       <TransactionReviewSheet
         busy={submitting}
-        title={ticket !== undefined ? t('passphrase.prompt.title') : t('trustlines.review.title')}
+        authorizing={ticket !== undefined}
         closeLabel={t('common.back')}
         onClose={() => {
           if (running.current || displayedReview.current !== review) return;
