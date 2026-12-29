@@ -358,7 +358,7 @@ describe('asset sheet current balance integration', () => {
     find(remaining, node => node.props.asset?.code === 'EXPERT')!.props.onPress!();
     const reads = loadSource.mock.calls.length;
     last.props.onPress!();
-    expect(button(sheet(), 'trustlines.add.addAndSign').props.disabled).toBe(false);
+    expect(button(sheet(), 'trustlines.review.title').props.disabled).toBe(false);
     effects(); await settle();
     expect(loadSource).toHaveBeenCalledTimes(reads);
 
@@ -427,8 +427,8 @@ describe('asset sheet current balance integration', () => {
     expect(list?.props.keyboardShouldPersistTaps).toBe('handled');
     expect(list?.props.stickyHeaderIndices).toBeUndefined();
     expect(find(root, node => node.type === ScrollView)).toBeUndefined();
-    expect(hasText(list, 'trustlines.add.addAndSign')).toBe(false);
-    expect(button(root, 'trustlines.add.addAndSign')).toBeDefined();
+    expect(hasText(list, 'trustlines.review.title')).toBe(false);
+    expect(button(root, 'trustlines.review.title')).toBeDefined();
     expect(find(list?.props.ListHeaderComponent, node => node.props.accessibilityLabel === 'trustlines.add.manual')).toBeUndefined();
     expect(find(button(root, 'trustlines.add.manual'), node => node.type === AppIcon && node.props.name === 'keyboard'))
       .toBeDefined();
@@ -454,8 +454,8 @@ describe('asset sheet current balance integration', () => {
       find(list?.props.ListFooterComponent, node => node.props.placeholder === 'trustlines.add.issuerPlaceholder'),
     ).toBeDefined();
     expect(find(root, node => node.type === ScrollView)).toBeUndefined();
-    expect(hasText(list, 'trustlines.add.addAndSign')).toBe(false);
-    expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(true);
+    expect(hasText(list, 'trustlines.review.title')).toBe(false);
+    expect(button(root, 'trustlines.review.title').props.disabled).toBe(true);
   });
 
   it('can type in the list header and tap the exact filtered asset before submitting', async () => {
@@ -488,13 +488,13 @@ describe('asset sheet current balance integration', () => {
     root = show();
     expect(list(root).props.data?.map(item => item.code)).toEqual(['ZED']);
     expect(list(root).props.keyboardShouldPersistTaps).toBe('handled');
-    expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(true);
+    expect(button(root, 'trustlines.review.title').props.disabled).toBe(true);
 
     row(list(root)).props.onPress?.();
     root = show();
-    expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(false);
+    expect(button(root, 'trustlines.review.title').props.disabled).toBe(false);
     expect(onAddAndSign).not.toHaveBeenCalled();
-    button(root, 'trustlines.add.addAndSign').props.onPress?.();
+    button(root, 'trustlines.review.title').props.onPress?.();
     expect(onAddAndSign).toHaveBeenCalledWith(selected);
   });
 
@@ -516,7 +516,7 @@ describe('asset sheet current balance integration', () => {
     button(root, 'trustlines.add.list').props.onPress?.();
     root = render(() => AddAssetSheet(props));
     expect(hasText(root, 'trustlines.add.networkListUnavailable')).toBe(true);
-    expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(true);
+    expect(button(root, 'trustlines.review.title').props.disabled).toBe(true);
     expect(read).not.toHaveBeenCalled();
     button(root, 'trustlines.add.manual').props.onPress?.();
     root = render(() => AddAssetSheet(props));
@@ -698,7 +698,7 @@ describe('asset sheet current balance integration', () => {
     root = render(() => AddAssetSheet(props));
     expect(hasText(root, 'trustlines.add.cacheRefreshing')).toBe(false);
     expect(find(root, node => node.props.asset?.code === 'Usd')?.props.selected).toBe(false);
-    expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(true);
+    expect(button(root, 'trustlines.review.title').props.disabled).toBe(true);
     expect(readCachedSource).toHaveBeenCalledWith('stellar-mainnet', 'lobstr');
     await settle();
     root = render(() => AddAssetSheet(props));
@@ -709,11 +709,11 @@ describe('asset sheet current balance integration', () => {
         node => typeof node.type === 'function' && node.type.name === 'AssetRow' && node.props.asset?.code === 'Usd',
       ),
     ).toBeDefined();
-    expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(true);
+    expect(button(root, 'trustlines.review.title').props.disabled).toBe(true);
     find(root, node => node.props.asset?.code === 'Usd')!.props.onPress!();
     root = render(() => AddAssetSheet(props));
-    expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(false);
-    button(root, 'trustlines.add.addAndSign').props.onPress?.();
+    expect(button(root, 'trustlines.review.title').props.disabled).toBe(false);
+    button(root, 'trustlines.review.title').props.onPress?.();
     expect(onAddAndSign).toHaveBeenCalledWith(selected);
     expect(read).not.toHaveBeenCalled();
     find(root, node => node.props.accessibilityLabel === 'preferences.refresh')?.props.onPress?.();
@@ -745,7 +745,7 @@ describe('asset sheet current balance integration', () => {
     const root = render(() => AddAssetSheet(props));
     expect(hasText(root, 'trustlines.add.refreshFailedNotice')).toBe(true);
     expect(hasText(root, 'trustlines.add.cachedList')).toBe(false);
-    expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(true);
+    expect(button(root, 'trustlines.review.title').props.disabled).toBe(true);
     expect(loadSource).toHaveBeenCalledTimes(3);
   });
 
@@ -774,8 +774,8 @@ describe('asset sheet current balance integration', () => {
       node => node.type === TextInput && node.props.placeholder === 'trustlines.add.issuerPlaceholder',
     )?.props.onChangeText?.(issuer);
     root = show();
-    expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(false);
-    button(root, 'trustlines.add.addAndSign').props.onPress?.();
+    expect(button(root, 'trustlines.review.title').props.disabled).toBe(false);
+    button(root, 'trustlines.review.title').props.onPress?.();
     expect(onAddAndSign).toHaveBeenCalledWith({ code: 'Usd', issuer });
     display.mockReturnValueOnce({ hasFreshInactiveSnapshot: () => false, revalidating: true, state: ready(), refresh: jest.fn() });
     const pending = button(show(), 'trustlines.add.loading');
@@ -787,9 +787,9 @@ describe('asset sheet current balance integration', () => {
       root,
       node => node.type === TextInput && node.props.placeholder === 'trustlines.add.assetCodePlaceholder',
     )?.props.onChangeText?.('usd');
-    expect(button(show(), 'trustlines.add.addAndSign').props.disabled).toBe(true);
+    expect(button(show(), 'trustlines.review.title').props.disabled).toBe(true);
     display.mockReturnValue({ hasFreshInactiveSnapshot: () => false, revalidating: false, state: ready('0', true), refresh: jest.fn() });
-    expect(button(show(), 'trustlines.add.addAndSign').props.disabled).toBe(true);
+    expect(button(show(), 'trustlines.review.title').props.disabled).toBe(true);
     expect(catalog.read).not.toHaveBeenCalled();
   });
 
@@ -879,7 +879,7 @@ describe('sheet-to-Trustline review lifecycle', () => {
   }
 
   function authorize(root: React.ReactNode, current: ReturnType<typeof props>, text = 'fresh test passphrase') {
-    const next = find(root, node => node.type === NativeButton && node.props.label === 'passphrase.review.continue');
+    const next = find(root, node => node.type === NativeButton && node.props.label === 'trustlines.review.action.add');
     expect(next?.props.disabled).toBe(false);
     const hidden = find(root, node => node.type === PassphrasePrompt)!.props as unknown as React.ComponentProps<typeof PassphrasePrompt>;
     expect(hidden.visible).toBe(false);
@@ -1069,7 +1069,7 @@ describe('sheet-to-Trustline review lifecycle', () => {
 
     getAddSheet(current)!.onAddAndSign(requestedAdd);
     await settle();
-    expect(getAddSheet(current)).toBeUndefined();
+    expect(getAddSheet(current)).toMatchObject({ visible: false });
     expect(prepareTrustlineProductReview).toHaveBeenCalledTimes(2);
     expect(prepareTrustlineProductReview).toHaveBeenLastCalledWith(current.dependencies, account, {
       action: 'add',
@@ -1188,11 +1188,11 @@ it('loads well-known TOML results without selecting one when a domain homepage f
   const eur = find(root, node => node.props.asset?.code === 'EUR');
   expect(code()?.props.value).toBe('');
   expect(eur?.props.selected).toBe(false);
-  expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(true);
+  expect(button(root, 'trustlines.review.title').props.disabled).toBe(true);
   eur!.props.onPress!();
   root = render(() => AddAssetSheet(props));
   expect(code()?.props.value).toBe('EUR');
-  expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(false);
+  expect(button(root, 'trustlines.review.title').props.disabled).toBe(false);
 });
 
 it('does not replace manually entered identity when URL results arrive', async () => {
@@ -1214,7 +1214,7 @@ it('does not replace manually entered identity when URL results arrive', async (
   const loaded = sheet();
   expect(find(loaded, n => n.props.asset?.code === 'USD')?.props.selected).toBe(false);
   expect(find(loaded, n => n.props.accessibilityLabel === 'trustlines.add.issuer')?.props.value).toBe(issuer);
-  button(loaded, 'trustlines.add.addAndSign').props.onPress!();
+  button(loaded, 'trustlines.review.title').props.onPress!();
   expect(onAddAndSign).toHaveBeenCalledWith({ code: 'USD', issuer });
 });
 
@@ -1241,32 +1241,32 @@ it('requires explicit selection and cannot submit a selection hidden by search',
   await settle();
   let root = render(() => AddAssetSheet(props));
   expect(find(root, node => node.props.asset?.code === 'BTC')?.props.selected).toBe(false);
-  expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(true);
-  button(root, 'trustlines.add.addAndSign').props.onPress?.();
+  expect(button(root, 'trustlines.review.title').props.disabled).toBe(true);
+  button(root, 'trustlines.review.title').props.onPress?.();
   expect(onAddAndSign).not.toHaveBeenCalled();
 
   find(root, node => node.props.asset?.code === 'BTC')!.props.onPress!();
   root = render(() => AddAssetSheet(props));
   expect(find(root, node => node.props.asset?.code === 'BTC')?.props.selected).toBe(true);
-  expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(false);
+  expect(button(root, 'trustlines.review.title').props.disabled).toBe(false);
   find(
     root,
     node => node.type === TextInput && node.props.placeholder === 'trustlines.add.search',
   )?.props.onChangeText?.('no-matches');
   root = render(() => AddAssetSheet(props));
-  expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(true);
-  button(root, 'trustlines.add.addAndSign').props.onPress?.();
+  expect(button(root, 'trustlines.review.title').props.disabled).toBe(true);
+  button(root, 'trustlines.review.title').props.onPress?.();
   expect(onAddAndSign).not.toHaveBeenCalled();
   find(
     root,
     node => node.type === TextInput && node.props.placeholder === 'trustlines.add.search',
   )?.props.onChangeText?.('ETH');
   root = render(() => AddAssetSheet(props));
-  expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(true);
+  expect(button(root, 'trustlines.review.title').props.disabled).toBe(true);
   find(root, node => node.props.asset?.code === 'ETH')?.props.onPress?.();
   root = render(() => AddAssetSheet(props));
-  expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(false);
-  button(root, 'trustlines.add.addAndSign').props.onPress?.();
+  expect(button(root, 'trustlines.review.title').props.disabled).toBe(false);
+  button(root, 'trustlines.review.title').props.onPress?.();
   expect(onAddAndSign).toHaveBeenCalledWith({ code: 'ETH', issuer });
 });
 
@@ -1295,13 +1295,13 @@ it('keeps only the exact tapped catalog asset through refresh and never selects 
   codes = ['ETH', 'BTC'];
   let root = await refresh();
   expect(find(root, n => n.props.asset?.code === 'ETH')?.props.selected).toBe(true);
-  expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(false);
+  expect(button(root, 'trustlines.review.title').props.disabled).toBe(false);
 
   codes = ['BTC'];
   root = await refresh();
   expect(find(root, n => n.props.asset?.code === 'BTC')?.props.selected).toBe(false);
-  expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(true);
-  button(root, 'trustlines.add.addAndSign').props.onPress?.();
+  expect(button(root, 'trustlines.review.title').props.disabled).toBe(true);
+  button(root, 'trustlines.review.title').props.onPress?.();
   expect(onAddAndSign).not.toHaveBeenCalled();
 });
 
@@ -1332,14 +1332,14 @@ it('reuses the public catalog across accounts without retaining a selection or f
   expect(initialCalls).toBeGreaterThan(0);
   expect(flags()).toEqual(Array(initialCalls).fill(false));
   find(root, n => n.props.asset?.code === 'BTC')!.props.onPress!();
-  expect(button(sheet(), 'trustlines.add.addAndSign').props.disabled).toBe(false);
+  expect(button(sheet(), 'trustlines.review.title').props.disabled).toBe(false);
 
   props.account = { ...original, id: 'second-account' };
-  expect(button(sheet(), 'trustlines.add.addAndSign').props.disabled).toBe(true);
+  expect(button(sheet(), 'trustlines.review.title').props.disabled).toBe(true);
   await settleSheet();
   props.account = original;
   root = await settleSheet();
-  expect(button(root, 'trustlines.add.addAndSign').props.disabled).toBe(true);
+  expect(button(root, 'trustlines.review.title').props.disabled).toBe(true);
   expect(loadSource).toHaveBeenCalledTimes(initialCalls);
 
   find(root, n => n.props.accessibilityLabel === 'preferences.refresh')!.props.onPress!();
@@ -1366,7 +1366,7 @@ it('keeps the submitted catalog asset selected until preparation settles', async
   const row = (code: string) => find(draw(), node => node.props.asset?.code === code)!;
   row('BTC').props.onPress!();
   const queued = row('ETH').props.onPress!;
-  button(draw(), 'trustlines.add.addAndSign').props.onPress!();
+  button(draw(), 'trustlines.review.title').props.onPress!();
   expect(props.onAddAndSign).toHaveBeenCalledWith({ code: 'BTC', issuer });
   props.signing = true;
   expect(row('ETH').props.disabled).toBe(true);

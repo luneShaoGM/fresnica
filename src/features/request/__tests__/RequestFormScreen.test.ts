@@ -133,6 +133,14 @@ function renderForm(overrides: Partial<React.ComponentProps<typeof RequestFormSc
 }
 
 describe('RequestFormScreen', () => {
+  it('shows a live request QR and sharing actions inside Receive without opening a preview', () => {
+    const { root } = renderForm({ embedded: true, linkPreviewOpen: false });
+    const nodes: React.ReactElement<NodeProps>[] = [];
+    visit(React.createElement(React.Fragment, null, root), node => nodes.push(node));
+    expect(nodes.filter(node => node.type === QRCode)).toHaveLength(1);
+    expect(nodes.map(node => node.props.label)).toEqual(expect.arrayContaining(['request.copy', 'request.share']));
+  });
+
   it('renders one compact receiving-account card and uses the selected token for the chip and amount unit', () => {
     const address = 'G' + 'A'.repeat(52) + 'XYZ';
     const usd = { kind: 'credit' as const, code: 'USD', issuer: 'GUSDISSUER' };

@@ -1,3 +1,4 @@
+import { TransactionReviewSheet } from '@ui/components/TransactionReviewSheet';
 import { AppSwitch } from '@ui/components/AppSwitch';
 import type { HistoryProductDependencies } from '@capabilities/history/HistoryCacheHydration';
 import { readHistoryCacheSnapshotBestEffort } from '@capabilities/history/HistoryCacheHydration';
@@ -1109,6 +1110,146 @@ export function SwapPreviewScreen({
     );
   }
 
+  const renderReview = () => {
+    if (view.kind !== 'review') return null;
+    const cancelPrompt = () => {
+      clearPassphrase();
+      setError(undefined);
+    };
+    const prompt = (
+      <PassphrasePrompt
+        embedded
+        visible={authorizing && view.kind === 'review'}
+        active={foreground && active}
+        busy={submitting}
+        confirmLabel={t('passphrase.prompt.sign')}
+        busyLabel={t('passphrase.review.submitting')}
+        inputRef={securePassphraseInput}
+        hasValue={hasPassphrase}
+        error={error}
+        onPresenceChange={setHasPassphrase}
+        onConfirm={() => void confirmSwap()}
+        expiresAtUnixMs={submitting ? undefined : reviewDeadline}
+        onExpire={expireReview}
+        onCancel={cancelPrompt}
+      />
+    );
+    const reviewSheet = (
+      <TransactionReviewSheet
+        busy={submitting}
+        title={authorizing ? t('passphrase.prompt.title') : undefined}
+        closeLabel={t('common.back')}
+        onClose={() => {
+          if (submitLocked.current || renderedDraftRevision !== draftRevision.current) return;
+          if (authorizing) cancelPrompt();
+          else backFromReview();
+        }}
+      >
+        {authorizing ? (
+          <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+            {prompt}
+          </ScrollView>
+        ) : (
+          <>
+            {prompt}
+            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+              <SwapAmountsSummary review={view.review} active={active && foreground && !submitting} />
+              <SwapQuoteDetails>
+                <SwapQuoteLine
+                  label={t('swap.preview.rate')}
+                  value={rateLabel(
+                    view.review.quotedSourceAmount,
+                    view.review.quotedDestinationAmount,
+                    view.review.sourceAsset,
+                    view.review.destinationAsset,
+                  )}
+                />
+                <SwapQuoteLine
+                  label={t(view.review.mode === 'strict_send' ? 'swap.preview.minReceive' : 'swap.preview.maxSend')}
+                  value={
+                    view.review.mode === 'strict_send'
+                      ? `${formatDisplayAmount(view.review.destinationMinimum)} ${swapAssetCode(view.review.destinationAsset)}`
+                      : `${formatDisplayAmount(view.review.sourceMaximum)} ${swapAssetCode(view.review.sourceAsset)}`
+                  }
+                />
+                <SwapQuoteLine label={t('swap.preview.fee')} value={formatSwapFee(view.review.fee)} />
+                <SwapQuoteLine label={t('swap.preview.slippagePercent')} value={`${view.review.slippageBps / 100}%`} />
+                <SwapQuoteLine
+                  label={t('swap.preview.expires')}
+                  value={new Date(reviewDeadline ?? view.review.expiresAtUnixSeconds * 1000).toLocaleString()}
+                />
+              </SwapQuoteDetails>
+              <ReviewDetails appearance="card" alwaysOpen>
+                <ReviewRows>
+                  <ReviewLine label={t('review.network')} value={reviewNetworkLabel(view.review.networkId)} />
+                  {view.review.memo ? (
+                    <ReviewLine
+                      label={t('send.review.memo')}
+                      value={t('send.memo.type.' + view.review.memo.type) + ' · ' + view.review.memo.value}
+                    />
+                  ) : null}
+                  <ReviewLine label={t('swap.preview.mode')} value={t('swap.preview.' + view.review.mode)} />
+                  {view.review.source === view.review.destination ? (
+                    <ReviewLine label={t('swap.preview.account')} value={view.review.source} />
+                  ) : null}
+                  {view.review.source !== view.review.destination ? (
+                    <ReviewLine label={t('swap.preview.from')} value={view.review.source} />
+                  ) : null}
+                  {view.review.source !== view.review.destination ? (
+                    <ReviewLine label={t('swap.preview.to')} value={view.review.destination} />
+                  ) : null}
+                  <ReviewLine
+                    label={t('swap.preview.path')}
+                    value={fullPath([view.review.sourceAsset, ...view.review.path, view.review.destinationAsset])}
+                    summaryLabel={[view.review.sourceAsset, ...view.review.path, view.review.destinationAsset]
+                      .map(swapAssetCode)
+                      .join(' → ')}
+                    publicIdentity
+                    forceFull={hasReviewValueCollision(
+                      fullPath([view.review.sourceAsset, ...view.review.path, view.review.destinationAsset]),
+                      reviewCollisions,
+                    )}
+                  />
+                </ReviewRows>
+              </ReviewDetails>
+              <Text style={styles.reviewDisclosure}>{t('swap.execution.authorizationNotice')}</Text>
+              {unresolved ? (
+                <View style={styles.notice}>
+                  <Text style={styles.error}>{t('swap.error.pending')}</Text>
+                  <NativeButton label={t('swap.history.title')} onPress={openHistory} variant="quiet" />
+                </View>
+              ) : null}
+              {refreshQuote}
+              {error ? <Text accessibilityLiveRegion="assertive" style={styles.error}>{error}</Text> : null}
+            </ScrollView>
+            <View style={styles.footer} testID="swap-primary-footer">
+              <NativeButton
+                label={t('swap.preview.confirm')}
+                loading={submitting}
+                loadingLabel={t('passphrase.review.submitting')}
+                disabled={busy || submitting || unresolved || authorizing || !foreground || !active}
+                onPress={() => {
+                  if (
+                    renderedDraftRevision !== draftRevision.current ||
+                    busy || submitting || unresolved || authorizing || !foregroundRef.current || !active
+                  ) return;
+                  if (reviewDeadline !== undefined && Date.now() >= reviewDeadline) {
+                    expireReview();
+                    return;
+                  }
+                  setError(undefined);
+                  if (passphraseRequired) setAuthorizing(true);
+                  else void confirmSwap();
+                }}
+              />
+            </View>
+          </>
+        )}
+      </TransactionReviewSheet>
+    );
+    return reviewSheet;
+  };
+
   return (
     <Screen scrollable={false} contentInset="none">
       {renderSwapHeader(
@@ -1165,7 +1306,7 @@ export function SwapPreviewScreen({
             onPress={() => setAssetLoadRevision(current => current + 1)}
           />
         ) : null}
-        {(view.kind === 'form' || view.kind === 'quotes') && !loading && assets.length >= 2 ? (
+        {!loading && assets.length >= 2 ? (
           <>
             <View style={styles.amountPanel}>
               <Text style={styles.label}>{t('swap.preview.source')}</Text>
@@ -1457,78 +1598,7 @@ export function SwapPreviewScreen({
             ) : null}
           </>
         ) : null}
-        {view.kind === 'review' ? (
-          <>
-            <SwapAmountsSummary review={view.review} active={active && foreground && !submitting} />
-            <SwapQuoteDetails>
-              <SwapQuoteLine
-                label={t('swap.preview.rate')}
-                value={rateLabel(
-                  view.review.quotedSourceAmount,
-                  view.review.quotedDestinationAmount,
-                  view.review.sourceAsset,
-                  view.review.destinationAsset,
-                )}
-              />
-              <SwapQuoteLine
-                label={t(view.review.mode === 'strict_send' ? 'swap.preview.minReceive' : 'swap.preview.maxSend')}
-                value={
-                  view.review.mode === 'strict_send'
-                    ? `${formatDisplayAmount(view.review.destinationMinimum)} ${swapAssetCode(view.review.destinationAsset)}`
-                    : `${formatDisplayAmount(view.review.sourceMaximum)} ${swapAssetCode(view.review.sourceAsset)}`
-                }
-              />
-              <SwapQuoteLine label={t('swap.preview.fee')} value={formatSwapFee(view.review.fee)} />
-              <SwapQuoteLine label={t('swap.preview.slippagePercent')} value={`${view.review.slippageBps / 100}%`} />
-              <SwapQuoteLine
-                label={t('swap.preview.expires')}
-                value={new Date(reviewDeadline ?? view.review.expiresAtUnixSeconds * 1000).toLocaleString()}
-              />
-            </SwapQuoteDetails>
-            <ReviewDetails appearance="card" alwaysOpen>
-              <ReviewRows>
-                <ReviewLine label={t('review.network')} value={reviewNetworkLabel(view.review.networkId)} />
-                {view.review.memo ? (
-                  <ReviewLine
-                    label={t('send.review.memo')}
-                    value={t('send.memo.type.' + view.review.memo.type) + ' · ' + view.review.memo.value}
-                  />
-                ) : null}
-                <ReviewLine label={t('swap.preview.mode')} value={t('swap.preview.' + view.review.mode)} />
-                {view.review.source === view.review.destination ? (
-                  <ReviewLine label={t('swap.preview.account')} value={view.review.source} />
-                ) : null}
-                {view.review.source !== view.review.destination ? (
-                  <ReviewLine label={t('swap.preview.from')} value={view.review.source} />
-                ) : null}
-                {view.review.source !== view.review.destination ? (
-                  <ReviewLine label={t('swap.preview.to')} value={view.review.destination} />
-                ) : null}
-                <ReviewLine
-                  label={t('swap.preview.path')}
-                  value={fullPath([view.review.sourceAsset, ...view.review.path, view.review.destinationAsset])}
-                  summaryLabel={[view.review.sourceAsset, ...view.review.path, view.review.destinationAsset]
-                    .map(swapAssetCode)
-                    .join(' → ')}
-                  publicIdentity
-                  forceFull={hasReviewValueCollision(
-                    fullPath([view.review.sourceAsset, ...view.review.path, view.review.destinationAsset]),
-                    reviewCollisions,
-                  )}
-                />
-              </ReviewRows>
-            </ReviewDetails>
-            <Text style={styles.reviewDisclosure}>{t('swap.execution.authorizationNotice')}</Text>
-            {unresolved ? (
-              <View style={styles.notice}>
-                <Text style={styles.error}>{t('swap.error.pending')}</Text>
-                <NativeButton label={t('swap.history.title')} onPress={openHistory} variant="quiet" />
-              </View>
-            ) : null}
-            {refreshQuote}
-          </>
-        ) : null}
-        {error ? (
+        {view.kind !== 'review' && error ? (
           <Text accessibilityLiveRegion="assertive" style={styles.error}>
             {error}
           </Text>
@@ -1536,34 +1606,17 @@ export function SwapPreviewScreen({
       </ScrollView>
 
       {historyModal}
-      <PassphrasePrompt
-        visible={authorizing && view.kind === 'review'}
-        active={foreground && active}
-        busy={submitting}
-        confirmLabel={t('passphrase.prompt.sign')}
-        busyLabel={t('passphrase.review.submitting')}
-        inputRef={securePassphraseInput}
-        hasValue={hasPassphrase}
-        error={error}
-        onPresenceChange={setHasPassphrase}
-        onConfirm={() => void confirmSwap()}
-        expiresAtUnixMs={submitting ? undefined : reviewDeadline}
-        onExpire={expireReview}
-        onCancel={() => {
-          clearPassphrase();
-          setError(undefined);
-        }}
-      />
-      <View style={styles.footer} testID="swap-primary-footer">
+      {renderReview()}
+      {view.kind !== 'review' ? <View style={styles.footer} testID="swap-primary-footer">
         {loading ? (
           <View style={[styles.skeletonFill, styles.skeletonFooter]} testID="swap-skeleton-footer" />
         ) : view.kind === 'form' ? (
           <NativeButton
-            label={t('swap.preview.getQuotes')}
+            label={t(error ? 'swap.preview.requote' : 'swap.preview.review')}
             loading={busy && !requoting}
             loadingLabel={t('swap.preview.loading')}
-            disabled={busy || maxLoading || loading || destinationIndex < 0 || assets.length < 2 || !isQuotableSwapAmount(amount)}
-            onPress={() => startQuote()}
+            disabled={!error || busy || maxLoading || loading || destinationIndex < 0 || assets.length < 2 || !isQuotableSwapAmount(amount)}
+            onPress={() => { if (error) void startQuote(true); }}
             size="lg"
             variant="primary"
           />
@@ -1579,30 +1632,8 @@ export function SwapPreviewScreen({
               variant="primary"
             />
           </>
-        ) : view.kind === 'review' ? (
-          <>
-            <NativeButton
-              label={t('passphrase.review.continue')}
-              loading={submitting}
-              loadingLabel={t('passphrase.review.submitting')}
-              disabled={busy || submitting || unresolved || authorizing || !foreground || !active}
-              onPress={() => {
-                if (
-                  renderedDraftRevision !== draftRevision.current ||
-                  busy || submitting || unresolved || authorizing || !foregroundRef.current || !active
-                ) return;
-                if (reviewDeadline !== undefined && Date.now() >= reviewDeadline) {
-                  expireReview();
-                  return;
-                }
-                setError(undefined);
-                if (passphraseRequired) setAuthorizing(true);
-                else void confirmSwap();
-              }}
-            />
-          </>
         ) : null}
-      </View>
+      </View> : null}
     </Screen>
   );
 }

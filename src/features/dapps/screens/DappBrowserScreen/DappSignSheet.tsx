@@ -1,8 +1,8 @@
+import { TransactionReviewSheet } from '@ui/components/TransactionReviewSheet';
 import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import React, { useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
-import { BottomSheet } from '@ui/components';
 import { useThemedStyles } from '@ui/theme';
 
 import {
@@ -231,21 +231,19 @@ export function DappSignSheet(props: Props) {
     onReject();
   };
   return (
-    <BottomSheet
-      avoidAndroidKeyboard
-      variant={prompt ? 'content' : 'standard'}
+    <TransactionReviewSheet
       title={prompt ? t('passphrase.prompt.title') : undefined}
-      closeDisabled={Boolean(prompt && busy)}
+      busy={!!busy}
       closeLabel={t(prompt ? 'dapps.sign.backToReview' : 'dapps.sign.reject')}
       onClose={prompt ? backToReview : reject}
       visible={visible}
     >
       <ScrollView
         key={prompt ? 'passphrase' : 'review:' + reviewRevision}
-        style={prompt ? styles.passphraseScroll : styles.scroll}
+        style={styles.passphraseScroll}
         contentContainerStyle={prompt ? undefined : styles.sheet}
         keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets={!prompt}
+        automaticallyAdjustKeyboardInsets
       >
         {prompt ? (
           <PassphrasePrompt
@@ -598,23 +596,25 @@ export function DappSignSheet(props: Props) {
                 {t('dapps.sign.retryError')}
               </Text>
             ) : null}
-            <View style={styles.actions}>
-              <Pressable accessibilityRole="button" onPress={reject} style={[styles.action, styles.secondary]}>
-                <Text style={[styles.actionText, styles.secondaryText]}>{t('dapps.sign.reject')}</Text>
-              </Pressable>
-              {!memoRequired ? (
-                <View style={styles.continueAction}>
-                  <NativeButton
-                    label={t('passphrase.review.continue')}
-                    disabled={busy === true || expired || needsMemoAcknowledgement || incompleteReview === true}
-                    onPress={openPassphrase}
-                  />
-                </View>
-              ) : null}
-            </View>
           </>
         )}
       </ScrollView>
-    </BottomSheet>
+      {!prompt ? (
+        <View style={[styles.actions, styles.reviewFooter]}>
+          <Pressable accessibilityRole="button" disabled={busy === true} onPress={reject} style={[styles.action, styles.secondary]}>
+            <Text style={[styles.actionText, styles.secondaryText]}>{t('dapps.sign.reject')}</Text>
+          </Pressable>
+          {!memoRequired ? (
+            <View style={styles.continueAction}>
+              <NativeButton
+                label={t('passphrase.review.continue')}
+                disabled={busy === true || expired || needsMemoAcknowledgement || incompleteReview === true}
+                onPress={openPassphrase}
+              />
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+    </TransactionReviewSheet>
   );
 }

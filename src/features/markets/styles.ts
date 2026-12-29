@@ -91,6 +91,8 @@ export function createStyles(theme: AppTheme) {
       backgroundColor: theme.colors.surface,
     },
     row: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'center' },
+    orderListRow: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs },
+    orderListBody: { flex: 1, minWidth: 0 },
     scroll: { flex: 1 },
     footer: {
       paddingHorizontal: theme.spacing.md,

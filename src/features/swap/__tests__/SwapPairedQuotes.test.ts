@@ -320,7 +320,7 @@ it('does not preselect a blocked testnet USDC even if it is both official and st
   expect(find(tree, node => node.props.label === 'swap.form.switchAssets')?.props.disabled).toBe(true);
   input(tree, 'pay').props.onChangeAmount?.('1');
   const blocked = h.draw();
-  expect(button(blocked, 'swap.preview.getQuotes').props.disabled).toBe(true);
+  expect(button(blocked, 'swap.preview.review').props.disabled).toBe(true);
   jest.advanceTimersByTime(500);
   await settle();
   expect(request).not.toHaveBeenCalled();
@@ -369,20 +369,20 @@ it('editing Receive fixes that amount and invalidates the old derived Pay value'
   expect(input(root, 'pay').props.value).toBe('6');
   expect(input(root, 'receive').props.value).toBe('8');
 });
-it('manual quote consumes the debounce and a failure does not create a retry loop', async () => {
+it('automatic quote uses the debounce and a failure does not create a retry loop', async () => {
   const h = setup();
   let root = await h.mount();
   request.mockRejectedValueOnce(new Error('route_unavailable'));
   input(root, 'pay').props.onChangeAmount?.('2');
   root = h.draw();
-  button(root, 'swap.preview.getQuotes').props.onPress?.();
+  jest.advanceTimersByTime(500);
   await settle();
   root = h.draw();
   jest.advanceTimersByTime(10_000);
   await settle();
   h.draw();
   expect(request).toHaveBeenCalledTimes(1);
-  button(root, 'swap.preview.getQuotes').props.onPress?.();
+  button(root, 'swap.preview.requote').props.onPress?.();
   await settle();
   h.draw();
   expect(request).toHaveBeenCalledTimes(2);
@@ -405,7 +405,7 @@ it('keeps edits usable during a read and ignores obsolete completion without unl
   await settle();
   root = h.draw();
   expect(input(root, 'receive').props.value).toBe('');
-  expect(button(root, 'swap.preview.getQuotes').props).toMatchObject({ disabled: true, loading: true });
+  expect(button(root, 'swap.preview.review').props).toMatchObject({ disabled: true, loading: true });
   second.resolve(result(quote('4', '7')));
   await settle();
   root = h.draw();
@@ -444,7 +444,7 @@ it('discards late quotes when switching to direct routes and allows switching ba
   await settle();
   root = h.draw();
   expect(input(root, 'pay').props.value).toBe('');
-  expect(button(root, 'swap.preview.getQuotes').props).toMatchObject({ disabled: true, loading: true });
+  expect(button(root, 'swap.preview.review').props).toMatchObject({ disabled: true, loading: true });
 
   direct.reject(new Error('swap-direct-route-unavailable'));
   await settle();
@@ -794,9 +794,9 @@ it('shares the quote card and quiet re-quote action without confusing estimated 
     .toBeDefined();
   firstRefresh.props.onPress?.();
   expect(request).toHaveBeenCalledTimes(1);
-  button(root, 'passphrase.review.continue').props.onPress?.();
+  button(root, 'swap.preview.confirm').props.onPress?.();
   root = h.draw();
-  expect(button(root, 'swap.preview.requote').props.disabled).toBe(true);
+  expect(find(root, node => node.props.label === 'swap.preview.requote')).toBeUndefined();
   expect(submitSwapReview).not.toHaveBeenCalled();
   jest.advanceTimersByTime(current.expiresAtUnixMs - Date.now());
   root = h.draw();
@@ -982,7 +982,7 @@ it('retires a passphrase-authorized submission on real background without revivi
   secure.inputRef.current = { consume: () => 'test app passphrase', clear: jest.fn() };
   secure.onPresenceChange(true);
   root = h.draw();
-  const slide = find(root, node => node.type === NativeButton && node.props.label === 'passphrase.review.continue');
+  const slide = find(root, node => node.type === NativeButton && node.props.label === 'swap.preview.confirm');
   expect(slide).toBeDefined();
   slide?.props.onPress?.();
   secure.onConfirm();
@@ -1341,7 +1341,7 @@ it('rejects a queued old Get Quotes callback after Max fills the new draft', asy
   root = h.draw();
   input(root, 'pay').props.onChangeAmount?.('2');
   root = h.draw();
-  const oldGetQuotes = button(root, 'swap.preview.getQuotes');
+  const oldGetQuotes = button(root, 'swap.preview.review');
   jest.advanceTimersByTime(500);
   await settle();
   root = h.draw();
@@ -1489,7 +1489,7 @@ it('leaves manual refresh feedback on the quiet action rather than duplicating t
   button(root, 'swap.preview.requote').props.onPress?.();
   root = h.draw();
   expect(button(root, 'swap.preview.requote').props).toMatchObject({ disabled: true, loading: true });
-  expect(button(root, 'swap.preview.getQuotes').props).toMatchObject({ disabled: true, loading: false });
+  expect(button(root, 'swap.preview.review').props).toMatchObject({ disabled: true, loading: false });
   refreshed.resolve(result(quote('2', '5')));
   await settle();
   root = h.draw();
@@ -1514,7 +1514,7 @@ it('allows a new Get Quotes action after failed Requote without reviving the dis
   await settle();
   root = h.draw();
   request.mockResolvedValueOnce({ quotes: [newQuote], best: newQuote });
-  button(root, 'swap.preview.getQuotes').props.onPress?.();
+  button(root, 'swap.preview.requote').props.onPress?.();
   await settle();
   root = h.draw();
   expect(input(root, 'receive').props.value).toBe('5');

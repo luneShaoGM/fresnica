@@ -47,7 +47,7 @@ it('shows and copies the full address and encodes that exact address in the QR',
     copyPublicText,
     onShareAddress: jest.fn(),
     onClose: jest.fn(),
-    onCreateRequestLink: jest.fn(),
+    renderRequest: jest.fn(),
   });
   const nodes = descendants(root);
   const copy = nodes.find(node => node.type === CopyAddressButton) as React.ReactElement<
@@ -69,7 +69,7 @@ it('shows and copies the full address and encodes that exact address in the QR',
   expect(copyPublicText).toHaveBeenCalledWith(address);
 });
 
-it('closes the sheet before opening Request and consumes the button press once', () => {
+it('keeps the receive sheet open while switching to Request', () => {
   const order: string[] = [];
   const root = ReceiveSheet({
     address,
@@ -77,7 +77,7 @@ it('closes the sheet before opening Request and consumes the button press once',
     copyPublicText: jest.fn(),
     onShareAddress: jest.fn(),
     onClose: () => order.push('close'),
-    onCreateRequestLink: () => order.push('request'),
+    renderRequest: () => null,
   });
   const action = descendants(root).find(
     node => node.type === NativeButton && (node.props as React.ComponentProps<typeof NativeButton>).label === 'Create request link',
@@ -88,17 +88,17 @@ it('closes the sheet before opening Request and consumes the button press once',
   expect(action.props).toMatchObject({ label: 'Create request link', appearance: 'interface-flow' });
   action.props.onPress?.();
   action.props.onPress?.();
-  expect(order).toEqual(['close', 'request']);
+  expect(order).toEqual([]);
 });
 
 
 it('opens public-address sharing only on user press and coalesces rapid duplicate presses', async () => {
   let finish = () => {};
   const onShareAddress = jest.fn(() => new Promise<void>(resolve => { finish = resolve; }));
-  const onCreateRequestLink = jest.fn();
+  const renderRequest = jest.fn();
   const root = ReceiveSheet({
     address, networkId: 'stellar-testnet', copyPublicText: jest.fn(), onShareAddress,
-    onClose: jest.fn(), onCreateRequestLink,
+    onClose: jest.fn(), renderRequest,
   });
   const action = descendants(root).find(
     node => node.type === NativeButton && (node.props as React.ComponentProps<typeof NativeButton>).label === 'Share address',
@@ -107,7 +107,7 @@ it('opens public-address sharing only on user press and coalesces rapid duplicat
   action.props.onPress?.();
   action.props.onPress?.();
   expect(onShareAddress).toHaveBeenCalledTimes(1);
-  expect(onCreateRequestLink).not.toHaveBeenCalled();
+  expect(renderRequest).not.toHaveBeenCalled();
   finish();
   await Promise.resolve();
 });
@@ -117,7 +117,7 @@ it('fits the QR to a narrow viewport and keeps design close separate from scroll
   const onClose = jest.fn();
   const root = ReceiveSheet({
     address, networkId: 'stellar-mainnet', copyPublicText: jest.fn(), onShareAddress: jest.fn(),
-    onClose, onCreateRequestLink: jest.fn(),
+    onClose, renderRequest: jest.fn(),
   });
   const header = descendants(BottomSheet(root.props).props.swipeHeader);
   const close = header.find(node => node.type === Pressable) as React.ReactElement<

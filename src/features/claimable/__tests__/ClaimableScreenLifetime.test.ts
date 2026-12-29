@@ -1,10 +1,10 @@
+import { TransactionReviewSheet } from '@ui/components/TransactionReviewSheet';
 import { TokenAssetIcon } from '@features/assets/TokenAssetIcon';
 import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
 import { ReviewAssetSummary } from '@features/assets/ReviewAssetSummary';
 import { ReviewDetails } from '@ui/components/ReviewDetails/ReviewDetails';
 import React from 'react';
 import { ActivityIndicator, AppState, type AppStateStatus } from 'react-native';
-import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import type { AccountRecord } from '../../../capabilities/account/types';
 import type { ClaimableProduct } from '../../../capabilities/claimable/createClaimableProduct';
 import type { ClaimableRecord } from '../../../capabilities/claimable/records';
@@ -16,7 +16,7 @@ import type {
   ClaimableReview,
   ClaimableTransactionDependencies,
 } from '../../../capabilities/claimable/claimableTransaction';
-import { readClaimableRecoveryOutcome, submitClaimableReview } from '../../../capabilities/claimable/claimableTransaction';
+import { prepareClaimableReview, readClaimableRecoveryOutcome, submitClaimableReview } from '../../../capabilities/claimable/claimableTransaction';
 import { createLocalization as mockCreateLocalization } from '../../../locale/localization';
 import { ClaimableScreen } from '../ClaimableScreen';
 
@@ -197,6 +197,15 @@ describe('S11 Claimable final review and captured route lifetime', () => {
     expect(recover).toHaveBeenCalledTimes(1);
     expect(readClaimableRecoveryOutcome).toHaveBeenCalledWith(transaction, account, 'original');
     expect(result()).toMatchObject({ tone: 'success', actions: [], details: [{ value: 'original' }] });
+    expect(submitClaimableReview).not.toHaveBeenCalled();
+  });
+
+  it('prepares a safe row directly when balances are visible', () => {
+    mockFlow = { kind: 'list' };
+    mockRecords = [{ ...creditReview, risk: 'SAFE', claimant: address, riskFlags: [] }] as unknown as ClaimableRecord[];
+    const row = renderReview().find(node => node.key === creditReview.id);
+    (row?.props as { onPress: () => void }).onPress();
+    expect(prepareClaimableReview).toHaveBeenCalledTimes(1);
     expect(submitClaimableReview).not.toHaveBeenCalled();
   });
 
@@ -509,7 +518,7 @@ describe('S11 Claimable final review and captured route lifetime', () => {
 
   it('shows only Continue on review and clears a cancelled prompt before a retry', () => {
     const elements = renderReview();
-    const next = elements.find(element => element.type === NativeButton && (element.props as { label?: string }).label === 'passphrase.review.continue')!;
+    const next = elements.find(element => element.type === NativeButton && (element.props as { label?: string }).label === 'claimable.claim')!;
     const hidden = elements.find(element => element.type === PassphrasePrompt)!.props as React.ComponentProps<typeof PassphrasePrompt>;
     expect(hidden.visible).toBe(false);
     expect((next.props as { disabled?: boolean }).disabled).toBe(false);
@@ -536,7 +545,7 @@ describe('S11 Claimable final review and captured route lifetime', () => {
     // The first effect is the native lifecycle listener, not the later refresh effect.
     mockNativeEffect = true;
     const elements = renderReview();
-    const next = elements.find(element => element.type === NativeButton && (element.props as { label?: string }).label === 'passphrase.review.continue')!;
+    const next = elements.find(element => element.type === NativeButton && (element.props as { label?: string }).label === 'claimable.claim')!;
     (next.props as { onPress(): void }).onPress();
     const authorization = renderReview().find(element => element.type === PassphrasePrompt)!.props as React.ComponentProps<typeof PassphrasePrompt>;
     expect(authorization.visible).toBe(true);
@@ -554,14 +563,14 @@ describe('S11 Claimable final review and captured route lifetime', () => {
 
   it('does not resurrect a cancelled review from a late Continue callback', () => {
     const elements = renderReview();
-    const header = elements.find(element => element.type === CenteredPageHeader);
-    const slide = elements.find(element => (element.props as { label?: string }).label === 'passphrase.review.continue');
-    expect(header?.props).toMatchObject({ backLabel: 'common.back' });
+    const header = elements.find(element => element.type === TransactionReviewSheet);
+    const slide = elements.find(element => element.type === NativeButton && (element.props as { label?: string }).label === 'claimable.claim');
+    expect(header?.props).toMatchObject({ closeLabel: 'common.back' });
     expect(slide).toBeDefined();
-    if (!React.isValidElement<React.ComponentProps<typeof CenteredPageHeader>>(header)) {
+    if (!React.isValidElement<React.ComponentProps<typeof TransactionReviewSheet>>(header)) {
       throw new Error('Missing claim review header');
     }
-    header.props.onBack?.();
+    header.props.onClose();
     (slide!.props as { onPress: () => void }).onPress();
     expect(submitClaimableReview).not.toHaveBeenCalled();
   });
@@ -574,7 +583,7 @@ describe('S11 Claimable final review and captured route lifetime', () => {
     });
     jest.mocked(submitClaimableReview).mockReturnValue(pending);
     const elements = renderReview(() => selectedAccount === 'wallet-A');
-    const slide = elements.find(element => (element.props as { label?: string }).label === 'passphrase.review.continue');
+    const slide = elements.find(element => element.type === NativeButton && (element.props as { label?: string }).label === 'claimable.claim');
     expect(slide).toBeDefined();
     (slide!.props as { onPress: () => void }).onPress();
     expect(submitClaimableReview).not.toHaveBeenCalled();

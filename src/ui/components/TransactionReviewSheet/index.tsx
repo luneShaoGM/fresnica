@@ -5,6 +5,7 @@ import { BottomSheet } from '../BottomSheet';
 
 type Props = React.PropsWithChildren<
   Readonly<{
+    visible?: boolean;
     busy: boolean;
     onClose: () => void;
     closeLabel: string;
@@ -12,11 +13,11 @@ type Props = React.PropsWithChildren<
   }>
 >;
 
-export function TransactionReviewSheet({ busy, onClose, closeLabel, title, children }: Props) {
+export function TransactionReviewSheet({ visible = true, busy, onClose, closeLabel, title, children }: Props) {
   const { height } = useWindowDimensions();
   return (
     <BottomSheet
-      visible
+      visible={visible}
       variant="content"
       avoidAndroidKeyboard
       title={title}

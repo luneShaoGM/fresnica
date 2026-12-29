@@ -1,3 +1,4 @@
+import { TransactionReviewSheet } from '@ui/components/TransactionReviewSheet';
 import { AppSwitch } from '@ui/components/AppSwitch';
 import { formatDisplayAmount, stripAmountPadding } from '@ui/formatDisplayAmount';
 import { formatPublicAddress } from '@ui/formatPublicAddress';
@@ -63,7 +64,7 @@ type Flow =
   | { kind: 'list' }
   | { kind: 'pool'; position: Position }
   | { kind: 'offer'; offer?: Offer; stale?: boolean }
-  | { kind: 'review'; review: MarketReview; newOrder?: boolean; previousOffer?: Offer }
+  | { kind: 'review'; review: MarketReview; newOrder?: boolean; previousOffer?: Offer; returnToEditor?: boolean }
   | { kind: 'result'; result: Result };
 type Props = Readonly<{
   account: AccountRecord;
@@ -326,12 +327,17 @@ export function MarketsScreen({
         reviewSession.current = current;
         setFlow({ kind: 'review', review,
           newOrder: request.kind === 'offer' && request.action === 'create',
+          returnToEditor: flow.kind === 'offer',
           previousOffer: request.kind === 'offer' ? request.expectedOffer : undefined });
       }
     } catch (failure) {
       if (current()) {
         if (request.kind === 'offer' && request.action !== 'create' && orderNeedsReload(failure)) {
           setFlow(previous => previous.kind === 'offer' ? { ...previous, stale: true } : previous);
+          if (flow.kind === 'list') {
+            setError('market.selectionChanged');
+            refresh('reconcile');
+          }
         } else {
           onError(failure);
         }
@@ -352,6 +358,9 @@ export function MarketsScreen({
   const leaveReview = () => {
     reset();
     if (flow.kind === 'review' && flow.newOrder) setFlow({ kind: 'offer' });
+    if (flow.kind === 'review' && flow.previousOffer && flow.returnToEditor) {
+      setFlow({ kind: 'offer', offer: flow.previousOffer });
+    }
   };
   const expireReview = () => {
     leaveReview();
@@ -599,11 +608,23 @@ export function MarketsScreen({
   const cancelReview = orderFact('action') === 'cancel';
   const technicalFacts = reviewedOffer ? orderTechnicalFacts : technicalReviewFacts;
   const summaryFacts = reviewedOffer ? orderSummaryFacts : summaryReviewFacts;
+  const priceText = (offer: Offer) => offerDisplayPrice(
+    offer.price, assetCode(offer.selling), assetCode(offer.buying), formatNumber,
+  );
+  const previous = flow.kind === 'review' && orderFact('action') === 'update' ? flow.previousOffer : undefined;
   const orderHero = reviewedOffer ? (
     <View style={styles.card} testID="market-reviewed-order">
       <Text accessibilityRole="header" style={styles.heading}>
         {t(cancelReview ? 'market.cancelOffer' : orderFact('action') === 'update' ? 'market.update' : 'market.create')}
       </Text>
+      {previous ? (
+        <View style={styles.orderLimitTotal}>
+          <Text style={styles.label}>{t('market.remainingAtRead')}</Text>
+          <Text selectable style={styles.text}>{formatDisplayAmount(previous.amount) + ' ' + assetCode(previous.selling)}</Text>
+          <Text style={styles.label}>{t('market.currentPrice')}</Text>
+          <Text selectable style={styles.text}>{priceText(previous)}</Text>
+        </View>
+      ) : null}
       {(['selling', 'buying'] as const).map(leg => {
         const asset = reviewedOffer[leg];
         const baseLeg = (leg === 'buying') === (reviewedOffer.type === 'buy');
@@ -703,6 +724,110 @@ export function MarketsScreen({
       {spending ? <Text style={styles.label}>{orderBalance(asset)}</Text> : null}
     </View>
   );
+  const renderReview = () => {
+    if (flow.kind !== 'review') return null;
+    const cancelPrompt = () => {
+      if (!ownsAuthorization(ticket) || running.current) return;
+      clearAuthorization();
+      setError('');
+    };
+    const prompt = (
+      <PassphrasePrompt
+        embedded
+        visible={ticket !== undefined}
+        active={active && canSign}
+        busy={busy}
+        confirmLabel={t('passphrase.prompt.sign')}
+        inputRef={password}
+        hasValue={present}
+        error={error ? t(error) : undefined}
+        expiresAtUnixMs={flow.review.expiresAtUnixSeconds === undefined ? undefined : flow.review.expiresAtUnixSeconds * 1000}
+        onPresenceChange={value => {
+          if (ownsAuthorization(ticket)) setPresent(value);
+        }}
+        onConfirm={() => void submit(flow.review, presentedEpoch, ticket)}
+        onCancel={cancelPrompt}
+        onExpire={() => {
+          if (!ownsAuthorization(ticket)) return;
+          // Do not discard a running submission; the capability retains its
+          // exact-XDR freshness and durable recovery checks.
+          if (!running.current) expireReview();
+        }}
+      />
+    );
+    const reviewSheet = (
+      <TransactionReviewSheet
+        busy={busy}
+        title={ticket !== undefined ? t('passphrase.prompt.title') : undefined}
+        closeLabel={t('common.back')}
+        onClose={() => {
+          if (running.current || epoch.current !== presentedEpoch) return;
+          if (ticket !== undefined) cancelPrompt();
+          else leaveReview();
+        }}
+      >
+        {ticket !== undefined ? (
+          <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+            {prompt}
+          </ScrollView>
+        ) : (
+          <>
+            {prompt}
+            <ScrollView contentContainerStyle={[styles.pageContent, styles.content]} keyboardShouldPersistTaps="handled">
+                  {orderHero ?? <>
+                    <Text style={styles.label}>{t('market.reviewWarning')}</Text>
+                    <View style={styles.card}>
+                      {flow.review.facts.filter(fact => fact.key === 'action' || fact.key === 'side' || fact.key === 'mode').map(fact => (
+                        <View key={fact.key}>
+                          <Text style={styles.label}>{t('market.' + fact.key)}</Text>
+                          <Text style={styles.heading}>{t('market.' + fact.value)}</Text>
+                        </View>
+                      ))}
+                      {flow.review.facts.filter(fact => fact.key === 'amount' || fact.key === 'shares').map(fact => (
+                        <View key={fact.key}>
+                          <Text style={styles.label}>{t('market.' + fact.key)}</Text>
+                          <Text selectable style={styles.heading}>{stripAmountPadding(fact.value)}</Text>
+                        </View>
+                      ))}
+                      {flow.review.facts.filter(fact => ['selling', 'buying', 'assetA', 'assetB'].includes(fact.key)).map(reviewFact)}
+                    </View>
+                  </>}
+                  {reviewedOffer && !cancelReview ? (
+                    <Text style={styles.label}>{t(createReview ? 'market.newOrderWarning' : 'market.limitFillNote')}</Text>
+                  ) : null}
+                  <View style={styles.card}>
+                    <View style={styles.reviewRow}>
+                      <Text style={styles.reviewLabel}>{t('market.network')}</Text>
+                      <Text style={styles.reviewValue}>{reviewNetworkLabel(flow.review.networkId)}</Text>
+                    </View>
+                    <View style={styles.reviewRow}>
+                      <Text style={styles.reviewLabel}>{t('market.source')}</Text>
+                      <ReviewPublicValue value={flow.review.source} style={styles.reviewValue} inRow forceFull={reviewValueCollisions.has(flow.review.source)} />
+                    </View>
+                    {flow.review.facts.filter(fact => !technicalFacts.has(fact.key) && !summaryFacts.has(fact.key)).map(reviewFact)}
+                  </View>
+                  {flow.review.facts.some(fact => technicalFacts.has(fact.key)) ? (
+                    <ReviewDetails>
+                      {flow.review.facts.filter(fact => technicalFacts.has(fact.key)).map(reviewFact)}
+                    </ReviewDetails>
+                  ) : null}
+              {error ? <Text accessibilityRole="alert" style={styles.error}>{t(error)}</Text> : null}
+            </ScrollView>
+            <View style={styles.footer}>
+                <NativeButton
+                  label={t(flow.review.operation.type === 'exit' ? 'market.exit' : cancelReview ? 'market.cancelOffer' : createReview ? 'market.create' : 'market.update')}
+                  disabled={busy || !canSign || !active || ticket !== undefined}
+                  loading={busy}
+                  loadingLabel={t('passphrase.review.submitting')}
+                  onPress={() => beginAuthorization(flow.review, presentedEpoch)}
+                />
+            </View>
+          </>
+        )}
+      </TransactionReviewSheet>
+    );
+    return reviewSheet;
+  };
   const resultHash = flow.kind === 'result' ? flow.result.hash : undefined;
   const newOrderResult = flow.kind === 'result' ? flow.result.newOrder : undefined;
   const resultSubmitted = flow.kind === 'result' && flow.result.status === 'submitted';
@@ -753,9 +878,6 @@ export function MarketsScreen({
     }
   }
   const presentedEpoch = epoch.current;
-  const priceText = (offer: Offer) => offerDisplayPrice(
-    offer.price, assetCode(offer.selling), assetCode(offer.buying), formatNumber,
-  );
   const closeOrderEditor = () => {
     reset();
     refresh('reconcile');
@@ -817,7 +939,7 @@ export function MarketsScreen({
           const exact = asset.kind === 'credit' ? asset.issuer : t('assets.picker.native');
           return [{ leg, asset, prefix, exact }];
         });
-        return renderActivityListItem({
+        const row = renderActivityListItem({
           itemKey: offer.id,
           styles: activityStyles,
           first: index === 0,
@@ -843,6 +965,20 @@ export function MarketsScreen({
             </View>
           </>,
         });
+        if (!canSign || !liveOrders || flow.kind !== 'list') return row;
+        return (
+          <View key={'order-' + offer.id} style={styles.orderListRow}>
+            <View style={styles.orderListBody}>{row}</View>
+            <NativeButton variant="quiet-inline" size="sm" label={t('market.cancelOffer')}
+              disabled={!active || busy || flow.kind !== 'list'}
+              onPress={() => {
+                if (flow.kind !== 'list' || !ownsLiveOrderList() || running.current) return;
+                Keyboard.dismiss();
+                void prepare({ kind: 'offer', action: 'cancel', base: offer.selling, counter: offer.buying,
+                  side: 'sell', amount: '0', price: '1', offerId: offer.id, expectedOffer: offer });
+              }} />
+          </View>
+        );
       })}
     </View>
   ) : null;
@@ -1012,23 +1148,21 @@ export function MarketsScreen({
             />
           </Screen>
         </Modal>
-      ) : active && flow.kind !== 'list' ? (
+      ) : active && flow.kind === 'review' ? renderReview() : active && flow.kind !== 'list' ? (
         <Modal
           visible
           animationType="slide"
-          onRequestClose={() => {
-            if (flow.kind !== 'review' || (!running.current && ticket === undefined)) leaveReview();
-          }}
+          onRequestClose={leaveReview}
         >
           <Screen scrollable={false} contentInset="none">
             <CenteredPageHeader
               iconStyle="lucide"
               contentAligned
-              title={t('market.' + (flow.kind === 'review' ? 'review' : flow.kind === 'pool' ? 'poolDetails' : creating ? 'create' : 'orderDetails'))}
+              title={t('market.' + (flow.kind === 'pool' ? 'poolDetails' : creating ? 'create' : 'orderDetails'))}
               backLabel={t('common.back')}
-              backDisabled={flow.kind === 'review' && (busy || ticket !== undefined)}
+              backDisabled={false}
               onBack={offerDetails ? closeOrderEditor : () => {
-                if (flow.kind !== 'review' || (!running.current && ticket === undefined)) leaveReview();
+                leaveReview();
               }}
             />
             <ScrollView
@@ -1239,80 +1373,12 @@ export function MarketsScreen({
                   ) : !canSign ? <Text style={styles.label}>{t('market.readOnly')}</Text> : null}
                 </>
               ) : null}
-              {flow.kind === 'review' ? (
-                <>
-                  {orderHero ?? <>
-                    <Text style={styles.label}>{t('market.reviewWarning')}</Text>
-                    <View style={styles.card}>
-                      {flow.review.facts.filter(fact => fact.key === 'action' || fact.key === 'side' || fact.key === 'mode').map(fact => (
-                        <View key={fact.key}>
-                          <Text style={styles.label}>{t('market.' + fact.key)}</Text>
-                          <Text style={styles.heading}>{t('market.' + fact.value)}</Text>
-                        </View>
-                      ))}
-                      {flow.review.facts.filter(fact => fact.key === 'amount' || fact.key === 'shares').map(fact => (
-                        <View key={fact.key}>
-                          <Text style={styles.label}>{t('market.' + fact.key)}</Text>
-                          <Text selectable style={styles.heading}>{stripAmountPadding(fact.value)}</Text>
-                        </View>
-                      ))}
-                      {flow.review.facts.filter(fact => ['selling', 'buying', 'assetA', 'assetB'].includes(fact.key)).map(reviewFact)}
-                    </View>
-                  </>}
-                  {reviewedOffer && !cancelReview ? (
-                    <Text style={styles.label}>{t(createReview ? 'market.newOrderWarning' : 'market.limitFillNote')}</Text>
-                  ) : null}
-                  <View style={styles.card}>
-                    <View style={styles.reviewRow}>
-                      <Text style={styles.reviewLabel}>{t('market.network')}</Text>
-                      <Text style={styles.reviewValue}>{reviewNetworkLabel(flow.review.networkId)}</Text>
-                    </View>
-                    <View style={styles.reviewRow}>
-                      <Text style={styles.reviewLabel}>{t('market.source')}</Text>
-                      <ReviewPublicValue value={flow.review.source} style={styles.reviewValue} inRow forceFull={reviewValueCollisions.has(flow.review.source)} />
-                    </View>
-                    {flow.review.facts.filter(fact => !technicalFacts.has(fact.key) && !summaryFacts.has(fact.key)).map(reviewFact)}
-                  </View>
-                  {flow.review.facts.some(fact => technicalFacts.has(fact.key)) ? (
-                    <ReviewDetails>
-                      {flow.review.facts.filter(fact => technicalFacts.has(fact.key)).map(reviewFact)}
-                    </ReviewDetails>
-                  ) : null}
-                </>
-              ) : null}
               {error && ticket === undefined ? (
                 <Text accessibilityRole="alert" style={styles.error}>
                   {t(error)}
                 </Text>
               ) : null}
             </ScrollView>
-            {flow.kind === 'review' ? (
-              <PassphrasePrompt
-                visible={ticket !== undefined}
-                active={active && canSign}
-                busy={busy}
-                confirmLabel={t('passphrase.prompt.sign')}
-                inputRef={password}
-                hasValue={present}
-                error={error ? t(error) : undefined}
-                expiresAtUnixMs={flow.review.expiresAtUnixSeconds === undefined ? undefined : flow.review.expiresAtUnixSeconds * 1000}
-                onPresenceChange={value => {
-                  if (ownsAuthorization(ticket)) setPresent(value);
-                }}
-                onConfirm={() => void submit(flow.review, presentedEpoch, ticket)}
-                onCancel={() => {
-                  if (!ownsAuthorization(ticket) || running.current) return;
-                  clearAuthorization();
-                  setError('');
-                }}
-                onExpire={() => {
-                  if (!ownsAuthorization(ticket)) return;
-                  // Do not discard a running submission; the capability retains its
-                  // exact-XDR freshness and durable recovery checks.
-                  if (!running.current) expireReview();
-                }}
-              />
-            ) : null}
             {creating ? (canSign ? (
               <View style={styles.createFooter}>
                 <NativeButton label={t('market.reviewOffer')} size="lg" appearance="interface-flow"
@@ -1357,18 +1423,9 @@ export function MarketsScreen({
               </View>
             ) : null) : (
             <View style={styles.footer}>
-              {flow.kind === 'review' ? (
-                <NativeButton
-                  label={t('passphrase.review.continue')}
-                  disabled={busy || !canSign || !active || ticket !== undefined}
-                  loading={busy}
-                  loadingLabel={t('passphrase.review.submitting')}
-                  onPress={() => beginAuthorization(flow.review, presentedEpoch)}
-                />
-              ) : null}
               {!createReview ? <NativeButton
                 label={t('common.close')}
-                disabled={flow.kind === 'review' && (busy || ticket !== undefined)}
+                disabled={busy}
                 onPress={() => {
                   reset();
                   refresh('reconcile');

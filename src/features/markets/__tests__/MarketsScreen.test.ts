@@ -1,3 +1,4 @@
+import { TransactionReviewSheet } from '@ui/components/TransactionReviewSheet';
 import React from 'react';
 import { AppState, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type AppStateStatus, type StyleProp, type ViewStyle } from 'react-native';
 import { NativeButton } from '@ui/components/NativeButton';
@@ -215,6 +216,10 @@ function showsText(tree: Node[], pattern: RegExp) {
     node => node.type === Text && typeof node.props.children === 'string' && pattern.test(node.props.children),
   );
 }
+function reviewAction(tree: Node[]) {
+  const sheet = tree.find(node => node.type === TransactionReviewSheet);
+  return nodes(sheet).find(node => node.type === NativeButton && ['market.create', 'market.update', 'market.cancelOffer', 'market.exit'].includes(String(node.props.label)))!;
+}
 function prompt(tree: Node[]) {
   const node = tree.find(node => node.type === PassphrasePrompt);
   if (!node) throw new Error('missing-review-prompt');
@@ -222,7 +227,7 @@ function prompt(tree: Node[]) {
 }
 function authorize(tree: Node[]) {
   expect(prompt(tree).visible).toBe(false);
-  const next = button(tree, 'passphrase.review.continue');
+  const next = reviewAction(tree);
   expect(next.props.disabled).toBe(false);
   expect(tree.some(node => node.type === PassphraseInput)).toBe(false);
   press(next);
@@ -589,7 +594,7 @@ describe('S12 product lifetime and native input boundary', () => {
     const detail = await openPosition();
     press(button(detail, 'market.exit'));
     await settle();
-    press(button(render(), 'passphrase.review.continue'));
+    press(reviewAction(render()));
     expect(submit).not.toHaveBeenCalled();
     expect(render().some(node => node.type === PassphrasePrompt && node.props.visible === true)).toBe(false);
   });
@@ -681,8 +686,8 @@ describe('existing SDEX order edit', () => {
       expect.any(Function),
     );
     const reviewTree = render();
-    const continueButton = button(reviewTree, 'passphrase.review.continue');
-    const modal = nodes(reviewTree.find(node => node.type === Modal));
+    const continueButton = reviewAction(reviewTree);
+    const modal = nodes(reviewTree.find(node => node.type === TransactionReviewSheet));
     const body = modal.find(node => node.type === ScrollView);
     const footer = modal.find(node =>
       node.type === View && React.Children.toArray(node.props.children as React.ReactNode)
@@ -854,6 +859,22 @@ describe('existing SDEX order edit', () => {
     expect(submit).not.toHaveBeenCalled();
   });
 
+  it('opens cancellation from the live list with the exact offer and no submission', async () => {
+    mockKind = 'orders';
+    jest.mocked(product.list).mockResolvedValueOnce({ ...list, offers: [existingOffer] });
+    render();
+    mockEffects.forEach(effect => effect());
+    await settle();
+    press(button(render(), 'market.cancelOffer'));
+    await settle();
+    expect(prepare).toHaveBeenCalledWith(
+      account.id,
+      expect.objectContaining({ action: 'cancel', offerId: existingOffer.id, expectedOffer: existingOffer }),
+      expect.any(Function),
+    );
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it('keeps cancellation explicit and independent of the prefilled draft', async () => {
     const detail = await openExistingOrder();
     (orderInput(detail, 'market.amount').props.onChangeText as (value: string) => void)('12');
@@ -884,7 +905,7 @@ describe('existing SDEX order edit', () => {
     press(button(detail, 'market.cancelOffer'));
     await settle();
     const stale = render();
-    expect(button(stale, 'passphrase.review.continue')).toBeUndefined();
+    expect(reviewAction(stale)).toBeUndefined();
     expect(button(stale, 'market.cancelOffer').props.disabled).toBe(true);
     expect(button(stale, 'market.saveChanges').props.disabled).toBe(true);
     expect(button(stale, 'market.reloadOffer').props.disabled).toBe(false);
@@ -946,7 +967,7 @@ it.each([
   expect(hero.filter(node => node.type === TokenAssetIcon).map(node => node.props.asset)).toEqual(
     [item.selling, item.buying].map(asset => asset.kind === 'native' ? { ...asset, code: 'XLM' } : asset),
   );
-  for (const text of ['market.update', item.limit, '3 XLM', (item.counter === '2.0000000' ? '2' : '1.9999999') + ' usd',
+  for (const text of ['market.update', '9 XLM', '1 XLM ≈ 0.333333333 usd', item.limit, '3 XLM', (item.counter === '2.0000000' ? '2' : '1.9999999') + ' usd',
     '1 XLM ≈ 0.666666667 usd']) {
     expect(hero.some(node => node.type === Text && node.props.children === text)).toBe(true);
   }
@@ -1136,13 +1157,13 @@ it.each([false, true])('retires a changed cancellation review and requires expli
   press(button(order, 'market.cancelOffer'));
   await settle();
   const screen = render();
-  const approve = button(screen, 'passphrase.review.continue');
+  const approve = reviewAction(screen);
   if (biometric) press(approve);
   const pending = biometric ? undefined : authorize(screen);
   pending?.onConfirm();
   await settle();
   const stale = render();
-  expect(button(stale, 'passphrase.review.continue')).toBeUndefined();
+  expect(reviewAction(stale)).toBeUndefined();
   expect(button(stale, 'market.cancelOffer').props.disabled).toBe(true);
   expect(button(stale, 'market.reloadOffer').props.disabled).toBe(false);
   press(approve);
@@ -1166,7 +1187,7 @@ it.each(['success', 'fallback', 'cancel'] as const)(
     const screen = render();
     expect(prompt(screen).visible).toBe(false);
     expect(submit).not.toHaveBeenCalled();
-    const approve = button(screen, 'passphrase.review.continue');
+    const approve = reviewAction(screen);
     press(approve); press(approve);
     await settle();
     expect(submit).toHaveBeenCalledTimes(1);
@@ -1193,7 +1214,7 @@ it.each(['inactive', 'background'] as const)(
       signing = true;
       return new Promise(resolve => { complete = resolve; });
     });
-    press(button(render(), 'passphrase.review.continue'));
+    press(reviewAction(render()));
     expect(submit).toHaveBeenCalledTimes(1);
     const current = submit.mock.calls[0][2] as () => boolean;
     background?.('inactive');

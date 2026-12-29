@@ -169,7 +169,8 @@ export function createClaimableStyles(theme: AppTheme) {
       borderRadius: theme.radii.md,
       padding: theme.spacing.sm,
     },
-    reviewScroll: { flex: 1 },
+    rowContainer: { flexDirection: 'row', alignItems: 'center' },
+    reviewScroll: { flexShrink: 1 },
     reviewFooter: {
       padding: theme.spacing.md,
       paddingBottom: theme.spacing.lg,

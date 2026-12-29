@@ -53,3 +53,18 @@ Automated checks cover presentation projections, expansion/collapse, exact
 values and existing transaction regressions. Android/iOS layout, accessibility,
 native text selection and copy behavior still require product-flow verification.
 No L4 promotion or new native acceptance is claimed.
+
+## Single-form and sheet flows (2026-12-28)
+
+- Send keeps recipient, amount, asset and optional typed memo together. Swap
+  quotes valid drafts automatically and offers an explicit retry on failure.
+  An estimate alone never authorizes a transaction.
+- Use the shared review sheet for Send, Swap, offer changes, pool exit,
+  Claimable, trustlines and dApp signing. Keep authorization separate from
+  review. Closing authorization returns to review while it remains valid.
+  Retain the existing expiry, account, network and submission guards.
+- A live order may open cancellation review directly. Bind it to the offer
+  snapshot. Show the prior remaining amount and price when editing an offer.
+  Only a fresh, safe, eligible claim with visible balances can skip details.
+- Receive can edit a request in place. Show QR and sharing controls only
+  for a valid canonical URI. Keep external request handling separate.
