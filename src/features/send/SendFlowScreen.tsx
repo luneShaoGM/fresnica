@@ -1,10 +1,11 @@
 import { isWalletBiometricCancellation } from '@capabilities/transaction/walletReviewAuthentication';
 import { assetSelectionKey, nativeAssetFirst, sendAssetAvailability, sendSelectableBalances } from '../assets/assetSelection';
 import { findReviewValueCollisions } from '@ui/components/ReviewDetails/ReviewDetails';
+import { SendRecipientField } from './SendRecipientField';
 import { SendPayerPicker } from './SendPayerPicker';
 import { recheckRequestPayer } from '../../capabilities/request/requestPayers';
 import type { PassphraseInputHandle } from '@ui/components/PassphraseInput';
-import { AppState } from 'react-native';
+import { AppState, Keyboard } from 'react-native';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import { DestinationPicker } from '../contacts/DestinationPicker';
@@ -120,7 +121,7 @@ function ScopedSendFlowScreen({
   const [selectedAsset, setSelectedAsset] = useState<BalanceAsset | undefined>();
   const [destination, setDestination] = useState('');
   const [amount, setAmount] = useState('');
-  const [memoType, setMemoType] = useState<'none' | StellarPaymentMemo['type']>('none');
+  const [memoType, updateMemoType] = useState<'none' | StellarPaymentMemo['type']>('none');
   const [memoValue, setMemoValue] = useState('');
   const [building, setBuilding] = useState(false);
   const [balanceRefresh, setBalanceRefresh] = useState<'idle' | 'checking' | 'failed'>('idle');
@@ -151,10 +152,14 @@ function ScopedSendFlowScreen({
     setBalanceRefresh('idle');
   }, []);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [entryStep, setEntryStep] = useState<'details' | 'recipient'>('details');
   const attemptRestore = useRef(restoredReview !== undefined);
   const [scanOpen, setScanOpen] = useState(false);
   const [invalidRecipient, setInvalidRecipient] = useState<string>();
+  const [memoCollapsed, setMemoCollapsed] = useState(false);
+  const setMemoType = useCallback((type: typeof memoType) => {
+    setMemoCollapsed(false);
+    updateMemoType(type);
+  }, []);
   const pickerLive = useRef(false);
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -186,13 +191,14 @@ function ScopedSendFlowScreen({
     setLoadState({ kind: 'loading' });
     reviewAuthority.current = undefined;
     setFlow({ kind: 'form' });
-    setEntryStep(restoredReview || initialRecipientStep ? 'recipient' : 'details');
     if (!entryAsset) setSelectedAsset(undefined);
-    setDestination('');
-    pickedRecipientAddress.current = undefined;
-    if (!entryAsset) setAmount('');
-    setMemoType('none');
-    setMemoValue('');
+    if (!entryAsset) {
+      setDestination('');
+      pickedRecipientAddress.current = undefined;
+      setAmount('');
+      setMemoType('none');
+      setMemoValue('');
+    }
     passphraseInput.current?.clear();
     setHasPassphrase(false);
     setPassphraseRequired(true);
@@ -320,7 +326,7 @@ function ScopedSendFlowScreen({
       buildGeneration.current += 1;
       loadVersion.current += 1;
     };
-  }, [account, dependencies.gateway, dependencies.network, dependencies.repository, entryAsset, entryRetry, initialAsset, initialRecipientStep, payerDraft, requestIntent, restoredReview, t]);
+  }, [account, dependencies.gateway, dependencies.network, dependencies.repository, entryAsset, entryRetry, initialAsset, initialRecipientStep, payerDraft, requestIntent, restoredReview, setMemoType, t]);
 
   useEffect(() => {
     if (!active) {
@@ -329,16 +335,16 @@ function ScopedSendFlowScreen({
       buildGeneration.current += 1;
       setBuilding(false);
       retireBalanceRefresh();
-    } else if (initialRecipientStep && entryStep === 'recipient' && loadState.kind === 'ready' &&
+    } else if (initialRecipientStep && loadState.kind === 'ready' &&
         contacts?.network.id === account.networkId && scanner?.ingress.claimGrantedScan?.()) {
       returningFromGrant.current = true;
       scanLive.current = true;
       setScanOpen(true);
     }
-  }, [active, retireBalanceRefresh, initialRecipientStep, entryStep, loadState.kind, contacts, account.networkId, scanner]);
+  }, [active, retireBalanceRefresh, initialRecipientStep, loadState.kind, contacts, account.networkId, scanner]);
 
   const buildReview = useCallback(async () => {
-    if (!activeRef.current || building || entryStep !== 'recipient' || loadState.kind !== 'ready' || !selectedAsset) {
+    if (!activeRef.current || reviewAuthority.current || building || loadState.kind !== 'ready' || !selectedAsset) {
       return;
     }
     const version = loadVersion.current;
@@ -348,6 +354,7 @@ function ScopedSendFlowScreen({
       setError(t('home.asset.accountChanged'));
       return;
     }
+    Keyboard.dismiss();
     setBuilding(true);
     setError(undefined);
     try {
@@ -380,6 +387,11 @@ function ScopedSendFlowScreen({
         if (caught instanceof Error && caught.message === 'invalid-stellar-destination') {
           setInvalidRecipient(destination);
         } else {
+          if (caught instanceof Error && caught.message.includes('memo')) setMemoCollapsed(false);
+          if (caught instanceof Error && caught.message === 'payment-destination-requires-memo' && memoType === 'none') {
+            setMemoType('text');
+            pickedRecipientAddress.current = destination;
+          }
           setError(readableError(caught, t));
         }
       }
@@ -395,12 +407,12 @@ function ScopedSendFlowScreen({
     captureSession,
     dependencies,
     destination,
-    entryStep,
     loadState.kind,
     memoType,
     memoValue,
     onCaptureReviewDraft,
     selectedAsset,
+    setMemoType,
     t,
   ]);
 
@@ -425,14 +437,8 @@ function ScopedSendFlowScreen({
       setError(t(amountError));
       return;
     }
-    if (entryStep === 'details') {
-      draftRevision.current += 1;
-      setError(undefined);
-      setEntryStep('recipient');
-      return;
-    }
     if (!selfRecipient && destination.trim() && invalidRecipient !== destination) void buildReview();
-  }, [amount, balanceRefresh, buildReview, building, destination, entryStep, invalidRecipient, loadState,
+  }, [amount, balanceRefresh, buildReview, building, destination, invalidRecipient, loadState,
     pickerOpen, scanOpen, selectedAsset, selfRecipient, t]);
 
   const submitLocked = useRef(false);
@@ -457,12 +463,11 @@ function ScopedSendFlowScreen({
   // Recover only the form. A fresh local review is rebuilt if the previous
   // review had not expired; only an explicit press may sign the new review.
   useEffect(() => {
-    if (!attemptRestore.current || !restoredReview || !active || loadState.kind !== 'ready' ||
-        entryStep !== 'recipient') return;
+    if (!attemptRestore.current || !restoredReview || !active || loadState.kind !== 'ready') return;
     attemptRestore.current = false;
     if (restoredReview.expiresAtUnixSeconds !== undefined &&
         Date.now() < restoredReview.expiresAtUnixSeconds * 1000) continueForm();
-  }, [active, continueForm, entryStep, loadState.kind, restoredReview]);
+  }, [active, continueForm, loadState.kind, restoredReview]);
 
   const submitReview = useCallback(async () => {
     if (flow.kind !== 'review' || !activeRef.current || submitting || submitLocked.current) {
@@ -521,7 +526,6 @@ function ScopedSendFlowScreen({
           // An expired review or an opaque native failure needs a fresh review.
           reviewAuthority.current = undefined;
           setFlow({ kind: 'form' });
-          setEntryStep('recipient');
           onCaptureReviewDraft?.();
         }
         setError(readableError(caught, t));
@@ -532,67 +536,65 @@ function ScopedSendFlowScreen({
     }
   }, [account, dependencies, flow, onCaptureReviewDraft, passphraseRequired, submitting, t]);
 
-  if (loadState.kind === 'ready' && flow.kind === 'review') {
-    return (
-      <SendReviewScreen
-        key={flow.review.transactionXdrBase64}
-        active={active}
-        onCancelAuthorization={() => {
-          buildGeneration.current += 1;
-          setError(undefined);
-        }}
-        review={flow.review}
-        knownIssuers={loadState.balances.flatMap(line => line.asset.kind === 'credit' ? [line.asset.issuer] : [])}
-        sourceCard={
-          contacts ? (
-            <ParticipantCard
-              book={contacts}
-              accounts={[account]}
-              address={flow.review.source}
-              label={t('send.review.from')}
-              active={active && !submitting}
-              editable={false}
-              reviewDetails
-              compact
-            />
-          ) : undefined
-        }
-        recipientCard={
-          contacts ? (
-            <ParticipantCard
-              book={contacts}
-              accounts={destinationAccounts}
-              address={flow.review.destination}
-              memo={flow.review.memo}
-              label={t('contacts.recipient')}
-              active={active && !submitting}
-              editable={false}
-              reviewDetails
-              compact
-            />
-          ) : undefined
-        }
-        submitting={submitting}
-        passphraseRequired={passphraseRequired}
-        passphraseInput={passphraseInput}
-        hasPassphrase={hasPassphrase}
-        error={error}
-        onPassphrasePresenceChange={setHasPassphrase}
-        onConfirm={() => void submitReview()}
-        onBack={() => {
-          onCaptureReviewDraft?.();
-          buildGeneration.current += 1;
-          passphraseInput.current?.clear();
-          setHasPassphrase(false);
-          setPassphraseRequired(true);
-          setError(undefined);
-          reviewAuthority.current = undefined;
-          setFlow({ kind: 'form' });
-          setEntryStep('recipient');
-        }}
-      />
-    );
-  }
+  const reviewSheet = loadState.kind === 'ready' && flow.kind === 'review' ? (
+    <SendReviewScreen
+      key={flow.review.transactionXdrBase64}
+      active={active}
+      onCancelAuthorization={() => {
+        buildGeneration.current += 1;
+        setError(undefined);
+      }}
+      review={flow.review}
+      knownIssuers={loadState.balances.flatMap(line => line.asset.kind === 'credit' ? [line.asset.issuer] : [])}
+      sourceCard={
+        contacts ? (
+          <ParticipantCard
+            book={contacts}
+            accounts={[account]}
+            address={flow.review.source}
+            label={t('send.review.from')}
+            active={active && !submitting}
+            editable={false}
+            reviewDetails
+            compact
+          />
+        ) : undefined
+      }
+      recipientCard={
+        contacts ? (
+          <ParticipantCard
+            book={contacts}
+            accounts={destinationAccounts}
+            address={flow.review.destination}
+            memo={flow.review.memo}
+            label={t('contacts.recipient')}
+            active={active && !submitting}
+            editable={false}
+            reviewDetails
+            compact
+          />
+        ) : undefined
+      }
+      submitting={submitting}
+      passphraseRequired={passphraseRequired}
+      passphraseInput={passphraseInput}
+      hasPassphrase={hasPassphrase}
+      error={error}
+      onPassphrasePresenceChange={setHasPassphrase}
+      onConfirm={() => void submitReview()}
+      onBack={() => {
+        if (reviewAuthority.current?.review !== flow.review) return;
+        onCaptureReviewDraft?.();
+        buildGeneration.current += 1;
+        passphraseInput.current?.clear();
+        setHasPassphrase(false);
+        setPassphraseRequired(true);
+        setError(undefined);
+        reviewAuthority.current = undefined;
+        setFlow({ kind: 'form' });
+      }}
+    />
+  ) : null;
 
   if (loadState.kind === 'ready' && flow.kind === 'result') {
     return (
@@ -625,14 +627,6 @@ function ScopedSendFlowScreen({
     );
   }
 
-  const backToDetails = () => {
-    if (!building) {
-      closePicker();
-      closeScan();
-      setError(undefined);
-      setEntryStep('details');
-    }
-  };
   const cancelEntry = () => {
     closePicker();
     closeScan();
@@ -641,6 +635,10 @@ function ScopedSendFlowScreen({
     onDone();
   };
 
+  const editRecipient = () => {
+    draftRevision.current += 1;
+    if (editingAction.current) retireBalanceRefresh();
+  };
   const balanceVersion = loadVersion.current;
   const detailsVersion = draftRevision.current;
   // A payer can lose the asset between selection preflight and the entry read.
@@ -649,7 +647,7 @@ function ScopedSendFlowScreen({
   const showPartialForm = !!entryAsset &&
     (loadState.kind === 'loading' || (loadState.kind === 'blocked' && loadState.canRetry === true)) &&
     !dependencies.repository.isWatchOnly(account.id);
-  const canSwitch = isOrdinary && !initialAsset && !!onChangePayer && entryStep === 'details' &&
+  const canSwitch = isOrdinary && !initialAsset && !!onChangePayer &&
     (loadState.kind === 'ready' || showPartialForm || recoveryDraft !== undefined);
   const payerCollisions = findReviewValueCollisions([account.address, ...payerAccounts.map(payer => payer.address)]);
   const payerOptions = canSwitch ? payerAccounts : [];
@@ -697,7 +695,7 @@ function ScopedSendFlowScreen({
       account={account}
       options={payerOptions}
       collisions={payerCollisions}
-      disabled={!active || building || showPartialForm || balanceRefresh === 'checking'}
+      disabled={!active || !!reviewSheet || building || showPartialForm || balanceRefresh === 'checking'}
       onValueChange={id => void changePayer(id)}
     />
   ) : undefined;
@@ -778,17 +776,16 @@ function ScopedSendFlowScreen({
   };
 
   return (
-    <SendEntryScreen onBack={entryStep === 'recipient' ? backToDetails : undefined} onCancel={cancelEntry}>
+    <SendEntryScreen onCancel={cancelEntry}>
+      {reviewSheet}
       <SendFormScreen
         key={`${account.id}:${account.networkId}:${account.address}`}
-        active={active}
-        step={entryStep}
-        onEnterAmount={initialRecipientStep && entryStep === 'recipient' && !amount ? backToDetails : undefined}
+        active={active && !reviewSheet}
         accountAddress={account.address}
         fullPayerAddress={payerCollisions.has(account.address)}
         accountLabel={account.label || account.address}
         payerPicker={payerPicker}
-        onMax={isOrdinary && entryStep === 'details' ? () => void refreshBalance(true) : undefined}
+        onMax={isOrdinary ? () => void refreshBalance(true) : undefined}
         requestMessage={requestIntent?.message}
         balances={loadState.kind === 'ready' ? loadState.balances : emptyBalances}
         nativeAvailable={loadState.kind === 'ready' ? loadState.nativeAvailable : undefined}
@@ -796,6 +793,25 @@ function ScopedSendFlowScreen({
         entryBalance={loadState.kind === 'ready' ? 'ready' : loadState.kind === 'loading' ? 'loading' : 'failed'}
         selectedAsset={currentAsset}
         destination={destination}
+        recipientCard={contacts && contacts.network.id === account.networkId && destination &&
+          pickedRecipientAddress.current === destination && !selfRecipient && invalidRecipient !== destination ? (
+          <SendRecipientField
+            book={contacts}
+            accounts={destinationAccounts}
+            address={destination}
+            memo={memoType === 'none' ? undefined : { type: memoType, value: memoValue }}
+            active={active && !building && !reviewSheet}
+            onClear={() => {
+              if (!activeRef.current || building || reviewAuthority.current) return;
+              editRecipient();
+              pickedRecipientAddress.current = undefined;
+              setDestination('');
+              setMemoType('none');
+              setMemoValue('');
+              setError(undefined);
+            }}
+          />
+        ) : undefined}
         recipientError={selfRecipient ? t('send.form.selfRecipient') :
           invalidRecipient === destination ? t('send.form.invalidRecipient') : undefined}
         onBlurRecipient={() => {
@@ -809,10 +825,21 @@ function ScopedSendFlowScreen({
           }
         }}
         amount={amount}
+        memoCollapsed={memoCollapsed}
+        onToggleMemo={() => {
+          if (!activeRef.current || building || reviewAuthority.current) return;
+          if (memoType === 'none' || !memoCollapsed && !memoValue) {
+            editRecipient();
+            setMemoType(memoType === 'none' ? 'text' : 'none');
+            setError(undefined);
+          } else {
+            setMemoCollapsed(!memoCollapsed);
+          }
+        }}
         memoType={memoType}
         memoValue={memoValue}
-        building={building}
-        error={error}
+        building={building || !!reviewSheet}
+        error={reviewSheet ? undefined : error}
         balanceRefresh={balanceRefresh}
         onRefreshBalance={loadState.kind === 'ready' ? () => refreshBalance() : retry}
         onSelectAsset={asset => {
@@ -835,7 +862,7 @@ function ScopedSendFlowScreen({
         onChooseRecipient={
           contacts && contacts.network.id === account.networkId
             ? () => {
-                if (activeRef.current && !building && entryStep === 'recipient' && !scanOpen) {
+                if (activeRef.current && !building && !scanOpen) {
                   pickerLive.current = true;
                   setPickerOpen(true);
                 }
@@ -843,6 +870,8 @@ function ScopedSendFlowScreen({
             : undefined
         }
         onChangeDestination={value => {
+          if (!activeRef.current || building || reviewAuthority.current) return;
+          editRecipient();
           setInvalidRecipient(undefined);
           if (pickedRecipientAddress.current && value !== pickedRecipientAddress.current) {
             pickedRecipientAddress.current = undefined;
@@ -861,16 +890,18 @@ function ScopedSendFlowScreen({
           setError(undefined);
         }}
         onSelectMemoType={nextType => {
+          if (!activeRef.current || building || reviewAuthority.current) return;
+          editRecipient();
           if (nextType === memoType) {
             return;
           }
-          pickedRecipientAddress.current = undefined;
           setMemoType(nextType);
           setMemoValue('');
           setError(undefined);
         }}
         onChangeMemoValue={value => {
-          pickedRecipientAddress.current = undefined;
+          if (!activeRef.current || building || reviewAuthority.current) return;
+          editRecipient();
           setMemoValue(value);
           setError(undefined);
         }}
@@ -878,7 +909,7 @@ function ScopedSendFlowScreen({
         onScanRecipient={
           scanner && contacts && contacts.network.id === account.networkId
             ? () => {
-                if (activeRef.current && !building && entryStep === 'recipient' && !pickerOpen) {
+                if (activeRef.current && !building && !pickerOpen) {
                   returningFromGrant.current = false;
                   scanLive.current = true;
                   setScanOpen(true);
@@ -899,10 +930,10 @@ function ScopedSendFlowScreen({
               !scanLive.current ||
               capturedScanGeneration !== scanGeneration.current ||
               building ||
-              entryStep !== 'recipient' ||
               contacts.network.id !== account.networkId
             )
               return;
+            editRecipient();
             const fields = recipientFields(recipient);
             closeScan();
             setInvalidRecipient(undefined);
@@ -926,10 +957,10 @@ function ScopedSendFlowScreen({
               !pickerLive.current ||
               capturedPickerGeneration !== pickerGeneration.current ||
               building ||
-              entryStep !== 'recipient' ||
               contacts.network.id !== account.networkId
             )
               return;
+            editRecipient();
             const fields = recipientFields(recipient);
             closePicker();
             setInvalidRecipient(undefined);

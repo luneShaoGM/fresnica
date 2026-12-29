@@ -47,6 +47,11 @@ export function App() {
   const [locale, setLocale] = useState<SupportedLocale>(() => getDeviceLocale());
   const networkAccess = useRef<NetworkAccessContinuation | undefined>(undefined);
   const servicesRef = useRef<AppServices | undefined>(undefined);
+  const pendingClose = useRef<{
+    generation: number;
+    resume: () => () => void;
+    close: () => void;
+  } | undefined>(undefined);
   const pendingDappResume = useRef<DappNetworkResume | undefined>(undefined);
   const pendingShareReturn = useRef<{ origin: string; expiresAt: number } | undefined>(undefined);
   const [dappResume, setDappResume] = useState<DappNetworkResume>();
@@ -164,6 +169,11 @@ export function App() {
   }, [runtime, readRuntime.foreground, accessSnapshot?.locked]);
 
   useEffect(() => {
+    const previous = pendingClose.current;
+    pendingClose.current = undefined;
+    if (previous?.generation === serviceGeneration) return previous.resume();
+    previous?.close();
+
     let mounted = true;
     let ownedServices: AppServices | undefined;
     let stopLedgerReadLifecycle: (() => void) | undefined;
@@ -261,13 +271,36 @@ export function App() {
         }
       });
 
-    return () => {
-      mounted = false;
+    const close = () => {
       stopLedgerReadLifecycle?.();
       stopSessionLifecycle?.();
-      ownedServices?.close();
       if (servicesRef.current === ownedServices) servicesRef.current = undefined;
+      ownedServices?.close();
     };
+    const release = () => {
+      mounted = false;
+      if (!__DEV__ || !ownedServices || servicesRef.current !== ownedServices) {
+        close();
+        return;
+      }
+      // Fast Refresh replays effects synchronously while keeping ready state.
+      // Only the same mounted owner and network generation may reclaim this Realm.
+      const pending = {
+        generation: serviceGeneration,
+        resume: () => {
+          mounted = true;
+          return release;
+        },
+        close,
+      };
+      pendingClose.current = pending;
+      queueMicrotask(() => {
+        if (pendingClose.current !== pending) return;
+        pendingClose.current = undefined;
+        close();
+      });
+    };
+    return release;
   }, [captureDeepLink, serviceGeneration]);
 
   useEffect(() => {

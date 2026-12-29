@@ -326,9 +326,10 @@ describe('Home Receive navigation', () => {
     expect(f.navigate).not.toHaveBeenCalled();
     await receive?.copyPublicText(account.address);
     expect(f.copyPublicText).toHaveBeenCalledWith(account.address);
+    const form = receive?.renderRequest(jest.fn());
+    expect(React.isValidElement(form) && form.props).toMatchObject({ embedded: true, account });
+    expect(f.navigate).not.toHaveBeenCalled();
     receive?.onClose();
-    receive?.onCreateRequestLink();
-    expect(f.navigate).toHaveBeenCalledWith('request', { accountId: account.id });
     expect(f.renderHome().receive).toBeUndefined();
   });
 
@@ -341,7 +342,7 @@ describe('Home Receive navigation', () => {
     await expect(receive.copyPublicText(account.address)).rejects.toThrow('receive-account-unavailable');
     await expect(receive.onShareAddress()).rejects.toThrow('receive-account-unavailable');
     expect(sharePublicText).not.toHaveBeenCalled();
-    receive.onCreateRequestLink();
+    expect(receive.renderRequest(jest.fn())).toBeNull();
     expect(f.navigate).not.toHaveBeenCalled();
     expect(f.copyPublicText).not.toHaveBeenCalled();
     expect(f.renderHome().receive).toBeUndefined();

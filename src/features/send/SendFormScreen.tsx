@@ -7,7 +7,6 @@ import { Screen } from '@ui/components';
 import { NativeButton } from '@ui/components/NativeButton';
 import { NativeIconButton } from '@ui/components/NativeIconButton';
 import { AppIcon } from '@ui/components/AppIcon';
-import { ReviewAssetSummary } from '../assets/ReviewAssetSummary';
 import { SelectField } from '@ui/components/SelectField';
 
 import type { BalanceAsset, BalanceLine } from '../../capabilities/balance/types';
@@ -21,11 +20,11 @@ import { createSendFormStyles } from './styles';
 import { SendPayerCard } from './SendPayerCard';
 
 type Props = Readonly<{
-  step: 'details' | 'recipient';
   active?: boolean;
   accountLabel: string;
   accountAddress: string;
   fullPayerAddress?: boolean;
+  recipientCard?: React.ReactNode;
   payerPicker?: React.ReactNode;
   onMax?: () => void;
   requestMessage?: string;
@@ -40,6 +39,8 @@ type Props = Readonly<{
   amount: string;
   memoType: 'none' | StellarPaymentMemo['type'];
   memoValue: string;
+  memoCollapsed?: boolean;
+  onToggleMemo: () => void;
   building: boolean;
   balanceRefresh?: 'idle' | 'checking' | 'failed';
   onRefreshBalance?: () => void;
@@ -51,26 +52,20 @@ type Props = Readonly<{
   onChangeMemoValue: (value: string) => void;
   onChooseRecipient?: () => void;
   onScanRecipient?: () => void;
-  onEnterAmount?: () => void;
   onContinue: () => void;
 }>;
 
-export function SendEntryScreen({
-  children,
-  onBack,
-  onCancel,
-}: React.PropsWithChildren<Readonly<{ onBack?: () => void; onCancel: () => void }>>) {
+export function SendEntryScreen({ children, onCancel }: React.PropsWithChildren<Readonly<{ onCancel: () => void }>>) {
   const { t } = useLocalization();
 
   return (
     <Screen scrollable={false} contentInset="none">
       <CenteredPageHeader
-        title={t(onBack ? 'send.step.recipient' : 'nav.send')}
+        title={t('nav.send')}
         backLabel={t('common.back')}
-        onBack={onBack ?? onCancel}
+        onBack={onCancel}
         iconStyle="lucide"
         contentAligned
-        action={onBack ? { label: t('common.cancel'), onPress: onCancel } : undefined}
       />
       {children}
     </Screen>
@@ -78,12 +73,12 @@ export function SendEntryScreen({
 }
 
 export function SendFormScreen({
-  step,
   active = true,
   accountLabel,
   accountAddress,
   fullPayerAddress,
   payerPicker,
+  recipientCard,
   onMax,
   requestMessage,
   balances,
@@ -97,6 +92,8 @@ export function SendFormScreen({
   amount,
   memoType,
   memoValue,
+  memoCollapsed = false,
+  onToggleMemo,
   building,
   balanceRefresh = 'idle',
   onRefreshBalance,
@@ -108,7 +105,6 @@ export function SendFormScreen({
   onChangeMemoValue,
   onChooseRecipient,
   onScanRecipient,
-  onEnterAmount,
   onContinue,
 }: Props) {
   const theme = useAppTheme();
@@ -120,13 +116,19 @@ export function SendFormScreen({
   const balanceStatus = balancePending
     ? t(entryBalance === 'loading' ? 'send.step.checkingBalance' : 'send.blocked.loadErrorTitle')
     : undefined;
-  const blockedReason = !balancePending && availability.blockedReason
-    ? t(`assets.availability.send.${availability.blockedReason}`)
-    : undefined;
+  const blockedReason =
+    !balancePending && availability.blockedReason
+      ? t(`assets.availability.send.${availability.blockedReason}`)
+      : undefined;
   const spendable = selectedAsset.kind === 'native' ? nativeAvailable : availability.available;
   const amountError = balancePending ? undefined : sendAmountError(amount, spendable, canPayFee);
-  const maxDisabled = building || !active || balancePending || balanceRefresh !== 'idle' ||
-    nativeAvailable === undefined || maxSendAmount({ balances, nativeAvailable, canPayFee }, selectedAsset) === undefined;
+  const maxDisabled =
+    building ||
+    !active ||
+    balancePending ||
+    balanceRefresh !== 'idle' ||
+    nativeAvailable === undefined ||
+    maxSendAmount({ balances, nativeAvailable, canPayFee }, selectedAsset) === undefined;
   const amountMessage =
     !blockedReason && amountError && (amount.trim() !== '' || amountError !== 'send.step.amountInvalid')
       ? t(amountError)
@@ -135,29 +137,97 @@ export function SendFormScreen({
     balanceRefresh !== 'idle' ||
     blockedReason !== undefined ||
     (amountError !== undefined && amountError !== 'send.step.amountInvalid');
-  const destinationError = step === 'recipient' ? recipientError : undefined;
-  const recipientMissing = step === 'recipient' && destination.trim() === '';
-  const continueDisabled = building || !active || (!onEnterAmount && (
-    balancePending || canRecheckBalance || amountError !== undefined || recipientMissing || !!destinationError
-  ));
+  const memoExpanded = memoType !== 'none' && !memoCollapsed;
+  const destinationError = recipientError;
+  const recipientMissing = destination.trim() === '';
+  const continueDisabled =
+    building ||
+    !active ||
+    balancePending ||
+    canRecheckBalance ||
+    amountError !== undefined ||
+    recipientMissing ||
+    !!destinationError;
 
   return (
     <>
       <ScrollView
         contentContainerStyle={styles.content}
+        automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         <Text style={styles.sectionLabel}>{t('send.review.from')}</Text>
         <View style={styles.payerField}>
-          {step === 'details' && payerPicker
-            ? payerPicker
-            : <SendPayerCard name={accountLabel} address={accountAddress} active={active} fullAddress={fullPayerAddress} />}
+          {payerPicker ? (
+            payerPicker
+          ) : (
+            <SendPayerCard
+              name={accountLabel}
+              address={accountAddress}
+              active={active}
+              fullAddress={fullPayerAddress}
+            />
+          )}
         </View>
 
-        {step === 'details' ? (
-          <>
-            <Text style={styles.sectionLabel}>{t('send.form.asset')}</Text>
+        <Text style={styles.sectionLabel}>{t('send.step.recipient')}</Text>
+        {recipientCard ? (
+          <View style={styles.payerField}>{recipientCard}</View>
+        ) : (
+          <View style={styles.fieldBox}>
+            <TextInput
+              accessibilityLabel={t('send.step.recipient')}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              editable={!building && active}
+              onChangeText={onChangeDestination}
+              onBlur={onBlurRecipient}
+              placeholder={t('send.form.destinationPlaceholder')}
+              placeholderTextColor={theme.colors.textSecondary}
+              style={styles.fieldInput}
+              value={destination}
+            />
+            {onChooseRecipient ? (
+              <NativeIconButton
+                label={t('send.recipient.chooseFrom')}
+                icon={<AppIcon name="contact" color={theme.colors.textSecondary} />}
+                disabled={building || !active}
+                onPress={() => {
+                  if (active && !building) onChooseRecipient();
+                }}
+              />
+            ) : null}
+            {onScanRecipient ? (
+              <NativeIconButton
+                label={t('contacts.scan.open')}
+                icon={<AppIcon name="scan" color={theme.colors.textSecondary} />}
+                disabled={building || !active}
+                onPress={() => {
+                  if (active && !building) onScanRecipient();
+                }}
+              />
+            ) : null}
+          </View>
+        )}
+        {destinationError ? (
+          <Text accessibilityRole="alert" style={styles.recipientError}>
+            {destinationError}
+          </Text>
+        ) : null}
+        <Text style={styles.sectionLabel}>{t('send.form.amount')}</Text>
+        <View style={styles.amountBox}>
+          <View style={styles.amountEntry}>
+            <TextInput
+              accessibilityLabel={t('send.form.amount')}
+              editable={!building && active}
+              keyboardType="decimal-pad"
+              onChangeText={onChangeAmount}
+              placeholder="0"
+              placeholderTextColor={theme.colors.textSecondary}
+              style={styles.amountInput}
+              value={amount}
+            />
             <View style={styles.assetPicker}>
               <AssetPicker
                 balances={balances}
@@ -171,148 +241,94 @@ export function SendFormScreen({
                 appearance="interface-flow"
               />
             </View>
-
-            <Text style={styles.sectionLabel}>{t('send.form.amount')}</Text>
-            <View style={styles.amountBox}>
-              <View style={styles.amountEntry}>
-                <TextInput
-                  accessibilityLabel={t('send.form.amount')}
-                  editable={!building && active}
-                  keyboardType="decimal-pad"
-                  onChangeText={onChangeAmount}
-                  placeholder="0"
-                  placeholderTextColor={theme.colors.textSecondary}
-                  style={styles.amountInput}
-                  value={amount}
-                />
-                <Text style={styles.amountAsset}>{selectedAsset.code}</Text>
-              </View>
-              <View style={styles.amountAvailability}>
-                <Text accessibilityLiveRegion={balancePending ? 'polite' : 'none'} style={styles.availableLabel}>
-                  {balanceStatus ?? t('assets.availability.available')}
-                </Text>
-                {balancePending ? null : <Text accessibilityLiveRegion="polite" style={styles.availableValue}>
-                  {spendable === undefined ? t('assets.availability.unknown') : `${stripAmountPadding(spendable)} ${selectedAsset.code}`}
-                </Text>}
-                {entryBalance === 'failed' && onRefreshBalance ? (
-                  <NativeButton
-                    label={t('send.step.retryBalance')}
-                    variant="quiet"
-                    size="sm"
-                    disabled={building || !active}
-                    onPress={onRefreshBalance}
-                  />
-                ) : null}
-                {onMax ? (
-                  <NativeButton
-                    label={t('swap.form.max')}
-                    variant="quiet-inline"
-                    size="sm"
-                    disabled={maxDisabled}
-                    onPress={onMax}
-                  />
-                ) : null}
-              </View>
-            </View>
-            <Text style={styles.fieldHint}>{t('send.form.amountHint')}</Text>
-          </>
-        ) : (
-          <>
-            {!onEnterAmount ? (
-              <View style={styles.recipientSummary}>
-                <ReviewAssetSummary
-                  amount={amount}
-                  asset={selectedAsset}
-                  active={active && !building}
-                  layout="centered"
-                />
-              </View>
-            ) : null}
-            <Text style={styles.sectionLabel}>{t('send.step.recipient')}</Text>
-            <View style={styles.fieldBox}>
-              <TextInput
-                accessibilityLabel={t('send.step.recipient')}
-                autoCapitalize="characters"
-                autoCorrect={false}
-                editable={!building}
-                onChangeText={onChangeDestination}
-                onBlur={onBlurRecipient}
-                placeholder={t('send.form.destinationPlaceholder')}
-                placeholderTextColor={theme.colors.textSecondary}
-                style={styles.fieldInput}
-                value={destination}
-              />
-              {onChooseRecipient ? (
-                <NativeIconButton
-                  label={t('send.recipient.chooseFrom')}
-                  icon={<AppIcon name="contact" color={theme.colors.textSecondary} />}
-                  disabled={building || !active}
-                  onPress={() => {
-                    if (active && !building) onChooseRecipient();
-                  }}
-                />
-              ) : null}
-              {onScanRecipient ? (
-                <NativeIconButton
-                  label={t('contacts.scan.open')}
-                  icon={<AppIcon name="scan" color={theme.colors.textSecondary} />}
-                  disabled={building || !active}
-                  onPress={() => {
-                    if (active && !building) onScanRecipient();
-                  }}
-                />
-              ) : null}
-            </View>
-
-            {destinationError ? (
-              <Text accessibilityRole="alert" style={styles.recipientError}>{destinationError}</Text>
-            ) : null}
-            <View style={styles.memoPicker}>
-              <SelectField
-                label={t('send.form.memo')}
-                iconStyle="lucide"
-                value={memoType}
-                options={(['none', 'text', 'id', 'hash', 'return'] as const).map(type => ({
-                  value: type,
-                  label: t(`send.memo.type.${type}`),
-                }))}
+          </View>
+          <View style={styles.amountAvailability}>
+            <Text accessibilityLiveRegion={balancePending ? 'polite' : 'none'} style={styles.availableLabel}>
+              {balanceStatus ?? t('assets.availability.available')}
+            </Text>
+            {balancePending ? null : (
+              <Text accessibilityLiveRegion="polite" style={styles.availableValue}>
+                {spendable === undefined
+                  ? t('assets.availability.unknown')
+                  : `${stripAmountPadding(spendable)} ${selectedAsset.code}`}
+              </Text>
+            )}
+            {entryBalance === 'failed' && onRefreshBalance ? (
+              <NativeButton
+                label={t('send.step.retryBalance')}
+                variant="quiet"
+                size="sm"
                 disabled={building || !active}
-                onValueChange={type => {
-                  if (!building && active && type !== memoType) onSelectMemoType(type);
-                }}
+                onPress={onRefreshBalance}
               />
-            </View>
-            {memoType !== 'none' ? (
-              <>
-                <View style={styles.fieldBox}>
-                  <TextInput
-                    accessibilityLabel={t(`send.memo.input.${memoType}`)}
-                    autoCapitalize={memoType === 'hash' || memoType === 'return' ? 'characters' : 'none'}
-                    autoCorrect={false}
-                    editable={!building}
-                    keyboardType={memoType === 'id' ? 'number-pad' : 'default'}
-                    onChangeText={onChangeMemoValue}
-                    placeholder={t(`send.memo.placeholder.${memoType}`)}
-                    placeholderTextColor={theme.colors.textSecondary}
-                    style={styles.fieldInput}
-                    value={memoValue}
-                  />
-                </View>
-                <Text style={styles.fieldHint}>{t(`send.memo.hint.${memoType}`)}</Text>
-              </>
             ) : null}
+            {onMax ? (
+              <NativeButton
+                label={t('swap.form.max')}
+                variant="quiet-inline"
+                size="sm"
+                disabled={maxDisabled}
+                onPress={onMax}
+              />
+            ) : null}
+          </View>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('send.form.memo')}
+          accessibilityState={{ expanded: memoExpanded, disabled: building || !active }}
+          disabled={building || !active}
+          onPress={onToggleMemo}
+          style={[styles.fieldBox, styles.memoRow]}
+        >
+          <Text style={styles.memoLabel}>{t('send.form.memo')}</Text>
+          {memoCollapsed && memoValue ? <Text numberOfLines={1} style={styles.memoPreview}>{memoValue}</Text> : null}
+          <AppIcon name={memoExpanded ? 'chevronUp' : 'chevronDown'} size={18} color={theme.colors.textSecondary} />
+        </Pressable>
+        {memoExpanded ? (
+          <View style={styles.memoPicker}>
+            <SelectField
+              appearance="setting"
+              label={t('send.memo.typeLabel')}
+              iconStyle="lucide"
+              value={memoType}
+              options={(['none', 'text', 'id', 'hash', 'return'] as const).map(type => ({
+                value: type,
+                label: t(`send.memo.type.${type}`),
+              }))}
+              disabled={building || !active}
+              onValueChange={type => {
+                if (!building && active && type !== memoType) onSelectMemoType(type);
+              }}
+            />
+          </View>
+        ) : null}
+        {memoExpanded ? (
+          <View style={styles.fieldBox}>
+            <TextInput
+              accessibilityLabel={t(`send.memo.input.${memoType}`)}
+              autoCapitalize={memoType === 'hash' || memoType === 'return' ? 'characters' : 'none'}
+              autoCorrect={false}
+              editable={!building && active}
+              keyboardType={memoType === 'id' ? 'number-pad' : 'default'}
+              onChangeText={onChangeMemoValue}
+              placeholder={t(`send.memo.placeholder.${memoType}`)}
+              placeholderTextColor={theme.colors.textSecondary}
+              style={styles.fieldInput}
+              value={memoValue}
+            />
+          </View>
+        ) : null}
 
-            {requestMessage ? (
-              <View>
-                <Text style={styles.sectionLabel}>{t('send.request.context')}</Text>
-                <Text style={styles.fieldHint}>{t('send.request.untrusted')}</Text>
-                <Text selectable style={styles.fieldHint}>
-                  {requestMessage}
-                </Text>
-              </View>
-            ) : null}
-          </>
-        )}
+        {requestMessage ? (
+          <View>
+            <Text style={styles.sectionLabel}>{t('send.request.context')}</Text>
+            <Text style={styles.fieldHint}>{t('send.request.untrusted')}</Text>
+            <Text selectable style={styles.fieldHint}>
+              {requestMessage}
+            </Text>
+          </View>
+        ) : null}
         {blockedReason ? <Text style={styles.fieldHint}>{blockedReason}</Text> : null}
         {balanceRefresh === 'failed' || amountMessage || error ? (
           <Text accessibilityRole="alert" style={styles.error}>
@@ -333,10 +349,10 @@ export function SendFormScreen({
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ disabled: continueDisabled }}
-          accessibilityHint={onEnterAmount ? undefined : destinationError ?? balanceStatus ?? blockedReason ?? amountMessage}
+          accessibilityHint={destinationError ?? balanceStatus ?? blockedReason ?? amountMessage}
           disabled={continueDisabled}
           onPress={() => {
-            if (!continueDisabled) (onEnterAmount ?? onContinue)();
+            if (!continueDisabled) onContinue();
           }}
           style={({ pressed }) => [
             styles.reviewButton,
@@ -344,11 +360,7 @@ export function SendFormScreen({
             pressed ? styles.pressed : undefined,
           ]}
         >
-          <Text style={styles.reviewButtonText}>
-            {building
-              ? t('send.step.preparing')
-              : t(onEnterAmount ? 'send.step.enterAmount' : step === 'details' ? 'send.step.toRecipient' : 'send.step.toSummary')}
-          </Text>
+          <Text style={styles.reviewButtonText}>{building ? t('send.step.preparing') : t('send.step.toSummary')}</Text>
         </Pressable>
       </View>
     </>

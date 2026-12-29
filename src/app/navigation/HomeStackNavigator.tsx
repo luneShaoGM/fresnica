@@ -25,7 +25,6 @@ import {
   captureSwapCurrentSession,
   type SwapCurrentSelection,
 } from './swapCurrentSession';
-import { AddAssetSheet } from '@features/trustlines/AddAssetSheet';
 import { ContractAssetsPanel } from '@features/assets/ContractAssetsPanel';
 import { AssetDetailsWithFavorites } from './AssetDetailsWithFavorites';
 import { favoriteAssetKeysForAccount } from '@capabilities/preferences/assetFavorites';
@@ -161,6 +160,13 @@ export function HomeStackNavigator({
               generalPreferences={services.generalPreferences}
               key={JSON.stringify([selectedAccount.id, selectedAccount.networkId])}
               navigation={navigation}
+              trustline={services.trustline}
+              captureTrustlineSession={isCurrentFocusEpoch => captureAccountRouteSession({
+                account: selectedAccount,
+                network: services.trustline.network,
+                getCurrentSelection: getCurrentSwapSelection,
+                isCurrentFocusEpoch: () => navigation.isFocused() && isCurrentFocusEpoch(),
+              })}
               catalog={services.assetCatalog}
               contractAssets={services.contractAssets}
               captureContractSession={captureContractSession}
@@ -209,6 +215,7 @@ export function HomeStackNavigator({
               receive={
                 canReceive
                   ? {
+                      request: services.request,
                       copyPublicText: services.copyPublicText,
                       shareAddress: async () => {
                         await sharePublicText(selectedAccount.address);
@@ -716,6 +723,8 @@ function HomeWithAssetSheets({
   generalPreferences,
   navigation,
   catalog,
+  trustline,
+  captureTrustlineSession,
   contractAssets,
   captureContractSession,
   claimables,
@@ -733,6 +742,8 @@ function HomeWithAssetSheets({
   foreground: boolean;
   generalPreferences?: AppServices['generalPreferences'];
   navigation: NativeStackNavigationProp<HomeStackParamList, 'home'>;
+  trustline: AppServices['trustline'];
+  captureTrustlineSession: (isCurrentFocusEpoch: () => boolean) => () => boolean;
   catalog: AppServices['assetCatalog'];
   contractAssets?: AppServices['contractAssets'];
   captureContractSession: (isCurrentFocusEpoch: () => boolean) => () => boolean;
@@ -746,6 +757,7 @@ function HomeWithAssetSheets({
   onOrders?: () => void;
   developerMode: boolean;
   receive?: Readonly<{
+    request: AppServices['request'];
     copyPublicText: AppServices['copyPublicText'];
     shareAddress: () => Promise<void>;
     captureSession: () => () => boolean;
@@ -871,11 +883,6 @@ function HomeWithAssetSheets({
   useEffect(() => {
     if (!active) setSheet(current => (current?.kind === 'receive' ? undefined : current));
   }, [active]);
-  const manage = (action: 'add' | 'remove', asset: { code: string; issuer: string }) => {
-    if (!active || !props.canSign) return;
-    setSheet(undefined);
-    navigation.navigate('manage-assets', { accountId: props.account.id, requestedAction: { action, ...asset } });
-  };
   return (
     <>
       <HomeScreen
@@ -989,16 +996,18 @@ function HomeWithAssetSheets({
           onOrders();
         } : undefined}
       />
-      {active && sheet?.kind === 'add' ? (
-        <AddAssetSheet
+      {active && props.canSign && sheet?.kind === 'add' && props.account.networkId === trustline.network.id ? (
+        <ManageAssetsScreen
+          addOnly
+          dependencies={trustline}
+          captureSession={captureTrustlineSession}
+          selectionRevision={marketSelectionRevision}
+          foreground={active}
           account={props.account}
           balanceDependencies={props.balanceDependencies}
           catalog={catalog}
-          active={active}
           invalidationRevision={props.invalidationRevision}
-          visible={active}
-          onClose={() => setSheet(undefined)}
-          onAddAndSign={asset => manage('add', asset)}
+          onDone={() => setSheet(undefined)}
         />
       ) : null}
       {active && sheet?.kind === 'receive' && sheet.isCurrent() && receive ? (
@@ -1015,9 +1024,19 @@ function HomeWithAssetSheets({
             await receive.shareAddress();
           }}
           onClose={() => setSheet(undefined)}
-          onCreateRequestLink={() => {
-            if (sheet.isCurrent()) navigation.navigate('request', { accountId: props.account.id });
-          }}
+          renderRequest={back => !sheet.isCurrent() ? null : (
+            <RequestFlowScreen
+              embedded
+              account={props.account}
+              activeAccountId={props.account.id}
+              foreground={active && sheet.isCurrent()}
+              dependencies={receive.request}
+              xlmQuotes={props.xlmQuotes}
+              ScannerView={ReactNativeRequestQrScannerView}
+              onDone={back}
+              onContinueSend={async () => undefined}
+            />
+          )}
         />
       ) : null}
     </>

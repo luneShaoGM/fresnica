@@ -25,7 +25,7 @@ import { SendPayerPicker } from '../../send/SendPayerPicker';
 import { SendPartyPickerSheet } from '../SendPartyPickerSheet';
 import { SendResultScreen } from '../../send/SendResultScreen';
 import { SendReviewScreen } from '../../send/SendReviewScreen';
-import { SendEntryScreen, SendFormScreen } from '../../send/SendFormScreen';
+import { SendFormScreen } from '../../send/SendFormScreen';
 import type { SendProductDependencies } from '../../send/sendProductFlow';
 import type { AccountRecord } from '@capabilities/account/types';
 import type { Recipient } from '../contactBook';
@@ -72,13 +72,14 @@ type Props = {
   onClose?: () => void;
   onChooseRecipient?: () => void;
   onContinue?: () => void;
-  step?: 'details' | 'recipient';
   amount?: string;
   error?: string;
   memoType?: string;
   memoValue?: string;
   onBack?: () => void;
   onScanRecipient?: () => void;
+  collisions?: ReadonlySet<string>;
+  onChangeAmount?: (value: string) => void;
   onChangeDestination?: (value: string) => void;
   onChangeMemoValue?: (value: string) => void;
   onSelect?: (recipient: Recipient) => void;
@@ -1035,7 +1036,7 @@ it('Send QR cancel retires an in-flight permission check and late camera callbac
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
-it('Send amount and asset step precedes recipient selection and supports Back without losing the draft', () => {
+it('Send keeps the selected payer identity, recipient and memo visible when editing the amount', () => {
   const asset = { kind: 'native' as const, code: 'XLM' as const };
   values = [{ kind: 'ready', balances: [{ asset, balance: '12' }], nativeAvailable: '10.9999900', canPayFee: true }, { kind: 'form' },
     asset, 'GVALID', '0', 'id', '007'];
@@ -1046,22 +1047,15 @@ it('Send amount and asset step precedes recipient selection and supports Back wi
     account, dependencies, contacts: book, onDone: jest.fn(), payerAccounts: [account, other], onChangePayer: jest.fn(),
   }));
   let form = nodes(draw(), SendFormScreen)[0];
-  expect(form.props.step).toBe('details');
   form.props.onContinue!();
-  expect(nodes(draw(), SendFormScreen)[0].props.step).toBe('details');
   expect(nodes(draw(), SendFormScreen)[0].props.error).toBe('send.step.amountInvalid');
   values[4] = '1.5';
   form = nodes(draw(), SendFormScreen)[0];
-  form.props.onContinue!();
-  expect(nodes(draw(), SendFormScreen)[0].props.step).toBe('recipient');
-  form = nodes(draw(), SendFormScreen)[0];
   const recipientStep = SendFormScreen(form.props as React.ComponentProps<typeof SendFormScreen>);
-  expect(nodes(recipientStep, SendPayerCard)[0].props).toMatchObject({ address: account.address, fullAddress: true });
+  expect(nodes(recipientStep, SendPayerPicker)[0].props.collisions).toContain(account.address);
   expect(form.props.amount).toBe('1.5');
   expect(form.props.memoType).toBe('id');
   expect(form.props.memoValue).toBe('007');
-  nodes(draw(), SendEntryScreen)[0].props.onBack!();
-  expect(nodes(draw(), SendFormScreen)[0].props.step).toBe('details');
   expect([values[3], values[4], values[5], values[6]]).toEqual(['GVALID', '1.5', 'id', '007']);
 });
 
@@ -1082,7 +1076,6 @@ it('Recipient QR fills an exact address/memo and retires a cancelled scan frame'
     renderScopedSendFlow({ account, dependencies: { network: book.network } as SendProductDependencies,
       contacts: book, scanner, active, onDone: jest.fn() }),
   );
-  nodes(draw(), SendFormScreen)[0].props.onContinue!();
   nodes(draw(), SendFormScreen)[0].props.onScanRecipient!();
   const sheet = nodes(draw(), RecipientScanSheet)[0];
   expect(sheet.props).toBeDefined();
@@ -1104,7 +1097,6 @@ it('removing or editing a previously selected contact address does not reuse its
     renderScopedSendFlow({ account, dependencies: { network: book.network } as SendProductDependencies,
       contacts: book, onDone: jest.fn() }),
   );
-  nodes(draw(), SendFormScreen)[0].props.onContinue!();
   nodes(draw(), SendFormScreen)[0].props.onChooseRecipient!();
   nodes(draw(), DestinationPicker)[0].props.onSelect!({ address: 'GVALID', memo: { type: 'id', value: '7' } });
   expect([values[3], values[5], values[6]]).toEqual(['GVALID', 'id', '7']);
@@ -1161,14 +1153,10 @@ it('keeps Return and Hash contacts distinct through Send selection, Back, and ma
     account, dependencies: { network: book.network } as SendProductDependencies,
     contacts: book, onDone: jest.fn(),
   }));
-  nodes(draw(), SendFormScreen)[0].props.onContinue!();
   nodes(draw(), SendFormScreen)[0].props.onChooseRecipient!();
   let picker = nodes(draw(), DestinationPicker)[0];
   picker.props.onSelect!(selected[0]);
-  expect([values[3], values[5], values[6]]).toEqual([row.address, 'return', value]);
-  nodes(draw(), SendEntryScreen)[0].props.onBack!();
-  expect(nodes(draw(), SendFormScreen)[0].props.step).toBe('details');
-  nodes(draw(), SendFormScreen)[0].props.onContinue!();
+  nodes(draw(), SendFormScreen)[0].props.onChangeAmount!('2');
   expect([values[3], values[5], values[6]]).toEqual([row.address, 'return', value]);
   nodes(draw(), SendFormScreen)[0].props.onChangeDestination!('GCHANGED');
   expect([values[3], values[5], values[6]]).toEqual(['GCHANGED', 'none', '']);
@@ -1323,9 +1311,6 @@ it('keeps another same-network wallet name from recipient selection through Send
     onDone: jest.fn(),
   };
   const draw = () => render(() => renderScopedSendFlow(props));
-  expect(nodes(draw(), SendFormScreen)[0].props.step).toBe('details');
-  nodes(draw(), SendFormScreen)[0].props.onContinue!();
-  expect(nodes(draw(), SendFormScreen)[0].props.step).toBe('recipient');
   nodes(draw(), SendFormScreen)[0].props.onChooseRecipient!();
   const picker = nodes(draw(), DestinationPicker)[0];
   expect(picker.props.accounts).toEqual([sender, receiver, foreign]);
@@ -1381,9 +1366,7 @@ it('Send picker applies the exact contact memo and ignores late selections after
   const dependencies = { network: book.network, gateway: {}, repository: {} } as unknown as SendProductDependencies;
   const draw = () => render(() => renderScopedSendFlow({ account, dependencies, contacts: book, onDone: jest.fn() }));
   let root = draw();
-  nodes(root, SendFormScreen)[0].props.onContinue!();
   root = draw();
-  expect(nodes(root, SendFormScreen)[0].props.step).toBe('recipient');
   nodes(root, SendFormScreen)[0].props.onChooseRecipient!();
   root = draw();
   const delayed = nodes(root, DestinationPicker)[0].props.onSelect!;
@@ -1420,7 +1403,6 @@ it('route blur immediately blocks a queued picker selection and hides the sheet'
   const draw = (active: boolean) =>
     render(() => renderScopedSendFlow({ account, dependencies, contacts: book, active, onDone: jest.fn() }));
   let root = draw(true);
-  nodes(root, SendFormScreen)[0].props.onContinue!();
   root = draw(true);
   nodes(root, SendFormScreen)[0].props.onChooseRecipient!();
   root = draw(true);

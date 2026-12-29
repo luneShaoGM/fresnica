@@ -1,3 +1,4 @@
+import { reviewFooterStyle } from '@ui/components/TransactionReviewSheet/styles';
 import { StyleSheet } from 'react-native';
 import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
 import type { AppTheme } from '../../ui/theme';
@@ -169,14 +170,9 @@ export function createClaimableStyles(theme: AppTheme) {
       borderRadius: theme.radii.md,
       padding: theme.spacing.sm,
     },
-    reviewScroll: { flex: 1 },
-    reviewFooter: {
-      padding: theme.spacing.md,
-      paddingBottom: theme.spacing.lg,
-      backgroundColor: theme.colors.surface,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: theme.colors.border,
-    },
+    rowContainer: { flexDirection: 'row', alignItems: 'center' },
+    reviewScroll: { flexShrink: 1 },
+    reviewFooter: reviewFooterStyle(theme),
     disabled: { opacity: 0.5 },
   });
 }

@@ -1,3 +1,4 @@
+import { reviewFooterStyle } from '@ui/components/TransactionReviewSheet/styles';
 import { StyleSheet } from 'react-native';
 import { assetAmountPanelStyles } from '@ui/components/AssetAmountPanel/styles';
 import type { AppTheme } from '../../ui/theme';
@@ -86,15 +87,6 @@ export function createSwapPreviewStyles(theme: AppTheme) {
       color: theme.colors.textPrimary,
     },
     quoteSettingRow: { alignItems: 'center', gap: theme.spacing.sm },
-    reviewDisclosure: {
-      paddingHorizontal: 14,
-      paddingVertical: 12,
-      borderRadius: 12,
-      backgroundColor: theme.colors.surface,
-      color: theme.colors.textSecondary,
-      fontSize: 13,
-      lineHeight: 19,
-    },
     pairedSummary: { gap: theme.spacing.sm },
     sourceIdentity: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm },
     sourceNames: { flex: 1, minWidth: 0 },
@@ -143,6 +135,7 @@ export function createSwapPreviewStyles(theme: AppTheme) {
     rowValue: { flex: 1, textAlign: 'right', fontSize: 13, lineHeight: 19, color: theme.colors.textPrimary },
     notice: { borderRadius: theme.radii.sm, padding: 12, backgroundColor: theme.colors.surfaceMuted, gap: 5 },
     error: { color: theme.colors.negativeStrong, fontSize: 13, lineHeight: 20 },
+    reviewFooter: reviewFooterStyle(theme),
     footer: {
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: theme.colors.border,

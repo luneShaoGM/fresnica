@@ -142,8 +142,8 @@ describe('Swap Preview user-visible scope', () => {
     visit(root, node => {
       if (node.type === NativeButton) buttons.push(node.props.label ?? '');
     });
-    expect(buttons).toContain('swap.preview.getQuotes');
-    expect(buttons).not.toContain('swap.preview.review');
+    expect(buttons).not.toContain('swap.preview.getQuotes');
+    expect(buttons).toContain('swap.preview.review');
   });
 
   it('shows exact reviewed XDR with explicit Continue and no direct-send button', () => {
@@ -155,24 +155,25 @@ describe('Swap Preview user-visible scope', () => {
     const buttons: string[] = [];
     const texts: unknown[] = [];
     const accountRows: Array<{ label?: string; value?: string; publicIdentity?: boolean }> = [];
-    let detailsAlwaysOpen: boolean | undefined;
+    let details: React.ComponentProps<typeof ReviewDetails> | undefined;
     const values: string[] = [];
     const slides: string[] = [];
     visit(root, node => {
       if (node.type === NativeButton) buttons.push(node.props.label ?? '');
-      if (node.type === NativeButton && node.props.label === 'passphrase.review.continue')
+      if (node.type === NativeButton && node.props.label === 'swap.preview.confirm')
         slides.push(node.props.label ?? '');
       if (node.type === Text) texts.push(node.props.children);
       if (node.props.label === 'swap.preview.account') accountRows.push(node.props);
-      if (node.type === ReviewDetails) detailsAlwaysOpen = (node.props as { alwaysOpen?: boolean }).alwaysOpen;
+      if (node.type === ReviewDetails) details = node.props as React.ComponentProps<typeof ReviewDetails>;
       if (typeof node.props.value === 'string') values.push(node.props.value);
     });
-    expect(slides).toEqual(['passphrase.review.continue']);
+    expect(slides).toEqual(['swap.preview.confirm']);
     expect(buttons).not.toContain('swap.preview.done');
     expect(buttons).not.toContain('swap.preview.review');
     expect(buttons).not.toContain('swap.preview.getQuotes');
-    expect(texts).toContain('swap.execution.authorizationNotice');
-    expect(detailsAlwaysOpen).toBe(true);
+    expect(texts).not.toContain('swap.execution.authorizationNotice');
+    expect(details?.appearance).toBe('card');
+    expect(details?.alwaysOpen).toBeFalsy();
     expect(accountRows).toHaveLength(1);
     expect(accountRows[0]).toMatchObject({ value: account.address });
     expect(accountRows[0].publicIdentity).toBeUndefined();
@@ -193,7 +194,7 @@ describe('Swap Preview user-visible scope', () => {
     visit(render({ onDone }), node => {
       if (node.type === CenteredPageHeader && node.props.title === 'swap.preview.exactReview')
         reviewBack = node.props.onBack;
-      if (node.type === NativeButton && node.props.label === 'passphrase.review.continue')
+      if (node.type === NativeButton && node.props.label === 'swap.preview.confirm')
         staleContinue = node.props.onPress;
     });
     expect(reviewBack).toBeDefined();
@@ -230,7 +231,7 @@ describe('Swap Preview user-visible scope', () => {
       const continueReview = () => {
         let press: (() => void) | undefined;
         visit(render({ onDone }), node => {
-          if (node.type === NativeButton && node.props.label === 'passphrase.review.continue') press = node.props.onPress;
+          if (node.type === NativeButton && node.props.label === 'swap.preview.confirm') press = node.props.onPress;
           if (node.type === PassphrasePrompt) expect(node.props).toMatchObject({ visible: false });
         });
         expect(press).toBeDefined();
@@ -264,7 +265,7 @@ describe('Swap Preview user-visible scope', () => {
     let slide: React.ReactElement<NodeProps> | undefined;
     let prompt: React.ReactElement<Parameters<typeof PassphrasePrompt>[0]> | undefined;
     visit(render(), node => {
-      if (node.type === NativeButton && node.props.label === 'passphrase.review.continue') slide = node;
+      if (node.type === NativeButton && node.props.label === 'swap.preview.confirm') slide = node;
       if (node.type === PassphrasePrompt) prompt = node as unknown as typeof prompt;
     });
     expect(prompt?.props.visible).toBe(false);
@@ -298,7 +299,7 @@ describe('Swap Preview user-visible scope', () => {
     const values: string[] = [];
     visit(root, node => {
       if (node.type === Text) texts.push(node.props.children);
-      if (node.type === NativeButton && node.props.label === 'passphrase.review.continue')
+      if (node.type === NativeButton && node.props.label === 'swap.preview.confirm')
         slides.push(node.props.label ?? '');
       if (typeof node.props.value === 'string') values.push(node.props.value);
     });
@@ -332,7 +333,7 @@ describe('Swap Preview user-visible scope', () => {
     let slide: React.ReactElement<NodeProps> | undefined;
     const labels: string[] = [];
     visit(root, node => {
-      if (node.type === NativeButton && node.props.label === 'passphrase.review.continue') slide = node;
+      if (node.type === NativeButton && node.props.label === 'swap.preview.confirm') slide = node;
       if (node.type === NativeButton) labels.push(node.props.label ?? '');
     });
     expect(slide?.props.disabled).toBe(true);
@@ -363,7 +364,7 @@ describe('Swap Preview user-visible scope', () => {
     let rowVisibleOnForm = false;
     visit(root, node => {
       if (React.isValidElement<React.ComponentProps<typeof CenteredPageHeader>>(node) && node.type === CenteredPageHeader)
-        action = node.props.action;
+        action = node.props.actions?.[0];
       if (node.type === Text && node.props.children === 'hash-confirmed') rowVisibleOnForm = true;
     });
     expect(rowVisibleOnForm).toBe(false);
@@ -434,7 +435,7 @@ describe('Swap Preview user-visible scope', () => {
     const values: string[] = [];
     const slides: string[] = [];
     visit(render(), node => {
-      if (node.type === NativeButton && node.props.label === 'passphrase.review.continue')
+      if (node.type === NativeButton && node.props.label === 'swap.preview.confirm')
         slides.push(node.props.label ?? '');
       if (typeof node.props.value === 'string') values.push(node.props.value);
     });
@@ -466,7 +467,7 @@ describe('Swap Preview user-visible scope', () => {
     const slides: string[] = [];
     visit(render(), node => {
       if (node.type === NativeButton) buttons.push(node.props.label ?? '');
-      if (node.type === NativeButton && node.props.label === 'passphrase.review.continue')
+      if (node.type === NativeButton && node.props.label === 'swap.preview.confirm')
         slides.push(node.props.label ?? '');
     });
     expect(stateSlots[8].current).toMatchObject({
@@ -593,12 +594,12 @@ it('blocks invalid amounts in the current form and preserves quote-only entry', 
   const inspect = () =>
     visit(render(), node => {
       if (node.type === SwapAmountInput) input = node;
-      if (node.type === NativeButton && node.props.label === 'swap.preview.getQuotes') quote = node;
+      if (node.type === NativeButton && node.props.label === 'swap.preview.review') quote = node;
     });
   inspect();
   expect(quote?.props.disabled).toBe(true);
   input?.props.onChangeAmount?.('5.0000000');
   inspect();
-  expect(quote?.props.disabled).toBe(false);
+  expect(quote?.props.disabled).toBe(true);
   expect(stateSlots[8].current).toEqual({ kind: 'form' });
 });

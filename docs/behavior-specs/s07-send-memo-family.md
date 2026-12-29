@@ -46,7 +46,7 @@ A build/inspect mismatch in memo type or value fails closed before signing.
 
 ## Product UI
 
-Send Form exposes an explicit memo type choice: None, Text, ID, Hash. Only the chosen non-None input is editable. Changing memo type clears the previous memo value so a value cannot be reinterpreted under another memo family.
+The optional Memo control opens as Text and supports None, Text, ID, Hash and Return. Show a supplied Memo or an explicit required-Memo error in the expanded editor. Only the chosen non-None input is editable. Changing memo type clears the previous memo value so a value cannot be reinterpreted under another memo family.
 
 Review identifies the memo family as well as its canonical value. New memo-family labels, hints, and validation messages enter the locale dictionaries; this slice does not rewrite unrelated existing Send copy.
 
@@ -61,11 +61,11 @@ Unit/contract coverage must prove text whitespace/UTF-8 limits, ID canonicalizat
 A first-time native camera permission request from ordinary Send can pause the
 Activity. The wallet still retires its navigator and any transaction authority.
 After a completed permission dialog in the same Activity and unlocked session,
-restore only the empty Recipient route for the same payer, network and selected
+restore only the empty Send form for the same payer, network and selected
 wallet account. The amount and recipient are not restored. Only a confirmed
 grant may continue the initiating tap by opening one fresh scanner once the
 account and asset have been revalidated. Recheck OS permission without
-reprompting; disallow continuation after a navigation change or timeout. The restored recipient step offers Enter amount instead of Review payment. Preserve any newly scanned recipient and memo while entering the amount, then return to recipient confirmation before review. A real Activity departure, lock, scope change or a stale
+reprompting; disallow continuation after a navigation change or timeout. Keep review disabled until a recipient and valid amount are present. Preserve newly scanned fields while entering the amount in the same form. Never auto-submit. A real Activity departure, lock, scope change or a stale
 permission response cannot reopen that route. Existing permissions and iOS
 continue to use the ordinary scanner entry.
 

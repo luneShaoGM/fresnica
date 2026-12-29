@@ -1,3 +1,4 @@
+import { reviewFooterStyle } from '@ui/components/TransactionReviewSheet/styles';
 import { StyleSheet } from 'react-native';
 
 import { tokenAvatarSize } from '@ui/components/TokenFallbackAvatar/styles';
@@ -7,9 +8,11 @@ import type { AppTheme } from '@ui/theme';
 export function createSendFormStyles(theme: AppTheme) {
   return StyleSheet.create({
     content: { paddingTop: theme.spacing.md, paddingBottom: theme.spacing.xl },
-    assetPicker: { marginHorizontal: theme.spacing.lg },
+    assetPicker: { maxWidth: '52%' },
+    memoRow: { marginTop: theme.spacing.lg, paddingEnd: theme.spacing.md, gap: theme.spacing.sm },
+    memoLabel: { ...theme.typography.label, color: theme.colors.textPrimary, marginEnd: 'auto' },
+    memoPreview: { ...theme.typography.caption, color: theme.colors.textSecondary, flexShrink: 1 },
     payerField: { marginHorizontal: theme.spacing.lg },
-    recipientSummary: { marginHorizontal: theme.spacing.lg },
     fromCard: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -61,7 +64,7 @@ export function createSendFormStyles(theme: AppTheme) {
       paddingHorizontal: theme.spacing.lg,
       paddingTop: theme.spacing.xs,
     },
-    memoPicker: { marginHorizontal: theme.spacing.lg, marginTop: theme.spacing.lg, marginBottom: theme.spacing.sm },
+    memoPicker: { marginHorizontal: theme.spacing.lg, marginTop: theme.spacing.sm, marginBottom: theme.spacing.sm },
     amountBox: {
       marginHorizontal: theme.spacing.lg,
       borderRadius: theme.radii.md,
@@ -70,7 +73,7 @@ export function createSendFormStyles(theme: AppTheme) {
       backgroundColor: theme.colors.surface,
       padding: theme.spacing.md,
     },
-    amountEntry: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm },
+    amountEntry: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm, paddingBottom: theme.spacing.sm },
     amountInput: {
       flex: 1,
       minWidth: 0,
@@ -82,7 +85,6 @@ export function createSendFormStyles(theme: AppTheme) {
       fontVariant: ['tabular-nums'],
       paddingVertical: theme.spacing.xs,
     },
-    amountAsset: { maxWidth: '40%', flexShrink: 1, ...theme.typography.label, color: theme.colors.textSecondary },
     amountAvailability: {
       flexDirection: 'row',
       flexWrap: 'wrap',
@@ -179,14 +181,7 @@ export function createSendReviewStyles(theme: AppTheme) {
       fontSize: 11,
       lineHeight: 16,
     },
-    bottomBar: {
-      paddingHorizontal: theme.spacing.lg,
-      paddingTop: 10,
-      paddingBottom: 12,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: theme.colors.border,
-      backgroundColor: theme.colors.surface,
-    },
+    bottomBar: reviewFooterStyle(theme),
   });
 }
 

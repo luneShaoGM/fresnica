@@ -41,6 +41,7 @@ import { RequestFormScreen } from './RequestFormScreen';
 const NATIVE_ASSET: StellarPaymentAsset = Object.freeze({ kind: 'native' });
 
 type Props = Readonly<{
+  embedded?: boolean;
   account: AccountRecord;
   activeAccountId: string;
   dependencies: RequestProductDependencies;
@@ -61,6 +62,7 @@ type Props = Readonly<{
 }>;
 
 export function RequestFlowScreen({
+  embedded = false,
   account,
   activeAccountId,
   dependencies,
@@ -513,6 +515,7 @@ export function RequestFlowScreen({
 
   return (
     <RequestFormScreen
+      embedded={embedded}
       accountAddress={account.address}
       accountLabel={account.label.trim() || t('request.accountFallback')}
       active={foreground && !account.hidden}

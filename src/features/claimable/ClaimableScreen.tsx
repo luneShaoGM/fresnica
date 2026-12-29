@@ -1,3 +1,4 @@
+import { TransactionReviewSheet } from '@ui/components/TransactionReviewSheet';
 import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import { isWalletBiometricCancellation } from '@capabilities/transaction/walletReviewAuthentication';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -247,16 +248,16 @@ export function ClaimableScreen({
   const dataStale =
     !data || data.stale || clock < data.snapshot.savedAt || clock - data.snapshot.savedAt >= CLAIMABLE_TTL_MS;
   const displayedGeneration = generation.current;
-  const canClaim =
-    !!selected &&
-    selected.availability === 'claimable' &&
-    selected.risk !== 'SPAM' &&
+  const eligible = (row: Display) =>
+    row.availability === 'claimable' &&
+    row.risk !== 'SPAM' &&
     !dataStale &&
     !data?.refreshFailed &&
     !loading &&
     active &&
     canSign;
 
+  const canClaim = !!selected && eligible(selected);
   const markSpam = (row: Display, spamChoice: boolean) => {
     if (!activeRef.current || !isCurrentAccount()) return;
     try {
@@ -268,7 +269,8 @@ export function ClaimableScreen({
     }
   };
   const prepare = async (row: Display) => {
-    if (generation.current !== displayedGeneration || !canClaim || running.current || !activeRef.current || !isCurrentAccount()) return;
+    if (generation.current !== displayedGeneration || flow.kind !== 'list' || !eligible(row) ||
+        (row.risk !== 'SAFE' && selected !== row) || running.current || !activeRef.current || !isCurrentAccount()) return;
     running.current = true;
     const requestVersion = ++operationGeneration.current;
     setOperationError('');
@@ -379,81 +381,101 @@ export function ClaimableScreen({
       visible
       animationType="slide"
       onRequestClose={() => {
-        if (flow.kind !== 'review' || (!running.current && ticket === undefined)) closeReview();
+        leave();
       }}
     >
       {node}
     </Modal>
   );
 
-  if (flow.kind === 'preparing')
-    return wrapFlow(
-      <Screen scrollable={false} contentInset="none">
-        <CenteredPageHeader title={t('claimable.review')} backLabel={t('common.back')} onBack={closeReview} />
+  const presentedReviewEpoch = operationGeneration.current;
+  const renderReview = () => {
+    if (flow.kind === 'preparing') return (
+      <TransactionReviewSheet busy={false} closeLabel={t('common.back')} onClose={closeReview}>
         <View style={styles.content}>
           <ActivityIndicator color={theme.colors.actionPrimary} />
           <Text style={styles.helper}>{t('claimable.preparing')}</Text>
         </View>
-      </Screen>,
+      </TransactionReviewSheet>
     );
-  const presentedReviewEpoch = operationGeneration.current;
-  if (flow.kind === 'review') {
+    if (flow.kind !== 'review') return null;
     const issuer = flow.review.asset.kind === 'credit' ? flow.review.asset.issuer : undefined;
     const collisions = findReviewValueCollisions([flow.review.source, issuer]);
-    return wrapFlow(
-      <Screen scrollable={false} contentInset="none">
-        <CenteredPageHeader title={t('claimable.review')} backLabel={t('common.back')} onBack={closeReview} backDisabled={submitting || ticket !== undefined} />
-        <ScrollView contentContainerStyle={styles.content} style={styles.reviewScroll}>
-          <Text style={styles.helper}>{t('claimable.reviewWarning')}</Text>
-          <ReviewAssetSummary label={t('claimable.claim')} asset={flow.review.asset} amount={stripAmountPadding(flow.review.amount)} active={active && !submitting} forceFullIssuer={issuer !== undefined && collisions.has(issuer)} />
-          {flow.review.risk !== 'SAFE' ? <Text style={styles.error}>{t('claimable.caution')}</Text> : null}
-          <View style={styles.detailCard}>
-            <ClaimablePair styles={styles} label={t('claimable.source')} value={flow.review.source} publicIdentity forceFull={collisions.has(flow.review.source)} />
-            <ClaimablePair styles={styles} label={t('review.network')} value={reviewNetworkLabel(flow.review.networkId)} />
-            <ClaimablePair styles={styles} label={t('claimable.fee')} value={flow.review.fee} />
-            <ClaimablePair styles={styles} label={t('claimable.risk')} value={t('claimable.risk.' + flow.review.risk)} />
-          </View>
-          <ReviewDetails>
-            <ClaimablePair styles={styles} label={t('claimable.balanceId')} value={flow.review.id} publicIdentity />
-          </ReviewDetails>
-          {operationError && ticket === undefined ? <Text style={styles.error}>{operationError}</Text> : null}
-        </ScrollView>
-        <PassphrasePrompt
-          visible={ticket !== undefined}
-          active={active && canSign}
-          busy={submitting}
-          confirmLabel={t('passphrase.prompt.sign')}
-          inputRef={passphraseInput}
-          hasValue={hasPassphrase}
-          error={operationError || undefined}
-          expiresAtUnixMs={flow.review.expiresAtUnixSeconds === undefined ? undefined : flow.review.expiresAtUnixSeconds * 1000}
-          onPresenceChange={value => {
-                  if (ownsAuthorization(ticket)) setHasPassphrase(value);
-                }}
-          onConfirm={() => void submit(flow.review, presentedReviewEpoch, ticket)}
-          onCancel={() => {
-            if (!ownsAuthorization(ticket) || running.current) return;
-            clearAuthorization();
-            setOperationError('');
-          }}
-          onExpire={() => {
-            if (!ownsAuthorization(ticket) || running.current) return;
-            clearAuthorization();
-            setOperationError(t('passphrase.review.expired'));
-          }}
-        />
-        <View style={styles.reviewFooter}>
-          <NativeButton
-            label={t('passphrase.review.continue')}
-            disabled={!active || !canSign || submitting || ticket !== undefined}
-            loading={submitting}
-            loadingLabel={t('passphrase.review.submitting')}
-            onPress={() => beginAuthorization(flow.review, presentedReviewEpoch)}
-          />
-        </View>
-      </Screen>,
+    const cancelPrompt = () => {
+      if (!ownsAuthorization(ticket) || running.current) return;
+      clearAuthorization();
+      setOperationError('');
+    };
+    const prompt = (
+      <PassphrasePrompt
+        embedded
+        visible={ticket !== undefined}
+        active={active && canSign}
+        busy={submitting}
+        confirmLabel={t('passphrase.prompt.sign')}
+        inputRef={passphraseInput}
+        hasValue={hasPassphrase}
+        error={operationError || undefined}
+        expiresAtUnixMs={flow.review.expiresAtUnixSeconds === undefined ? undefined : flow.review.expiresAtUnixSeconds * 1000}
+        onPresenceChange={value => {
+                if (ownsAuthorization(ticket)) setHasPassphrase(value);
+              }}
+        onConfirm={() => void submit(flow.review, presentedReviewEpoch, ticket)}
+        onCancel={cancelPrompt}
+        onExpire={() => {
+          if (!ownsAuthorization(ticket) || running.current) return;
+          clearAuthorization();
+          setOperationError(t('passphrase.review.expired'));
+        }}
+      />
     );
-  }
+    const reviewSheet = (
+      <TransactionReviewSheet
+        busy={submitting}
+        authorizing={ticket !== undefined}
+        closeLabel={t('common.back')}
+        onClose={() => {
+          if (running.current || operationGeneration.current !== presentedReviewEpoch) return;
+          if (ticket !== undefined) cancelPrompt();
+          else closeReview();
+        }}
+      >
+        {ticket !== undefined ? (
+          <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+            {prompt}
+          </ScrollView>
+        ) : (
+          <>
+            {prompt}
+            <ScrollView contentContainerStyle={styles.content} style={styles.reviewScroll}>
+              <ReviewAssetSummary label={t('claimable.claim')} asset={flow.review.asset} amount={stripAmountPadding(flow.review.amount)} active={active && !submitting} forceFullIssuer={issuer !== undefined && collisions.has(issuer)} />
+              {flow.review.risk !== 'SAFE' ? <Text style={styles.error}>{t('claimable.caution')}</Text> : null}
+              <View style={styles.detailCard}>
+                <ClaimablePair styles={styles} label={t('claimable.source')} value={flow.review.source} publicIdentity forceFull={collisions.has(flow.review.source)} />
+                <ClaimablePair styles={styles} label={t('review.network')} value={reviewNetworkLabel(flow.review.networkId)} />
+                <ClaimablePair styles={styles} label={t('claimable.fee')} value={flow.review.fee} />
+                <ClaimablePair styles={styles} label={t('claimable.risk')} value={t('claimable.risk.' + flow.review.risk)} />
+              </View>
+              <ReviewDetails appearance="card">
+                <ClaimablePair styles={styles} label={t('claimable.balanceId')} value={flow.review.id} publicIdentity />
+              </ReviewDetails>
+              {operationError && ticket === undefined ? <Text style={styles.error}>{operationError}</Text> : null}
+            </ScrollView>
+            <View style={styles.reviewFooter}>
+              <NativeButton
+                label={t('claimable.claim')}
+                disabled={!active || !canSign || submitting || ticket !== undefined}
+                loading={submitting}
+                loadingLabel={t('passphrase.review.submitting')}
+                onPress={() => beginAuthorization(flow.review, presentedReviewEpoch)}
+              />
+            </View>
+          </>
+        )}
+      </TransactionReviewSheet>
+    );
+    return reviewSheet;
+  };
   if (flow.kind === 'result') {
     const hash =
       'transactionHash' in flow.result
@@ -506,9 +528,10 @@ export function ClaimableScreen({
     const availability = availabilityText(row, t);
     const timing = timingText(row, t);
     const issuer = !discreet && row.asset.kind === 'credit' ? assetSubtitle(row.asset) : undefined;
+    const direct = row.risk === 'SAFE' && eligible(row) && !hideBalances;
     return (
-      <Pressable
-        key={row.id}
+      <View key={'item-' + row.id} style={styles.rowContainer}>
+      <Pressable key={row.id}
         accessibilityRole="button"
         accessibilityLabel={[
           row.asset.code,
@@ -521,11 +544,12 @@ export function ClaimableScreen({
           if (active) {
             setOperationError('');
             setTechnicalOpen(false);
-            setSelectedId(row.id);
+            if (row.risk === 'SAFE' && eligible(row) && !hideBalances) void prepare(row);
+            else setSelectedId(row.id);
           }
         }}
         style={({ pressed }) => [
-          styles.claimableRow,
+          styles.claimableRow, styles.rowBody,
           row.risk === 'SUSPECT' ? styles.suspectRow : undefined,
           pressed ? styles.disabled : undefined,
         ]}
@@ -563,10 +587,18 @@ export function ClaimableScreen({
           {timing ? <Text style={styles.timing}>{timing}</Text> : null}
         </View>
       </Pressable>
+      {direct ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={t('claimable.details')} style={styles.button}
+          onPress={() => { if (active && flow.kind === 'list') { setTechnicalOpen(false); setSelectedId(row.id); } }}>
+          <AppIcon name="chevronRight" size={18} />
+        </Pressable>
+      ) : null}
+      </View>
     );
   };
   const listContent = (
     <>
+      {flow.kind === 'list' && operationError && !selected ? <Text accessibilityRole="alert" style={styles.error}>{operationError}</Text> : null}
       {dataStale && data ? <Text style={styles.error}>{t('claimable.stale')}</Text> : null}
       {loadError && !data ? <Text style={styles.error}>{t('claimable.loadError')}</Text> : null}
       {active && data && loading === 'manual' ? (
@@ -725,6 +757,7 @@ export function ClaimableScreen({
     <View style={styles.embeddedList}>
       {listContent}
       {details}
+      {renderReview()}
     </View>
   );
 }

@@ -1,3 +1,5 @@
+import { Modal } from 'react-native';
+import { TransactionReviewSheet } from '@ui/components/TransactionReviewSheet';
 import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import { TransactionResult } from '@ui/components/TransactionResult/TransactionResult';
 import { AppIcon } from '@ui/components/AppIcon';
@@ -78,6 +80,7 @@ type Props = Readonly<{
   selectionRevision: number;
   captureSession: (isCurrentFocusEpoch: () => boolean) => () => boolean;
   invalidationRevision: number;
+  addOnly?: boolean;
   requestedAdd?: AddAssetSelection & Readonly<{ action?: 'add' | 'remove' }>;
   onReviewDismiss?: () => void;
   onDone: () => void;
@@ -92,6 +95,7 @@ export function ManageAssetsScreen({
   selectionRevision,
   captureSession,
   invalidationRevision,
+  addOnly = false,
   requestedAdd,
   onReviewDismiss,
   onDone,
@@ -211,12 +215,12 @@ export function ManageAssetsScreen({
   }, [account, dependencies.gateway, dependencies.network.id, t]);
 
   useEffect(() => {
-    loadTrustlines();
+    if (!addOnly) loadTrustlines();
 
     return () => {
       loadVersion.current += 1;
     };
-  }, [loadTrustlines]);
+  }, [addOnly, loadTrustlines]);
 
   const prepare = useCallback(
     async (action: TrustlineAction, code: string, issuer: string, limit?: string, fromAddSheet = false) => {
@@ -239,7 +243,6 @@ export function ManageAssetsScreen({
         clearAuthorization();
         dependencies.walletAuthentication?.prepare(review, account.id);
         setPassphraseRequired(!dependencies.walletAuthentication?.offered(review));
-        if (fromAddSheet) setAddSheetOpen(false);
         setFlow({ kind: 'review', review, isCurrent });
       } catch (caught) {
         if (!isCurrent()) return;
@@ -373,106 +376,124 @@ export function ManageAssetsScreen({
     );
   }
 
-  if (!readOnly && flow.kind === 'review') {
+  const renderReview = () => {
+    if (readOnly || flow.kind !== 'review') return null;
     const review = flow.review;
     const collisions = findReviewValueCollisions([review.source, review.asset.issuer]);
-    return (
-      <Screen scrollable={false} contentInset="none">
-        <Header
-          backLabel={t('common.back')}
-          title={t('trustlines.review.title')}
-          disabled={submitting}
-          onBack={leaveReview}
-        />
-        <ScrollView
-          contentContainerStyle={styles.reviewContent}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          <View style={styles.reviewHero}>
-            <View style={styles.assetHeroIcon}>
-              <TokenAssetIcon asset={{ kind: 'credit', code: review.asset.code, issuer: review.asset.issuer }} />
-            </View>
-            <Text style={styles.reviewAction}>{reviewActionLabel(review.operation, t)}</Text>
-            <Text style={styles.reviewAsset}>{review.asset.code}</Text>
-            <ReviewPublicValue value={review.asset.issuer} style={styles.reviewIssuer} forceFull={collisions.has(review.asset.issuer)} />
-          </View>
-
-          <View style={styles.rows}>
-            <ReviewRow label={t('trustlines.review.source')} value={review.source} publicIdentity forceFull={collisions.has(review.source)} />
-            <ReviewRow label={t('review.network')} value={reviewNetworkLabel(review.networkId)} />
-            <ReviewRow
-              label={t('trustlines.review.resultingLimit')}
-              value={stripAmountPadding(review.limit ?? t('trustlines.review.removeLimit'))}
-            />
-            <ReviewRow
-              label={t('trustlines.review.fee')}
-              value={t('trustlines.review.feeValue', { fee: review.fee })}
-            />
-            {review.expectedAuthorization ? (
-              <ReviewRow
-                label={t('trustlines.review.expectedAuthorization')}
-                value={authorizationLabel(review.expectedAuthorization, t)}
-              />
-            ) : null}
-            {review.expectedClawbackEnabled === undefined ? null : (
-              <ReviewRow
-                label={t('trustlines.review.expectedClawback')}
-                value={t(review.expectedClawbackEnabled ? 'trustlines.state.enabled' : 'trustlines.state.disabled')}
-              />
-            )}
-          </View>
-
-          {error && ticket === undefined ? <Text style={styles.error}>{error}</Text> : null}
-        </ScrollView>
-        <PassphrasePrompt
-          visible={ticket !== undefined}
-          active={active}
-          busy={submitting}
-          confirmLabel={t('passphrase.prompt.sign')}
-          inputRef={passphraseInput}
-          hasValue={hasPassphrase}
-          error={error}
-          expiresAtUnixMs={review.expiresAtUnixSeconds === undefined ? undefined : review.expiresAtUnixSeconds * 1000}
-          onPresenceChange={value => {
-                  if (ownsAuthorization(ticket)) setHasPassphrase(value);
-                }}
-          onConfirm={() => void submit(ticket)}
-          onCancel={() => {
-            if (!ownsAuthorization(ticket) || running.current) return;
-            clearAuthorization();
-            setError(undefined);
-          }}
-          onExpire={() => {
-            if (!ownsAuthorization(ticket) || running.current) return;
-            clearAuthorization();
-            setError(t('trustlines.error.reviewExpired'));
-          }}
-        />
-        <View style={styles.bottomBar}>
-          <NativeButton
-            disabled={submitting || !active || ticket !== undefined}
-            label={t('passphrase.review.continue')}
-            loading={submitting}
-            loadingLabel={t('passphrase.review.submitting')}
-            onPress={() => {
-              if (isReadOnly() || !currentActive.current || running.current || !flow.isCurrent()) return;
-              if (review.expiresAtUnixSeconds !== undefined && Date.now() >= review.expiresAtUnixSeconds * 1000) {
-                setError(t('trustlines.error.reviewExpired'));
-                return;
-              }
-              setError(undefined);
-              if (passphraseRequired) openAuthorization();
-              else void submit();
-            }}
-          />
-        </View>
-      </Screen>
+    const cancelPrompt = () => {
+      if (!ownsAuthorization(ticket) || running.current) return;
+      clearAuthorization();
+      setError(undefined);
+    };
+    const prompt = (
+      <PassphrasePrompt
+        embedded
+        visible={ticket !== undefined}
+        active={active}
+        busy={submitting}
+        confirmLabel={t('passphrase.prompt.sign')}
+        inputRef={passphraseInput}
+        hasValue={hasPassphrase}
+        error={error}
+        expiresAtUnixMs={review.expiresAtUnixSeconds === undefined ? undefined : review.expiresAtUnixSeconds * 1000}
+        onPresenceChange={value => {
+                if (ownsAuthorization(ticket)) setHasPassphrase(value);
+              }}
+        onConfirm={() => void submit(ticket)}
+        onCancel={cancelPrompt}
+        onExpire={() => {
+          if (!ownsAuthorization(ticket) || running.current) return;
+          clearAuthorization();
+          setError(t('trustlines.error.reviewExpired'));
+        }}
+      />
     );
-  }
+    const reviewSheet = (
+      <TransactionReviewSheet
+        busy={submitting}
+        authorizing={ticket !== undefined}
+        closeLabel={t('common.back')}
+        onClose={() => {
+          if (running.current || displayedReview.current !== review) return;
+          if (ticket !== undefined) cancelPrompt();
+          else leaveReview();
+        }}
+      >
+        {ticket !== undefined ? (
+          <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+            {prompt}
+          </ScrollView>
+        ) : (
+          <>
+            {prompt}
+            <ScrollView
+              contentContainerStyle={styles.reviewContent}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              <View style={styles.reviewHero}>
+                <View style={styles.assetHeroIcon}>
+                  <TokenAssetIcon asset={{ kind: 'credit', code: review.asset.code, issuer: review.asset.issuer }} />
+                </View>
+                <Text style={styles.reviewAction}>{reviewActionLabel(review.operation, t)}</Text>
+                <Text style={styles.reviewAsset}>{review.asset.code}</Text>
+                <ReviewPublicValue value={review.asset.issuer} style={styles.reviewIssuer} forceFull={collisions.has(review.asset.issuer)} />
+              </View>
 
+              <View style={styles.rows}>
+                <ReviewRow label={t('trustlines.review.source')} value={review.source} publicIdentity forceFull={collisions.has(review.source)} />
+                <ReviewRow label={t('review.network')} value={reviewNetworkLabel(review.networkId)} />
+                <ReviewRow
+                  label={t('trustlines.review.resultingLimit')}
+                  value={stripAmountPadding(review.limit ?? t('trustlines.review.removeLimit'))}
+                />
+                <ReviewRow
+                  label={t('trustlines.review.fee')}
+                  value={t('trustlines.review.feeValue', { fee: review.fee })}
+                />
+                {review.expectedAuthorization ? (
+                  <ReviewRow
+                    label={t('trustlines.review.expectedAuthorization')}
+                    value={authorizationLabel(review.expectedAuthorization, t)}
+                  />
+                ) : null}
+                {review.expectedClawbackEnabled === undefined ? null : (
+                  <ReviewRow
+                    label={t('trustlines.review.expectedClawback')}
+                    value={t(review.expectedClawbackEnabled ? 'trustlines.state.enabled' : 'trustlines.state.disabled')}
+                  />
+                )}
+              </View>
+
+              {error && ticket === undefined ? <Text style={styles.error}>{error}</Text> : null}
+            </ScrollView>
+            <View style={styles.bottomBar}>
+              <NativeButton
+                disabled={submitting || !active || ticket !== undefined}
+                label={reviewActionLabel(review.operation, t)}
+                loading={submitting}
+                loadingLabel={t('passphrase.review.submitting')}
+                onPress={() => {
+                  if (isReadOnly() || !currentActive.current || running.current || !flow.isCurrent()) return;
+                  if (review.expiresAtUnixSeconds !== undefined && Date.now() >= review.expiresAtUnixSeconds * 1000) {
+                    setError(t('trustlines.error.reviewExpired'));
+                    return;
+                  }
+                  setError(undefined);
+                  if (passphraseRequired) openAuthorization();
+                  else void submit();
+                }}
+              />
+            </View>
+          </>
+        )}
+      </TransactionReviewSheet>
+    );
+    return reviewSheet;
+  };
+  const reviewSheet = renderReview();
   if (flow.kind === 'result') {
-    return (
+    const result = (
       <Screen scrollable={false} contentInset="none">
         <CenteredPageHeader title={t('send.result.pageTitle')} backLabel={t('common.back')} onBack={onDone} />
         <TransactionResult
@@ -486,7 +507,36 @@ export function ManageAssetsScreen({
         />
       </Screen>
     );
+    return addOnly ? <Modal visible onRequestClose={onDone}>{result}</Modal> : result;
   }
+
+  const addSheet = !readOnly && (addOnly || addSheetOpen) && active ? (
+        <AddAssetSheet
+          account={account}
+          balanceDependencies={balanceDependencies}
+          catalog={catalog}
+          active={active}
+          invalidationRevision={invalidationRevision}
+          onAddAndSign={asset => {
+            // Prepare reads the signing account directly from Horizon. Keep the selection
+            // mounted so a transient read failure can be retried without rebuilding the draft.
+            void prepare('add', asset.code, asset.issuer, undefined, true);
+          }}
+          onClose={() => {
+            prepareVersion.current += 1;
+            running.current = false;
+            setBuilding(false);
+            setError(undefined);
+            if (addOnly) onDone();
+            else setAddSheetOpen(false);
+          }}
+          signing={building || !!reviewSheet}
+          submitError={error}
+          visible={!reviewSheet}
+        />
+  ) : null;
+  if (addOnly) return <>{addSheet}{reviewSheet}</>;
+  if (reviewSheet && !addSheet) return reviewSheet;
 
   if (loadState.kind === 'loading') {
     return (
@@ -719,30 +769,8 @@ export function ManageAssetsScreen({
           />
         </View>
       ) : null}
-      {!readOnly && addSheetOpen && active ? (
-        <AddAssetSheet
-          account={account}
-          balanceDependencies={balanceDependencies}
-          catalog={catalog}
-          active={active}
-          invalidationRevision={invalidationRevision}
-          onAddAndSign={asset => {
-            // Prepare reads the signing account directly from Horizon. Keep the selection
-            // mounted so a transient read failure can be retried without rebuilding the draft.
-            void prepare('add', asset.code, asset.issuer, undefined, true);
-          }}
-          onClose={() => {
-            prepareVersion.current += 1;
-            running.current = false;
-            setBuilding(false);
-            setError(undefined);
-            setAddSheetOpen(false);
-          }}
-          signing={building}
-          submitError={error}
-          visible
-        />
-      ) : null}
+      {addSheet}
+      {reviewSheet}
     </Screen>
   );
 }

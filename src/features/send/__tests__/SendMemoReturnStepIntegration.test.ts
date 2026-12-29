@@ -1,3 +1,4 @@
+import { SendRecipientField } from '../SendRecipientField';
 import { SendResultScreen } from '../SendResultScreen';
 import { DestinationPicker } from '../../contacts/DestinationPicker';
 import { RecipientScanSheet } from '../../contacts/RecipientScanSheet';
@@ -143,7 +144,7 @@ async function mount() {
   return parsed.intent;
 }
 
-describe('Merged #159 Memo Return with #162 staged Send', () => {
+describe('Single-page Send and Memo Return', () => {
   it('keeps the form and typed amount while the live ledger parameters are pending', async () => {
     const actual = jest.requireActual<typeof import('@capabilities/payment/preparePayment')>(
       '@capabilities/payment/preparePayment',
@@ -173,7 +174,7 @@ describe('Merged #159 Memo Return with #162 staged Send', () => {
     form().props.onMax?.();
     form().props.onContinue();
     expect(gateway.loadAccountState).toHaveBeenCalledTimes(1);
-    expect(form().props).toMatchObject({ step: 'details', entryBalance: 'loading', amount: '1.5' });
+    expect(form().props).toMatchObject({ entryBalance: 'loading', amount: '1.5' });
 
     ledger.resolve({ baseReserveStroops: 5_000_000, baseFeeStroops: 100 });
     await settle();
@@ -181,7 +182,6 @@ describe('Merged #159 Memo Return with #162 staged Send', () => {
     expect(ready.key).toBe(opening.key);
     expect(ready.props).toMatchObject({ entryBalance: 'ready', selectedAsset: native, amount: '1.5', nativeAvailable: '8.9999900' });
     ready.props.onContinue();
-    expect(form().props.step).toBe('recipient');
     expect(buildSendReview).not.toHaveBeenCalled();
   });
 
@@ -194,14 +194,11 @@ describe('Merged #159 Memo Return with #162 staged Send', () => {
     expect(screen(draw(undefined), SendFormScreen).props.entryBalance).toBe('loading');
   });
 
-  it('preserves validated SEP-7 Return through Details → Recipient → Summary → Back and edit', async () => {
+  it('preserves validated SEP-7 Return through form → review sheet → dismiss and edit', async () => {
     const intent = await mount();
     let form = screen(draw(intent), SendFormScreen);
-    expect(form.props.step).toBe('details');
     expect(form.props.amount).toBe('1');
-    form.props.onContinue();
-    form = screen(draw(intent), SendFormScreen);
-    expect(form.props.step).toBe('recipient');
+
     expect([form.props.destination, form.props.memoType, form.props.memoValue]).toEqual([
       destination, 'return', hex,
     ]);
@@ -217,7 +214,6 @@ describe('Merged #159 Memo Return with #162 staged Send', () => {
 
     review.props.onBack();
     form = screen(draw(intent), SendFormScreen);
-    expect(form.props.step).toBe('recipient');
     expect(form.props.memoType).toBe('return');
     form.props.onChangeMemoValue('cd'.repeat(32));
     form = screen(draw(intent), SendFormScreen);
@@ -233,7 +229,6 @@ describe('Merged #159 Memo Return with #162 staged Send', () => {
 
   it('clears a borrowed Return memo if an untouched request destination is manually changed', async () => {
     const intent = await mount();
-    screen(draw(intent), SendFormScreen).props.onContinue();
     const recipient = screen(draw(intent), SendFormScreen);
     expect(recipient.props.memoType).toBe('return');
     recipient.props.onChangeDestination('GDIFFERENT');
@@ -294,7 +289,6 @@ it('chooses an available default asset while keeping an unavailable first credit
 it('retires a busy Send on password-prompt expiry and ignores the deferred submission result', async () => {
   const intent = await mount();
   screen(draw(intent), SendFormScreen).props.onContinue();
-  screen(draw(intent), SendFormScreen).props.onContinue();
   for (let i = 0; i < 4; i++) await Promise.resolve();
   const review = screen(draw(intent), SendReviewScreen);
   review.props.passphraseInput.current = { consume: jest.fn(() => 'legacy fixture password'), clear: jest.fn() };
@@ -317,10 +311,10 @@ it('retires a busy Send on password-prompt expiry and ignores the deferred submi
   expect(prompt.props.busy).toBe(true);
   prompt.props.onExpire();
   expect(current()).toBe(false);
-  expect(screen(draw(intent), SendFormScreen).props.step).toBe('recipient');
+  expect(screen(draw(intent), SendFormScreen).props.building).toBe(false);
   complete({ status: 'uncertain', transactionHash: 'ORIGINAL_HASH', reason: 'pending-reconciliation' });
   for (let i = 0; i < 4; i++) await Promise.resolve();
-  expect(screen(draw(intent), SendFormScreen).props.step).toBe('recipient');
+  expect(screen(draw(intent), SendFormScreen).props.building).toBe(false);
   expect(submitSendReview).toHaveBeenCalledTimes(1);
   expect(current()).toBe(false);
 });
@@ -331,14 +325,12 @@ it('blocks an amount greater than the XLM sendable balance and accepts the exact
   form.props.onChangeAmount('8.9999901');
   screen(draw(intent), SendFormScreen).props.onContinue();
   form = screen(draw(intent), SendFormScreen);
-  expect(form.props.step).toBe('details');
   expect(form.props.error).toBe('send.step.insufficientBalance');
   expect(buildSendReview).not.toHaveBeenCalled();
   form.props.onChangeAmount('8.9999900');
   form = screen(draw(intent), SendFormScreen);
   expect(form.props.error).toBeUndefined();
   form.props.onContinue();
-  expect(screen(draw(intent), SendFormScreen).props.step).toBe('recipient');
 });
 
 it.each([true, false])('checks exact credit availability and XLM fee capacity (%s)', async canPayFee => {
@@ -359,10 +351,8 @@ it.each([true, false])('checks exact credit availability and XLM fee capacity (%
   screen(draw(undefined), SendFormScreen).props.onContinue();
   const form = screen(draw(undefined), SendFormScreen);
   expect(form.props.error).toBe(canPayFee ? 'send.step.insufficientBalance' : 'send.step.insufficientFee');
-  expect(form.props.step).toBe('details');
   form.props.onChangeAmount('0.0000001');
   screen(draw(undefined), SendFormScreen).props.onContinue();
-  expect(screen(draw(undefined), SendFormScreen).props.step).toBe(canPayFee ? 'recipient' : 'details');
 });
 
 it.each([false, true])('rechecks a blocked request draft in place after funding (initial fee capacity=%s)', async canPayFee => {
@@ -380,7 +370,6 @@ it.each([false, true])('rechecks a blocked request draft in place after funding 
   const intent = await mount();
   let form = screen(draw(intent), SendFormScreen);
   form.props.onContinue();
-  expect(screen(draw(intent), SendFormScreen).props.step).toBe('details');
 
   const failed = form.props.onRefreshBalance?.();
   form.props.onRefreshBalance?.();
@@ -394,7 +383,6 @@ it.each([false, true])('rechecks a blocked request draft in place after funding 
   expect(load).toHaveBeenCalledTimes(3);
   form = screen(draw(intent), SendFormScreen);
   expect(form.props).toMatchObject({
-    step: 'details',
     balanceRefresh: 'idle',
     canPayFee: true,
     nativeAvailable: '8.9999900',
@@ -404,9 +392,7 @@ it.each([false, true])('rechecks a blocked request draft in place after funding 
     memoValue: hex,
   });
   form.props.onContinue();
-  form = screen(draw(intent), SendFormScreen);
-  expect(form.props.step).toBe('recipient');
-  form.props.onContinue();
+  expect(buildSendReview).toHaveBeenCalledTimes(1);
   expect(buildSendReview).toHaveBeenCalledWith(dependencies, account, {
     destination, amount: '1', asset: native, memo: { type: 'return', value: hex },
   });
@@ -430,14 +416,12 @@ it('recovers an initial preflight timeout from the same payment link', async () 
   expect(read).toHaveBeenCalledTimes(2);
   const form = screen(draw(intent), SendFormScreen);
   expect(form.props).toMatchObject({
-    step: 'details',
     amount: '1',
     destination,
     memoType: 'return',
     memoValue: hex,
   });
   form.props.onContinue();
-  expect(screen(draw(intent), SendFormScreen).props.step).toBe('recipient');
   expect(submitSendReview).not.toHaveBeenCalled();
 });
 
@@ -481,7 +465,6 @@ it('keeps the amount and XLM on failure and retry, even if only a credit asset h
   await settle();
   expect(form()).toMatchObject({ entryBalance: 'ready', amount: '2', selectedAsset: native, nativeAvailable: '0.0000000' });
   form().onContinue();
-  expect(form().step).toBe('details');
   form().onSelectAsset(credit.asset);
   expect(form()).toMatchObject({ amount: '', selectedAsset: credit.asset });
 });
@@ -548,7 +531,6 @@ it('offers same-network visible signable payers only; live-verifies the chosen p
   form().onChangeDestination(destination);
   form().onSelectMemoType('id');
   form().onChangeMemoValue('9');
-  screen(draw(undefined, overrides), SendEntryScreen).props.onBack?.();
   const select = screen(form().payerPicker, SendPayerPicker).props;
   expect(select.account).toMatchObject({ id: 'sender' });
   expect(select.options.map(option => option.id)).toEqual(['sender', 'other']);
@@ -587,8 +569,7 @@ it('does not switch if the new source loses eligibility or a late choice returns
 it('rehydrates only public draft fields under the new payer and builds the existing review for that payer', async () => {
   const form = await startOrdinary({ account: other,
     payerDraft: { asset: native, destination, amount: '2', memoType: 'text', memoValue: 'hello' } });
-  expect(form()).toMatchObject({ accountLabel: other.label, amount: '2', destination, memoValue: 'hello', step: 'details' });
-  form().onContinue();
+  expect(form()).toMatchObject({ accountLabel: other.label, amount: '2', destination, memoValue: 'hello' });
   form().onContinue();
   await settle();
   expect(buildSendReview).toHaveBeenCalledWith(dependencies, other, {
@@ -682,7 +663,8 @@ it.each(['inactive', 'background'] as const)(
       signing = false;
       complete({ status: 'submitted', hash: 'original-hash', authorization: 'system-auth' });
       await settle();
-      expect(draw(undefined, props).type === SendReviewScreen).toBe(transition === 'background');
+      if (transition === 'background') expect(screen(draw(undefined, props), SendReviewScreen)).toBeDefined();
+      else expect(draw(undefined, props).type).toBe(SendResultScreen);
     } finally {
       subscription.mockRestore();
     }
@@ -784,7 +766,7 @@ it('passes the exact Mainnet asset amount from direct input through recipient to
   expect(form()).not.toHaveProperty('fiatEntry');
   form().onChangeAmount('1.2345678');
   form().onContinue();
-  expect(form()).toMatchObject({ amount: '1.2345678', step: 'recipient' });
+  expect(form()).toMatchObject({ amount: '1.2345678' });
   form().onChangeDestination(destination);
   form().onContinue();
   await settle();
@@ -837,7 +819,6 @@ it('keeps empty or invalid recipient text out of review and clears the inline er
   jest.mocked(useEffect).mock.calls[0][0]();
   await settle();
   form().onChangeAmount('1');
-  form().onContinue();
   form().onContinue();
   expect(buildSendReview).not.toHaveBeenCalled();
 
@@ -934,17 +915,17 @@ it.each([true, false])('restores only draft fields after background (previous re
   };
   const props = { restoredReview };
   const form = await startOrdinary(props);
-  expect(form()).toMatchObject({ amount: '1.25', destination, memoValue: 'memo', step: 'recipient' });
+  expect(form()).toMatchObject({ amount: '1.25', destination, memoValue: 'memo' });
   jest.mocked(useEffect).mock.calls.at(-1)![0]();
   await settle();
   if (fresh) {
     expect(buildSendReview).toHaveBeenCalledWith(dependencies, account, {
       asset: native, destination, amount: '1.25', memo: { type: 'text', value: 'memo' },
     });
-    expect(draw(undefined, props).type).toBe(SendReviewScreen);
+    expect(screen(draw(undefined, props), SendReviewScreen).props.active).toBe(true);
   } else {
     expect(buildSendReview).not.toHaveBeenCalled();
-    expect(form()).toMatchObject({ amount: '1.25', destination, step: 'recipient' });
+    expect(form()).toMatchObject({ amount: '1.25', destination });
   }
   expect(submitSendReview).not.toHaveBeenCalled();
 });
@@ -966,14 +947,13 @@ it('returns to an empty recipient step without a scanner, amount, review or subm
   await settle();
   const restored = draw(undefined, props);
   const form = screen(restored, SendFormScreen).props;
-  expect(form).toMatchObject({ step: 'recipient', amount: '', destination: '', memoType: 'none', memoValue: '' });
+  expect(form).toMatchObject({ amount: '', destination: '', memoType: 'none', memoValue: '' });
   expect(props.scanner.ingress.requestCameraPermission).not.toHaveBeenCalled();
   expect(form.onScanRecipient).toBeDefined();
   form.onContinue();
   expect(buildSendReview).not.toHaveBeenCalled();
   expect(submitSendReview).not.toHaveBeenCalled();
-  restored.props.onBack();
-  expect(screen(draw(undefined, props), SendFormScreen).props.step).toBe('details');
+  expect(form.onChangeAmount).toBeDefined();
   expect(onDone).not.toHaveBeenCalled();
 });
 
@@ -990,19 +970,15 @@ it('keeps a fresh QR recipient and memo through amount entry after camera permis
   form().onScanRecipient!();
   const memo = { type: 'id' as const, value: '42' };
   screen(draw(undefined, props), RecipientScanSheet).props.onSelect({ address: destination, memo });
-  form().onEnterAmount!();
-  expect(form()).toMatchObject({ step: 'details', destination, amount: '', memoType: 'id', memoValue: '42' });
+  expect(form()).toMatchObject({ destination, amount: '', memoType: 'id', memoValue: '42' });
   form().onContinue();
-  expect(form().step).toBe('details');
   form().onChangeAmount('1');
-  form().onContinue();
-  expect(form()).toMatchObject({ step: 'recipient', destination, amount: '1', memoType: 'id', memoValue: '42' });
-  expect(form().onEnterAmount).toBeUndefined();
+  expect(form()).toMatchObject({ destination, amount: '1', memoType: 'id', memoValue: '42' });
   expect(buildSendReview).not.toHaveBeenCalled();
   form().onContinue();
   await settle();
   expect(buildSendReview).toHaveBeenCalledWith(dependencies, account, { asset: native, destination, amount: '1', memo });
-  expect(draw(undefined, props).type).toBe(SendReviewScreen);
+  expect(screen(draw(undefined, props), SendReviewScreen).props.active).toBe(true);
   expect(submitSendReview).not.toHaveBeenCalled();
 });
 
@@ -1032,4 +1008,49 @@ it('reopens a fresh scanner exactly once after permission and account revalidati
   const closed = draw(undefined, props);
   expect(React.Children.toArray(closed.props.children).some(node => React.isValidElement(node) && node.type === RecipientScanSheet)).toBe(false);
   expect(submitSendReview).not.toHaveBeenCalled();
+});
+
+it('selects a contact before entering an amount, and clears its Memo without losing the amount', async () => {
+  const props = { contacts: { network } as NonNullable<Parameters<typeof SendFlowScreen>[0]['contacts']> };
+  const form = await startOrdinary(props);
+  form().onChooseRecipient!();
+  screen(draw(undefined, props), DestinationPicker).props.onSelect({ address: destination, memo: { type: 'id', value: '42' } });
+  form().onChangeAmount('1.25');
+  expect(form()).toMatchObject({ destination, memoType: 'id', memoValue: '42', amount: '1.25' });
+  screen(form().recipientCard, SendRecipientField).props.onClear();
+  expect(form()).toMatchObject({ destination: '', memoType: 'none', memoValue: '', amount: '1.25' });
+  expect(buildSendReview).not.toHaveBeenCalled();
+});
+
+it('opens Memo on a required-memo error and only prepares another review after explicit retry', async () => {
+  const form = await startOrdinary();
+  form().onChangeDestination(destination);
+  form().onChangeAmount('1');
+  jest.mocked(buildSendReview).mockRejectedValueOnce(new Error('payment-destination-requires-memo'));
+  form().onContinue();
+  await settle();
+  expect(form()).toMatchObject({ memoType: 'text', memoValue: '', error: 'send.memo.error.required' });
+  form().onChangeMemoValue('invoice');
+  expect(buildSendReview).toHaveBeenCalledTimes(1);
+  form().onContinue();
+  await settle();
+  expect(screen(draw(undefined), SendReviewScreen).props.review.memo).toEqual({ type: 'text', value: 'invoice' });
+  expect(form().active).toBe(false);
+  expect(submitSendReview).not.toHaveBeenCalled();
+});
+
+it('toggles Memo without losing a draft, removing a value only through None', async () => {
+  const form = await startOrdinary();
+  form().onToggleMemo();
+  expect(form().memoType).toBe('text');
+  form().onToggleMemo();
+  expect(form().memoType).toBe('none');
+  form().onToggleMemo();
+  form().onChangeMemoValue('invoice');
+  form().onToggleMemo();
+  expect(form()).toMatchObject({ memoCollapsed: true, memoValue: 'invoice' });
+  form().onToggleMemo();
+  expect(form()).toMatchObject({ memoCollapsed: false, memoValue: 'invoice' });
+  form().onSelectMemoType('none');
+  expect(form()).toMatchObject({ memoType: 'none', memoValue: '' });
 });

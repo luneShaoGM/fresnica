@@ -18,10 +18,10 @@ type Props = Readonly<{
   copyPublicText: (text: string) => Promise<void>;
   onShareAddress: () => Promise<void>;
   onClose: () => void;
-  onCreateRequestLink: () => void;
+  renderRequest: (back: () => void) => React.ReactNode;
 }>;
 
-export function ReceiveSheet({ address, accountLabel, networkId, copyPublicText, onShareAddress, onClose, onCreateRequestLink }: Props) {
+export function ReceiveSheet({ address, accountLabel, networkId, copyPublicText, onShareAddress, onClose, renderRequest }: Props) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createReceiveSheetStyles);
   const { width } = useWindowDimensions();
@@ -29,6 +29,7 @@ export function ReceiveSheet({ address, accountLabel, networkId, copyPublicText,
   const closing = useRef(false);
   const mounted = useRef(true);
   const submittingShare = useRef(false);
+  const [editing, setEditing] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [shareError, setShareError] = useState(false);
   useEffect(() => {
@@ -68,10 +69,12 @@ export function ReceiveSheet({ address, accountLabel, networkId, copyPublicText,
     <BottomSheet
       variant="content"
       closeLabel={t('common.close')}
-      onClose={close}
-      title={t('receive.title')}
+      avoidAndroidKeyboard
+      onClose={editing ? () => setEditing(false) : close}
+      title={t(editing ? 'request.title' : 'receive.title')}
       visible
     >
+      {editing ? renderRequest(() => setEditing(false)) : (
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
         <View style={styles.identity}>
           <Text style={styles.accountName}>{accountLabel?.trim() || formatPublicAddress(address)}</Text>
@@ -102,7 +105,7 @@ export function ReceiveSheet({ address, accountLabel, networkId, copyPublicText,
             label={t('receive.createRequestLink')}
             appearance="interface-flow"
             onPress={() => {
-              if (close()) onCreateRequestLink();
+              if (!closing.current && !submittingShare.current) setEditing(true);
             }}
           />
         </View>
@@ -116,6 +119,7 @@ export function ReceiveSheet({ address, accountLabel, networkId, copyPublicText,
           <Text accessibilityRole="alert" style={styles.shareError}>{t('receive.shareError')}</Text>
         ) : null}
       </ScrollView>
+      )}
     </BottomSheet>
   );
 }

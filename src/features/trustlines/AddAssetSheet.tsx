@@ -498,7 +498,7 @@ export function AddAssetSheet({
             ]}
           >
             <Text style={styles.primaryText}>
-              {signing || revalidating ? t('trustlines.add.loading') : t('trustlines.add.addAndSign')}
+              {signing || revalidating ? t('trustlines.add.loading') : t('trustlines.review.title')}
             </Text>
           </Pressable>
         </View>

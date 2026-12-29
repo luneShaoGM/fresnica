@@ -1,6 +1,6 @@
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import React from 'react';
-import { ScrollView, Text, TextInput } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput } from 'react-native';
 
 import { Screen } from '@ui/components';
 import { SelectField } from '@ui/components/SelectField';
@@ -74,12 +74,11 @@ function memoSelector(root: React.ReactNode) {
   return found;
 }
 
-function renderForm(onSelectMemoType = jest.fn(), building = false, step: 'details' | 'recipient' = 'recipient',
+function renderForm(onSelectMemoType = jest.fn(), building = false,
   overrides: Partial<Parameters<typeof SendFormScreen>[0]> = {}) {
   return {
     onSelectMemoType,
     root: SendFormScreen({
-      step,
       accountLabel: 'Primary',
       accountAddress: 'GSENDER',
       balances: [{ asset: { kind: 'native', code: 'XLM' }, balance: '10.0000000' }],
@@ -96,6 +95,7 @@ function renderForm(onSelectMemoType = jest.fn(), building = false, step: 'detai
       onChangeAmount: jest.fn(),
       onSelectMemoType,
       onChangeMemoValue: jest.fn(),
+      onToggleMemo: jest.fn(),
       onContinue: jest.fn(),
       ...overrides,
     }),
@@ -103,7 +103,7 @@ function renderForm(onSelectMemoType = jest.fn(), building = false, step: 'detai
 }
 describe('SendFormScreen memo families', () => {
   it.each([false, true])('keeps the back arrow available when building=%s with the Send header', building => {
-    const { root: form } = renderForm(jest.fn(), building, 'details');
+    const { root: form } = renderForm(jest.fn(), building);
     const onCancel = jest.fn();
     const root = SendEntryScreen({ onCancel, children: form });
     expect(root.type).toBe(Screen);
@@ -129,35 +129,26 @@ describe('SendFormScreen memo families', () => {
     });
   });
 
-  it('shows amount and asset only in Details, and destination/Memo only in Recipient', () => {
-    const details = renderForm(jest.fn(), false, 'details').root;
-    const recipient = renderForm(jest.fn(), false, 'recipient').root;
-    const strings = (root: React.ReactNode) => {
-      const results: string[] = [];
-      visit(root, node => {
-        if (node.type === Text && typeof node.props.children === 'string') results.push(node.props.children);
-      });
-      return results;
-    };
-    expect(strings(details)).toContain('send.form.asset');
-    expect(strings(details)).toContain('send.form.amount');
-    expect(strings(details)).not.toContain('send.step.recipient');
-    expect(memoSelector(details)).toBeUndefined();
-    expect(strings(recipient)).not.toContain('send.form.asset');
-    expect(strings(recipient)).not.toContain('send.form.amount');
-    expect(strings(recipient)).toContain('send.step.recipient');
-    expect(memoSelector(recipient)?.props.label).toBe('send.form.memo');
-    const back = jest.fn();
-    const cancel = jest.fn();
-    const header = React.Children.toArray(SendEntryScreen({ children: recipient, onBack: back, onCancel: cancel }).props.children).find(
-      (child): child is React.ReactElement<React.ComponentProps<typeof CenteredPageHeader>> =>
-        React.isValidElement(child) && child.type === CenteredPageHeader,
-    );
-    expect(header?.props).toMatchObject({ title: 'send.step.recipient', onBack: back, action: { onPress: cancel } });
-    header?.props.onBack?.();
-    header?.props.action?.onPress();
-    expect(back).toHaveBeenCalledTimes(1);
-    expect(cancel).toHaveBeenCalledTimes(1);
+  it('shows the recipient before the amount and expands an optional text memo on demand', () => {
+    const onToggleMemo = jest.fn();
+    const { root } = renderForm(jest.fn(), false, { memoType: 'none', memoValue: '', onToggleMemo });
+    const fields: unknown[] = [];
+    let add: React.ReactElement<NodeProps> | undefined;
+    visit(root, node => {
+      if (node.type === TextInput) fields.push(node.props.value);
+      if (node.type === Pressable && node.props.accessibilityLabel === 'send.form.memo') add = node;
+    });
+    expect(fields).toEqual(['GDESTINATION', '1']);
+    expect(memoSelector(root)).toBeUndefined();
+    add?.props.onPress?.();
+    expect(onToggleMemo).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['text', 'id', 'hash', 'return'] as const)('keeps %s Memo guidance in the placeholder only', memoType => {
+    const { root } = renderForm(jest.fn(), false, { memoType, memoValue: '' });
+    const text: unknown[] = [];
+    visit(root, node => { if (node.type === Text) text.push(node.props.children); });
+    expect(text).not.toContain(memoType === 'id' ? 'Decimal ID hint' : `send.memo.hint.${memoType}`);
   });
 
   it('keeps all five memo families in the selected-value field and a numeric ID input', () => {
@@ -195,7 +186,7 @@ describe('SendFormScreen memo families', () => {
   it.each([{ building: true, active: true }, { building: false, active: false }])(
     'does not change memo while building=$building and active=$active',
     ({ building, active }) => {
-      const { root, onSelectMemoType } = renderForm(jest.fn(), building, 'recipient', { active });
+      const { root, onSelectMemoType } = renderForm(jest.fn(), building, { active });
       const picker = memoSelector(root);
       expect(picker?.props.disabled).toBe(true);
       picker?.props.onValueChange?.('return');
@@ -214,20 +205,17 @@ describe('Send credit availability', () => {
     return match;
   }
 
-  it('offers amount entry instead of review on an empty permission return', () => {
-    const onEnterAmount = jest.fn();
+  it('blocks review until both fields are complete after a permission return', () => {
     const onContinue = jest.fn();
-    const { root } = renderForm(jest.fn(), false, 'recipient', { amount: '', destination: '', onEnterAmount, onContinue });
+    const { root } = renderForm(jest.fn(), false, { amount: '', destination: '', onContinue });
     const button = continueButton(root);
-    expect(button?.props.disabled).toBe(false);
-    expect(JSON.stringify(button?.props.children)).toContain('send.step.enterAmount');
+    expect(button?.props.disabled).toBe(true);
     button?.props.onPress?.();
-    expect(onEnterAmount).toHaveBeenCalledTimes(1);
     expect(onContinue).not.toHaveBeenCalled();
   });
 
   it('shows exact spendable credit once in the amount card and keeps it eligible', () => {
-    const { root } = renderForm(jest.fn(), false, 'details', {
+    const { root } = renderForm(jest.fn(), false, {
       selectedAsset: asset,
       amount: '0.0000001',
       balances: [{ asset, balance: '10.0000001', sellingLiabilities: '10', isAuthorized: true }],
@@ -249,9 +237,9 @@ describe('Send credit availability', () => {
     expect(continueButton(root)?.props.disabled).toBe(false);
   });
 
-  it.each(['details', 'recipient'] as const)('blocks both UI and direct continue from %s when credit facts are unknown', step => {
+  it('blocks review when credit facts are unknown', () => {
     const onContinue = jest.fn();
-    const { root } = renderForm(jest.fn(), false, step, {
+    const { root } = renderForm(jest.fn(), false, {
       selectedAsset: asset, balances: [{ asset, balance: '10' }], onContinue,
     });
     const button = continueButton(root);
@@ -272,13 +260,13 @@ describe('Send amount and recipient actions', () => {
   ] as const)('keeps amount editable with a local balance status (%s) and no actionable Max/Continue', (entryBalance, message) => {
     const onContinue = jest.fn();
     const onRefreshBalance = jest.fn();
-    const { root } = renderForm(jest.fn(), false, 'details', {
+    const { root } = renderForm(jest.fn(), false, {
       entryBalance, balances: [], nativeAvailable: undefined, canPayFee: false,
       onMax: jest.fn(), onContinue, onRefreshBalance,
     });
     const nodes: React.ReactElement<NodeProps>[] = [];
     visit(root, node => nodes.push(node));
-    const amount = nodes.find(node => node.type === TextInput);
+    const amount = nodes.find(node => node.type === TextInput && node.props.value === '1');
     const max = nodes.find(node => node.type === NativeButton && node.props.label === 'swap.form.max');
     const retry = nodes.find(node => node.type === NativeButton && node.props.label === 'send.step.retryBalance');
     expect(amount?.props).toMatchObject({ editable: true, value: '1' });
@@ -308,7 +296,7 @@ describe('Send amount and recipient actions', () => {
     ['', true, undefined],
   ] as const)('validates amount %s and fee capacity %s', (amount, canPayFee, message) => {
     const onContinue = jest.fn();
-    const { root } = renderForm(jest.fn(), false, 'details', { amount, canPayFee, onContinue });
+    const { root } = renderForm(jest.fn(), false, { amount, canPayFee, onContinue });
     let button: React.ReactElement<NodeProps> | undefined;
     visit(root, node => {
       if (node.props.accessibilityState?.disabled !== undefined) button = node;
@@ -322,7 +310,7 @@ describe('Send amount and recipient actions', () => {
   it('offers a balance recheck when fees block Continue and disables duplicate presses while checking', () => {
     const onRefreshBalance = jest.fn();
     for (const balanceRefresh of ['idle', 'checking'] as const) {
-      const { root } = renderForm(jest.fn(), false, 'details', { canPayFee: false, balanceRefresh, onRefreshBalance });
+      const { root } = renderForm(jest.fn(), false, { canPayFee: false, balanceRefresh, onRefreshBalance });
       const label = balanceRefresh === 'idle' ? 'send.step.recheckBalance' : 'send.step.checkingBalance';
       let recheck: React.ReactElement<NodeProps> | undefined;
       visit(root, node => { if (node.type === NativeButton && node.props.label === label) recheck = node; });
@@ -332,16 +320,15 @@ describe('Send amount and recipient actions', () => {
     expect(onRefreshBalance).toHaveBeenCalledTimes(1);
   });
 
-  it('exposes account/address book selection and scanning only on Recipient', () => {
+  it('exposes account/address book selection and scanning directly on the form', () => {
     const onChooseRecipient = jest.fn();
     const onScanRecipient = jest.fn();
-    for (const [step, building, active, expected] of [
-      ['details', false, true, 0],
-      ['recipient', false, true, 2],
-      ['recipient', true, true, 2],
-      ['recipient', false, false, 2],
+    for (const [building, active, expected] of [
+      [false, true, 2],
+      [true, true, 2],
+      [false, false, 2],
     ] as const) {
-      const { root } = renderForm(jest.fn(), building, step, { onChooseRecipient, onScanRecipient, active });
+      const { root } = renderForm(jest.fn(), building, { onChooseRecipient, onScanRecipient, active });
       const actions: React.ReactElement<NodeProps>[] = [];
       visit(root, node => { if (node.type === NativeIconButton) actions.push(node); });
       expect(actions).toHaveLength(expected);
@@ -362,7 +349,7 @@ it.each([['  ', undefined], ['not-a-stellar-address', 'Enter a valid address']])
   'disables review for a missing or flagged address (%s)',
   (destination, recipientError) => {
     const onContinue = jest.fn();
-    const { root } = renderForm(jest.fn(), false, 'recipient', { destination, recipientError, onContinue });
+    const { root } = renderForm(jest.fn(), false, { destination, recipientError, onContinue });
     let continueButton: React.ReactElement<NodeProps> | undefined;
     const visible: React.ReactNode[] = [];
     visit(root, element => {
