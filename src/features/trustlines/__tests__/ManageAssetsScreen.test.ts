@@ -342,7 +342,7 @@ describe('ManageAssetsScreen Stage 4 hardening', () => {
         iconFrame = (element.props as { style?: unknown }).style;
       }
       if (element.type === PassphrasePrompt) prompt = element as unknown as typeof prompt;
-      if (element.type === NativeButton && element.props.label === 'SET TRUSTLINE LIMIT') next = element;
+      if (element.type === NativeButton && element.props.label === 'Set trustline limit') next = element;
     });
     expect(prompt?.props).toMatchObject({
       visible: false,
@@ -351,7 +351,7 @@ describe('ManageAssetsScreen Stage 4 hardening', () => {
     expect(iconFrame).toEqual({
       width: 60, height: 60, alignItems: 'center', justifyContent: 'center', marginBottom: 5,
     });
-    expect(next?.props).toMatchObject({ label: 'SET TRUSTLINE LIMIT', loadingLabel: 'Submitting…', disabled: false, loading: false });
+    expect(next?.props).toMatchObject({ label: 'Set trustline limit', loadingLabel: 'Submitting…', disabled: false, loading: false });
     next?.props.onPress?.();
     expect(typeof setters[10].mock.calls[0][0]).toBe('symbol');
     expect(mockedSubmitTrustlineProductReview).not.toHaveBeenCalled();
@@ -365,7 +365,7 @@ describe('ManageAssetsScreen Stage 4 hardening', () => {
 
     visit(root, element => {
       if (element.props.label === 'Expected authorization') authorizationRow = element;
-      if (element.type === NativeButton && element.props.label === 'SET TRUSTLINE LIMIT') slider = element;
+      if (element.type === NativeButton && element.props.label === 'Set trustline limit') slider = element;
     });
 
     expect(authorizationRow?.props.value).toBe('Authorized');

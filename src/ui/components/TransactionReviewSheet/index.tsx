@@ -9,11 +9,12 @@ type Props = React.PropsWithChildren<
     busy: boolean;
     onClose: () => void;
     closeLabel: string;
-    title?: string;
+    title: string;
+    headerActions?: React.ComponentProps<typeof BottomSheet>['headerActions'];
   }>
 >;
 
-export function TransactionReviewSheet({ visible = true, busy, onClose, closeLabel, title, children }: Props) {
+export function TransactionReviewSheet({ visible = true, busy, onClose, closeLabel, title, headerActions, children }: Props) {
   const { height } = useWindowDimensions();
   return (
     <BottomSheet
@@ -21,6 +22,7 @@ export function TransactionReviewSheet({ visible = true, busy, onClose, closeLab
       variant="content"
       avoidAndroidKeyboard
       title={title}
+      headerActions={headerActions}
       closeLabel={closeLabel}
       closeDisabled={busy}
       onClose={() => {

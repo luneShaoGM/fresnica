@@ -10,9 +10,9 @@ jest.mock('../../BottomSheet', () => ({ BottomSheet: 'BottomSheet' }));
 
 it.each([true, false])('guards all sheet dismissal paths while busy=%s', busy => {
   const onClose = jest.fn();
-  const sheet = TransactionReviewSheet({ onClose, busy, closeLabel: 'Back' });
+  const sheet = TransactionReviewSheet({ title: 'Review', onClose, busy, closeLabel: 'Back' });
   expect(sheet.type).toBe(BottomSheet);
-  expect(sheet.props).toMatchObject({ visible: true, closeDisabled: busy, avoidAndroidKeyboard: true });
+  expect(sheet.props).toMatchObject({ title: 'Review', visible: true, closeDisabled: busy, avoidAndroidKeyboard: true });
   sheet.props.onClose();
   expect(onClose).toHaveBeenCalledTimes(busy ? 0 : 1);
 });

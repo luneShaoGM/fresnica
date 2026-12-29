@@ -58,7 +58,7 @@ function BlendAuthorizationDetails({
       {auth.transfersXlmToPool ? (
         <Text style={styles.hint}>{t('dapps.signAuth.authorizedTransfer')}</Text>
       ) : null}
-      <ReviewDetails label={t('dapps.signAuth.callTree')}>
+      <ReviewDetails appearance="card" label={t('dapps.signAuth.callTree')}>
         <Text selectable style={styles.cardValue}>{operation.contract} · submit</Text>
         <Text selectable style={styles.cardValue}>from / spender / to: {auth.account}</Text>
         <Text selectable style={styles.cardValue}>request_type: {auth.requestType}</Text>
@@ -232,7 +232,8 @@ export function DappSignSheet(props: Props) {
   };
   return (
     <TransactionReviewSheet
-      title={prompt ? t('passphrase.prompt.title') : undefined}
+      title={t(prompt ? 'passphrase.prompt.title' : authorizationIntent
+        ? 'dapps.signAuth.title' : intent ? 'dapps.sign.title' : 'dapps.signMessage.title')}
       busy={!!busy}
       closeLabel={t(prompt ? 'dapps.sign.backToReview' : 'dapps.sign.reject')}
       onClose={prompt ? backToReview : reject}
@@ -267,11 +268,6 @@ export function DappSignSheet(props: Props) {
           />
         ) : (
           <>
-            <Text style={styles.title}>
-              {t(
-                authorizationIntent ? 'dapps.signAuth.title' : intent ? 'dapps.sign.title' : 'dapps.signMessage.title',
-              )}
-            </Text>
             <Text selectable style={styles.origin}>
               {origin}
             </Text>
@@ -308,7 +304,7 @@ export function DappSignSheet(props: Props) {
                   </View>
                 ))}
                 {blend ? <BlendAuthorizationDetails operation={blend} /> : null}
-                <ReviewDetails>
+                <ReviewDetails appearance="card">
                   <View style={styles.card}>
                     <Text style={styles.cardLabel}>{t('dapps.signAuth.nonce')}</Text>
                     <Text selectable style={styles.cardValue}>{authorizationIntent.nonce}</Text>
@@ -520,7 +516,7 @@ export function DappSignSheet(props: Props) {
                     </View>
                   );
                 })}
-                <ReviewDetails>
+                <ReviewDetails appearance="card">
                   <View style={styles.card}>
                     <Text style={styles.cardLabel}>{t('dapps.sign.sequence')}</Text>
                     <Text selectable style={styles.cardValue}>{intent.sequence}</Text>

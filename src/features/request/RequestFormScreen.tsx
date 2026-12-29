@@ -274,14 +274,7 @@ export function RequestFormScreen(props: Props) {
       ) : null}
     </ScrollView>
   );
-  if (props.embedded) return (
-    <>
-      {form}
-      <BottomAction>
-        <Button label={t('request.back')} onPress={props.onCancel} disabled={props.busy} />
-      </BottomAction>
-    </>
-  );
+  if (props.embedded) return form;
 
   const content = (
     <Screen scrollable={false} contentInset="none">

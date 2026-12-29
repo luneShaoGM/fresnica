@@ -391,7 +391,7 @@ export function ClaimableScreen({
   const presentedReviewEpoch = operationGeneration.current;
   const renderReview = () => {
     if (flow.kind === 'preparing') return (
-      <TransactionReviewSheet busy={false} closeLabel={t('common.back')} onClose={closeReview}>
+      <TransactionReviewSheet title={t('claimable.review')} busy={false} closeLabel={t('common.back')} onClose={closeReview}>
         <View style={styles.content}>
           <ActivityIndicator color={theme.colors.actionPrimary} />
           <Text style={styles.helper}>{t('claimable.preparing')}</Text>
@@ -432,7 +432,7 @@ export function ClaimableScreen({
     const reviewSheet = (
       <TransactionReviewSheet
         busy={submitting}
-        title={ticket !== undefined ? t('passphrase.prompt.title') : undefined}
+        title={ticket !== undefined ? t('passphrase.prompt.title') : t('claimable.review')}
         closeLabel={t('common.back')}
         onClose={() => {
           if (running.current || operationGeneration.current !== presentedReviewEpoch) return;
@@ -457,7 +457,7 @@ export function ClaimableScreen({
                 <ClaimablePair styles={styles} label={t('claimable.fee')} value={flow.review.fee} />
                 <ClaimablePair styles={styles} label={t('claimable.risk')} value={t('claimable.risk.' + flow.review.risk)} />
               </View>
-              <ReviewDetails>
+              <ReviewDetails appearance="card">
                 <ClaimablePair styles={styles} label={t('claimable.balanceId')} value={flow.review.id} publicIdentity />
               </ReviewDetails>
               {operationError && ticket === undefined ? <Text style={styles.error}>{operationError}</Text> : null}

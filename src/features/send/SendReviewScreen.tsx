@@ -80,7 +80,7 @@ export function SendReviewScreen({
   return (
     <TransactionReviewSheet
       busy={submitting}
-      title={authorizing ? t('passphrase.prompt.title') : undefined}
+      title={authorizing ? t('passphrase.prompt.title') : t('send.step.toSummary')}
       closeLabel={t('common.back')}
       onClose={authorizing ? cancelAuthorization : onBack}
     >

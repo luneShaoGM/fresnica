@@ -155,7 +155,7 @@ describe('Swap Preview user-visible scope', () => {
     const buttons: string[] = [];
     const texts: unknown[] = [];
     const accountRows: Array<{ label?: string; value?: string; publicIdentity?: boolean }> = [];
-    let detailsAlwaysOpen: boolean | undefined;
+    let details: React.ComponentProps<typeof ReviewDetails> | undefined;
     const values: string[] = [];
     const slides: string[] = [];
     visit(root, node => {
@@ -164,7 +164,7 @@ describe('Swap Preview user-visible scope', () => {
         slides.push(node.props.label ?? '');
       if (node.type === Text) texts.push(node.props.children);
       if (node.props.label === 'swap.preview.account') accountRows.push(node.props);
-      if (node.type === ReviewDetails) detailsAlwaysOpen = (node.props as { alwaysOpen?: boolean }).alwaysOpen;
+      if (node.type === ReviewDetails) details = node.props as React.ComponentProps<typeof ReviewDetails>;
       if (typeof node.props.value === 'string') values.push(node.props.value);
     });
     expect(slides).toEqual(['swap.preview.confirm']);
@@ -172,7 +172,8 @@ describe('Swap Preview user-visible scope', () => {
     expect(buttons).not.toContain('swap.preview.review');
     expect(buttons).not.toContain('swap.preview.getQuotes');
     expect(texts).toContain('swap.execution.authorizationNotice');
-    expect(detailsAlwaysOpen).toBe(true);
+    expect(details?.appearance).toBe('card');
+    expect(details?.alwaysOpen).toBeFalsy();
     expect(accountRows).toHaveLength(1);
     expect(accountRows[0]).toMatchObject({ value: account.address });
     expect(accountRows[0].publicIdentity).toBeUndefined();
@@ -363,7 +364,7 @@ describe('Swap Preview user-visible scope', () => {
     let rowVisibleOnForm = false;
     visit(root, node => {
       if (React.isValidElement<React.ComponentProps<typeof CenteredPageHeader>>(node) && node.type === CenteredPageHeader)
-        action = node.props.action;
+        action = node.props.actions?.[0];
       if (node.type === Text && node.props.children === 'hash-confirmed') rowVisibleOnForm = true;
     });
     expect(rowVisibleOnForm).toBe(false);

@@ -1,3 +1,4 @@
+import { TransactionReviewSheet } from '@ui/components/TransactionReviewSheet';
 import { AppSwitch } from '@ui/components/AppSwitch';
 import { createLocalization } from '../../../locale/localization';
 import { ListSearchField } from '@ui/components/ListQueryHeader';
@@ -179,6 +180,16 @@ function find(
     found ??= find(child, predicate);
   });
   return found;
+}
+function quoteRefresh(root: React.ReactNode) {
+  const header = find(root, node => node.type === CenteredPageHeader);
+  const sheet = find(root, node => node.type === TransactionReviewSheet);
+  const actions = React.isValidElement<React.ComponentProps<typeof TransactionReviewSheet>>(sheet)
+    ? sheet.props.headerActions
+    : React.isValidElement<React.ComponentProps<typeof CenteredPageHeader>>(header) ? header.props.actions : undefined;
+  const refresh = actions?.find(item => item.label === 'swap.preview.requote');
+  if (!refresh) throw new Error('missing quote refresh in header');
+  return refresh;
 }
 function button(root: React.ReactNode, label: string) {
   if (label === 'common.back') {
@@ -382,7 +393,7 @@ it('automatic quote uses the debounce and a failure does not create a retry loop
   await settle();
   h.draw();
   expect(request).toHaveBeenCalledTimes(1);
-  button(root, 'swap.preview.requote').props.onPress?.();
+  quoteRefresh(root).onPress?.();
   await settle();
   h.draw();
   expect(request).toHaveBeenCalledTimes(2);
@@ -451,7 +462,7 @@ it('discards late quotes when switching to direct routes and allows switching ba
   root = h.draw();
   expect(find(root, node => node.type === Text && node.props.children === 'swap.error.directRoutes')).toBeDefined();
   expect(find(root, node => node.props.label === 'swap.preview.rate')).toBeUndefined();
-  expect(find(root, node => node.type === NativeButton && node.props.label === 'swap.preview.review')).toBeUndefined();
+  expect(button(root, 'swap.preview.review').props.disabled).toBe(true);
   button(root, 'swap.settings.open').props.onPress?.();
   root = h.draw();
   multiPathSwitch(root).props.onValueChange?.(true);
@@ -604,11 +615,11 @@ it('blocks a quote that is already expired before the user requests Review', asy
   button(root, 'swap.preview.review').props.onPress?.();
   await settle();
   expect(prepare).not.toHaveBeenCalled();
-  const retry = button(h.draw(), 'swap.preview.requote');
-  expect(retry.props.disabled).toBe(false);
+  const retry = quoteRefresh(h.draw());
+  expect(retry.disabled).toBe(false);
   const fresh = quote('2', '3');
   request.mockResolvedValueOnce({ quotes: [fresh], best: fresh });
-  retry.props.onPress?.();
+  retry.onPress?.();
   await settle();
   root = h.draw();
   expect(find(root, node => node.type === Text && node.props.children === 'swap.error.expired')).toBeUndefined();
@@ -638,7 +649,7 @@ it('expires an open quote while the screen remains foregrounded and requires Req
   // A previously queued callback must also recheck expiry at invocation time.
   queuedReview?.();
   expect(prepare).not.toHaveBeenCalled();
-  expect(button(root, 'swap.preview.requote').props.disabled).toBe(false);
+  expect(quoteRefresh(root).disabled).toBe(false);
   h.dispose();
 });
 
@@ -678,7 +689,7 @@ it('manual Requote after an existing quote does not leave a second automatic req
   root = h.draw();
   const retry = deferred<ReturnType<typeof result>>();
   request.mockReturnValueOnce(retry.promise);
-  button(root, 'swap.preview.requote').props.onPress?.();
+  quoteRefresh(root).onPress?.();
   h.draw();
   retry.reject(new Error('offline'));
   await settle();
@@ -736,7 +747,7 @@ it('shows settings only below a valid pair while retaining live quote details an
   expect(find(footer, node => node.props.label === 'swap.preview.review')).toBeDefined();
   expect(find(footer, node => node.props.label === 'swap.preview.requote')).toBeUndefined();
   expect(find(footer, node => node.props.label === 'common.back')).toBeUndefined();
-  expect(button(root, 'swap.preview.requote')).toBeDefined();
+  expect(quoteRefresh(root)).toBeDefined();
   expect(JSON.stringify(root)).not.toContain('swap.preview.account');
   button(root, 'swap.settings.open').props.onPress?.();
   root = h.draw();
@@ -744,7 +755,7 @@ it('shows settings only below a valid pair while retaining live quote details an
   expect(multiPathSwitch(root).props.value).toBe(true);
 });
 
-it('shares the quote card and quiet re-quote action without confusing estimated and reviewed values', async () => {
+it('shares the quote card and header refresh action without confusing estimated and reviewed values', async () => {
   const current = { ...quote('2', '3'), expiresAtUnixMs: Date.now() + 5_000 };
   request.mockResolvedValueOnce(result(current));
   spendable.mockImplementation(async (_deps, _account, _asset, _isCurrent, onEstimate) => {
@@ -783,8 +794,8 @@ it('shares the quote card and quiet re-quote action without confusing estimated 
   expect(field(root, 'swap.preview.rate')).toBe('1 XLM ≈ 1.5 usd');
   expect(field(root, 'swap.preview.estimatedFee')).toBe('0.000025 XLM');
   expect(field(root, 'swap.preview.fee')).toBeUndefined();
-  const firstRefresh = button(root, 'swap.preview.requote');
-  expect(firstRefresh.props).toMatchObject({ variant: 'quiet', appearance: 'interface-flow' });
+  const firstRefresh = quoteRefresh(root);
+  expect(firstRefresh.icon).toBeDefined();
   button(root, 'swap.preview.review').props.onPress?.();
   await settle();
   root = h.draw();
@@ -796,11 +807,11 @@ it('shares the quote card and quiet re-quote action without confusing estimated 
   expect(field(root, 'swap.preview.expires')).toBe(new Date(current.expiresAtUnixMs).toLocaleString());
   expect(find(root, node => node.props.label === 'review.network')?.props.value).toBe('Testnet');
   expect(find(root, node => node.props.label === 'swap.preview.path')).toBeDefined();
-  const reviewRefresh = button(root, 'swap.preview.requote');
-  expect(reviewRefresh.props).toMatchObject({ variant: 'quiet', appearance: 'interface-flow' });
+  const reviewRefresh = quoteRefresh(root);
+  expect(reviewRefresh.icon).toBe('refresh');
   expect(find(root, node => node.type === Text && node.props.children === 'swap.execution.authorizationNotice'))
     .toBeDefined();
-  firstRefresh.props.onPress?.();
+  firstRefresh.onPress?.();
   expect(request).toHaveBeenCalledTimes(1);
   button(root, 'swap.preview.confirm').props.onPress?.();
   root = h.draw();
@@ -1321,7 +1332,7 @@ it.each(['route', 'review', 'requote'] as const)(
     const oldRoute = find(root, node => node.type === Pressable && node.key === '1');
     expect(oldRoute).toBeDefined();
     const oldReview = button(root, 'swap.preview.review');
-    const oldRequote = button(root, 'swap.preview.requote');
+    const oldRequote = quoteRefresh(root);
     spendable.mockResolvedValueOnce('7.5000000');
     button(root, 'swap.form.max').props.onPress?.();
     await settle();
@@ -1331,7 +1342,7 @@ it.each(['route', 'review', 'requote'] as const)(
 
     if (action === 'route') oldRoute?.props.onPress?.();
     if (action === 'review') oldReview.props.onPress?.();
-    if (action === 'requote') oldRequote.props.onPress?.();
+    if (action === 'requote') oldRequote.onPress?.();
     await settle();
     root = h.draw();
     expect(input(root, 'pay').props.value).toBe('7.5');
@@ -1410,11 +1421,11 @@ it.each(['review', 'route', 'requote'] as const)(
     root = h.draw();
     const oldReview = button(root, 'swap.preview.review');
     const oldRoute = find(root, node => node.type === Pressable && node.key === '1');
-    const oldRequote = button(root, 'swap.preview.requote');
+    const oldRequote = quoteRefresh(root);
     expect(oldRoute).toBeDefined();
 
     request.mockRejectedValueOnce(new Error('offline'));
-    oldRequote.props.onPress?.();
+    oldRequote.onPress?.();
     await settle();
     root = h.draw();
     expect(input(root, 'pay').props.value).toBe('2');
@@ -1423,7 +1434,7 @@ it.each(['review', 'route', 'requote'] as const)(
 
     if (action === 'review') oldReview.props.onPress?.();
     if (action === 'route') oldRoute?.props.onPress?.();
-    if (action === 'requote') oldRequote.props.onPress?.();
+    if (action === 'requote') oldRequote.onPress?.();
     await settle();
     root = h.draw();
     expect(input(root, 'pay').props.value).toBe('2');
@@ -1494,14 +1505,14 @@ it('leaves manual refresh feedback on the quiet action rather than duplicating t
   jest.advanceTimersByTime(500);
   await settle();
   root = h.draw();
-  button(root, 'swap.preview.requote').props.onPress?.();
+  quoteRefresh(root).onPress?.();
   root = h.draw();
-  expect(button(root, 'swap.preview.requote').props).toMatchObject({ disabled: true, loading: true });
+  expect(quoteRefresh(root)).toMatchObject({ disabled: true, busy: true });
   expect(button(root, 'swap.preview.review').props).toMatchObject({ disabled: true, loading: false });
   refreshed.resolve(result(quote('2', '5')));
   await settle();
   root = h.draw();
-  expect(button(root, 'swap.preview.requote').props.disabled).toBe(false);
+  expect(quoteRefresh(root).disabled).toBe(false);
   expect(input(root, 'receive').props.value).toBe('5');
 });
 
@@ -1518,11 +1529,11 @@ it('allows a new Get Quotes action after failed Requote without reviving the dis
   root = h.draw();
   const oldReview = button(root, 'swap.preview.review');
   request.mockRejectedValueOnce(new Error('offline'));
-  button(root, 'swap.preview.requote').props.onPress?.();
+  quoteRefresh(root).onPress?.();
   await settle();
   root = h.draw();
   request.mockResolvedValueOnce({ quotes: [newQuote], best: newQuote });
-  button(root, 'swap.preview.requote').props.onPress?.();
+  quoteRefresh(root).onPress?.();
   await settle();
   root = h.draw();
   expect(input(root, 'receive').props.value).toBe('5');
@@ -1708,8 +1719,8 @@ it('opens on-chain history only from the top right, discards a closed result, an
   const openFromHeader = (root: React.ReactNode) => {
     const header = find(root, node => node.type === CenteredPageHeader);
     if (!React.isValidElement<React.ComponentProps<typeof CenteredPageHeader>>(header)) throw Error('missing header');
-    expect(header.props.action?.label).toBe('swap.history.title');
-    header.props.action?.onPress();
+    expect(header.props.actions?.map(item => item.label)).toEqual(['swap.history.title', 'swap.preview.requote']);
+    header.props.actions?.[0].onPress();
     const modal = find(h.draw(), node => node.type === Modal);
     if (!React.isValidElement<React.ComponentProps<typeof Modal>>(modal)) throw Error('missing history modal');
     return modal;

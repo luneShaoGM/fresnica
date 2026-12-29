@@ -758,7 +758,7 @@ export function MarketsScreen({
     const reviewSheet = (
       <TransactionReviewSheet
         busy={busy}
-        title={ticket !== undefined ? t('passphrase.prompt.title') : undefined}
+        title={ticket !== undefined ? t('passphrase.prompt.title') : t(flow.review.operation.type === 'exit' ? 'market.review' : 'market.reviewOffer')}
         closeLabel={t('common.back')}
         onClose={() => {
           if (running.current || epoch.current !== presentedEpoch) return;
@@ -807,7 +807,7 @@ export function MarketsScreen({
                     {flow.review.facts.filter(fact => !technicalFacts.has(fact.key) && !summaryFacts.has(fact.key)).map(reviewFact)}
                   </View>
                   {flow.review.facts.some(fact => technicalFacts.has(fact.key)) ? (
-                    <ReviewDetails>
+                    <ReviewDetails appearance="card">
                       {flow.review.facts.filter(fact => technicalFacts.has(fact.key)).map(reviewFact)}
                     </ReviewDetails>
                   ) : null}

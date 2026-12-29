@@ -2399,14 +2399,14 @@ describe('Classic dApp transaction review', () => {
     } }],
   ] as const;
 
-  it.each(titleCases)('keeps the %s heading centered independently of connection chrome', (title, selection) => {
+  it.each(titleCases)('shows %s in the review sheet header without a duplicate heading', (title, selection) => {
     const tree = DappSignSheet({
       ...selection,
       visible: true, origin: 'https://example.org', network: 'Testnet', passphraseRequired: true,
       failed: false, onConfirm: jest.fn(), onReject: jest.fn(),
     });
-    const heading = find(tree, node => node.props.children === title);
-    expect(StyleSheet.flatten(heading?.props.style)).toMatchObject({ textAlign: 'center' });
+    expect(tree.props.title).toBe(title);
+    expect(find(tree, node => node.props.children === title)).toBeUndefined();
   });
 
   it('places the explicit Memo acknowledgement ahead of passphrase and confirmation', () => {

@@ -137,6 +137,7 @@ describe('RequestFormScreen', () => {
     const { root } = renderForm({ embedded: true, linkPreviewOpen: false });
     const nodes: React.ReactElement<NodeProps>[] = [];
     visit(React.createElement(React.Fragment, null, root), node => nodes.push(node));
+    expect(nodes.some(node => node.props.label === 'request.back')).toBe(false);
     expect(nodes.filter(node => node.type === QRCode)).toHaveLength(1);
     expect(nodes.map(node => node.props.label)).toEqual(expect.arrayContaining(['request.copy', 'request.share']));
   });
