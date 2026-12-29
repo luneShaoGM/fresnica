@@ -143,8 +143,9 @@ beforeEach(() => {
     );
   jest.mocked(resolveRequestDeepLink).mockResolvedValue({ kind: 'blocked', reason: 'invalid' });
 });
-afterEach(() => {
+afterEach(async () => {
   for (const effect of effects) effect.cleanup?.();
+  await settle();
 });
 it('waits for service/bootstrap/foreground readiness and does not reset a displayed duplicate', async () => {
   const created = deferred<AppServices>();
@@ -218,6 +219,7 @@ it('rejects old resolution after replacement or dismissal, and removes subscript
   expect((await flush()).deepLink).toBeUndefined();
   for (const effect of effects) effect.cleanup?.();
   effects.length = 0;
+  await settle();
   warm('late');
   expect(unsubscribe).toHaveBeenCalledTimes(1);
   expect(services.close).toHaveBeenCalledTimes(1);
@@ -392,4 +394,21 @@ it('retries payer lookup for the same parsed payment link without reading a new 
   expect(parseRequestDeepLink).toHaveBeenCalledTimes(1);
   expect(resolveRequestDeepLink).toHaveBeenCalledTimes(2);
   expect(jest.mocked(resolveRequestDeepLink).mock.calls[1][1].result).toBe(firstParsed.result);
+});
+
+it('keeps ready Realm services through repeated Fast Refresh effect replays and closes on unmount', async () => {
+  const before = await flush();
+  for (let round = 0; round < 2; round++) {
+    for (const effect of effects) effect.cleanup?.();
+    effects.length = 0;
+    memos.length = 0;
+    const after = await flush();
+    expect(after.runtime).toBe(before.runtime);
+    expect(services.close).not.toHaveBeenCalled();
+    expect(createAppServices).toHaveBeenCalledTimes(1);
+  }
+  for (const effect of effects) effect.cleanup?.();
+  effects.length = 0;
+  await settle();
+  expect(services.close).toHaveBeenCalledTimes(1);
 });
