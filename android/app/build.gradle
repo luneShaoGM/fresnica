@@ -6,6 +6,16 @@ react {
     autolinkLibrariesWithApp()
 }
 
+// Explicitly opt in only the owner-controlled Metro preview. All builds still verify the pinned SDK/adapter.
+// local.properties is untracked and keeps the fixed preview consistent across incremental rebuilds.
+def previewLocalProperties = new Properties()
+def previewLocalFile = rootProject.file("local.properties")
+if (previewLocalFile.isFile()) {
+    previewLocalFile.withInputStream { previewLocalProperties.load(it) }
+}
+def reviewedSigningPreviewEnabled = providers.gradleProperty("fresnicaReviewedSigningPreview")
+    .orElse(previewLocalProperties.getProperty("fresnicaReviewedSigningPreview", "false"))
+    .map { it == "true" }.get()
 def enableProguardInReleaseBuilds = false
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
@@ -62,6 +72,7 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
         versionName "1.0"
+        buildConfigField "boolean", "REVIEWED_SIGNING_PREVIEW", "false"
         testInstrumentationRunner project.findProperty("fresnicaTestInstrumentationRunner") ?: "com.fresnica.wallet.DappBrowserNetworkTest"
     }
     signingConfigs {
@@ -83,6 +94,7 @@ android {
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
+            buildConfigField "boolean", "REVIEWED_SIGNING_PREVIEW", reviewedSigningPreviewEnabled.toString()
         }
         release {
             if (releaseSigningConfigured) {

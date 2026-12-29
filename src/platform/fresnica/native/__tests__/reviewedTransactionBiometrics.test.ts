@@ -21,6 +21,20 @@ it.each(['old-debug-marker', 'wrong-sdk', 'wrong-artifact-revision', undefined])
   },
 );
 
+it('accepts the exact qualified development marker only when explicitly enabled', async () => {
+  const preview = { reviewedTransactionSigningQualification: valid.replace('transaction-v3', 'transaction-preview-v3') };
+  expect(bindQualifiedAndroidReviewedTransactionBiometrics(native, 'android', preview, () => true)).toBeUndefined();
+  expect(bindQualifiedAndroidReviewedTransactionBiometrics(native, 'android', preview, () => true, false)).toBeUndefined();
+  expect(bindQualifiedAndroidReviewedTransactionBiometrics(native, 'ios', preview, () => true, true)).toBeUndefined();
+  expect(bindQualifiedAndroidReviewedTransactionBiometrics(native, 'android',
+    { reviewedTransactionSigningQualification: preview.reviewedTransactionSigningQualification + '-wrong' }, () => true, true)).toBeUndefined();
+  const strict = bindQualifiedAndroidReviewedTransactionBiometrics(native, 'android', preview, () => true, true);
+  await expect(strict?.hasExactEnrollment('exact-envelope', 'signer')).resolves.toBe(true);
+  expect(strict?.signReviewedAuthorization).toBeUndefined();
+  const revoked = bindQualifiedAndroidReviewedTransactionBiometrics(native, 'android', preview, () => false, true);
+  await expect(revoked?.hasExactEnrollment('exact-envelope', 'signer')).rejects.toThrow('consent-retired');
+});
+
 it('requires Android and never promotes detached authorization', async () => {
   const marker = { reviewedTransactionSigningQualification: valid };
   expect(bindQualifiedAndroidReviewedTransactionBiometrics(native, 'ios', marker, () => true)).toBeUndefined();
