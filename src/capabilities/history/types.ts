@@ -1,4 +1,5 @@
 import type { HistoryRecipientMemo } from './historyRecipientMemo';
+import type { HistoryTransactionEvidence } from './historyTransactionEvidence';
 export type HistoryCreditAsset = Readonly<{ kind: 'credit'; code: string; issuer: string }>;
 
 export type HistoryAsset = Readonly<{ kind: 'native'; code: 'XLM' }> | HistoryCreditAsset;
@@ -15,6 +16,7 @@ export type HistoryParticipant = Readonly<{
 
 export type HistoryEntryBase = Readonly<{
   recipientMemo?: HistoryRecipientMemo;
+  transactionEvidence?: HistoryTransactionEvidence;
   successful?: boolean;
   id: string;
   pagingToken: string;
@@ -73,6 +75,8 @@ export type HistoryUnsupportedEntry = HistoryEntryBase &
 export type HistoryOfferEntry = HistoryEntryBase &
   Readonly<{
     kind: 'offer';
+    offerCheck?: import('./offerLifecycle').OfferCheck;
+    order?: import('./offerLifecycle').OrderSnapshot;
     successful: true;
     buyingAsset: HistoryAsset;
     sellingAsset: HistoryAsset;

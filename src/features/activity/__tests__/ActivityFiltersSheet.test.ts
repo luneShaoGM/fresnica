@@ -32,6 +32,7 @@ jest.mock('../../../locale', () => ({
 jest.mock('@fresnica/ui-native', () => ({ Field: () => null, Button: () => null }));
 
 type Props = {
+  disabled?: boolean;
   children?: React.ReactNode;
   label?: string;
   variant?: string;
@@ -182,4 +183,18 @@ it('uses a cached domain in the quantity option while preserving full issuer and
     value: usd, description: 'issuer.example', descriptionNumberOfLines: 1,
     searchText: 'GISSUER', accessibilityLabel: 'USD, GISSUER',
   }));
+});
+
+it('does not apply a partially entered amount comparison', () => {
+  const h = harness();
+  const compare = nodes(h.draw()).find(node => node.type === SelectableChip && node.props.label === 'At most (≤)');
+  compare?.props.onPress?.();
+  const apply = () => nodes(h.draw()).find(node => node.type === NativeButton && node.props.label === 'Apply');
+  expect(apply()?.props.disabled).toBe(true);
+  apply()?.props.onPress?.();
+  expect(h.onApply).not.toHaveBeenCalled();
+  h.select('Quantity', '100');
+  expect(apply()?.props.disabled).toBe(false);
+  apply()?.props.onPress?.();
+  expect(h.onApply).toHaveBeenCalledWith(expect.objectContaining({ quantity: { comparison: 'at-most', amount: '100' } }));
 });

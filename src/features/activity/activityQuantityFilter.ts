@@ -72,6 +72,16 @@ export function activityQuantityLegs(entry: HistoryEntry): readonly Leg[] {
       return [];
   }
 }
+export function incompleteActivityQuantityAmount(filter: ActivityQuantityFilter): boolean {
+  return (filter.comparison === undefined) !== (filter.amount === undefined);
+}
+export function clearActivityQuantityAmount(filter: ActivityQuantityFilter): ActivityQuantityFilter {
+  return {
+    ...(filter.direction === undefined ? {} : { direction: filter.direction }),
+    ...(filter.asset === undefined ? {} : { asset: filter.asset }),
+  };
+}
+
 function integerAmount(value: string): bigint {
   const [whole, fraction = ''] = value.split('.');
   return BigInt(whole) * 10_000_000n + BigInt(fraction.padEnd(7, '0'));

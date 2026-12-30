@@ -233,3 +233,10 @@ it('rejects mutated cancellation, native code, family, actual limits and list/de
     normalize({ ...offer, kind: 'unsupported', operationType: 'future', reason: 'operation-shape' } as HistoryEntry),
   ).toThrow();
 });
+
+it('does not resurrect a live order snapshot or injected proof from the display cache', () => {
+  const entry = mapHistoryEntry(base, address);
+  if (entry.kind !== 'offer') throw Error('offer expected');
+  const dirty = { ...entry, order: { status: 'filled' as const, sold: '99', received: '1' }, offerEvidence: { id: '1' } };
+  expect(normalize(dirty).entries[0]).toEqual(entry);
+});

@@ -1,4 +1,5 @@
 import type { HistoryOperationRecord } from './HistoryGateway';
+import { normalizeHistoryTransactionEvidence } from './historyTransactionEvidence';
 import type { HistoryEntryBase, HistoryFailedEntry, HistoryFailedSubject, HistoryAsset } from './types';
 import { mapClassicControl } from './classicControlHistory';
 
@@ -106,6 +107,7 @@ export function normalizeFailedHistory(entry: HistoryFailedEntry, address: strin
     !entry.relatedAccounts.includes(address)
   )
     throw new Error('history-cache-invalid-entry');
+  const transactionEvidence = normalizeHistoryTransactionEvidence(entry.transactionEvidence, entry.transactionHash, false);
   return Object.freeze({
     id: entry.id,
     pagingToken: entry.pagingToken,
@@ -113,6 +115,7 @@ export function normalizeFailedHistory(entry: HistoryFailedEntry, address: strin
     occurredAt: entry.occurredAt,
     transactionHash: entry.transactionHash,
     sourceAccount: entry.sourceAccount,
+    ...(transactionEvidence ? { transactionEvidence } : {}),
     successful: false,
     kind: 'failed',
     relatedAccounts: Object.freeze(entry.relatedAccounts.slice()),

@@ -83,7 +83,7 @@ export function createDisplayReadGateway(
     ...(dependencies.gateway.loadOperationEffects ? { loadOperationEffects: (input: { operationId: string; accountAddress: string; signal?: AbortSignal }) =>
       read(['effects', input.accountAddress, input.operationId, ++effectsReadId], input.accountAddress, () => dependencies.gateway.loadOperationEffects!(input)) } : {}),
     loadOperation: input =>
-      read(['operation', input.accountAddress, input.operationId], input.accountAddress, () =>
+      read(['operation', input.accountAddress, input.operationId, input.offerCheck?.checkedAt ?? 0, input.offerCheck?.data ?? ''], input.accountAddress, () =>
         dependencies.gateway.loadOperation(input),
       ),
   };

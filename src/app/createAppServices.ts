@@ -27,7 +27,7 @@ import {
   RealmGeneralPreferenceStore,
   RealmSecurityPreferenceStore,
 } from '@platform/persistence/realm/RealmGeneralPreferenceStore';
-import type { TerminalConflict } from '@capabilities/transaction/pendingSubmission';
+import type { PendingSubmissionRecord, TerminalConflict } from '@capabilities/transaction/pendingSubmission';
 import type { RecoveryManagementDependencies } from '../capabilities/application-security/recoveryManagement';
 import { createSessionAuthentication } from '../platform/system/sessionAuthentication';
 import {
@@ -166,6 +166,10 @@ export type AppServices = Readonly<{
   swapPreview: SwapPreviewProductDependencies;
   swapExecution: SwapSubmissionProductDependencies;
   history: HistoryProductDependencies;
+  activitySubmissions?: Readonly<{
+    read: (account: AccountRecord) => readonly PendingSubmissionRecord[];
+    subscribe: (account: AccountRecord, listener: () => void) => () => void;
+  }>;
   trustline: TrustlineProductDependencies;
   markets?: Markets;
   dappCancellationSnapshot?: LoadDappCancellationSnapshot;
@@ -924,6 +928,20 @@ export async function createAppServices(options: CreateAppServicesOptions = {}):
       dappCatalog,
       dappRecent,
       dappPermissions,
+      activitySubmissions: {
+        read: account => {
+          session.assertOpen();
+          return account.networkId === network.id
+            ? pendingSubmissions.listByAccount(network.id, account.id).filter(record => record.sourceAddress === account.address)
+            : [];
+        },
+        subscribe: (account, listener) => {
+          session.assertOpen();
+          return account.networkId === network.id
+            ? pendingSubmissions.observeAccount(network.id, account.id, listener)
+            : () => {};
+        },
+      },
       transactionRecovery,
       ledgerReadInvalidation,
       ledgerReadRuntime,

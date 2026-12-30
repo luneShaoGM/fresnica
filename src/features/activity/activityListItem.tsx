@@ -51,14 +51,16 @@ export function renderActivityIdentity(title: string, secondary: string, styles:
 export function renderActivityAmount(
   value: string, asset: HistoryAsset, active: boolean, styles: RowStyles,
   tone?: 'positive' | 'negative' | 'neutral',
+  inlineAsset = false,
 ) {
+  const color = tone === 'positive' ? styles.amountPositive : tone === 'negative' ? styles.amountNegative : undefined;
   return (
     <>
-      <Text style={[styles.activityAmount, tone === 'positive' ? styles.amountPositive : tone === 'negative' ? styles.amountNegative : undefined]}>
-        {value}
-      </Text>
-      <View style={styles.assetCaption}>
-        <Text style={styles.activityAsset}>{asset.code}</Text>
+      {!inlineAsset && <Text style={[styles.activityAmount, color]}>{value}</Text>}
+      <View style={inlineAsset ? [styles.assetCaption, styles.inlineCaption] : styles.assetCaption}>
+        {inlineAsset
+          ? <Text style={[styles.activityAmount, color, styles.inlineAmount]}>{value} {asset.code}</Text>
+          : <Text style={styles.activityAsset}>{asset.code}</Text>}
         <View style={styles.captionIcon}>
           <View style={styles.captionIconScale}>
             <TokenAssetIcon asset={asset} active={active} small />

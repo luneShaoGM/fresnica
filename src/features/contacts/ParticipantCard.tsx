@@ -27,10 +27,13 @@ type Props = Recipient &
     editable?: boolean;
     compact?: boolean;
     inline?: boolean;
+    externalLabel?: boolean;
+    detailPlacement?: 'primary' | 'field';
+    forceFullAddress?: boolean;
     details?: 'review' | 'result';
     displayMemo?: Recipient['memo'];
   }>;
-export function ParticipantCard({ book, label, address, memo, displayMemo, accounts = [], scanner, active = true, editable = true, compact = false, inline = false, details }: Props) {
+export function ParticipantCard({ book, label, address, memo, displayMemo, accounts = [], scanner, active = true, editable = true, compact = false, inline = false, externalLabel, detailPlacement, forceFullAddress, details }: Props) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   const { contacts, failed } = useContactList(book);
@@ -138,7 +141,12 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
           }
         }}
       >
-        {inline ? (
+        {inline && detailPlacement ? (
+          <AccountIdentityCard externalLabel={externalLabel} presentation={detailPlacement === 'field' ? 'detail-field' : 'compact-card'} embedded={detailPlacement !== 'primary'} fullAddress={forceFullAddress}
+            avatar={<AccountAvatar address={address} active={active} size={detailPlacement === 'field' ? 28 : 32} />}
+            address={address} name={displayName} label={label}
+            trailing={<AppIcon name="chevronRight" size={16} color={styles.partyLabel.color} />} />
+        ) : inline ? (
           <View style={styles.partyRow}>
             <Text style={styles.partyLabel}>{label}</Text>
             <Text style={styles.partyAddress}>{formatPublicAddress(address)}</Text>

@@ -7,7 +7,7 @@ import { SelectableChip } from '@ui/components/SelectableChip';
 import { NativeButton } from '@ui/components/NativeButton';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
-import type { ActivityQuantityFilter } from './activityQuantityFilter';
+import { incompleteActivityQuantityAmount, type ActivityQuantityFilter } from './activityQuantityFilter';
 import type { ActivityFilter } from './activityList';
 import { cachedAssetSubtitles } from '../assets/cachedAssetSubtitles';
 import { useTokenIconContext } from '../assets/tokenIconContext';
@@ -237,7 +237,7 @@ export function ActivityFiltersSheet({
         ) : null}
       </ScrollView>
       <View style={styles.sheetFooter}>
-        <NativeButton label={t('activity.filters.apply')} onPress={() => onApply(draft)} />
+        <NativeButton label={t('activity.filters.apply')} disabled={incompleteActivityQuantityAmount(draft.quantity)} onPress={() => { if (!incompleteActivityQuantityAmount(draft.quantity)) onApply(draft); }} />
       </View>
     </BottomSheet>
   );

@@ -180,3 +180,23 @@ export function TransactionResult({
     </View>
   );
 }
+
+export function transactionResultStatusKey(status: string): string {
+  switch (status) {
+    case 'successful':
+    case 'confirmed': return 'activity.detail.status.successful';
+    case 'submitted': return 'activity.detail.status.submitted';
+    case 'failed':
+    case 'rejected': return 'activity.detail.status.failed';
+    case 'submitting':
+    case 'pending': return 'activity.detail.status.pending';
+    case 'uncertain':
+    case 'unconfirmed': return 'activity.detail.status.unconfirmed';
+    case 'authorization-blocked':
+    case 'unsupported-signer':
+    case 'unsupported-account-signers':
+    case 'watch-only':
+    case 'passphrase-required': return 'activity.detail.status.notSubmitted';
+    default: return 'activity.detail.status.unknown';
+  }
+}

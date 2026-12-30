@@ -125,3 +125,27 @@ Slices 4-6 after this batch is reviewed and merged.
 - Native layout/dynamic fonts, screen readers, live ledger receipts, offline
   Retry/network switching and real-device acceptance: NOT RUN. Stage 9 iOS
   System Auth cancellation/retry remains deferred. No maturity promotion.
+
+## Activity order status amendment (2026-12-29)
+
+Supersedes the intent-only layout above when transaction and follow-up evidence
+are available. Transaction success and order status are separate. A successful
+zero-quantity manage operation is a cancellation. For positive quantities use
+the exact indexed result arm, including passive and fee-bumped operations.
+Use the assigned ID, never the create sentinel 0. Count initial claims from the
+wallet perspective and later matching trades strictly before the next edit or
+cancellation. Never treat absence from open offers alone as a fill. Match the
+seller, both assets and issuers, price orientation and remaining selling units.
+Show signed amounts only for verified trades. Preserve the limit price separately.
+A buy quantity is in buying units; an open balance is in selling units.
+An edit ends that version. A cancellation can retain earlier fills.
+Missing or conflicting evidence yields unknown, with no invented amounts.
+Queries share the selected endpoint, account and abort lifecycle. Limit each
+of the three follow-up collections to three pages of 200 and the batch to 3s.
+Persist validated offer evidence with its own observation time in the scoped
+history cache. Recompute display status on hydration. Confirmed filled or cancelled
+orders use the scoped normalized cache even on explicit refresh. List reads
+match the operation and original result before skipping follow-up queries.
+Other details verify the operation and can reuse matching evidence for 60
+seconds unless explicitly refreshed. Unknown reads never renew the observation. No trade,
+signing, authorization, balance, submission or recovery behavior changes.

@@ -83,7 +83,7 @@ At the frozen baseline:
 - unknown operation types and malformed specialized shapes remain explicit `unsupported` entries;
 - Activity appends later pages with operation-ID deduplication, exposes loading/inactive/unsupported/error/empty/refresh/load-more states, and ignores stale requests after account/request changes;
 - filter and search are client-local over entries already loaded into the mounted Activity screen;
-- operation-details navigation carries only `accountId + operationId`; the detail reloads the single Horizon operation and validates operation identity and account association;
+- operation-details navigation carries only `accountId + operationId`; the detail reloads the single Horizon operation and validates operation identity and account association; the selected exact scoped list DTO can seed a read-only stale detail presentation without changing the ID-only route or promoting it to verified detail cache;
 - Activity and details re-read on focus/invalidation revision;
 - no persistent History cache, participant model, network-aware explorer action or screen-level Activity UI regression suite exists yet.
 
@@ -144,7 +144,7 @@ The product uses stale-while-revalidate behavior:
 3. online revalidation requests a fresh page 1; success replaces the in-memory loaded page set, resets the cursor chain and atomically updates the durable cache using the continuity rule below;
 4. revalidation failure preserves cached/previously loaded entries and shows a retryable degraded state without presenting them as current;
 5. when no matching cache exists, an initial Horizon failure continues to use the full error state;
-6. offline mode permits reading matching cached list/detail projections but never fabricates unavailable operations or silently falls back across network/account partitions.
+6. offline mode permits reading matching cached list/detail projections (including the exact accepted list row when a verified detail is unavailable), but never fabricates unavailable operations or silently falls back across network/account partitions. A transport failure preserves the row with a stale notice; an authoritative not-found or not-associated result supersedes it.
 
 Persisted cache is display-only until a successful page-1 revalidation establishes a new in-memory pagination chain. The product must not resume load-more from a persisted cursor or accepted-cursor set. Load-more is therefore unavailable while showing an unrevalidated restored snapshot. This preserves the opaque-cursor/cycle rules and prevents a stale cursor from being presented as continuous history.
 
@@ -401,7 +401,7 @@ shared UI and the App composition of the public clipboard port only.
   recipient memo and exact explorer target remain visible. The transaction hash
   uses the shared public-address shortening rule and a labeled copy action that
   writes the complete original hash with accessible success/failure feedback.
-  No operation ID row is reintroduced. Fee is not projected by the current
+  No operation ID row is reintroduced. Historically, fee was not projected by the then-current
   History model; do not invent a value or introduce a ledger read in this slice.
 - Preserve exact operation/account/network association, fail-closed explorer,
   cache/stale states and all unrelated family-specific evidence. No new ledger
@@ -435,3 +435,158 @@ Transfer counterparties use compact rows. The viewed identity stays collapsed.
 Group the original payment/path code and full selectable hash with copy under
 Technical details. Keep the explorer action outside it. Do not restore operation
 IDs or infer settlement from the hash. This updates presentation only.
+
+## Final Activity presentation and journal review (2026-12-28)
+
+S13 / S22; Stage 4, adapt, clean-room current Fresnica implementation.
+Reuse the existing public submission journal (the same receipt authority used by Swap), never write or resubmit a transaction from Activity. Show exact network/account/source local receipts with a distinct local identifier and status; any displayed payment amount/recipient derives from the existing reviewed intent, not indexed movement. No synthetic Operation or journal row enters History cache or the indexed-operation read path. Exact terminal indexed hashes replace only the local summary, preserving every independently indexed operation. Local receipt state is read-only and may be rechecked by the existing reconciliation coordinator. Amount filters apply to executed amounts only (not local intent), and the comparison/value form submits or clears the pair atomically. User-address preview collisions expand and the visible short address is searchable. Technical operation codes remain available under the existing technical disclosure; background detail revalidation is silent, unlike explicit refresh.
+Native and real-transaction acceptance remain separate from this source and offline regression change.
+
+### W45 transaction-detail design alignment (2026-12-28)
+
+Source: [Operation details preview](https://pixman022.github.io/fresnica-ui/fresnica-flow-preview-20261130/mobile-transaction-details.html?tx=received-usdc&audit=W45&lang=en&theme=system), `mobile-flow-index.js` selector and `mobile-activity-flow.js` renderers. All 35 options are represented by real `OperationDetailsScreen` layout regression cases, not mocked screens in the application.
+
+| Preview variants | Shared presentation and per-family fields |
+| --- | --- |
+| received-usdc, sent-xlm | Single token artwork, signed semantic amount, exact issuer/native identity, compact clickable both-party rows; own wallet read-only; historical memo not an actionable memo. |
+| swapped-xlm | Two exact legs, token art, divider and issuer identity, no repeated identical own parties; distinct muxed identity remains. |
+| pending-swap (pending and reconcile-error) | Pending/unconfirmed status, no invented executed quantity (unrecorded legs), original hash/status check; never resubmit. |
+| trust-usdc | Title/status only; limit and asset, trustor and issuer cards. |
+| offer-usdc | ID, instruction quantity, selling/buying identity and presentation-only price; exact rational retained under technical details. |
+| pool-exit | Pool ID, shares, ordered reserve amounts/issuers; no duplicate hero. |
+| account-create | Actual starting XLM, two separate participant roles. |
+| contract-call, contract-create, contract-constructor, contract-upload, contract-events-unavailable | Nonmonetary hero; host/deployer/contract/function where evidenced, event-specific signed amounts and routing identity, capability and missing-evidence notices. |
+| failed-payment | Failed title and attempted-operation warning, proven parties only; no applied amount. |
+| claim-created, claim-received, claim-unknown, claim-clawback, clawback | Only known quantity in hero; condition(s), exact IDs, role cards, evidence/missing/burn notices. Unknown amount is not zero; issuer isn't treated as recipient of a burn. |
+| trust-authorized, trust-flags | Only actual authorization/flag fields, exact trustor and issuer; title does not repeat the same authorization. |
+| sponsorship-begin, sponsorship-end | Both actual roles, historical notice, no amount. |
+| account-options, account-merge, sponsorship-revoked, historical-inflation | Exact control parameters and source/subject, no duplicate merged source; full address/identifier recoverable. |
+| data-change, extend-ttl, restore-entries, sequence-bump | Only recorded maintenance fields and historical explanation, no pretend payment. |
+| unsupported-shape, missing, not-associated | Explicit unsupported/empty/error; never substitute another operation. |
+
+Common hierarchy: compact title, monetary summary only when appropriate, outcome, operation-specific cards/necessary explanation, time/type, participant cards, collapsed technical details (exact ID/code/hash; no synthetic local operation ID), explorer action. Unambiguous addresses are abbreviated, full values remain inspectable and always retained; collisions in paired identities are shown in full. Actual evidence, cache scope, existing network and transaction-reconciliation semantics remain unchanged. Design fixtures are not added to the app or sent to a chain.
+
+Owner refinement: technical detail disclosure opens by default but can still collapse. The transaction hash uses the same short public-identifier projection as other copyable hashes, with a shared inline copy icon that copies the complete exact value. Explorer is the rightmost shared header icon (refresh stays available where applicable); unavailable or invalid URLs have no Explorer action, opening reports busy, and an open failure remains visibly retryable. The successful status is the compact green Success badge; pending and failure remain distinct. These changes affect the shared Activity/Swap history detail surface, not the signing or recovery path.
+
+Owner's all-type visual acceptance refinement: use one grouped business-details box (including timestamp) and a separate technical disclosure, with shared row boundaries only *between* items. All account roles use embedded compact account identities; actual classic participants retain their exact contact-sheet actions, and unsupported/routed identities retain read-only copy. Assets are distinct identities (token artwork, exact code, available cached name, 4+4 issuer preview, exact issuer on expansion); trustline and offer issuer are not user accounts. Pool reserves and contract effects use the same asset identity row with exact quantities. Offer/pool/claimable/operation/reference IDs and transaction hash share the 4+4 identifier row and full-value copy icon. Remove redundant historical explanatory paragraphs; preserve meaningful pending/no-resubmission, failed, unsupported, missing evidence and burn warnings. No ledger data, association or amount-validation semantics change.
+
+
+### Unified post-action detail layout (owner-approved 2026-12-29)
+
+This refinement supersedes the earlier collapsed/expanded **Technical details**
+disclosure and separate business/technical cards. Activity uses one always-visible
+`TransactionDetailsSection` card. Signing and other result screens retain
+their existing behavior.
+
+1. Center title, status, asset summary and recorded time. Keep From/To outside
+   the existing compact participant card. Keep Explorer in the header.
+   Omit generic Source account only for a full classic address matching the
+   viewed account exactly. Apply this also to the matching Trustor on change_trust.
+   Keep routed, distinct and uncertain identities. Preserve business roles such
+   as From/To, authorization Trustor, creator, claimant, holder, sponsor,
+   beneficiary, merge endpoints and deployer. Fee payer is decided independently.
+2. Use one flat list. Show operation-specific fields and related identifiers,
+   typed memo if present, transaction fee and any distinct or required payer,
+   network, result code if available, indexed Operation type (exact code),
+   Ledger, multi-operation count and transaction hash last. Omit missing
+   ledger and never fabricate indexed fields for local receipts.
+3. Path payments and swaps show both legs once, retaining direction labels
+   for screen readers. Actual credits use + and the positive color, debits
+   use − and the same negativeStrong color as Activity, including reserves, pool shares and contract
+   events. Activity rows with multiple amounts show one signed amount and asset
+   code per line with the same trailing token icon as single-asset rows. Zero, self and neutral amounts have no sign. Keep subdued labels
+   on unfilled order quantities and estimates. Failed operations
+   retain a type title and a separate Failed badge without executed amounts.
+   Swaps show actual signed amounts. Unfilled offers show unsigned
+   requested and estimated legs. Show signed fills only with verified evidence. Use the same reversible Rate
+   row. Cancellations identify assets without a synthetic trade or rate.
+4. Keep Operation ID for internal selection only.
+   Other public identifiers retain the shared abbreviation and exact full-value
+   copy action wherever available; any existing selectable full identifier and
+   original explorer/reconciliation action remain intact. Distinct issuers,
+   participant identities, amounts, fee and authorization evidence must not
+   disappear in the name of visual simplification. Receipt metadata (ledger,
+   result code, authorization and captured memo where present) precedes the
+   hash; do not add purported ledger/time data that the result lacks.
+5. Retain only essential reconciliation, missing/unsupported and safety
+   information; no static post-hoc teaching cards on successful historical
+   operations. A failed result cannot display applied amounts; an uncertain
+   result must not encourage resubmission. Keep the existing evidence-first
+   ordering of recovery-specific result content where it prevents ambiguity.
+
+Activity combines the business fields, context and identifiers in one card.
+For reserves and contract effects, show the signed quantity followed by the
+asset name, icon and optional issuer control. Keep the asset group together
+when wrapping. Each row names its asset once. Synthetic cases reside only
+in automated tests.
+
+Explorer placement (same owner-approved 2026-12-29 refinement): on any
+transaction history or receipt screen with an actual validated original
+transaction hash and existing authorized network-specific Explorer projection,
+use the shared `headerExplorerAction` in the upper-right title bar. When other
+header actions exist (Refresh, Check status, Swap History), preserve their
+semantics and put Explorer last. Do not repeat an equivalent bottom button.
+Opening shows busy feedback, prevents duplicate output and respects the
+existing capture-session/lifetime guard; failure remains retryable. Never
+manufacture a hash or URL or add Explorer when the necessary existing network
+capability or output permission is absent. Keep Done, recovery and all pre-sign
+review controls unchanged.
+
+
+#### Authoritative transaction context (2026-12-29)
+
+The shared `orderedPostActionDetails` module composes business fields, context,
+and exact identifiers in that order. The Activity-specific
+`historyDetailContext` builds every operation family's applicable context from
+its evidence (known selected Mainnet/Testnet, included ledger, recorded time,
+Memo, transaction operation count if greater than one, actual whole-transaction
+fee and explicitly evidenced fee payer). The exact order above applies to every
+operation. Fee is the one required status row: show actual confirmed charged
+fee only with evidence, otherwise Unavailable for indexed/terminal receipts
+and Unconfirmed for pending journal records. All other unknown optional fields
+remain absent; no fabricated amount (including zero or a reviewed fee limit). Transaction-level Memo belongs
+to its receipt only; a display-only Memo is never an action or recipient alias.
+The previous transfer recipient-context restrictions remain unchanged.
+
+Source: the existing Horizon account-operations and operation-detail calls
+already join transactions. See Stellar's
+[transaction object](https://developers.stellar.org/docs/data/apis/horizon/api-reference/resources/transactions/object)
+and [fee-bump guide](https://developers.stellar.org/docs/build/guides/transactions/fee-bump-transactions).
+Read a small public allowlist from the joined transaction only when its real
+64-hex hash and success state match the selected operation. Retain exact
+`fee_charged` in canonical decimal stroops, not `max_fee`, base fee,
+review limit, live estimate or a divided amount. Require a valid included
+ledger; number inputs must be safely representable integers, and strings
+within the signed-64-bit stroop range retain exact precision. The UI converts
+with integer arithmetic to XLM and labels it **Transaction fee** (whole
+transaction, never each operation). For multi-operation transactions show
+the actual operation count following the chain identifiers. In a fee-bump, a valid outer hash
+with distinct inner hash can establish the outer fee; an inner-view marker,
+malformed or conflicting envelope relationship cannot. Never present an
+inner-view zero as the outer fee. A fee payer is displayed only when the
+joined response explicitly identifies the valid payer; operation sender,
+recipient and current wallet never substitute for the fee account. Omit the
+payer row when its full address matches the current operation source, regardless
+of card visibility, operation count or fee-bump status. Keep a distinct payer
+immediately after the transaction fee even if also a participant. An
+included failed transaction may have a real fee even though no operation
+amount was applied. No signing or fee-selection behavior changes.
+
+The evidence is an optional normalized public DTO field in the existing
+bounded v1 JSON History cache; no database schema migration, additional
+HTTP request, per-row serial lookup, raw XDR, private workflow material or
+cross-network/account cache sharing. Validate exact operation/hash and network
+account association as before. Legacy records omit unavailable metadata and
+can gain compatible evidence from their exact authoritative detail; a cached
+Claimable effect proof cannot overwrite a fresh independently bound transaction
+fee. Contradictory cache-detail fee evidence is not silently combined.
+A joined response with missing data still yields its ordinary operation.
+Local journal rows without actual fee evidence retain the original intent,
+hash and status and show fee availability. Do not change transaction submission
+or biometric authorization to obtain display data.
+
+Regression expectations: canonical raw HTTP and SDK join projections;
+ordinary/multi-operation/failed/fee-bump and malformed/absent/unsafe-number
+evidence; no extra HTTP request; exact-ID cache upgrade and isolation;
+supported operation families with and without authoritative-shaped context,
+and real operation DTOs without invented payer, memo or fee.

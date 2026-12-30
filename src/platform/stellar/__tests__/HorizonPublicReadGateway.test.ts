@@ -390,7 +390,7 @@ it.each([
     expect(row.reserveMoney).toMatchObject(
       type === 'liquidity_pool_deposit'
         ? [
-            { amount: '−0', tone: 'negative', asset: { kind: 'native' } },
+            { amount: '0', tone: 'neutral', asset: { kind: 'native' } },
             { amount: '−922,337,203,685.4775807', tone: 'negative', asset: { kind: 'credit' } },
           ]
         : [

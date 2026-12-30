@@ -51,10 +51,17 @@ export class RealmPendingSubmissionRepository implements PendingSubmissionReposi
       record => isPendingSubmissionBlocking(record) && (networkId === undefined || record.networkId === networkId),
     );
   }
-  listByAccount(networkId: string, accountId: string, intentKind: string): PendingSubmissionRecord[] {
-    return this.listAll().filter(
-      record => record.networkId === networkId && record.accountId === accountId && record.intentKind === intentKind,
-    );
+  listByAccount(networkId: string, accountId: string, intentKind?: string): PendingSubmissionRecord[] {
+    return Array.from(this.realm.objects(PENDING_SUBMISSION_ENTITY).filtered(
+      'networkId == $0 AND accountId == $1', networkId, accountId,
+    ), row => this.toDomain(row as unknown as PersistedPendingSubmission))
+      .filter(record => intentKind === undefined || record.intentKind === intentKind);
+  }
+
+  observeAccount(networkId: string, accountId: string, listener: () => void): () => void {
+    const records = this.realm.objects(PENDING_SUBMISSION_ENTITY).filtered('networkId == $0 AND accountId == $1', networkId, accountId);
+    records.addListener(listener);
+    return () => { if (!this.realm.isClosed) records.removeListener(listener); };
   }
 
   recordOutcome(

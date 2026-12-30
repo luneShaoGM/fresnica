@@ -22,6 +22,7 @@ export function TransactionDetailSkeleton({ layout, label }: Readonly<{
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <View style={styles.hero}>
           <SkeletonBlock style={styles.skeletonTitle} />
+          <SkeletonBlock style={styles.skeletonLabel} />
           {layout === 'swap' ? (
             <View style={styles.swapAmounts} testID="transaction-skeleton-swap-legs">
               <SkeletonBlock style={styles.skeletonLabel} />
@@ -46,8 +47,6 @@ export function TransactionDetailSkeleton({ layout, label }: Readonly<{
               <SkeletonBlock style={styles.skeletonValue} />
             </View>
           ))} />
-          <SkeletonBlock style={styles.skeletonAction} />
-          <SkeletonBlock style={styles.skeletonAction} />
         </View>
       </View>
     </View>

@@ -31,6 +31,7 @@ import ArrowDownLeft from 'lucide-react-native/icons/arrow-down-left';
 import ArrowRightLeft from 'lucide-react-native/icons/arrow-right-left';
 import ArrowLeftRight from 'lucide-react-native/icons/arrow-left-right';
 import ArrowUpRight from 'lucide-react-native/icons/arrow-up-right';
+import ExternalLink from 'lucide-react-native/icons/external-link';
 import FileText from 'lucide-react-native/icons/file-text';
 import History from 'lucide-react-native/icons/history';
 import Clipboard from 'lucide-react-native/icons/clipboard';
@@ -94,7 +95,7 @@ const icons = { house: House, navigationDapps: NavigationDapps, navigationSettin
   lock: Lock,
   shieldCheck: ShieldCheck,
   eyeOff: EyeOff,
-  link: Link2,
+  link: Link2, externalLink: ExternalLink,
   circleHelp: CircleHelp,
   info: Info,
   globe: Globe,

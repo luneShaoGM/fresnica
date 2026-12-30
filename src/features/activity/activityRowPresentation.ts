@@ -2,19 +2,44 @@ import type { StellarPaymentMemo } from '@capabilities/stellar/types';
 import { isPathSwap } from '@capabilities/history/pathPaymentHistory';
 import type { HistoryAsset, HistoryEntry } from '@capabilities/history/types';
 import { formatPublicAddress, formatPublicIdentifier } from '@ui/formatPublicAddress';
-import { activityEntryPresentation, type ActivityTone } from './activityList';
+import { activityEntryPresentation, offerStatusText, type ActivityTone } from './activityList';
 
 type Translate = (key: string, params?: Readonly<Record<string, string | number>>) => string;
 type FormatNumber = (value: string | number, precision?: number) => string;
 export type ActivityIdentityNames = ReadonlyMap<string, string> &
   Readonly<{
     contractName?: (identity: string) => string | undefined;
+    addressLabel?: (address: string) => string;
     resolve?: (address: string, memo?: StellarPaymentMemo) => string | undefined;
   }>;
 function nameFor(entry: HistoryEntry, address: string, names?: ActivityIdentityNames): string | undefined {
   const memo = entry.recipientMemo?.recipient === address ? entry.recipientMemo.memo : undefined;
   return names?.resolve ? names.resolve(address, memo)?.trim() : names?.get(address)?.trim();
 }
+function addressLabel(address: string, names?: ActivityIdentityNames) {
+  return names?.addressLabel?.(address) ?? formatPublicAddress(address);
+}
+
+// Vary only colliding address previews, keeping ordinary rows compact.
+export function activityAddressLabels(addresses: readonly string[]): ReadonlyMap<string, string> {
+  const unique = [...new Set(addresses)];
+  const groups = new Map<string, string[]>();
+  for (const address of unique) {
+    const label = formatPublicAddress(address);
+    const group = groups.get(label) ?? [];
+    group.push(address);
+    groups.set(label, group);
+  }
+  const labels = new Map<string, string>();
+  for (const group of groups.values()) {
+    let edge = 4;
+    const maxEdge = Math.max(...group.map(address => Math.ceil(address.length / 2)));
+    while (edge < maxEdge && new Set(group.map(address => formatPublicIdentifier(address, edge))).size < group.length) edge += 1;
+    for (const address of group) labels.set(address, formatPublicIdentifier(address, edge));
+  }
+  return labels;
+}
+
 export type ActivityRowPresentation = Readonly<{
   title: string;
   operation: string;
@@ -37,6 +62,11 @@ export function activityRowPresentation(
   names?: ActivityIdentityNames,
 ): ActivityRowPresentation {
   const detail = activityEntryPresentation(entry, t, formatNumber);
+  const money = (raw: string, asset: HistoryAsset, direction: ActivityTone) => {
+    const tone = /^0+(?:\.0+)?$/.test(raw) ? 'neutral' : direction;
+    const sign = tone === 'positive' ? '+' : tone === 'negative' ? '−' : '';
+    return { amount: sign + formatNumber(raw, 7), asset, tone };
+  };
   switch (entry.kind) {
     case 'trust-authorization':
     case 'trust-flags':
@@ -44,7 +74,7 @@ export function activityRowPresentation(
     case 'sponsorship': {
       const peer = entry.role === 'sponsor' ? entry.beneficiary : entry.sponsor;
       return {
-        title: nameFor(entry, peer, names) || formatPublicAddress(peer),
+        title: nameFor(entry, peer, names) || addressLabel(peer, names),
         operation: detail.title,
         subject: { kind: 'account', address: peer },
       };
@@ -65,7 +95,7 @@ export function activityRowPresentation(
         };
       const peer = failed?.kind === 'account' ? failed.address : entry.sourceAccount;
       return {
-        title: nameFor(entry, peer, names) || formatPublicAddress(peer),
+        title: nameFor(entry, peer, names) || addressLabel(peer, names),
         operation,
         subject: { kind: 'account', address: peer },
       };
@@ -74,7 +104,7 @@ export function activityRowPresentation(
       return {
         title:
           nameFor(entry, entry.counterparty ?? entry.sourceAccount, names) ||
-          formatPublicAddress(entry.counterparty ?? entry.sourceAccount),
+          addressLabel(entry.counterparty ?? entry.sourceAccount, names),
         operation: detail.title,
         subject: { kind: 'account', address: entry.counterparty ?? entry.sourceAccount },
       };
@@ -83,7 +113,7 @@ export function activityRowPresentation(
         title:
           entry.operationType === 'extend_footprint_ttl' || entry.operationType === 'restore_footprint'
             ? detail.title
-            : nameFor(entry, entry.sourceAccount, names) || formatPublicAddress(entry.sourceAccount),
+            : nameFor(entry, entry.sourceAccount, names) || addressLabel(entry.sourceAccount, names),
         operation: detail.title,
         subject:
           entry.operationType === 'extend_footprint_ttl' || entry.operationType === 'restore_footprint'
@@ -102,16 +132,8 @@ export function activityRowPresentation(
         reserveMoney: (entry.events ?? [])
           .filter(event => event.direction !== 'neutral')
           .slice(0, 2)
-          .map(event => {
-            const zero = /^0+(?:\.0+)?$/.test(event.amount);
-            const tone =
-              zero || event.direction === 'self' ? 'neutral' : event.direction === 'incoming' ? 'positive' : 'negative';
-            return {
-              amount: `${tone === 'positive' ? '+' : tone === 'negative' ? '−' : ''}${formatNumber(event.amount, 7)}`,
-              asset: event.asset,
-              tone,
-            };
-          }),
+          .map(event => money(event.amount, event.asset,
+            event.direction === 'incoming' ? 'positive' : event.direction === 'outgoing' ? 'negative' : 'neutral')),
       };
     }
     case 'claimable-reference':
@@ -121,11 +143,7 @@ export function activityRowPresentation(
           title: entry.asset.code,
           operation: detail.title,
           subject: { kind: 'asset', asset: entry.asset },
-          money: {
-            amount: `${claimed ? '+' : ''}${formatNumber(entry.amount, 7)}`,
-            asset: entry.asset,
-            tone: claimed ? 'positive' : 'neutral',
-          },
+          money: money(entry.amount, entry.asset, claimed ? 'positive' : 'neutral'),
         };
       }
       return {
@@ -140,22 +158,18 @@ export function activityRowPresentation(
         title: entry.asset.code,
         operation: detail.title,
         subject: { kind: 'asset', asset: entry.asset },
-        ...(monetary
-          ? {
-              money: {
-                amount: `${detail.tone === 'negative' ? '−' : ''}${formatNumber(entry.amount, 7)}`,
-                asset: entry.asset,
-                tone: detail.tone,
-              },
-            }
-          : {}),
+        ...(monetary ? { money: money(entry.amount, entry.asset, detail.tone) } : {}),
       };
     }
     case 'offer':
       return {
         title: `${entry.sellingAsset.code} / ${entry.buyingAsset.code}`,
-        operation: detail.title,
+        operation: offerStatusText(entry, t),
         subject: { kind: 'asset-pair', source: entry.sellingAsset, destination: entry.buyingAsset },
+        ...(!entry.cancellation && entry.order?.sold && entry.order.received ? { reserveMoney: [
+          money(entry.order.sold, entry.sellingAsset, 'negative'),
+          money(entry.order.received, entry.buyingAsset, 'positive'),
+        ] } : {}),
       };
     case 'liquidity-pool': {
       const deposit = entry.operationType === 'liquidity_pool_deposit';
@@ -163,43 +177,34 @@ export function activityRowPresentation(
         title: entry.reserves.map(leg => leg.asset.code).join(' / '),
         operation: detail.title,
         subject: { kind: 'asset-pair', source: entry.reserves[0].asset, destination: entry.reserves[1].asset },
-        reserveMoney: entry.reserves.map(leg => ({
-          amount: `${deposit ? '−' : '+'}${formatNumber(leg.amount, 7)}`,
-          asset: leg.asset,
-          tone: deposit ? 'negative' : 'positive',
-        })),
+        reserveMoney: entry.reserves.map(leg => money(leg.amount, leg.asset, deposit ? 'negative' : 'positive')),
       };
     }
     case 'path-payment': {
       const swap = isPathSwap(entry);
       const pair = `${entry.sourceAsset.code} → ${entry.destinationAsset.code}`;
       const outgoing = entry.direction === 'outgoing';
-      const prefix = detail.tone === 'positive' ? '+' : detail.tone === 'negative' ? '−' : '';
       return {
         title: swap
           ? `${entry.sourceAsset.code} / ${entry.destinationAsset.code}`
-          : nameFor(entry, entry.counterparty, names) || formatPublicAddress(entry.counterparty),
+          : nameFor(entry, entry.counterparty, names) || addressLabel(entry.counterparty, names),
         operation: `${detail.title} · ${pair}`,
         subject: swap
           ? { kind: 'asset-pair', source: entry.sourceAsset, destination: entry.destinationAsset }
           : { kind: 'account', address: entry.counterparty },
-        money: {
-          amount: `${prefix}${formatNumber(outgoing ? entry.sourceAmount : entry.destinationAmount, 7)}`,
-          asset: outgoing ? entry.sourceAsset : entry.destinationAsset,
-          tone: detail.tone,
-        },
+        money: money(outgoing ? entry.sourceAmount : entry.destinationAmount,
+          outgoing ? entry.sourceAsset : entry.destinationAsset, detail.tone),
       };
     }
     case 'payment':
     case 'create-account': {
       const asset: HistoryAsset = entry.kind === 'payment' ? entry.asset : { kind: 'native', code: 'XLM' };
       const rawAmount = entry.kind === 'payment' ? entry.amount : entry.startingBalance;
-      const prefix = detail.tone === 'positive' ? '+' : detail.tone === 'negative' ? '−' : '';
       return {
-        title: nameFor(entry, entry.counterparty, names) || formatPublicAddress(entry.counterparty),
+        title: nameFor(entry, entry.counterparty, names) || addressLabel(entry.counterparty, names),
         operation: entry.kind === 'create-account' ? t('activity.entry.createAccount') : detail.title,
         subject: { kind: 'account', address: entry.counterparty },
-        money: { amount: `${prefix}${formatNumber(rawAmount, 7)}`, asset, tone: detail.tone },
+        money: money(rawAmount, asset, detail.tone),
       };
     }
     case 'change-trust':

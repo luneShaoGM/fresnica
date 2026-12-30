@@ -27,7 +27,7 @@ export function createStyles(theme: AppTheme) {
       justifyContent: 'center',
     },
     sheetCheckboxSelected: { backgroundColor: theme.colors.actionPrimarySubtle, borderColor: theme.colors.actionPrimary },
-    sheetContent: { padding: 16, gap: theme.spacing.sm },
+    sheetContent: { paddingHorizontal: theme.spacing.md, paddingBottom: theme.spacing.md, gap: theme.spacing.sm },
     sheetSection: { fontSize: 16, lineHeight: 22, fontWeight: '700', color: theme.colors.textPrimary, marginTop: 12 },
     sheetFooter: { paddingHorizontal: theme.spacing.md, paddingTop: theme.spacing.sm },
     filterOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
@@ -78,6 +78,8 @@ export function createStyles(theme: AppTheme) {
     activityRowLast: groupChrome.last,
     operationGlyph: { color: theme.colors.textSecondary },
     activitySubject: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm },
+    inlineCaption: { flexWrap: 'nowrap', maxWidth: '100%' },
+    inlineAmount: { flexShrink: 1, minWidth: 0 },
     assetCaption: {
       flexDirection: 'row',
       flexWrap: 'wrap',
@@ -112,19 +114,19 @@ export function createStyles(theme: AppTheme) {
     activityAsset: {
       flexShrink: 1,
       ...theme.typography.caption,
-      color: theme.colors.textTertiary,
+      color: theme.colors.textSecondary,
       textAlign: 'right',
     },
     activityAmount: {
       fontSize: 13,
       lineHeight: 18,
       fontWeight: '600',
-      color: theme.colors.textSecondary,
+      color: theme.colors.textPrimary,
       fontVariant: ['tabular-nums'],
       textAlign: 'right',
     },
     amountPositive: {
-      color: theme.colors.incoming,
+      color: theme.colors.positive,
     },
     amountNegative: {
       color: theme.colors.negativeStrong,

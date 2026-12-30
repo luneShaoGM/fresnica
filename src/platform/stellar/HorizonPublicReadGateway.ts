@@ -1,3 +1,4 @@
+import { withOfferEvidence } from './historyOfferEvidence';
 import { readHistoryOperationEffects } from './HistoryEffectsProjection';
 import { NodeReadError } from '../../capabilities/network/NodeReadError';
 import type { HistoryGatewayPort } from '../../capabilities/history/HistoryGateway';
@@ -76,7 +77,7 @@ export function createHorizonPublicReadGateway(http: typeof fetch = fetch) {
       return {
         status: 'active' as const,
         address: input.address,
-        records: mapped,
+        records: await withOfferEvidence(records, mapped, input.address, (path, child) => get(endpoint, path, child), signal, undefined, input.finalOffers),
         ...(nextCursor ? { nextCursor } : {}),
       };
     },
@@ -88,9 +89,10 @@ export function createHorizonPublicReadGateway(http: typeof fetch = fetch) {
       const id = input.operationId.trim();
       if (!id) throw new NodeReadError('request');
       const value = await get(endpoint, `/operations/${encodeURIComponent(id)}?join=transactions`, signal);
-      return value === undefined
-        ? { status: 'not-found' as const }
-        : { status: 'found' as const, record: operation(value) };
+      if (value === undefined) return { status: 'not-found' as const };
+      const [record] = await withOfferEvidence([value], [operation(value)], input.accountAddress,
+        (path, child) => get(endpoint, path, child), signal, input.offerCheck);
+      return { status: 'found' as const, record };
     },
     async loadOperationEffects(
       endpoint: string,
