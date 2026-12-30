@@ -15,11 +15,12 @@ const unit = 10000000n;
 const hash = 'a'.repeat(64);
 const tx = 4294967296n + 4096n;
 const id = String(tx + 1n);
-const op = (sold: bigint, received: bigint, rest: bigint, buy = false, passive = false) => {
-  const claims = sold ? [xdr.ClaimAtom.claimAtomTypeOrderBook(new xdr.ClaimOfferAtom({
-    sellerId: key(issuer), offerId: 10n, assetSold: usd, amountSold: received * unit,
-    assetBought: native, amountBought: sold * unit,
-  }))] : [];
+const op = (sold: bigint, received: bigint, rest: bigint, buy = false, passive = false,
+  fills: readonly (readonly [bigint, bigint])[] = sold ? [[sold, received]] : []) => {
+  const claims = fills.map(([debit, credit], index) => xdr.ClaimAtom.claimAtomTypeOrderBook(new xdr.ClaimOfferAtom({
+    sellerId: key(issuer), offerId: 10n + BigInt(index), assetSold: usd, amountSold: credit * unit,
+    assetBought: native, amountBought: debit * unit,
+  })));
   const offer = rest ? xdr.ManageOfferSuccessResultOffer.manageOfferCreated(new xdr.OfferEntry({
     sellerId: key(address), offerId: 8n, selling: native, buying: usd, amount: rest * unit,
     price: new xdr.Price({ n: 1, d: 2 }), flags: 0, ext: xdr.OfferEntryExt.v0(),
@@ -222,4 +223,15 @@ it.each([false, true])('rejects below-limit maker trades for buy=%s even with of
 it('allows a fractional stroop to round down at the limit', async () => {
   const result = await lookup(op(0n,0n,100n), [live('99.9999997')], [trade('0.0000003','0.0000001')]);
   expect(result.order?.status).toBe('partial');
+});
+
+it.each([false, true])('checks each initial claim before caching a fill (buy=%s)', async buy => {
+  const invalid = await lookup(op(100n, 50n, 0n, buy, false, [[50n, 1n], [50n, 49n]]));
+  expect(invalid.order).toBeUndefined();
+  expect(invalid.page.entries[0]).not.toHaveProperty('offerCheck');
+  expect(invalid.row.reserveMoney).toBeUndefined();
+
+  const valid = await lookup(op(100n, 50n, 0n, buy, false, [[40n, 20n], [60n, 30n]]));
+  expect(valid.order?.status).toBe('filled');
+  expect(valid.page.entries[0]).toHaveProperty('offerCheck');
 });

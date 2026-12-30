@@ -46,7 +46,7 @@ function initial(raw: Raw, record: RecordDTO): OfferEvidence | undefined {
   for (const claim of ok.offersClaimed) {
     const leg = claim.value;
     if (leg.assetSold.toXDR('base64') !== buying || leg.assetBought.toXDR('base64') !== selling ||
-        leg.amountSold < 0n || leg.amountBought < 0n) return;
+        !meetsOfferLimit(record, leg.amountBought, leg.amountSold)) return;
     sold += leg.amountBought;
     received += leg.amountSold;
   }
