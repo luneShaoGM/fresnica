@@ -42,7 +42,7 @@ export function OrderAssetFilter({ offers, asset, onSelect }: Readonly<{
         onPress={() => { Keyboard.dismiss(); setOpen(true); }} />
       {open ? (
         <BottomSheet animateUserClose variant="picker" visible title={t('activity.filters.asset')} onClose={close}
-          closeLabel={t('common.close')} pickerFooterLabel={t('common.cancel')} avoidAndroidKeyboard>
+          closeLabel={t('common.close')} avoidAndroidKeyboard>
           <FlatList
             style={styles.orderAssetFilterList}
             contentContainerStyle={styles.orderAssetFilterContent}

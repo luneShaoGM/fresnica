@@ -5,9 +5,6 @@ export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
     sheet: { flex: 1 },
     homeSheet: { flexShrink: 1, minHeight: 0, overflow: 'hidden' },
-    reviewHeader: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: theme.spacing.sm, paddingBottom: 8 },
-    reviewTitle: { flex: 1, minWidth: 0, fontSize: 18, lineHeight: 24, fontWeight: '700', color: theme.colors.textPrimary },
-    reviewDivider: { position: 'absolute', bottom: 0, left: 0, right: 0 },
     reviewContent: { gap: theme.spacing.md },
     reviewPair: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs },
     reviewNetwork: { flex: 1, minWidth: 0, borderRadius: 12, backgroundColor: theme.colors.background, padding: theme.spacing.sm, gap: 4 },
@@ -33,7 +30,7 @@ export function createStyles(theme: AppTheme) {
       gap: theme.spacing.xs,
     },
     homeName: { ...theme.typography.body, color: theme.colors.textPrimary, fontWeight: '700' },
-    content: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: theme.spacing.lg, gap: 12 },
+    content: { paddingHorizontal: theme.spacing.md, gap: 12 },
     networkCard: {
       backgroundColor: theme.colors.surface,
       borderColor: theme.colors.separatorSubtle,

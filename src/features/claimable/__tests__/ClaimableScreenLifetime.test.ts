@@ -565,7 +565,7 @@ describe('S11 Claimable final review and captured route lifetime', () => {
     const elements = renderReview();
     const header = elements.find(element => element.type === TransactionReviewSheet);
     const slide = elements.find(element => element.type === NativeButton && (element.props as { label?: string }).label === 'claimable.claim');
-    expect(header?.props).toMatchObject({ closeLabel: 'common.back' });
+    expect(header?.props).toMatchObject({ closeLabel: 'common.close' });
     expect(slide).toBeDefined();
     if (!React.isValidElement<React.ComponentProps<typeof TransactionReviewSheet>>(header)) {
       throw new Error('Missing claim review header');

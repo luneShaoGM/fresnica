@@ -412,7 +412,7 @@ export function ManageAssetsScreen({
       <TransactionReviewSheet
         busy={submitting}
         authorizing={ticket !== undefined}
-        closeLabel={t('common.back')}
+        closeLabel={t('common.close')}
         onClose={() => {
           if (running.current || displayedReview.current !== review) return;
           if (ticket !== undefined) cancelPrompt();

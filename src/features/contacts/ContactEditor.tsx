@@ -30,11 +30,12 @@ type Props = Readonly<{
   isCurrent?: () => boolean;
   scanner?: ContactScanner;
   hideTitle?: boolean;
+  usesSheetHeader?: boolean;
   presentation?: 'settings-page';
   shareRef?: React.Ref<ContactEditorHandle>;
 }>;
 export function ContactEditor({
-  book, initial, id, onClose, isCurrent = () => true, scanner, hideTitle = false, presentation, shareRef,
+  book, initial, id, onClose, isCurrent = () => true, scanner, hideTitle = false, usesSheetHeader = false, presentation, shareRef,
 }: Props) {
   const { t } = useLocalization();
   const settingsPage = presentation === 'settings-page';
@@ -213,10 +214,10 @@ export function ContactEditor({
       ) : null}
       <View style={settingsPage ? styles.pageActions : styles.actions}>
         <NativeButton label={t('contacts.save')} onPress={save} appearance="interface-flow" variant="primary" />
-        {!settingsPage ? (
+        {!settingsPage && !usesSheetHeader ? (
           <NativeButton label={t('common.cancel')} onPress={close} appearance="interface-flow" variant="secondary" />
         ) : null}
-        {id && !settingsPage ? (
+        {id && !settingsPage && !usesSheetHeader ? (
           <NativeButton label={t('contacts.share')} variant="quiet" onPress={share} />
         ) : null}
         {id && !confirmDelete ? (

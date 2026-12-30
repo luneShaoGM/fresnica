@@ -6,13 +6,13 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { findContact, type Contact } from '@capabilities/contacts/contacts';
 import { resolveLocalIdentityDisplay } from '@capabilities/contacts/resolveLocalIdentity';
 import type { AccountRecord } from '@capabilities/account/types';
-import { AccountIdentityCard, BottomSheet } from '@ui/components';
+import { AccountIdentityCard, BottomSheet, bottomSheetContentScrollStyle } from '@ui/components';
 import { AccountIdentity } from '@ui/components/AccountIdentityCard';
 import { CopyAddressButton } from '@features/accounts/CopyAddressButton';
 import { NativeButton } from '@ui/components/NativeButton';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
-import { ContactEditor } from './ContactEditor';
+import { ContactEditor, type ContactEditorHandle } from './ContactEditor';
 import { contactError, contactShareUri, type ContactBook, type ContactScanner, type Recipient } from './contactBook';
 import { createStyles } from './styles';
 import { useContactList } from './useContactList';
@@ -66,6 +66,7 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
   const [error, setError] = useState<string>();
   const current = useRef<typeof sheet>(undefined);
   const editorContact = useRef<Contact | undefined>(undefined);
+  const editorShareRef = useRef<ContactEditorHandle>(null);
   const generation = useRef(0);
   const capturedGeneration = generation.current;
   const live = useRef(true);
@@ -96,6 +97,14 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
     editorContact.current = contact;
     current.current = 'editor';
     setSheet('editor');
+  };
+  const backFromEditor = () => {
+    if (!available() || current.current !== 'editor') return;
+    generation.current += 1;
+    editorContact.current = undefined;
+    current.current = 'menu';
+    setSheet('menu');
+    setError(undefined);
   };
   const action = async (kind: 'copy' | 'share') => {
     if (!available() || current.current !== 'menu') return;
@@ -176,11 +185,18 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
           visible
           title={sheet === 'editor' ? t(editorContact.current ? 'contacts.edit' : 'contacts.add') : details ? label : displayName || label}
           onClose={close}
-          variant={details && sheet === 'menu' ? 'content' : 'standard'}
-          avoidAndroidKeyboard={sheet === 'editor'}
+          variant="content"
+          avoidAndroidKeyboard
           keyboardBackFirst={sheet === 'editor'}
-          closeLabel={t(details ? 'common.close' : 'common.cancel')}
-          headerActions={details && sheet === 'menu' ? [
+          closeLabel={t('common.close')}
+          backAction={sheet === 'editor' ? { label: t('common.back'), onPress: backFromEditor } : undefined}
+          headerActions={sheet === 'editor' && editorContact.current ? [{
+            icon: 'share',
+            label: t('contacts.share'),
+            onPress: () => {
+              if (available() && current.current === 'editor') void editorShareRef.current?.share();
+            },
+          }] : details && sheet === 'menu' ? [
             ...(details === 'result' ? [{ icon: 'share' as const, label: t('contacts.share'), onPress: () => void action('share') }] : []),
             ...(detailContactAction ? [{
               icon: contact ? 'pencil' as const : 'plus' as const,
@@ -188,11 +204,15 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
             }] : []),
           ] : undefined}
         >
-          <ScrollView style={details && sheet === 'menu' ? styles.reviewScroll : undefined} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <ScrollView style={bottomSheetContentScrollStyle}
+            contentContainerStyle={sheet === 'editor' ? undefined : styles.content}
+            keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets={sheet === 'editor'}>
             {sheet === 'editor' ? (
               <ContactEditor
                 book={book}
                 hideTitle
+                usesSheetHeader
+                shareRef={editorShareRef}
                 scanner={scanner}
                 initial={editorContact.current ?? { name: '', address, memo }}
                 id={editorContact.current?.id}
@@ -275,7 +295,6 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
                     onPress={openEditor}
                   />
                 ) : null}
-                <NativeButton label={t('common.cancel')} variant="secondary" onPress={close} />
                 {failed || error ? (
                   <Text accessibilityRole="alert" style={styles.error}>
                     {error ?? t('contacts.error.storage')}

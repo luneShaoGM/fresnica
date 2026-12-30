@@ -20,5 +20,5 @@ it.each([true, false])('guards all sheet dismissal paths while busy=%s', busy =>
 
 it('switches to the verification title only during authorization', () => {
   const sheet = TransactionReviewSheet({ authorizing: true, onClose: jest.fn(), busy: false, closeLabel: 'Back' });
-  expect(sheet.props.title).toBe('passphrase.prompt.title');
+  expect(sheet.props).toMatchObject({ title: 'passphrase.prompt.title', dismissAsBack: true, closeLabel: 'common.back' });
 });

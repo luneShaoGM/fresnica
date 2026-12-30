@@ -11,6 +11,8 @@ import { NativeButton } from '@ui/components/NativeButton';
 import { ReceiveSheet } from '../ReceiveSheet';
 
 let mockWidth = 390;
+let mockRequestStep = false;
+const mockSetEditing = jest.fn();
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
   __esModule: true,
   default: () => ({ width: mockWidth, height: 844, scale: 3, fontScale: 1 }),
@@ -20,7 +22,10 @@ afterEach(() => { mockWidth = 390; });
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
   useRef: (initial: unknown) => ({ current: initial }),
-  useState: (initial: unknown) => [initial, jest.fn()],
+  useState: (initial: unknown) => {
+    if (mockRequestStep && initial === false) { mockRequestStep = false; return [true, mockSetEditing]; }
+    return [initial, jest.fn()];
+  },
   useEffect: () => undefined,
 }));
 jest.mock('react-native-qrcode-svg', () => ({ __esModule: true, default: () => null }));
@@ -142,4 +147,24 @@ it('fits the QR to a narrow viewport and keeps design close separate from scroll
   close.props.onPress?.({} as never);
   root.props.onClose();
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('Request step Back returns to Receive without closing; header Close retires the entire sheet', () => {
+  mockRequestStep = true;
+  mockSetEditing.mockClear();
+  const onClose = jest.fn();
+  const renderRequest = jest.fn(() => null);
+  try {
+    const root = ReceiveSheet({ address, networkId: 'stellar-testnet', copyPublicText: jest.fn(),
+      onShareAddress: jest.fn(), onClose, renderRequest });
+    expect(root.props).toMatchObject({ title: 'Request', closeLabel: 'Close', backAction: { label: 'Back' } });
+    expect(renderRequest).toHaveBeenCalledTimes(1);
+    root.props.backAction.onPress();
+    expect(mockSetEditing).toHaveBeenCalledWith(false);
+    expect(onClose).not.toHaveBeenCalled();
+    root.props.onClose();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  } finally {
+    mockRequestStep = false;
+  }
 });

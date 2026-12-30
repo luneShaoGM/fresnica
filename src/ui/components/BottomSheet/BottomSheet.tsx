@@ -21,12 +21,18 @@ type BottomSheetHeaderAction = Readonly<{
   color?: string;
 }>;
 
+type SheetBackAction = Readonly<{ label: string; onPress: () => void; disabled?: boolean }>;
+
 type BottomSheetHeaderProps = Readonly<{
   title: string;
   closeLabel: string;
   onClose: () => void;
   closeDisabled?: boolean;
   headerActions?: readonly BottomSheetHeaderAction[];
+  backAction?: SheetBackAction;
+  titleRef?: React.Ref<React.ElementRef<typeof Text>>;
+  /** A sensitive inner step can retire via its existing Back action only. */
+  dismissAsBack?: boolean;
 }>;
 
 /** Shared chrome for both app sheets and native stack form sheets. */
@@ -35,16 +41,25 @@ export function BottomSheetHeader(props: BottomSheetHeaderProps): React.JSX.Elem
 }
 
 function renderBottomSheetHeader(
-  { title, closeLabel, onClose, closeDisabled, headerActions = [] }: BottomSheetHeaderProps,
+  { title, closeLabel, onClose, closeDisabled, headerActions = [], backAction, titleRef, dismissAsBack = false }: BottomSheetHeaderProps,
   styles: ReturnType<typeof createStyles>,
 ): React.JSX.Element {
+  const leading = dismissAsBack ? { label: closeLabel, onPress: onClose, disabled: closeDisabled } : backAction;
   return (
     <View style={styles.pickerHeader}>
-      <Text accessibilityRole="header" style={styles.pickerTitle}>{title}</Text>
+      {leading ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={leading.label}
+          accessibilityState={{ disabled: Boolean(leading.disabled || closeDisabled) }}
+          disabled={leading.disabled || closeDisabled} onPress={leading.onPress}
+          style={({ pressed }) => [styles.pickerClose, pressed && styles.pickerPressed]}>
+          <AppIcon name="arrowLeft" size={20} />
+        </Pressable>
+      ) : null}
+      <Text ref={titleRef} accessibilityRole="header" style={styles.pickerTitle}>{title}</Text>
       <View style={styles.headerActions}>
         {[
           ...headerActions,
-          { icon: 'close' as const, label: closeLabel, onPress: onClose, disabled: closeDisabled },
+          ...(!dismissAsBack ? [{ icon: 'close' as const, label: closeLabel, onPress: onClose, disabled: closeDisabled }] : []),
         ].map(action => (
           <Pressable
             key={action.id ?? action.label}
@@ -75,6 +90,10 @@ export type BottomSheetProps = React.PropsWithChildren<
     animateUserClose?: boolean;
     presentationKey?: string | number;
     headerActions?: readonly BottomSheetHeaderAction[];
+    /** An internal step has a left Back action, distinct from full-sheet dismissal. */
+    backAction?: SheetBackAction;
+    titleRef?: React.Ref<React.ElementRef<typeof Text>>;
+    dismissAsBack?: boolean;
     closeLabel?: string;
     avoidAndroidKeyboard?: boolean;
     keyboardBackFirst?: boolean;
@@ -82,10 +101,10 @@ export type BottomSheetProps = React.PropsWithChildren<
     renderBody?: (dismiss: () => void) => React.ReactNode;
     variant?: 'standard' | 'picker' | 'content';
     swipeHeader?: React.ReactNode;
+    /** An explicit completion action, not a second Cancel/Close. */
     pickerFooterLabel?: string;
     dragDismissLabel?: string;
     dismissHandlePanelLabel?: string;
-    pickerChrome?: Readonly<{ title: string; cancelLabel: string }>;
   }>
 >;
 
@@ -98,6 +117,9 @@ export function BottomSheet({
   animateUserClose = false,
   presentationKey,
   headerActions = [],
+  backAction,
+  titleRef,
+  dismissAsBack = false,
   closeLabel,
   avoidAndroidKeyboard = false,
   keyboardBackFirst = animateUserClose && avoidAndroidKeyboard,
@@ -107,7 +129,6 @@ export function BottomSheet({
   pickerFooterLabel,
   dragDismissLabel,
   dismissHandlePanelLabel,
-  pickerChrome,
   children,
 }: BottomSheetProps): React.JSX.Element {
   const styles = useThemedStyles(createStyles);
@@ -116,8 +137,15 @@ export function BottomSheet({
   const render = (motion: SheetPresentation) => {
     const dismiss = motion.dismiss;
     const body = renderBody ? renderBody(dismiss) : children;
+    const stepBack = backAction && !dismissAsBack ? {
+      ...backAction,
+      onPress: () => {
+        if (visible && !closeDisabled && !backAction.disabled && !motion.blocksInteraction()) backAction.onPress();
+      },
+    } : undefined;
     const header = title
-      ? renderBottomSheetHeader({ title, closeLabel: dismissLabel, onClose: dismiss, closeDisabled, headerActions }, styles)
+      ? renderBottomSheetHeader({ title, closeLabel: dismissLabel, onClose: dismiss, closeDisabled, headerActions,
+          backAction: stepBack, titleRef, dismissAsBack }, styles)
       : undefined;
 
     return (
@@ -131,6 +159,7 @@ export function BottomSheet({
         dismissHandlePanelLabel={dismissHandlePanelLabel}
         closeDisabled={closeDisabled}
         onRequestClose={dismiss}
+        onRequestBack={stepBack?.onPress}
         exitMotion={motion}
         onDismiss={onDismiss}
         presentation="sheet"
@@ -141,25 +170,8 @@ export function BottomSheet({
         visible={visible}
       >
         <View style={variant === 'picker' ? styles.pickerPanel : variant === 'content' ? styles.contentPanel : styles.panel}>
-          {variant === 'picker' && (pickerChrome || pickerFooterLabel) ? (
+          {variant === 'picker' && pickerFooterLabel ? (
             <View style={styles.pickerLayout}>
-              {pickerChrome && !title ? (
-                <View style={styles.pickerHeader}>
-                  <Text accessibilityRole="header" style={styles.pickerTitle}>
-                    {pickerChrome.title}
-                  </Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={dismissLabel}
-                    disabled={closeDisabled}
-                    onPress={dismiss}
-                    style={({ pressed }) => [styles.pickerClose, pressed && styles.pickerPressed]}
-                  >
-                    <AppIcon name="close" />
-                  </Pressable>
-                  <BottomSheetTitleDivider style={styles.headerDivider} />
-                </View>
-              ) : null}
               {body}
               <View style={styles.pickerFooter}>
                 <Pressable
@@ -168,7 +180,7 @@ export function BottomSheet({
                   onPress={dismiss}
                   style={({ pressed }) => [styles.pickerCancel, pressed && styles.pickerPressed]}
                 >
-                  <Text style={styles.pickerCancelText}>{pickerFooterLabel ?? pickerChrome?.cancelLabel}</Text>
+                  <Text style={styles.pickerCancelText}>{pickerFooterLabel}</Text>
                 </Pressable>
               </View>
             </View>

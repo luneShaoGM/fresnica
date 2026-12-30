@@ -52,6 +52,7 @@ jest.mock('../../../ui/theme', () => {
 type Props = {
   closeLabel?: string;
   headerActions?: readonly Readonly<{ label: string; onPress(): void; disabled?: boolean }>[];
+  backAction?: Readonly<{ label: string; onPress(): void; disabled?: boolean }>;
   appearance?: string;
   fullAddress?: boolean;
   children?: React.ReactNode;
@@ -1668,4 +1669,34 @@ it('omits empty name and tag for an unknown result recipient without losing addr
   const root = draw();
   expect(nodes(root, AccountIdentity)).toHaveLength(0);
   expect(nodes(root, CopyAddressButton)[0].props.address).toBe(row.address);
+});
+
+it('participant editor Back returns to the identity menu and invalidates the abandoned editor without saving', () => {
+  const draw = () => render(() => ParticipantCard({ book, address: row.address, label: 'Recipient', details: 'result' }));
+  nodes(draw(), Pressable)[0].props.onPress!();
+  nodes(draw(), BottomSheet)[0].props.headerActions!.find(action => action.label === 'contacts.edit')!.onPress();
+  const editor = draw();
+  const sheet = nodes(editor, BottomSheet)[0];
+  const field = nodes(editor, ContactEditor)[0];
+  expect(sheet.props.backAction).toMatchObject({ label: 'common.back' });
+  expect(field.props.isCurrent!()).toBe(true);
+  expect(sheet.props.headerActions?.map(action => action.label)).toEqual(['contacts.share']);
+  expect(field.props).toMatchObject({ hideTitle: true, usesSheetHeader: true });
+  sheet.props.backAction!.onPress();
+  expect(field.props.isCurrent!()).toBe(false);
+  const menu = draw();
+  expect(nodes(menu, ContactEditor)).toHaveLength(0);
+  expect(nodes(menu, BottomSheet)[0].props.title).toBe('Recipient');
+  expect(nodes(menu, BottomSheet)[0].props.backAction).toBeUndefined();
+  expect(nodes(menu, BottomSheet)[0].props.closeLabel).toBe('common.close');
+  expect(book.store.save).not.toHaveBeenCalled();
+});
+
+it('keeps Save and Delete for a sheet-owned contact editor without duplicate Cancel or Share', () => {
+  const root = render(() => ContactEditor({ book, initial: row, id: row.id, onClose: jest.fn(), hideTitle: true, usesSheetHeader: true }));
+  const actions = nodes(root, NativeButton).map(node => node.props.label);
+  expect(actions).toContain('contacts.save');
+  expect(actions).toContain('contacts.delete');
+  expect(actions).not.toContain('common.cancel');
+  expect(actions).not.toContain('contacts.share');
 });

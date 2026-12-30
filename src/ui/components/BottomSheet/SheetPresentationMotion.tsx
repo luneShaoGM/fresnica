@@ -167,7 +167,7 @@ export function SheetPresentationMotion({ visible, disabled, animateClose, prese
     opacity,
     translation,
     willAnimateClose: () => animateCloseRef.current && !reduced.current && current.current === 'open',
-    blocksInteraction: () => current.current !== 'open',
+    blocksInteraction: () => current.current !== 'open' || immediateDispatched.current,
     onShow: () => { shown.current = true; openWhenReady(); },
     measure: ({ nativeEvent: { layout } }) => {
       if (layout.height <= 0 || current.current === 'closing' || current.current === 'closed') return;

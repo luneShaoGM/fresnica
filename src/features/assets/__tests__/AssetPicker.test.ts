@@ -225,7 +225,7 @@ it('renders the Interface Flow picker using spendable balances, exact issuers an
   root = h.draw();
   const sheet = find<React.ComponentProps<typeof BottomSheet>>(root, BottomSheet).props;
   expect(sheet).toMatchObject({
-    visible: true, variant: 'picker', closeLabel: 'common.close', title: 'Assets', pickerFooterLabel: 'common.cancel',
+    visible: true, variant: 'picker', closeLabel: 'common.close', title: 'Assets',
   });
   const modal = find<React.ComponentProps<typeof AppModal>>(renderBottomSheetFrame(sheet), AppModal);
   const close = find<React.ComponentProps<typeof Pressable>>(modal.props.swipeHeader as React.ReactElement, Pressable);

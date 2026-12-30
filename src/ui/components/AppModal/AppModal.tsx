@@ -43,6 +43,8 @@ export type AppModalProps = React.PropsWithChildren<
     /** Public input sheets may consume Android Back by dismissing their keyboard first. */
     keyboardBackFirst?: boolean;
     onRequestClose: () => void;
+    /** Android Back may return one logical sheet step instead of closing the window. */
+    onRequestBack?: () => void;
     onDismiss?: ModalProps['onDismiss'];
     title?: string;
     description?: string;
@@ -63,6 +65,7 @@ export type AppModalProps = React.PropsWithChildren<
 export function AppModal({
   visible,
   onRequestClose,
+  onRequestBack,
   onDismiss,
   title,
   description,
@@ -329,7 +332,10 @@ export function AppModal({
           Keyboard.dismiss();
           return;
         }
-        if (!closeSelect.current?.()) requestDismiss();
+        if (closeSelect.current?.()) return;
+        if (onRequestBack) {
+          if (visible && !closeDisabled) onRequestBack();
+        } else requestDismiss();
       }}
       onDismiss={onDismiss}
       statusBarTranslucent

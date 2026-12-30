@@ -431,8 +431,7 @@ describe('Home network picker', () => {
     expect(sheet).toHaveLength(1);
     expect(confirmation.all.some(node => node.type === AppModal || node.type === Field || node.props.testID === 'home-network-current')).toBe(false);
     expect(confirmation.all.some(node => node.props.testID === 'home-network-confirmation')).toBe(true);
-    const header = (sheet[0].props as React.ComponentProps<typeof BottomSheet>).swipeHeader;
-    expect(nodes(header).some(node => node.props.accessibilityRole === 'header' && node.props.children === toTestnet + '?')).toBe(true);
+    expect(sheet[0].props).toMatchObject({ title: toTestnet + '?', closeLabel: 'Close', backAction: { label: 'Back' } });
     expect(text(confirmation.all)).toContain('Current network');
     expect(text(confirmation.all)).toContain('Stellar Mainnet');
     expect(text(confirmation.all)).toContain('Target network');
@@ -489,14 +488,14 @@ describe('Home network picker', () => {
     const management = render(deps, undefined, undefined, '', undefined, options);
     expect(management.all.some(node => node.type === SegmentedControl)).toBe(false);
     expect(management.all.some(node => node.props.accessibilityLabel?.startsWith('Use node:'))).toBe(false);
-    button(management.all, 'Back').onPress?.();
+    (management.all.find(node => node.type === BottomSheet)?.props as React.ComponentProps<typeof BottomSheet>).backAction?.onPress();
     expect(management.setPrompt).toHaveBeenLastCalledWith(selected);
     expect(deps.save).not.toHaveBeenCalled();
 
     await deps.settings.removeNode('stellar-testnet', custom);
     deps.save.mockClear();
     const afterDeletion = render(deps, undefined, undefined, '', undefined, options);
-    button(afterDeletion.all, 'Back').onPress?.();
+    (afterDeletion.all.find(node => node.type === BottomSheet)?.props as React.ComponentProps<typeof BottomSheet>).backAction?.onPress();
     expect(afterDeletion.setPrompt).toHaveBeenLastCalledWith(testPrompt);
     expect(deps.settings.getSnapshot().preferences.networkId).toBe('stellar-mainnet');
     expect(deps.save).not.toHaveBeenCalled();
@@ -550,9 +549,9 @@ describe('Home network picker', () => {
     expect(deps.probe).toHaveBeenCalledTimes(1);
     if (source === 'sheet') sheet.onClose();
     else if (source === 'header') {
-      const back = button(nodes(sheet.swipeHeader), 'Back');
-      expect(back.disabled).not.toBe(true);
-      back.onPress?.();
+      expect(sheet.backAction).toMatchObject({ label: 'Back' });
+      expect(sheet.backAction?.disabled).not.toBe(true);
+      sheet.backAction?.onPress();
     } else button(inFlight.all, 'Cancel').onPress?.();
     expect(deps.probe).toHaveBeenCalledWith(testPrompt.endpoint, expect.objectContaining({ aborted: true }));
     resolve(NETWORKS['stellar-testnet'].networkPassphrase);
@@ -560,7 +559,7 @@ describe('Home network picker', () => {
     expect(inFlight.setPrompt).toHaveBeenCalledWith(undefined);
     expect(deps.save).not.toHaveBeenCalled();
     expect(deps.restart).not.toHaveBeenCalled();
-    expect(deps.onClose).not.toHaveBeenCalled();
+    expect(deps.onClose).toHaveBeenCalledTimes(source === 'sheet' ? 1 : 0);
   });
 
   it('requires a separate review to switch to a just-added node on another network', async () => {
@@ -583,7 +582,7 @@ describe('Home network picker', () => {
 
     const review = render(deps, prompt, 'stellar-testnet', '', undefined, manage);
     expect(review.all.some(node => node.type === AppModal)).toBe(false);
-    (review.all.find(node => node.type === BottomSheet)?.props as React.ComponentProps<typeof BottomSheet>).onClose();
+    (review.all.find(node => node.type === BottomSheet)?.props as React.ComponentProps<typeof BottomSheet>).backAction?.onPress();
     expect(review.setPrompt).toHaveBeenLastCalledWith(undefined);
     expect(review.setHomeScreen).not.toHaveBeenCalled();
     expect(deps.onClose).not.toHaveBeenCalled();
@@ -627,9 +626,10 @@ describe('Home network picker', () => {
     expect(list.setPrompt).toHaveBeenCalledWith({ kind: 'remove', id: 'stellar-mainnet', endpoint });
     button(list.all, 'Use node: ' + endpoint).onPress?.();
     expect(list.setPrompt).toHaveBeenCalledWith({ kind: 'select', id: 'stellar-mainnet', endpoint });
-    const backAction = button(list.all, 'Back');
-    expect(backAction.variant).toBe('secondary');
-    backAction.onPress?.();
+    const shell = list.all.find(node => node.type === BottomSheet)?.props as React.ComponentProps<typeof BottomSheet>;
+    expect(shell.backAction).toMatchObject({ label: 'Back' });
+    expect(list.all.some(node => node.type === NativeButton && node.props.label === 'Back')).toBe(false);
+    shell.backAction?.onPress();
     expect(list.setHomeScreen).toHaveBeenCalledWith('overview');
     expect(deps.save).not.toHaveBeenCalled();
     expect(deps.restart).not.toHaveBeenCalled();
@@ -705,6 +705,87 @@ describe('Home network picker', () => {
     await button(remove.all, 'Remove node').onPress?.();
     expect(remove.setError).toHaveBeenLastCalledWith('networkManage.error.selected-node-protected');
     expect(deps.settings.getSnapshot().preferences.endpoints['stellar-mainnet']).toBe(endpoint);
+    expect(deps.save).not.toHaveBeenCalled();
+    expect(deps.restart).not.toHaveBeenCalled();
+  });
+});
+
+describe('distinct network sheet Back and Close', () => {
+  const shell = (result: ReturnType<typeof render>) =>
+    result.all.find(node => node.type === BottomSheet)?.props as React.ComponentProps<typeof BottomSheet>;
+
+  it('returns edit to the ordinary management list and then the same overview without saving', () => {
+    const endpoint = 'https://one.example.org', changed = 'https://changed.example.org';
+    const deps = setup({ customNodes: { ...DEFAULT_NETWORK_PREFERENCES.customNodes, 'stellar-mainnet': [endpoint] } });
+    const overview = { mode: 'home' } as const;
+    const manage = { ...overview, step: 'manage' } as const;
+    expect(shell(render(deps, undefined, undefined, '', undefined, overview)).backAction).toBeUndefined();
+    const edit = render(deps, { kind: 'edit', id: 'stellar-mainnet', endpoint }, undefined, changed, undefined, manage);
+    expect(edit.all.filter(node => node.type === NativeButton).map(node => node.props.label)).toEqual(['Save node']);
+    expect(shell(edit)).toMatchObject({ closeLabel: 'Close', backAction: { label: 'Back' } });
+    shell(edit).backAction?.onPress();
+    expect(edit.setInput).toHaveBeenLastCalledWith('');
+    expect(edit.setPrompt).toHaveBeenLastCalledWith(undefined);
+    expect(edit.setHomeScreen).not.toHaveBeenCalled();
+    expect(deps.onClose).not.toHaveBeenCalled();
+    const list = render(deps, undefined, undefined, '', undefined, manage);
+    shell(list).backAction?.onPress();
+    expect(list.setHomeScreen).toHaveBeenCalledWith('overview');
+    expect(deps.save).not.toHaveBeenCalled();
+    expect(deps.probe).not.toHaveBeenCalled();
+    expect(deps.settings.getSnapshot().preferences.customNodes['stellar-mainnet']).toEqual([endpoint]);
+  });
+
+  it('returns from editing another node to the switch review with its exact original draft', () => {
+    const selected = 'https://draft.testnet.example';
+    const editing = 'https://other.testnet.example';
+    const deps = setup({ customNodes: { ...DEFAULT_NETWORK_PREFERENCES.customNodes, 'stellar-testnet': [selected, editing] } });
+    const managedReview = { id: 'stellar-testnet', endpoint: selected } as const;
+    const options = { mode: 'home', managedReview } as const;
+    const form = render(deps, { kind: 'edit', id: 'stellar-testnet', endpoint: editing }, undefined,
+      'https://changed.testnet.example', undefined, options);
+    shell(form).backAction?.onPress();
+    expect(form.setPrompt).toHaveBeenLastCalledWith(undefined);
+    expect(form.setManagedReview).not.toHaveBeenCalled();
+    const list = render(deps, undefined, undefined, '', undefined, options);
+    shell(list).backAction?.onPress();
+    expect(list.setPrompt).toHaveBeenLastCalledWith({ kind: 'select', ...managedReview });
+    expect(deps.save).not.toHaveBeenCalled();
+    expect(deps.restart).not.toHaveBeenCalled();
+    expect(deps.settings.getSnapshot().preferences.networkId).toBe('stellar-mainnet');
+  });
+
+  it.each(['home', 'browser'] as const)('closes the whole %s chooser from an unsaved add draft', mode => {
+    const deps = setup();
+    const form = render(deps, { kind: 'add', id: 'stellar-mainnet' }, undefined, 'https://draft.example.org', undefined,
+      { mode, step: 'manage' });
+    expect(form.all.filter(node => node.type === NativeButton).map(node => node.props.label)).toEqual(['Add node']);
+    expect(shell(form).backAction).toMatchObject({ label: 'Back' });
+    shell(form).onClose();
+    expect(form.setInput).toHaveBeenLastCalledWith('');
+    expect(form.setPrompt).toHaveBeenLastCalledWith(undefined);
+    expect(deps.onClose).toHaveBeenCalledTimes(1);
+    expect(deps.probe).not.toHaveBeenCalled();
+    expect(deps.save).not.toHaveBeenCalled();
+  });
+
+  it.each(['back', 'close'] as const)('retires an add-node probe on browser %s and never saves its late result', async action => {
+    const deps = setup();
+    const prompt = { kind: 'add', id: 'stellar-mainnet' } as const;
+    const endpoint = 'https://node.example.org';
+    let resolve!: (value: string) => void;
+    deps.probe.mockImplementationOnce(() => new Promise<string>(done => { resolve = done; }));
+    const form = render(deps, prompt, undefined, endpoint);
+    const pending = button(form.all, 'Add node').onPress?.();
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+    const waiting = render(deps, prompt, undefined, endpoint);
+    if (action === 'back') shell(waiting).backAction?.onPress(); else shell(waiting).onClose();
+    resolve(NETWORKS['stellar-mainnet'].networkPassphrase);
+    await pending;
+    expect(deps.probe).toHaveBeenCalledWith(endpoint, expect.objectContaining({ aborted: true }));
+    expect(waiting.setInput).toHaveBeenLastCalledWith('');
+    expect(waiting.setPrompt).toHaveBeenLastCalledWith(undefined);
+    expect(deps.onClose).toHaveBeenCalledTimes(action === 'close' ? 1 : 0);
     expect(deps.save).not.toHaveBeenCalled();
     expect(deps.restart).not.toHaveBeenCalled();
   });

@@ -39,3 +39,50 @@ Decision: **Adapt** the existing sheet implementation and Xaman's separation of 
 - Home/Settings/browser node add and Home node edit reuse the approved Home NetworkNodeEditor body. Existing confirmation, probe, cancellation, eligibility and partition guards remain the feature owner's. Home remains one in-sheet navigation flow; Settings/browser add use a common content sheet. Actual network switch/remove/developer-mode warnings that use AppModal retain their existing centered confirmation semantics.
 - Home privacy save-failure notices use the shared AppModal + StateView error presentation, with the original localized failure message and unchanged persisted preference. The Activity standard sheet supplies the one outer bottom inset, not a duplicate ScrollView content inset.
 - Whole-source inventory: 32 direct BottomSheet calls before these small follow-up migrations, 7 TransactionReviewSheet, 15 PassphrasePrompt, 6 direct centered AppModal plus the shared owner, and 5 raw full-page route carriers (Swap history, Markets editor/results, Claimable result, Trustline result). The real Assets native FormSheet detent/scroll stays native; the browser toolbar and issuer address are intentionally anchored lightweight overlays, SelectOverlayHost is shared anchored-menu infrastructure, contact deletion confirmation is an inline editor state, and the QR gallery is a full-screen native picker host. Actual Android/iOS system biometrics, permission, share and photo picker are platform-owned exceptions. No ordinary OS error alert is needed for the Home save failure after this follow-up.
+
+### Back and Close are different actions (2026-12-30)
+
+All titled business sheets use the same header controls and full-width divider.
+A root sheet has a trailing Close (×). A genuine internal step has a leading
+Back arrow that returns to its immediate owner without retiring the sheet and
+the trailing Close still retires the entire owner. Android system Back first
+dismisses the ordinary input IME, then any Select overlay, then the explicit
+step Back when provided; backdrop, drag and the right Close retain the actual
+dismiss action. A busy or disabled step Back must not fall through to Close.
+
+- Home network chooser: overview → management → add/edit → Back to management →
+  Back to overview. Target-network Review → management → add/edit → Back to
+  management → Back to the exact reviewed target node (or an available fallback
+  if the node was explicitly removed); no optimistic network activation.
+  Close from any step cancels an outstanding probe and retires the whole chooser
+  without saving an unsaved node draft. A completed explicit Add/Edit remains
+  saved; Close never rolls back an acknowledged persistent operation. The risk
+  confirmation keeps its deliberate Cancel/Confirm choices. Browser node add Back
+  returns to its chooser while Close closes it; standalone Settings add needs
+  only Close and Add. Native permission and actual network session guards remain.
+- Receive → create Request and participant identity → contact editor follow the
+  same explicit step Back versus full Close. Leaving an editor retires its old
+  callbacks; existing save/delete, scan and share safeguards remain.
+- Ordinary asset/account recipient/order filters and public request preview
+  pickers need only the shared Close control, not a duplicate footer Cancel.
+  Keep an explicit completion/Done action for settings and actual Save/Apply
+  actions. Ordinary account rename and identity menus no longer repeat their
+  header dismiss button.
+- Transaction Review is different: the root Close returns to the preserved
+  form or rejects an external request; the sensitive authorization step uses
+  the same single **leading Back** dismissal (no new competing Close), clearing
+  secure input and returning to the original Review, retaining the explicit
+  Cancel action. Fingerprint cancellation, retry, busy/expiry/session guards,
+  native permissions and external dApp rejection remain unchanged and immediate.
+- Centered destructive or risk confirmations, account hide/delete, privacy
+  disclosure, clearing dApp Recent, dApp connect/sign authorization, standalone
+  passphrase, watch-only conversion and pending mnemonic exit retain a
+  deliberate negative/cancel action. Ordinary website entry/approval is a
+  separate risk-confirmation lifetime; do not restore a stale proposal.
+  Native full-screen pages and system-owned dialogs retain their owners.
+
+Verification: both network entry paths and target-node draft preservation,
+ordinary keyboard/Select/step ordering, Close from nested node editors and
+late cancelled probes, Receive and contact editor Back versus Close, picker
+chrome and sensitive cancellation/explicit rejection. Native device and
+motion acceptance are separate.

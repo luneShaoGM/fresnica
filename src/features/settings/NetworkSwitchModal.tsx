@@ -13,7 +13,7 @@ import {
 import { NetworkRadio } from './NetworkRadio';
 import { AppIcon, type AppIconName } from '@ui/components/AppIcon';
 import { AppModal } from '@ui/components';
-import { BottomSheet, BottomSheetTitleDivider } from '@ui/components/BottomSheet';
+import { BottomSheet } from '@ui/components/BottomSheet';
 import { NativeButton } from '@ui/components/NativeButton';
 import { SegmentedControl } from '@ui/components/SegmentedControl';
 import { SelectField } from '@ui/components/SelectField';
@@ -98,6 +98,11 @@ export function NetworkSwitchModal({
   const cancel = () => {
     epoch.current += 1;
     settings.cancel();
+    Keyboard.dismiss();
+    setEndpointInput('');
+    setPrompt(undefined);
+    setManagedReview(undefined);
+    setError(undefined);
     onClose();
   };
   useFocusEffect(
@@ -133,7 +138,7 @@ export function NetworkSwitchModal({
   };
   const dismissPrompt = () => {
     if (settings.getSnapshot().busy) {
-      if (mode === 'browser') {
+      if (mode === 'browser' && prompt?.kind !== 'add') {
         cancel();
         return;
       }
@@ -143,6 +148,7 @@ export function NetworkSwitchModal({
       acknowledgedInterruption.current = settings.getSnapshot().interruption;
     }
     Keyboard.dismiss();
+    if (prompt?.kind === 'add' || prompt?.kind === 'edit') setEndpointInput('');
     setPrompt(undefined);
     setError(undefined);
   };
@@ -200,10 +206,11 @@ export function NetworkSwitchModal({
     });
 
   if (mode === 'browser' && prompt?.kind === 'add') return (
-    <BottomSheet visible variant="content" title={t('networkSwitch.addEndpoint')} closeLabel={t('networkManage.cancel')}
-      avoidAndroidKeyboard keyboardBackFirst onClose={dismissPrompt}>
+    <BottomSheet visible variant="content" title={t('networkSwitch.addEndpoint')} closeLabel={t('common.close')}
+      avoidAndroidKeyboard keyboardBackFirst onClose={cancel}
+      backAction={{ label: t('common.back'), onPress: dismissPrompt }}>
       <NetworkNodeEditor network={promptNetwork} endpoint={endpointInput} onChangeEndpoint={setEndpointInput}
-        busy={busy} submitLabel={t('networkManage.add')} onSubmit={() => add(prompt.id)} onCancel={dismissPrompt}
+        busy={busy} submitLabel={t('networkManage.add')} onSubmit={() => add(prompt.id)}
         error={error ? t(error) : undefined} />
     </BottomSheet>
   );
@@ -410,7 +417,6 @@ export function NetworkSwitchModal({
     };
     let title = t('networkSwitch.title');
     let content: React.ReactNode;
-    let reviewHeader: React.ReactNode;
     let reviewFooter: React.ReactNode;
     if (homeCrossNetworkReview && prompt?.kind === 'select') {
       const candidates = availableNodes(prompt.id);
@@ -418,20 +424,6 @@ export function NetworkSwitchModal({
       const endpointAvailable = candidates.includes(endpoint);
       const network = networkName(prompt.id);
       title = t('networkSwitch.switchTitle', { network });
-      reviewHeader = (
-        <View style={styles.reviewHeader}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('common.back')}
-            onPress={dismissPrompt}
-            style={styles.action}
-          >
-            <AppIcon name="arrowLeft" size={20} color={styles.glyph.color} />
-          </Pressable>
-          <Text ref={reviewTitle} accessibilityRole="header" style={styles.reviewTitle}>{title}</Text>
-          <BottomSheetTitleDivider style={styles.reviewDivider} />
-        </View>
-      );
       content = (
         <View testID="home-network-confirmation" style={styles.reviewContent}>
           <View style={styles.reviewPair}>
@@ -518,7 +510,7 @@ export function NetworkSwitchModal({
         <NetworkNodeEditor embedded network={promptNetwork} endpoint={endpointInput} onChangeEndpoint={setEndpointInput}
           busy={busy} submitLabel={action} submitDisabled={unchangedEdit}
           onSubmit={prompt.kind === 'add' ? () => add(prompt.id) : () => edit(prompt.id, prompt.endpoint)}
-          onCancel={dismissPrompt} error={error ? t(error) : undefined} />
+          error={error ? t(error) : undefined} />
       ) : (
         <>
           <View style={styles.homeCard}>
@@ -588,7 +580,6 @@ export function NetworkSwitchModal({
             </>
           ) : null}
           {error ? <Text accessibilityRole="alert" style={[styles.status, styles.failed]}>{t(error)}</Text> : null}
-          <NativeButton appearance="interface-flow" label={t('common.back')} variant="secondary" onPress={back} disabled={busy} />
         </>
       );
     } else {
@@ -623,10 +614,12 @@ export function NetworkSwitchModal({
     return (
       <BottomSheet
         visible
-        title={homeCrossNetworkReview ? undefined : title}
-        swipeHeader={reviewHeader}
-        closeLabel={t(homeCrossNetworkReview || managedReview ? 'common.back' : 'common.close')}
-        onClose={homeCrossNetworkReview || (managedReview && prompt) ? dismissPrompt : managedReview ? back : cancel}
+        title={title}
+        titleRef={homeCrossNetworkReview ? reviewTitle : undefined}
+        closeLabel={t('common.close')}
+        onClose={cancel}
+        backAction={prompt ? { label: t('common.back'), onPress: dismissPrompt } :
+          homeScreen === 'manage' || managedReview ? { label: t('common.back'), onPress: back, disabled: busy } : undefined}
         variant="content"
         avoidAndroidKeyboard
         keyboardBackFirst={prompt?.kind === 'add' || prompt?.kind === 'edit'}

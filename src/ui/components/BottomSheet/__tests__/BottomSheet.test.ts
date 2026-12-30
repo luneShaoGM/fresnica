@@ -122,40 +122,69 @@ describe('shared BottomSheet dismissal', () => {
   });
 });
 
-it('keeps shared picker Close and Cancel outside the caller body and wires both to dismissal', () => {
+it('ordinary pickers expose only the shared Close, outside their scrolling body', () => {
   const onClose = jest.fn();
-  const child = React.createElement(View, { testID: 'scrolling-picker-body' });
-  const root = renderBottomSheetFrame({
-    visible: true,
-    variant: 'picker',
-    closeLabel: 'Close picker',
-    avoidAndroidKeyboard: true,
-    onClose,
-    pickerChrome: { title: 'Choose recipient', cancelLabel: 'Cancel' },
-    children: child,
-  });
+  const body = React.createElement(View, { testID: 'scrolling-picker-body' });
+  const root = renderBottomSheetFrame({ visible: true, variant: 'picker', title: 'Recipient',
+    closeLabel: 'Close picker', avoidAndroidKeyboard: true, onClose, children: body });
   expect(find(root, KeyboardAvoidingView)).toBeUndefined();
-  const panel = find(root, View);
-  const layout = Array.isArray(panel?.props.children) ? undefined : panel?.props.children as React.ReactElement<{ children: React.ReactNode }> | undefined;
-  const [header, body, footer] = React.Children.toArray(layout?.props.children);
-  expect(body).toMatchObject({ type: child.type, props: child.props });
-  const close = find(header, Pressable) as React.ReactElement<React.ComponentProps<typeof Pressable>>;
-  const cancel = find(footer, Pressable) as React.ReactElement<React.ComponentProps<typeof Pressable>>;
-  expect(close.props.accessibilityLabel).toBe('Close picker');
-  expect(close.props.onPress).toBe(onClose);
-  expect(cancel.props.onPress).toBe(onClose);
-  expect(find(root, AppModal)?.props.avoidAndroidKeyboard).toBe(true);
+  expect(find(root.props.children, Pressable)).toBeUndefined();
+  expect(find(root.props.children, View)?.props.children).toBe(body);
+  expect(find(root.props.swipeHeader, Pressable)?.props).toMatchObject({ accessibilityLabel: 'Close picker', onPress: onClose });
+  expect(root.props.avoidAndroidKeyboard).toBe(true);
 });
 
-it('keeps the new picker title in the shared header with one dismiss action underneath the body', () => {
+it('retains an explicit Done action for a settings picker', () => {
   const onClose = jest.fn();
-  const root = renderBottomSheetFrame({ visible: true, variant: 'picker', title: 'Recipient', pickerFooterLabel: 'Cancel', onClose });
-  const header = find(root, AppModal)?.props.swipeHeader;
-  const footer = find(root, Pressable) as React.ReactElement<React.ComponentProps<typeof Pressable>>;
-  expect(find(header, Pressable)?.props).toMatchObject({ accessibilityLabel: 'Close', onPress: onClose });
-  expect(footer.props.accessibilityLabel).toBeUndefined();
-  footer.props.onPress?.({} as never);
+  const root = renderBottomSheetFrame({ visible: true, variant: 'picker', title: 'Settings', pickerFooterLabel: 'Done', onClose });
+  const footer = find(root.props.children, Pressable);
+  expect(find(root.props.swipeHeader, Pressable)?.props).toMatchObject({ accessibilityLabel: 'Close', onPress: onClose });
+  expect(find(footer, Text)?.props.children).toBe('Done');
+  footer?.props.onPress?.();
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('separates the left Back step from right Close and gives native Back the same step action', () => {
+  const onBack = jest.fn();
+  const onClose = jest.fn();
+  const root = renderBottomSheetFrame({ visible: true, title: 'Manage nodes', onClose,
+    backAction: { label: 'Back', onPress: onBack } });
+  const header = root.props.swipeHeader as React.ReactElement<React.ComponentProps<typeof View>>;
+  const [leading, title, trailing] = React.Children.toArray(header.props.children);
+  expect(leading).toMatchObject({ type: Pressable, props: { accessibilityLabel: 'Back' } });
+  expect(title).toMatchObject({ props: { children: 'Manage nodes' } });
+  expect(find(trailing, Pressable)?.props).toMatchObject({ accessibilityLabel: 'Close', onPress: onClose });
+  find(leading, Pressable)?.props.onPress?.();
+  expect(onBack).toHaveBeenCalledTimes(1);
+  expect(onClose).not.toHaveBeenCalled();
+  root.props.onRequestBack?.();
+  expect(onBack).toHaveBeenCalledTimes(2);
+  root.props.onRequestClose();
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(onBack).toHaveBeenCalledTimes(2);
+});
+
+it('keeps a sensitive inner-step dismissal as a single leading Back, not a new full-close action', () => {
+  const cancel = jest.fn();
+  const root = renderBottomSheetFrame({ visible: true, title: 'Verify', closeLabel: 'Back to review', dismissAsBack: true, onClose: cancel });
+  const header = root.props.swipeHeader as React.ReactElement<React.ComponentProps<typeof View>>;
+  const [leading, , trailing] = React.Children.toArray(header.props.children);
+  expect(find(leading, Pressable)?.props).toMatchObject({ accessibilityLabel: 'Back to review', onPress: cancel });
+  expect(find(trailing, Pressable)).toBeUndefined();
+  expect(root.props.onRequestBack).toBeUndefined();
+  root.props.onRequestClose();
+  expect(cancel).toHaveBeenCalledTimes(1);
+});
+
+it('does not let a disabled step Back fall through to full-sheet dismissal', () => {
+  const onBack = jest.fn();
+  const onClose = jest.fn();
+  const root = renderBottomSheetFrame({ visible: true, title: 'Management', onClose,
+    backAction: { label: 'Back', onPress: onBack, disabled: true } });
+  expect(find(root.props.swipeHeader, Pressable)?.props).toMatchObject({ disabled: true, accessibilityLabel: 'Back' });
+  root.props.onRequestBack?.();
+  expect(onBack).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
 });
 
 it.each([2, 80])('uses the compact body geometry for a %i-row content sheet without losing scrolling or keyboard avoidance', length => {

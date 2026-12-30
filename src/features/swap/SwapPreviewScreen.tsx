@@ -1134,7 +1134,7 @@ export function SwapPreviewScreen({
         busy={submitting}
         headerActions={authorizing ? undefined : [{ ...refreshQuote, icon: 'refresh' }]}
         authorizing={authorizing}
-        closeLabel={t('common.back')}
+        closeLabel={t('common.close')}
         onClose={() => {
           if (submitLocked.current || renderedDraftRevision !== draftRevision.current) return;
           if (authorizing) cancelPrompt();

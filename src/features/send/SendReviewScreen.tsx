@@ -81,7 +81,7 @@ export function SendReviewScreen({
     <TransactionReviewSheet
       busy={submitting}
       authorizing={authorizing}
-      closeLabel={t('common.back')}
+      closeLabel={t('common.close')}
       onClose={authorizing ? cancelAuthorization : onBack}
     >
       {authorizing ? (

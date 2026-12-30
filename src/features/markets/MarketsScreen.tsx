@@ -759,7 +759,7 @@ export function MarketsScreen({
       <TransactionReviewSheet
         busy={busy}
         authorizing={ticket !== undefined}
-        closeLabel={t('common.back')}
+        closeLabel={t('common.close')}
         onClose={() => {
           if (running.current || epoch.current !== presentedEpoch) return;
           if (ticket !== undefined) cancelPrompt();

@@ -9,7 +9,7 @@ import { createStyles } from './NetworkSwitchModal.styles';
 
 /** One approved node editor content, embedded in the Home switcher or a standalone business sheet. */
 export function NetworkNodeEditor({
-  network, endpoint, onChangeEndpoint, busy, submitLabel, submitDisabled, onSubmit, onCancel, notice, error, embedded = false,
+  network, endpoint, onChangeEndpoint, busy, submitLabel, submitDisabled, onSubmit, notice, error, embedded = false,
 }: Readonly<{
   network: string;
   endpoint: string;
@@ -18,7 +18,6 @@ export function NetworkNodeEditor({
   submitLabel: string;
   submitDisabled?: boolean;
   onSubmit: () => void | Promise<void>;
-  onCancel: () => void;
   notice?: string;
   error?: string;
   embedded?: boolean;
@@ -45,7 +44,6 @@ export function NetworkNodeEditor({
       {error ? <Text accessibilityRole="alert" style={[styles.status, styles.failed]}>{error}</Text> : null}
       <NativeButton appearance="interface-flow" label={busy ? t('networkManage.working') : submitLabel}
         disabled={busy || submitDisabled || !endpoint.trim()} onPress={onSubmit} />
-      <NativeButton appearance="interface-flow" label={t('networkManage.cancel')} variant="quiet" onPress={onCancel} />
     </>
   );
   return embedded ? content : (

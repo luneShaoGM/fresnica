@@ -268,10 +268,10 @@ export function NetworkManagement({
           onConfirm={confirm}
         />
       ) : prompt?.kind === 'add' ? (
-        <BottomSheet visible variant="content" title={t('networkSwitch.addEndpoint')} closeLabel={t('networkManage.cancel')}
+        <BottomSheet visible variant="content" title={t('networkSwitch.addEndpoint')} closeLabel={t('common.close')}
           avoidAndroidKeyboard keyboardBackFirst onClose={cancel}>
           <NetworkNodeEditor network={t(`networkManage.name.${prompt.id}`)} endpoint={endpoint} onChangeEndpoint={setEndpoint}
-            busy={busy} submitLabel={t('networkManage.add')} onSubmit={confirm} onCancel={cancel}
+            busy={busy} submitLabel={t('networkManage.add')} onSubmit={confirm}
             notice={t('networkManage.prompt.add')} error={error ? t(error) : undefined} />
         </BottomSheet>
       ) : prompt ? (

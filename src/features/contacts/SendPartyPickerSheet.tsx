@@ -14,7 +14,7 @@ export function SendPartyPickerSheet({ title, onClose, header, children }: React
   const styles = useThemedStyles(createStyles);
   return (
     <BottomSheet animateUserClose presentationKey={title} visible onClose={onClose} closeLabel={t('common.close')} variant="picker" avoidAndroidKeyboard
-      title={title} pickerFooterLabel={t('common.cancel')}>
+      title={title}>
       <ScrollView contentContainerStyle={styles.destinationContent} keyboardShouldPersistTaps="handled">
         {header}
         {children}

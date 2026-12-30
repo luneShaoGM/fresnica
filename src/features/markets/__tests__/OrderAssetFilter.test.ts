@@ -65,7 +65,6 @@ it('uses the shared picker gutters for the scrolling search and results, and sel
     expect(sheet.props).toMatchObject({
       avoidAndroidKeyboard: true,
       title: 'activity.filters.asset',
-      pickerFooterLabel: 'common.cancel',
     });
     const modal = find<React.ComponentProps<typeof AppModal>>(renderBottomSheetFrame(sheet.props), AppModal);
     const close = find<React.ComponentProps<typeof Pressable>>(modal.props.swipeHeader, Pressable);

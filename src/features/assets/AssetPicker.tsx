@@ -194,7 +194,6 @@ export function AssetPicker({
           closeLabel={t('common.close')}
           avoidAndroidKeyboard
           title={label}
-          pickerFooterLabel={t('common.cancel')}
         >
           {pickerSearch}
           <FlatList
@@ -268,7 +267,7 @@ export function AssetPicker({
         {selectedAsset ? content(selectedAsset, selected ? stripAmountPadding(selected.balance) : '—', selected, compactTrigger) : <Text style={styles.code}>{label}</Text>}
         {hasChoices ? <Text style={styles.indicator}>⌄</Text> : null}
       </Pressable>
-      <BottomSheet animateUserClose keyboardBackFirst visible={open && canOpen} title={label} onClose={close} closeLabel={t('common.cancel')}>
+      <BottomSheet animateUserClose keyboardBackFirst visible={open && canOpen} title={label} onClose={close} closeLabel={t('common.close')}>
         <KeyboardAvoidingView style={styles.sheet} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           {pickerSearch}
           <FlatList

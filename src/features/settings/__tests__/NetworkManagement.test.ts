@@ -169,7 +169,7 @@ describe('network management presentation and event wiring', () => {
     expect(editor?.props).toMatchObject({ network: 'Stellar Mainnet', endpoint, submitLabel: 'Add node' });
     const contents = nodes(NetworkNodeEditor(editor!.props as React.ComponentProps<typeof NetworkNodeEditor>));
     expect(contents.find(n => n.type === Field)?.props).toMatchObject({ value: endpoint, editable: true, maxLength: 2048 });
-    expect(contents.filter(n => n.type === NativeButton).map(n => n.props.label)).toEqual(['Add node', 'Cancel']);
+    expect(contents.filter(n => n.type === NativeButton).map(n => n.props.label)).toEqual(['Add node']);
     await contents.find(n => n.type === NativeButton && n.props.label === 'Add node')?.props.onPress?.();
     expect(add).toHaveBeenCalledWith(id, endpoint);
     expect(select).not.toHaveBeenCalled();

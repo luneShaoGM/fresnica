@@ -594,3 +594,36 @@ it.each(['android', 'ios'] as const)('does not delay sensitive %s close or chang
   elements(ordinary).find(node => node.type === Pressable)?.props.onPress?.();
   expect(close).toHaveBeenCalledTimes(2); // explicit backdrop close never becomes a keyboard Back
 });
+
+it('native Back dismisses the IME, then a nested Select, then one logical step; explicit backdrop still closes', () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const keyboard = jest.spyOn(Keyboard, 'isVisible').mockReturnValue(true);
+  const focus = jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue(undefined);
+  const dismissKeyboard = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => undefined);
+  const close = jest.fn();
+  const back = jest.fn();
+  const native = AppModal({ visible: true, presentation: 'sheet', keyboardBackFirst: true,
+    onRequestClose: close, onRequestBack: back });
+  const scope = elements(native).find(node => node.type === SelectOverlayHost) as
+    React.ReactElement<React.ComponentProps<typeof SelectOverlayHost>>;
+  const menu = jest.fn().mockReturnValueOnce(true).mockReturnValue(false);
+  scope.props.backRef!.current = menu;
+  native.props.onRequestClose();
+  expect(dismissKeyboard).toHaveBeenCalledTimes(1);
+  expect(back).not.toHaveBeenCalled();
+  keyboard.mockReturnValue(false);
+  focus.mockReturnValue(undefined);
+  native.props.onRequestClose();
+  expect(menu).toHaveBeenCalledTimes(1);
+  expect(back).not.toHaveBeenCalled();
+  native.props.onRequestClose();
+  expect(back).toHaveBeenCalledTimes(1);
+  expect(close).not.toHaveBeenCalled();
+  elements(native).find(node => node.type === Pressable)?.props.onPress?.();
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(back).toHaveBeenCalledTimes(1);
+  const disabled = AppModal({ visible: true, presentation: 'sheet', closeDisabled: true,
+    onRequestClose: close, onRequestBack: back });
+  disabled.props.onRequestClose();
+  expect(back).toHaveBeenCalledTimes(1);
+});

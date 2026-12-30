@@ -234,7 +234,8 @@ export function DappSignSheet(props: Props) {
     <TransactionReviewSheet
       authorizing={!!prompt}
       busy={!!busy}
-      closeLabel={t(prompt ? 'dapps.sign.backToReview' : 'dapps.sign.reject')}
+      closeLabel={t('dapps.sign.reject')}
+      backLabel={t('dapps.sign.backToReview')}
       onClose={prompt ? backToReview : reject}
       visible={visible}
     >
