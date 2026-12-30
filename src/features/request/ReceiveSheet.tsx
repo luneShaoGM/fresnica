@@ -67,6 +67,7 @@ export function ReceiveSheet({ address, accountLabel, networkId, copyPublicText,
 
   return (
     <BottomSheet
+      animateUserClose={!editing}
       variant="content"
       closeLabel={t('common.close')}
       avoidAndroidKeyboard

@@ -1,8 +1,8 @@
+import { renderBottomSheetFrame } from '@ui/components/BottomSheet/__tests__/renderBottomSheetFrame';
 import React from 'react';
 import { KeyboardAvoidingView, Pressable, StyleSheet, View } from 'react-native';
 
 import { AppModal } from '../../AppModal';
-import { BottomSheet } from '../BottomSheet';
 import { defaultTheme } from '../../../theme';
 import { createAppearanceTheme } from '../../../theme/appearanceTheme';
 import { createStyles } from '../styles';
@@ -42,7 +42,7 @@ describe('shared BottomSheet dismissal', () => {
     const onClose = jest.fn();
     const child = React.createElement(View, { testID: 'existing-content' });
     const swipeHeader = React.createElement(View, { testID: 'sheet-title' });
-    const root = BottomSheet({ visible: true, onClose, closeLabel: 'Cancel', swipeHeader, children: child });
+    const root = renderBottomSheetFrame({ visible: true, onClose, closeLabel: 'Cancel', swipeHeader, children: child });
 
     const modal = find(root, AppModal);
     expect(modal).toBeDefined();
@@ -50,7 +50,7 @@ describe('shared BottomSheet dismissal', () => {
       visible: true,
       presentation: 'sheet',
       avoidAndroidKeyboard: false,
-      animationType: 'slide',
+      animationType: 'none',
       swipeToDismiss: true,
       swipeHeader,
       onRequestClose: onClose,
@@ -67,7 +67,7 @@ describe('shared BottomSheet dismissal', () => {
   it('passes Android keyboard avoidance to AppModal without wrapping or replacing caller content', () => {
     const onClose = jest.fn();
     const child = React.createElement(View, { testID: 'input-sheet-content' });
-    const root = BottomSheet({ visible: true, avoidAndroidKeyboard: true, onClose, children: child });
+    const root = renderBottomSheetFrame({ visible: true, avoidAndroidKeyboard: true, onClose, children: child });
     const modal = find(root, AppModal);
     expect(modal?.props.avoidAndroidKeyboard).toBe(true);
     expect(modal?.props.onRequestClose).toBe(onClose);
@@ -80,7 +80,7 @@ describe('shared BottomSheet dismissal', () => {
     ['zh-TW', '向下拖動關閉彈窗'],
   ])('localizes the generic drag-dismiss label in %s', (locale, expected) => {
     mockLocale = locale;
-    const modal = find(BottomSheet({ visible: true, onClose: jest.fn() }), AppModal);
+    const modal = find(renderBottomSheetFrame({ visible: true, onClose: jest.fn() }), AppModal);
     expect(modal?.props.dragDismissLabel).toBe(expected);
     mockLocale = 'en';
   });
@@ -88,7 +88,7 @@ describe('shared BottomSheet dismissal', () => {
   it('uses the localized close label for both the visible header and modal backdrop', () => {
     mockLocale = 'zh';
     try {
-      const root = BottomSheet({ visible: true, title: '资产选项', onClose: jest.fn() });
+      const root = renderBottomSheetFrame({ visible: true, title: '资产选项', onClose: jest.fn() });
       const modal = find(root, AppModal);
       expect(modal?.props).toMatchObject({ closeLabel: '关闭' });
       expect(find(modal?.props.swipeHeader, Pressable)?.props).toMatchObject({ accessibilityLabel: '关闭' });
@@ -106,7 +106,7 @@ describe('shared BottomSheet dismissal', () => {
   });
 
   it('does not present hidden sheets and preserves a bounded scrolling body', () => {
-    const root = BottomSheet({
+    const root = renderBottomSheetFrame({
       visible: false,
       onClose: jest.fn(),
       children: React.createElement(View),
@@ -124,7 +124,7 @@ describe('shared BottomSheet dismissal', () => {
 it('keeps shared picker Close and Cancel outside the caller body and wires both to dismissal', () => {
   const onClose = jest.fn();
   const child = React.createElement(View, { testID: 'scrolling-picker-body' });
-  const root = BottomSheet({
+  const root = renderBottomSheetFrame({
     visible: true,
     variant: 'picker',
     closeLabel: 'Close picker',
@@ -148,7 +148,7 @@ it('keeps shared picker Close and Cancel outside the caller body and wires both 
 
 it('keeps the new picker title in the shared header with one dismiss action underneath the body', () => {
   const onClose = jest.fn();
-  const root = BottomSheet({ visible: true, variant: 'picker', title: 'Recipient', pickerFooterLabel: 'Cancel', onClose });
+  const root = renderBottomSheetFrame({ visible: true, variant: 'picker', title: 'Recipient', pickerFooterLabel: 'Cancel', onClose });
   const header = find(root, AppModal)?.props.swipeHeader;
   const footer = find(root, Pressable) as React.ReactElement<React.ComponentProps<typeof Pressable>>;
   expect(find(header, Pressable)?.props).toMatchObject({ accessibilityLabel: 'Close', onPress: onClose });

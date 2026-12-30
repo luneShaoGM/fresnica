@@ -1,3 +1,4 @@
+import { renderBottomSheetFrame } from '@ui/components/BottomSheet/__tests__/renderBottomSheetFrame';
 import React from 'react';
 import { Pressable } from 'react-native';
 import { BottomSheet } from '@ui/components/BottomSheet';
@@ -37,7 +38,7 @@ it('uses the compact shared sheet and design order; Orders is a navigation actio
   expect(options[4].props.accessibilityRole).toBe('button');
   options[0].props.onPress?.({} as never);
   options[4].props.onPress?.({} as never);
-  buttons(BottomSheet(tree.props).props.swipeHeader)[0].props.onPress?.({} as never);
+  buttons(renderBottomSheetFrame(tree.props).props.swipeHeader)[0].props.onPress?.({} as never);
   expect(onSelect).toHaveBeenCalledWith('tokens');
   expect(onOrders).toHaveBeenCalledTimes(1);
   expect(onClose).toHaveBeenCalledTimes(1);

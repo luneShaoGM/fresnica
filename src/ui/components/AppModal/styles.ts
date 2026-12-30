@@ -2,6 +2,17 @@ import { StyleSheet } from 'react-native';
 
 import type { AppTheme } from '@ui/theme';
 
+// The standard business sheet and the existing native asset FormSheet share
+// these dimensions; the latter still owns native nested-scroll/detent behavior.
+export const businessSheetGeometry = {
+  detent: 0.88,
+  dragTargetHeight: 40,
+  handleWidth: 40,
+  handleHeight: 4,
+  handleRadius: 2,
+} as const;
+const standardHeight = `${businessSheetGeometry.detent * 100}%` as const;
+
 export function createStyles(theme: AppTheme) {
   const elevation = theme.elevation.high;
 
@@ -16,7 +27,7 @@ export function createStyles(theme: AppTheme) {
     compactDialog: { maxWidth: 340, borderRadius: 20 },
     sheetOverlay: { justifyContent: 'flex-end', padding: 0 },
     sheet: {
-      height: '88%',
+      height: standardHeight,
       maxWidth: '100%',
       borderBottomLeftRadius: 0,
       borderBottomRightRadius: 0,
@@ -24,7 +35,6 @@ export function createStyles(theme: AppTheme) {
       gap: 0,
     },
     pickerSheet: { height: '68%', borderTopLeftRadius: 24, borderTopRightRadius: 24 },
-    pickerDragTarget: { height: 24 },
     sheetBackground: { backgroundColor: theme.colors.background },
     sheetContent: { flex: 1 },
     contentSizedSheet: { height: 'auto', flexShrink: 1 },
@@ -32,11 +42,11 @@ export function createStyles(theme: AppTheme) {
     dialogContent: { gap: theme.spacing.md, flexShrink: 1 },
     dialogScroll: { flexGrow: 0, flexShrink: 1 },
     dialogScrollContent: { gap: theme.spacing.md },
-    dragTarget: { alignItems: 'center', justifyContent: 'center', height: 40 },
+    dragTarget: { alignItems: 'center', justifyContent: 'center', height: businessSheetGeometry.dragTargetHeight },
     dragHandle: {
-      width: 40,
-      height: 4,
-      borderRadius: 2,
+      width: businessSheetGeometry.handleWidth,
+      height: businessSheetGeometry.handleHeight,
+      borderRadius: businessSheetGeometry.handleRadius,
       backgroundColor: theme.colors.border,
     },
     backdropHit: { flex: 1 },
@@ -51,7 +61,7 @@ export function createStyles(theme: AppTheme) {
     dialog: {
       width: '100%',
       maxWidth: 480,
-      maxHeight: '88%',
+      maxHeight: standardHeight,
       borderRadius: theme.radii.lg,
       backgroundColor: theme.colors.surface,
       padding: theme.spacing.lg,

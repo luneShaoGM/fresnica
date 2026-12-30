@@ -110,6 +110,8 @@ export function DappDetailSheet({
   const detail = currentState?.kind === 'ready' ? currentState.value.detail : undefined;
   return (
     <BottomSheet
+      animateUserClose
+      presentationKey={entry?.id}
       title={entry?.title ?? t('dapps.details.title')}
       closeLabel={t('common.close')}
       onClose={onClose}

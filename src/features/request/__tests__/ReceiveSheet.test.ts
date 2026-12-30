@@ -1,3 +1,4 @@
+import { renderBottomSheetFrame } from '@ui/components/BottomSheet/__tests__/renderBottomSheetFrame';
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
@@ -119,7 +120,7 @@ it('fits the QR to a narrow viewport and keeps design close separate from scroll
     address, networkId: 'stellar-mainnet', copyPublicText: jest.fn(), onShareAddress: jest.fn(),
     onClose, renderRequest: jest.fn(),
   });
-  const header = descendants(BottomSheet(root.props).props.swipeHeader);
+  const header = descendants(renderBottomSheetFrame(root.props).props.swipeHeader);
   const close = header.find(node => node.type === Pressable) as React.ReactElement<
     React.ComponentProps<typeof Pressable>
   >;

@@ -1,3 +1,4 @@
+import { renderBottomSheetFrame } from '@ui/components/BottomSheet/__tests__/renderBottomSheetFrame';
 import React, { useEffect, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text } from 'react-native';
 import { AppIcon } from '@ui/components/AppIcon';
@@ -226,7 +227,7 @@ it('renders the Interface Flow picker using spendable balances, exact issuers an
   expect(sheet).toMatchObject({
     visible: true, variant: 'picker', closeLabel: 'common.close', title: 'Assets', pickerFooterLabel: 'common.cancel',
   });
-  const modal = find<React.ComponentProps<typeof AppModal>>(BottomSheet(sheet), AppModal);
+  const modal = find<React.ComponentProps<typeof AppModal>>(renderBottomSheetFrame(sheet), AppModal);
   const close = find<React.ComponentProps<typeof Pressable>>(modal.props.swipeHeader as React.ReactElement, Pressable);
   expect(close.props).toMatchObject({ accessibilityRole: 'button', accessibilityLabel: 'common.close' });
   const list = find<React.ComponentProps<typeof FlatList<BalanceLine>>>(root, FlatList).props;

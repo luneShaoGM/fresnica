@@ -1,3 +1,4 @@
+import { businessSheetGeometry } from '@ui/components/AppModal/styles';
 import { SendReviewResumeContext } from './sendReviewResume';
 import { useScopedCameraIngress, type CameraPermissionScope } from './cameraPermissionResume';
 import { AddAccountCameraPermissionRoute } from './AddAccountCameraPermissionRoute';
@@ -257,7 +258,7 @@ export function HomeStackNavigator({
         name="asset-details"
         options={{
           presentation: 'formSheet',
-          sheetAllowedDetents: [0.88],
+          sheetAllowedDetents: [businessSheetGeometry.detent],
           sheetGrabberVisible: true,
           sheetCornerRadius: theme.radii.lg,
           contentStyle: { backgroundColor: theme.colors.surface },

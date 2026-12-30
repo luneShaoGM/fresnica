@@ -65,7 +65,7 @@ export function ActivityFiltersSheet({
     };
   });
   return (
-    <BottomSheet avoidAndroidKeyboard visible title={t('activity.filters.title')} onClose={onClose} closeLabel={t('common.close')}>
+    <BottomSheet animateUserClose avoidAndroidKeyboard visible title={t('activity.filters.title')} onClose={onClose} closeLabel={t('common.close')}>
       <ScrollView contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled">
         <SelectField
           label={t('activity.filters.type')}

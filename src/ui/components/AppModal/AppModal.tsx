@@ -52,6 +52,7 @@ export type AppModalProps = React.PropsWithChildren<
     dismissHandlePanelLabel?: string;
     swipeHeader?: React.ReactNode;
     exitMotion?: SheetExitVisual;
+    closeDisabled?: boolean;
   }>
 >;
 
@@ -64,6 +65,7 @@ export function AppModal({
   swipeToDismiss = false,
   swipeHeader,
   exitMotion,
+  closeDisabled = false,
   children,
   presentation = 'dialog',
   compactDialog = false,
@@ -87,25 +89,29 @@ export function AppModal({
   );
   const dragState = useRef<{ origin?: { x: number; y: number }; accepted: boolean }>({ accepted: false });
   const dismissDispatched = useRef(false);
-  const draggable = visible && presentation === 'sheet' && swipeToDismiss;
+  const isSheet = presentation === 'sheet';
+  const draggable = visible && isSheet && swipeToDismiss && !closeDisabled && (exitMotion?.ready ?? true);
   const hasDismissHandle = presentation === 'sheet' && swipeToDismiss && dismissHandlePanelLabel !== undefined;
   const accessibleHandle = visible && hasDismissHandle;
+  const hasDragRegion = visible && isSheet && swipeToDismiss;
   useEffect(() => {
-    if (!draggable) {
+    if (!visible || (!draggable && !exitMotion?.closing)) {
       dismissDispatched.current = false;
       dragState.current = { accepted: false };
       offsetY.stopAnimation();
       offsetY.setValue(0);
     }
-  }, [draggable, offsetY]);
+  }, [visible, draggable, exitMotion?.closing, offsetY]);
   const requestDismiss = useMemo(() => {
-    if (!hasDismissHandle) return onRequestClose;
     return () => {
-      if (!visible || dismissDispatched.current) return;
+      if (!visible || closeDisabled) return;
+      if (exitMotion) { onRequestClose(); return; }
+      if (!hasDismissHandle) { onRequestClose(); return; }
+      if (dismissDispatched.current) return;
       dismissDispatched.current = true;
       onRequestClose();
     };
-  }, [hasDismissHandle, onRequestClose, visible]);
+  }, [hasDismissHandle, onRequestClose, visible, closeDisabled, exitMotion]);
   const drag = useMemo(
     () =>
       Gesture.Pan()
@@ -140,13 +146,18 @@ export function AppModal({
           dragState.current = { accepted: false };
           const dismiss = success && shouldDismissSheetSwipe(distanceY, event.velocityY);
           // An animated exit continues from the current drag. Only rejected/short pulls rebound.
-          if (!dismiss || !translation) Animated.spring(offsetY, { toValue: 0, useNativeDriver: true }).start();
+          if (!dismiss || !exitMotion?.willAnimateClose()) Animated.spring(offsetY, { toValue: 0, useNativeDriver: true }).start();
           if (dismiss) requestDismiss();
         })
         .onFinalize(() => {
+          // Cancellation can finalize without a successful end. Never leave a
+          // partially moved panel behind after a gesture or viewport retires.
+          if (dragState.current.accepted) {
+            Animated.spring(offsetY, { toValue: 0, useNativeDriver: true }).start();
+          }
           dragState.current = { accepted: false };
         }),
-    [draggable, offsetY, requestDismiss, translation],
+    [draggable, offsetY, requestDismiss, exitMotion],
   );
   const tapHandle = useMemo(() => {
     if (!accessibleHandle) return undefined;
@@ -205,7 +216,7 @@ export function AppModal({
   const overlay = (
     <Overlay {...overlayProps} style={[styles.overlay, presentation === 'sheet' ? styles.sheetOverlay : compactDialog ? styles.compactDialogOverlay : undefined]}>
       {exitMotion ? (
-        <Animated.View style={[styles.backdrop, { opacity: exitMotion.opacity }]}>{backdrop}</Animated.View>
+        <Animated.View style={[styles.backdrop, { opacity: exitMotion.closing ? exitMotion.opacity : 1 }]}>{backdrop}</Animated.View>
       ) : backdrop}
       <Animated.View
         onStartShouldSetResponderCapture={exitMotion?.blocksInteraction}
@@ -214,8 +225,9 @@ export function AppModal({
           // Capture also guards the frame before the closing state reaches the native tree.
           if (exitMotion.blocksInteraction()) event.stopPropagation();
         } : undefined}
-        pointerEvents={exitMotion?.closing ? 'none' : undefined}
-        importantForAccessibility={exitMotion?.closing ? 'no-hide-descendants' : undefined}
+        pointerEvents={exitMotion && !exitMotion.ready ? 'none' : undefined}
+        accessibilityElementsHidden={exitMotion && !exitMotion.ready ? true : undefined}
+        importantForAccessibility={exitMotion && !exitMotion.ready ? 'no-hide-descendants' : undefined}
         onLayout={exitMotion?.measure}
         style={[
           styles.dialog,
@@ -224,7 +236,8 @@ export function AppModal({
           presentation === 'sheet' && sheetPreset === 'picker' ? styles.pickerSheet : undefined,
           presentation === 'sheet' && sheetBackground === 'background' ? styles.sheetBackground : undefined,
           presentation === 'sheet' && contentSized ? styles.contentSizedSheet : undefined,
-          draggable ? { transform: [{ translateY: slideY }] } : undefined,
+          isSheet && exitMotion ? { opacity: exitMotion.opacity } : undefined,
+          isSheet && (swipeToDismiss || exitMotion) ? { transform: [{ translateY: slideY }] } : undefined,
         ]}
       >
         <Container
@@ -243,7 +256,7 @@ export function AppModal({
             presentation === 'sheet' && contentSized ? styles.contentSizedSheetContent : undefined,
           ]}
         >
-          {draggable ? (
+          {hasDragRegion ? (
             <GestureDetector gesture={drag}>
               <View collapsable={false}>
                 {tapHandle ? (
@@ -267,7 +280,7 @@ export function AppModal({
                     </View>
                   </GestureDetector>
                 ) : (
-                  <View accessibilityLabel={dragDismissLabel} style={[styles.dragTarget, sheetPreset === 'picker' ? styles.pickerDragTarget : undefined]}>
+                  <View accessibilityLabel={dragDismissLabel} style={styles.dragTarget}>
                     <View style={styles.dragHandle} />
                   </View>
                 )}
@@ -293,13 +306,14 @@ export function AppModal({
     </Overlay>
   );
   const hosted = (
-    <SelectOverlayHost modal enabled={visible && !exitMotion?.closing} backRef={closeSelect}>
+    <SelectOverlayHost modal enabled={visible && (exitMotion?.ready ?? true)} backRef={closeSelect}>
       {overlay}
     </SelectOverlayHost>
   );
   return (
     <Modal
-      animationType={animationType}
+      animationType={exitMotion ? 'none' : animationType}
+      onShow={exitMotion?.onShow}
       onRequestClose={() => { if (!closeSelect.current?.()) requestDismiss(); }}
       onDismiss={onDismiss}
       statusBarTranslucent

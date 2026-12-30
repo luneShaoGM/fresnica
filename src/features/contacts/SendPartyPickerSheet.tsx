@@ -13,7 +13,7 @@ export function SendPartyPickerSheet({ title, onClose, header, children }: React
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   return (
-    <BottomSheet visible onClose={onClose} closeLabel={t('common.close')} variant="picker" avoidAndroidKeyboard
+    <BottomSheet animateUserClose presentationKey={title} visible onClose={onClose} closeLabel={t('common.close')} variant="picker" avoidAndroidKeyboard
       title={title} pickerFooterLabel={t('common.cancel')}>
       <ScrollView contentContainerStyle={styles.destinationContent} keyboardShouldPersistTaps="handled">
         {header}

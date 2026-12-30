@@ -1505,6 +1505,7 @@ export function SwapPreviewScreen({
             ) : null}
             {settingsVisible && settingsAvailable ? (
               <BottomSheet
+                animateUserClose
                 variant="picker"
                 visible
                 onClose={() => setSettingsVisible(false)}

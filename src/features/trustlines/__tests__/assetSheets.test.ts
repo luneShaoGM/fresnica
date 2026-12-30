@@ -1,3 +1,4 @@
+import { renderBottomSheetFrame } from '@ui/components/BottomSheet/__tests__/renderBottomSheetFrame';
 import { BottomSheet } from '@ui/components/BottomSheet';
 import { AppIcon } from '@ui/components/AppIcon';
 import { ListQueryHeader, ListSearchField } from '@ui/components/ListQueryHeader';
@@ -195,7 +196,7 @@ function children(root: React.ReactElement<Props>): React.ReactNode[] {
   if (root.type === SelectableChip) return [SelectableChip(root.props as React.ComponentProps<typeof SelectableChip>)];
   if (root.type === ListSearchField) return [ListSearchField(root.props as React.ComponentProps<typeof ListSearchField>)];
   if (root.type === BottomSheet) {
-    const sheet = BottomSheet(root.props as React.ComponentProps<typeof BottomSheet>);
+    const sheet = renderBottomSheetFrame(root.props as React.ComponentProps<typeof BottomSheet>);
     return [sheet.props.swipeHeader, ...React.Children.toArray(root.props.children)];
   }
   if (root.type !== FlatList) return React.Children.toArray(root.props.children);

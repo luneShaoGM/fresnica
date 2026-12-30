@@ -1,3 +1,4 @@
+import { businessSheetGeometry } from '@ui/components/AppModal/styles';
 import { StyleSheet } from 'react-native';
 import { walletAvatarGeometry } from '@ui/components/WalletAvatarFrame/styles';
 import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
@@ -5,17 +6,20 @@ import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
 import type { AppTheme } from '../../ui/theme';
 
 export const assetDetailsArtworkSize = 64;
+// Keep the native route's existing 12 dp sticky-scroll lead-in. Its visual
+// handle and lead-in together match the ordinary sheet header region.
+const nativeHeaderInset = 12;
 const assetActionRadius = 12;
 
 export function createAssetDetailsSheetStyles(theme: AppTheme) {
   return StyleSheet.create({
     sheet: { flex: 1, backgroundColor: theme.colors.surface },
     headerContainer: { backgroundColor: theme.colors.surface },
-    dragTarget: { alignItems: 'center', justifyContent: 'center', height: 28 },
-    dragHandle: { width: 40, height: 4, borderRadius: 2, backgroundColor: theme.colors.border },
+    dragTarget: { alignItems: 'center', justifyContent: 'center', height: businessSheetGeometry.dragTargetHeight - nativeHeaderInset },
+    dragHandle: { width: businessSheetGeometry.handleWidth, height: businessSheetGeometry.handleHeight, borderRadius: businessSheetGeometry.handleRadius, backgroundColor: theme.colors.border },
     details: { gap: theme.spacing.md },
     body: { flex: 1 },
-    bodyContent: { gap: 14, paddingTop: 12, paddingHorizontal: 16, paddingBottom: 16 },
+    bodyContent: { gap: 14, paddingTop: nativeHeaderInset, paddingHorizontal: 16, paddingBottom: 16 },
     balanceBlock: { alignItems: 'center', gap: theme.spacing.xs, paddingVertical: theme.spacing.md },
     amount: {
       fontSize: 30,

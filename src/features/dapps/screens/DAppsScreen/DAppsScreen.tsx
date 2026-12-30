@@ -1163,7 +1163,7 @@ export function DAppsScreen({
             </ScrollView>
           </BottomSheet>
           {favoriteMenu && detailEntry && matchesFavoriteScope(favoriteMenu) && active && focused ? (
-            <BottomSheet visible variant="content" title={detailEntry.title}
+            <BottomSheet animateUserClose visible variant="content" presentationKey={favoriteMenu.app.origin} title={detailEntry.title}
               closeLabel={t('dapps.website.cancel')} onClose={dismissFavoriteMenu}>
               <ScrollView style={styles.urlEntryScroll} contentContainerStyle={styles.urlSheet}>
                 <View style={styles.urlSheetHeader}>
@@ -1195,7 +1195,7 @@ export function DAppsScreen({
             </BottomSheet>
           ) : null}
           {clearRequest && clearRequest.history === recentHistory && showingRecent && active && focused ? (
-            <BottomSheet visible variant="content" title={t('dapps.website.recentClearTitle')}
+            <BottomSheet animateUserClose visible variant="content" title={t('dapps.website.recentClearTitle')}
               closeLabel={t('dapps.website.recentClearCancel')} onClose={dismissRecentClear}>
               <ScrollView style={styles.urlEntryScroll} contentContainerStyle={styles.urlSheet}>
                 <Text style={styles.websiteDetail}>{t('dapps.website.recentClearNotice')}</Text>

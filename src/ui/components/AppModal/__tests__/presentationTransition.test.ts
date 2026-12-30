@@ -52,6 +52,9 @@ type ElementProps = {
   accessibilityHint?: string;
   accessibilityActions?: React.ComponentProps<typeof View>['accessibilityActions'];
   accessible?: boolean;
+  accessibilityElementsHidden?: boolean;
+  pointerEvents?: React.ComponentProps<typeof View>['pointerEvents'];
+  onLayout?: React.ComponentProps<typeof View>['onLayout'];
   importantForAccessibility?: string;
   focusable?: boolean;
   onAccessibilityAction?: React.ComponentProps<typeof View>['onAccessibilityAction'];
@@ -513,5 +516,35 @@ it('dispatches Android native back to an open inline picker before closing the p
   expect(dismissMenu).toHaveBeenCalledTimes(1);
   expect(close).not.toHaveBeenCalled();
   native.props.onRequestClose();
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+it.each(['ios', 'android'] as const)('mounts the %s keyboard-adjusted frame before showing/focusing its measured panel', platform => {
+  jest.replaceProperty(Platform, 'OS', platform);
+  const measure = jest.fn();
+  const show = jest.fn();
+  const close = jest.fn();
+  const translation = new Animated.Value(0);
+  const opacity = new Animated.Value(0);
+  const motion = { ready: false, closing: false, translation, opacity, onShow: show, measure,
+    willAnimateClose: () => false, blocksInteraction: () => true };
+  const render = (ready: boolean) => AppModal({ visible: true, presentation: 'sheet', sheetPreset: 'picker',
+    avoidAndroidKeyboard: true, swipeToDismiss: true, onRequestClose: close, exitMotion: { ...motion, ready },
+    children: React.createElement(ScrollView, { keyboardShouldPersistTaps: 'handled' }) });
+  const modal = render(false);
+  expect(modal.props).toMatchObject({ transparent: true, animationType: 'none', onShow: show });
+  const nodes = elements(modal);
+  const viewport = nodes.find(node => node.type === (platform === 'ios' ? KeyboardAvoidingView : AndroidKeyboardViewport));
+  expect(viewport).toBeDefined();
+  const panel = elements(viewport).find(node => node.type === Animated.View && node.props.onLayout === measure)!;
+  expect(panel.props).toMatchObject({ pointerEvents: 'none', accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' });
+  expect(StyleSheet.flatten(panel.props.style)).toMatchObject({ opacity });
+  const backdrop = elements(viewport).find(node => node.type === Animated.View && node !== panel);
+  expect(StyleSheet.flatten(backdrop?.props.style)).toMatchObject({ opacity: 1 });
+  const ready = elements(render(true)).find(node => node.type === Animated.View && node.props.onLayout === measure)!;
+  expect(ready.props.pointerEvents).toBeUndefined();
+  expect(ready.props.accessibilityElementsHidden).toBeUndefined();
+  expect(ready.props.importantForAccessibility).toBeUndefined();
+  modal.props.onRequestClose?.({} as never);
   expect(close).toHaveBeenCalledTimes(1);
 });

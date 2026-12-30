@@ -286,6 +286,7 @@ export function RequestFormScreen(props: Props) {
       </BottomAction>
       {showLink && props.canonicalUri ? (
         <BottomSheet
+          animateUserClose
           visible
           variant="picker"
           closeLabel={t('common.close')}

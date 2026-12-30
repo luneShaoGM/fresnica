@@ -73,7 +73,7 @@ function MnemonicOptionField<Value extends string>({
           </View>
         )}
       </Pressable>
-      <BottomSheet title={label} variant="content" visible={expanded && !disabled} onClose={close}>
+      <BottomSheet animateUserClose title={label} variant="content" visible={expanded && !disabled} onClose={close}>
         <ScrollView contentContainerStyle={styles.options} keyboardShouldPersistTaps="handled">
           {expanded && !disabled ? options.map(option => {
             const selected = value === option.value;

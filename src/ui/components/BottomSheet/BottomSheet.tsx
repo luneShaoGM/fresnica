@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../../locale';
@@ -8,7 +8,7 @@ import { AppIcon, type AppIconName } from '../AppIcon';
 import { AppModal } from '../AppModal';
 import { BottomSheetTitleDivider } from './BottomSheetTitleDivider';
 import { createStyles } from './styles';
-import { SheetExitMotion, type SheetExitPresentation } from './SheetExitMotion';
+import { SheetPresentationMotion, type SheetPresentation } from './SheetPresentationMotion';
 
 type BottomSheetHeaderAction = Readonly<{
   id?: string;
@@ -73,12 +73,15 @@ export type BottomSheetProps = React.PropsWithChildren<
     closeDisabled?: boolean;
     /** Only for presentation-only sheets. */
     animateUserClose?: boolean;
+    presentationKey?: string | number;
     headerActions?: readonly BottomSheetHeaderAction[];
     closeLabel?: string;
     avoidAndroidKeyboard?: boolean;
     variant?: 'standard' | 'picker' | 'content';
     swipeHeader?: React.ReactNode;
     pickerFooterLabel?: string;
+    dragDismissLabel?: string;
+    dismissHandlePanelLabel?: string;
     pickerChrome?: Readonly<{ title: string; cancelLabel: string }>;
   }>
 >;
@@ -90,31 +93,36 @@ export function BottomSheet({
   title,
   closeDisabled = false,
   animateUserClose = false,
+  presentationKey,
   headerActions = [],
   closeLabel,
   avoidAndroidKeyboard = false,
   variant = 'standard',
   swipeHeader,
   pickerFooterLabel,
+  dragDismissLabel,
+  dismissHandlePanelLabel,
   pickerChrome,
   children,
 }: BottomSheetProps): React.JSX.Element {
   const styles = useThemedStyles(createStyles);
   const { t } = useLocalization();
   const dismissLabel = closeLabel ?? t('common.close');
-  const render = (motion?: SheetExitPresentation) => {
-    const dismiss = motion?.dismiss ?? onClose;
+  const render = (motion: SheetPresentation) => {
+    const dismiss = motion.dismiss;
     const header = title
       ? renderBottomSheetHeader({ title, closeLabel: dismissLabel, onClose: dismiss, closeDisabled, headerActions }, styles)
       : undefined;
 
     return (
       <AppModal
-        animationType="slide"
+        animationType="none"
         avoidAndroidKeyboard={avoidAndroidKeyboard}
         closeLabel={dismissLabel}
         contentSized={variant === 'content'}
-        dragDismissLabel={t('common.dragDownToClose')}
+        dragDismissLabel={dragDismissLabel ?? t('common.dragDownToClose')}
+        dismissHandlePanelLabel={dismissHandlePanelLabel}
+        closeDisabled={closeDisabled}
         onRequestClose={dismiss}
         exitMotion={motion}
         onDismiss={onDismiss}
@@ -136,6 +144,7 @@ export function BottomSheet({
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={dismissLabel}
+                    disabled={closeDisabled}
                     onPress={dismiss}
                     style={({ pressed }) => [styles.pickerClose, pressed && styles.pickerPressed]}
                   >
@@ -148,6 +157,7 @@ export function BottomSheet({
               <View style={styles.pickerFooter}>
                 <Pressable
                   accessibilityRole="button"
+                  disabled={closeDisabled}
                   onPress={dismiss}
                   style={({ pressed }) => [styles.pickerCancel, pressed && styles.pickerPressed]}
                 >
@@ -162,7 +172,8 @@ export function BottomSheet({
       </AppModal>
     );
   };
-  return animateUserClose && Platform.OS === 'android'
-    ? <SheetExitMotion visible={visible} disabled={closeDisabled} onClose={onClose}>{render}</SheetExitMotion>
-    : render();
+  // One motion owner for every business sheet. Security/lifetime-sensitive
+  // callers deliberately keep immediate close; opening and chrome are shared.
+  return <SheetPresentationMotion visible={visible} disabled={closeDisabled}
+    animateClose={animateUserClose} presentationKey={presentationKey} onClose={onClose}>{render}</SheetPresentationMotion>;
 }
