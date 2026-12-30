@@ -203,3 +203,23 @@ it.each(['filled', 'cancelled'])('reuses %s across list and detail refresh after
     expect(http).toHaveBeenCalledTimes(1);
   } finally { clock.mockRestore(); }
 });
+
+it.each(['0', '10'])('rejects a change after all resting units traded (%s)', async quantity => {
+  const result = await lookup(op(0n,0n,100n), [], [trade('100','50')], [change(quantity)]);
+  expect(result.order?.status).toBe('unknown');
+  expect(result.page.entries[0]).not.toHaveProperty('offerCheck');
+});
+
+it.each([false, true])('rejects below-limit maker trades for buy=%s even with offsetting proceeds', async buy => {
+  const original = op(0n,0n,100n,buy);
+  for (const trades of [[trade('100','1')], [trade('50','1',3n), trade('50','49')]]) {
+    const result = await lookup(original, [], trades);
+    expect(result.order?.status).toBe('unknown');
+    expect(result.page.entries[0]).not.toHaveProperty('offerCheck');
+  }
+});
+
+it('allows a fractional stroop to round down at the limit', async () => {
+  const result = await lookup(op(0n,0n,100n), [live('99.9999997')], [trade('0.0000003','0.0000001')]);
+  expect(result.order?.status).toBe('partial');
+});

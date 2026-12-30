@@ -1,6 +1,6 @@
 import { Asset, StrKey, xdr } from '@stellar/stellar-sdk/axios';
 import type { HistoryOperationRecord as RecordDTO } from '../../capabilities/history/HistoryGateway';
-import { resolveOffer, decodeOfferCheck, type OfferCheck, type OfferEvidence } from '../../capabilities/history/offerLifecycle';
+import { meetsOfferLimit, resolveOffer, decodeOfferCheck, type OfferCheck, type OfferEvidence } from '../../capabilities/history/offerLifecycle';
 import { isOfferType } from '../../capabilities/history/offerPoolHistory';
 import { pathAsset, sameAsset } from '../../capabilities/history/pathPaymentHistory';
 import { stroops } from '../../capabilities/stellar/classicAmounts';
@@ -120,7 +120,7 @@ export function followOffer(record: RecordDTO, proof: OfferEvidence, changes: Ra
         !sameAsset(tradeAsset(trade, side), selling) || !sameAsset(tradeAsset(trade, peer), buying)) return proof;
     const debit = stroops(trade[side + '_amount'] as string);
     const credit = stroops(trade[peer + '_amount'] as string);
-    if (!debit || !credit) return proof;
+    if (!debit || !credit || !meetsOfferLimit(record, debit, credit)) return proof;
     sold += debit;
     received += credit;
   }

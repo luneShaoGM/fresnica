@@ -29,6 +29,18 @@ export type OfferEvidence = Readonly<{
   }>;
 }>;
 
+// Normalize the limit to buying units per selling unit. Integer division
+// allows a fractional stroop to round down without floating-point drift.
+export function meetsOfferLimit(record: HistoryOperationRecord, sold: bigint, received: bigint): boolean {
+  const price = record.price;
+  if (!price || price.n <= 0 || price.d <= 0 || sold < 0n || received < 0n) return false;
+  if (!sold || !received) return sold === received;
+  const buy = record.type === 'manage_buy_offer';
+  const numerator = BigInt(buy ? price.d : price.n);
+  const denominator = BigInt(buy ? price.n : price.d);
+  return received >= sold * numerator / denominator;
+}
+
 export function resolveOffer(record: HistoryOperationRecord, quantity: string): OrderSnapshot | undefined {
   const proof = record.offerEvidence;
   if (!proof || proof.operation !== record.id || proof.hash !== record.transactionHash ||
@@ -52,6 +64,9 @@ export function resolveOffer(record: HistoryOperationRecord, quantity: string): 
     const live = later?.liveSelling;
     const restingLeft = initial === undefined ? undefined : initial - (later?.sold ?? 0n);
     if (restingLeft !== undefined && restingLeft < 0n) return undefined;
+    if (!meetsOfferLimit(record, proof.sold, proof.received) ||
+        (later && !meetsOfferLimit(record, later.sold, later.received)) ||
+        (later?.ending && (restingLeft === 0n || filled === requested))) return unknown;
     if (live !== undefined && (live <= 0n || later?.ending || live !== restingLeft || filled === requested))
       return unknown;
     let status: OrderSnapshot['status'] = 'unknown';
