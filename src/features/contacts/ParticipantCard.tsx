@@ -3,7 +3,7 @@ import { formatPublicAddress } from '@ui/formatPublicAddress';
 import { AccountAvatar } from './AccountAvatar';
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
-import { findContact } from '@capabilities/contacts/contacts';
+import { findContact, type Contact } from '@capabilities/contacts/contacts';
 import { resolveLocalIdentityDisplay } from '@capabilities/contacts/resolveLocalIdentity';
 import type { AccountRecord } from '@capabilities/account/types';
 import { AccountIdentityCard, BottomSheet } from '@ui/components';
@@ -27,10 +27,10 @@ type Props = Recipient &
     editable?: boolean;
     compact?: boolean;
     inline?: boolean;
-    reviewDetails?: boolean;
+    details?: 'review' | 'result';
     displayMemo?: Recipient['memo'];
   }>;
-export function ParticipantCard({ book, label, address, memo, displayMemo, accounts = [], scanner, active = true, editable = true, compact = false, inline = false, reviewDetails = false }: Props) {
+export function ParticipantCard({ book, label, address, memo, displayMemo, accounts = [], scanner, active = true, editable = true, compact = false, inline = false, details }: Props) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   const { contacts, failed } = useContactList(book);
@@ -55,9 +55,14 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
     ? sourceLabel
     : undefined;
   const accessibleIdentity = compact && displayName ? `${displayName}, ${address}` : displayName || address;
+  const ownAddress = accounts.some(account => account.networkId === book.network.id && account.address === address);
+  // Send review may add an unknown counterparty, but never edits an existing contact.
+  const detailContactAction = Boolean(details) && editable && !ownAddress && identity.match !== 'ambiguous' &&
+    book.isClassicAccountAddress(address) && (!contact || details === 'result');
   const [sheet, setSheet] = useState<'menu' | 'editor'>();
   const [error, setError] = useState<string>();
   const current = useRef<typeof sheet>(undefined);
+  const editorContact = useRef<Contact | undefined>(undefined);
   const generation = useRef(0);
   const capturedGeneration = generation.current;
   const live = useRef(true);
@@ -66,6 +71,7 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
   const close = () => {
     generation.current += 1;
     current.current = undefined;
+    editorContact.current = undefined;
     setSheet(undefined);
     setError(undefined);
   };
@@ -81,6 +87,13 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
     if (!active) close();
   }, [active]);
   const available = () => live.current && activeRef.current && capturedGeneration === generation.current;
+  const openEditor = () => {
+    if (!available() || current.current !== 'menu' || !editable || failed || (details && !detailContactAction)) return;
+    // Pin add vs edit while the editor is open; a contact-store refresh must not retarget a draft.
+    editorContact.current = contact;
+    current.current = 'editor';
+    setSheet('editor');
+  };
   const action = async (kind: 'copy' | 'share') => {
     if (!available() || current.current !== 'menu') return;
     setError(undefined);
@@ -91,6 +104,27 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
       if (available() && current.current === 'menu') setError(contactError(caught, t));
     }
   };
+  const copyDetailAddress = async (value: string) => {
+    if (!available() || current.current !== 'menu') throw new Error('participant-sheet-closed');
+    await book.copyPublicText(value);
+  };
+  const memoDetail = memo ? (
+    <View style={styles.reviewMemo}>
+      <Text style={styles.hint}>{`${t('contacts.memo')} · ${t(`send.memo.type.${memo.type}`)}`}</Text>
+      <Text selectable style={styles.reviewFieldValue}>{memo.value}</Text>
+    </View>
+  ) : null;
+  const resultAddress = (
+    <CopyAddressButton
+      address={address}
+      addressStyle={styles.resultAddress}
+      appearance="interface-flow"
+      numberOfLines={1}
+      expandableAddress
+      compactInline
+      copyPublicText={copyDetailAddress}
+    />
+  );
   return (
     <View style={inline ? undefined : styles.card}>
       <Pressable
@@ -132,54 +166,83 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
       {active && sheet ? (
         <BottomSheet
           visible
-          title={sheet === 'editor' ? t(contact ? 'contacts.edit' : 'contacts.add') : reviewDetails ? label : displayName || label}
+          title={sheet === 'editor' ? t(editorContact.current ? 'contacts.edit' : 'contacts.add') : details ? label : displayName || label}
           onClose={close}
-          variant={reviewDetails ? 'content' : 'standard'}
-          closeLabel={t(reviewDetails ? 'common.close' : 'common.cancel')}
+          variant={details && sheet === 'menu' ? 'content' : 'standard'}
+          closeLabel={t(details ? 'common.close' : 'common.cancel')}
+          headerActions={details && sheet === 'menu' ? [
+            ...(details === 'result' ? [{ icon: 'share' as const, label: t('contacts.share'), onPress: () => void action('share') }] : []),
+            ...(detailContactAction ? [{
+              icon: contact ? 'pencil' as const : 'plus' as const,
+              label: t(contact ? 'contacts.edit' : 'contacts.add'), onPress: openEditor, disabled: failed,
+            }] : []),
+          ] : undefined}
         >
-          <ScrollView style={reviewDetails ? styles.reviewScroll : undefined} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <ScrollView style={details && sheet === 'menu' ? styles.reviewScroll : undefined} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
             {sheet === 'editor' ? (
               <ContactEditor
                 book={book}
                 hideTitle
                 scanner={scanner}
-                initial={contact ?? { name: '', address, memo }}
-                id={contact?.id}
+                initial={editorContact.current ?? { name: '', address, memo }}
+                id={editorContact.current?.id}
                 onClose={close}
                 isCurrent={() => available() && current.current === 'editor'}
               />
-            ) : reviewDetails ? (
+            ) : details ? (
               <>
-                {displayName ? (
-                  <AccountIdentity
-                    address={address}
-                    name={displayName}
-                    avatar={<AccountAvatar address={address} active={false} size={36} />}
-                    supportingText={sourceLabel}
-                    showAddress={false}
-                  />
-                ) : null}
-                <View>
-                  <View style={styles.reviewAddressCard}>
-                    <CopyAddressButton
-                      address={address}
-                      addressStyle={styles.reviewAddress}
-                      appearance="interface-flow"
-                      numberOfLines={0}
-                      copyPublicText={async value => {
-                        if (!available() || current.current !== 'menu') throw new Error('participant-sheet-closed');
-                        await book.copyPublicText(value);
-                      }}
-                    />
-                  </View>
-                  {memo ? (
-                    <View style={styles.reviewMemo}>
-                      <Text style={styles.hint}>{`${t('contacts.memo')} · ${t(`send.memo.type.${memo.type}`)}`}</Text>
-                      <Text selectable style={styles.reviewFieldValue}>{memo.value}</Text>
+                {details === 'result' ? (
+                  <View>
+                    <View style={styles.resultIdentity}>
+                      {displayName ? (
+                        <AccountIdentity
+                          address={address}
+                          name={displayName}
+                          avatar={<AccountAvatar address={address} active={false} size={36} />}
+                          nameAccessory={sourceLabel ? (
+                            <View style={styles.sourceBadge}>
+                              <Text style={styles.sourceBadgeText}>{sourceLabel}</Text>
+                            </View>
+                          ) : undefined}
+                          addressContent={() => resultAddress}
+                        />
+                      ) : (
+                        <>
+                          <AccountAvatar address={address} active={false} size={36} />
+                          <View style={styles.resultAddressOnly}>{resultAddress}</View>
+                        </>
+                      )}
                     </View>
-                  ) : null}
-                </View>
-                <NativeButton appearance="interface-flow" label={t('contacts.share')} variant="secondary" onPress={() => void action('share')} />
+                    {memoDetail}
+                  </View>
+                ) : (
+                  <>
+                    {displayName ? (
+                      <AccountIdentity
+                        address={address}
+                        name={displayName}
+                        avatar={<AccountAvatar address={address} active={false} size={36} />}
+                        supportingText={sourceLabel}
+                        showAddress={false}
+                      />
+                    ) : null}
+                    <View>
+                      <View style={styles.reviewAddressCard}>
+                        <CopyAddressButton
+                          address={address}
+                          addressStyle={styles.reviewAddress}
+                          appearance="interface-flow"
+                          numberOfLines={0}
+                          copyPublicText={copyDetailAddress}
+                        />
+                      </View>
+                      {memoDetail}
+                    </View>
+                  </>
+                )}
+                {details === 'review' ? (
+                  <NativeButton appearance="interface-flow" label={t('contacts.share')} variant="secondary" onPress={() => void action('share')} />
+                ) : null}
                 {failed || error ? <Text accessibilityRole="alert" style={styles.error}>{error ?? t('contacts.error.storage')}</Text> : null}
               </>
             ) : (
@@ -199,12 +262,7 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
                     label={t(contact ? 'contacts.edit' : 'contacts.add')}
                     variant="primary"
                     disabled={failed}
-                    onPress={() => {
-                      if (available() && current.current === 'menu') {
-                        current.current = 'editor';
-                        setSheet('editor');
-                      }
-                    }}
+                    onPress={openEditor}
                   />
                 ) : null}
                 <NativeButton label={t('common.cancel')} variant="secondary" onPress={close} />
