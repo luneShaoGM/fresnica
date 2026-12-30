@@ -1,13 +1,14 @@
 import React from 'react';
 import { SettingsToggleRow } from '../SettingsToggleRow';
-import { Pressable, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { AppModal, Field } from '@ui/components';
 import { BottomSheet } from '@ui/components/BottomSheet';
 import { NetworkNodeEditor } from '../NetworkNodeEditor';
+import { NetworkNodeRow } from '../NetworkNodeRow';
+import { AnchoredActionMenu } from '@ui/components/SelectField/AnchoredActionMenu';
 import { NativeButton } from '@ui/components/NativeButton';
 import { NetworkManagement, networkSettingsError } from '../NetworkManagement';
 import { NetworkNodeConfirmationDialog } from '../NetworkNodeConfirmationDialog';
-import { NetworkNodeHealth } from '../NetworkNodeHealth';
 import type { NodeHealthMonitor } from '@capabilities/network/NodeHealthMonitor';
 import { createNetworkSettings } from '@capabilities/network/createNetworkSettings';
 import { DEFAULT_NETWORK_PREFERENCES, NETWORKS } from '@capabilities/network/networkPreferences';
@@ -26,6 +27,7 @@ jest.mock('react', () => ({
   useState: jest.fn((initial: unknown) => [initial, jest.fn()]),
   useRef: (initial: unknown) => ({ current: initial }),
   useEffect: jest.fn(),
+  useLayoutEffect: jest.fn(),
   useCallback: (fn: unknown) => fn,
   useSyncExternalStore: (_subscribe: unknown, get: () => unknown) => get(),
 }));
@@ -37,6 +39,7 @@ type Props = {
   onPress?: () => void;
   disabled?: boolean;
   accessibilityLabel?: string;
+  accessibilityHint?: string;
   visible?: boolean;
   onRequestClose?: () => void;
   value?: boolean;
@@ -45,7 +48,8 @@ type Props = {
 };
 function nodes(root: React.ReactNode): React.ReactElement<Props>[] {
   if (!React.isValidElement<Props>(root)) return [];
-  return [root, ...React.Children.toArray(root.props.children).flatMap(nodes)];
+  const content = root.type === NetworkNodeRow ? NetworkNodeRow(root.props as React.ComponentProps<typeof NetworkNodeRow>) : undefined;
+  return [root, ...React.Children.toArray(content ?? root.props.children).flatMap(nodes)];
 }
 function setup(developerMode = false, retainedTestnet = false) {
   const settings = createNetworkSettings({
@@ -170,6 +174,7 @@ describe('network management presentation and event wiring', () => {
     const contents = nodes(NetworkNodeEditor(editor!.props as React.ComponentProps<typeof NetworkNodeEditor>));
     expect(contents.find(n => n.type === Field)?.props).toMatchObject({ value: endpoint, editable: true, maxLength: 2048 });
     expect(contents.filter(n => n.type === NativeButton).map(n => n.props.label)).toEqual(['Add node']);
+    expect(contents.some(n => n.type === View)).toBe(false); // no second card/padding around the shared editor
     await contents.find(n => n.type === NativeButton && n.props.label === 'Add node')?.props.onPress?.();
     expect(add).toHaveBeenCalledWith(id, endpoint);
     expect(select).not.toHaveBeenCalled();
@@ -207,23 +212,41 @@ describe('network management presentation and event wiring', () => {
   });
 });
 
-it('centers all node actions beside the endpoint, description and health status', async () => {
+it('Settings keeps selected identity, live health and legal removal separated from the right-hand test action', async () => {
   const { settings } = setup(true);
-  const endpoint = 'https://long-node.example/stellar-mainnet';
+  const endpoint = 'https://long-node.example:8443/stellar-mainnet';
   await settings.addNode('stellar-mainnet', endpoint);
   await settings.selectNode('stellar-mainnet', endpoint);
   await settings.testNode('stellar-mainnet', endpoint);
-  const all = nodes(NetworkManagement({ settings, section: 'nodes', monitor: {} as NodeHealthMonitor }));
-  const row = all.find(node =>
-    StyleSheet.flatten(node.props.style)?.alignItems === 'center' &&
-    React.Children.count(node.props.children) === 2 &&
-    nodes(node).some(child => child.type === NetworkNodeHealth),
-  );
-  expect(row).toBeDefined();
-  const [description, actions] = React.Children.toArray(row?.props.children);
-  expect(nodes(description).some(node => node.type === NetworkNodeHealth)).toBe(true);
-  expect(nodes(description).some(node => node.props.accessibilityLabel === endpoint)).toBe(true);
-  expect(nodes(actions).filter(node => node.type === Pressable).map(node => node.props.accessibilityLabel)).toEqual([
-    `Test node: ${endpoint}`, `Remove node: ${endpoint}`, `Use node: ${endpoint}`,
+  const monitor: NodeHealthMonitor = { getSnapshot: () => ({ endpoint, generation: 1, phase: 'healthy' }),
+    subscribe: () => () => undefined, retry: jest.fn() };
+  const all = nodes(NetworkManagement({ settings, section: 'nodes', monitor }));
+  const row = all.find(n => n.type === NetworkNodeRow && (n.props as React.ComponentProps<typeof NetworkNodeRow>).endpoint === endpoint) as
+    React.ReactElement<React.ComponentProps<typeof NetworkNodeRow>>;
+  expect(row.props).toMatchObject({ current: true, selected: true, preset: false, selectDisabled: true });
+  const content = nodes(NetworkNodeRow(row.props));
+  expect(content.find(n => n.type === Pressable && n.props.accessibilityLabel === 'Test node: ' + endpoint)?.props.accessibilityHint).toContain('Basic connection verified');
+  expect(content.some(n => n.type === Text && n.props.accessibilityLabel === endpoint)).toBe(true);
+  expect(content.some(n => n.type === Pressable && n.props.accessibilityLabel === endpoint)).toBe(false);
+  expect(content.filter(n => n.type === Pressable).map(n => n.props.accessibilityLabel)).toEqual([
+    'Use node: ' + endpoint, 'Test node: ' + endpoint,
+  ]);
+  const menu = content.find(n => n.type === AnchoredActionMenu) as React.ReactElement<React.ComponentProps<typeof AnchoredActionMenu>>;
+  expect(menu.props.actions).toEqual([expect.objectContaining({ id: 'remove', accessibilityLabel: 'Remove node: ' + endpoint })]);
+  expect(menu.props.actions.some(a => a.id === 'edit')).toBe(false);
+});
+
+it('uses shared horizontal rows for built-in Settings nodes without an unavailable menu', () => {
+  const { settings } = setup(true);
+  const rows = nodes(NetworkManagement({ settings, section: 'nodes' })).filter(n => n.type === NetworkNodeRow);
+  expect(rows).toHaveLength(2);
+  const main = rows.find(n => (n.props as React.ComponentProps<typeof NetworkNodeRow>).endpoint === NETWORKS['stellar-mainnet'].horizonUrl) as
+    React.ReactElement<React.ComponentProps<typeof NetworkNodeRow>>;
+  expect(main).toBeDefined();
+  const content = nodes(NetworkNodeRow(main.props));
+  expect(content.some(n => n.type === Text && n.props.accessibilityLabel === NETWORKS['stellar-mainnet'].horizonUrl)).toBe(true);
+  expect(content.some(n => n.type === AnchoredActionMenu)).toBe(false);
+  expect(content.filter(n => n.type === Pressable).map(n => n.props.accessibilityLabel)).toEqual([
+    'Use node: ' + NETWORKS['stellar-mainnet'].horizonUrl, 'Test node: ' + NETWORKS['stellar-mainnet'].horizonUrl,
   ]);
 });

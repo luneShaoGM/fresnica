@@ -8,15 +8,14 @@ import { AppModal } from '@ui/components';
 import { BottomSheet } from '@ui/components/BottomSheet';
 import { AppIcon } from '@ui/components/AppIcon';
 import { SettingsToggleRow } from './SettingsToggleRow';
-import { NetworkRadio } from './NetworkRadio';
 import { NativeButton } from '@ui/components/NativeButton';
 import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
 import { createStyles } from './NetworkSettingsScreen.styles';
 import type { NodeHealthMonitor } from '@capabilities/network/NodeHealthMonitor';
-import { NetworkNodeHealth } from './NetworkNodeHealth';
 import { NetworkNodeConfirmationDialog } from './NetworkNodeConfirmationDialog';
 import { NetworkNodeEditor } from './NetworkNodeEditor';
+import { NetworkNodeRow } from './NetworkNodeRow';
 import { createStyles as createDialogStyles } from './NetworkNodeConfirmationDialog.styles';
 
 type Prompt =
@@ -183,71 +182,16 @@ export function NetworkManagement({
                     const current = preferences.networkId === id && selected && preferences.selectionConfirmed;
                     const health = snapshot.tests[JSON.stringify([id, node])];
                     return (
-                      <View key={node} style={[styles.listNode, current && styles.listSelected, index === nodes.length - 1 && styles.lastRow]}>
-                        <View style={styles.listNodeText}>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={node}
-                            disabled={busy}
-                            accessibilityState={{ disabled: busy }}
-                            onPress={() => {
-                              if (!current) open({ kind: 'select', id, endpoint: node });
-                            }}
-                            style={styles.listNodeIdentity}
-                          >
-                            <Text style={styles.nodeEndpoint}>{node}</Text>
-                            <View style={styles.nodeMeta}>
-                              <Text style={styles.noticeText}>
-                                {t(node === NETWORKS[id].horizonUrl ? 'networkManage.defaultNode' : 'networkManage.customNode')}
-                              </Text>
-                              {current ? <Text style={styles.currentNodeBadge}>{t('networkHealth.currentNode')}</Text> : null}
-                            </View>
-                          </Pressable>
-                          {current && monitor ? <NetworkNodeHealth monitor={monitor} compact /> : null}
-                          {health ? (
-                            <Text accessibilityLiveRegion="polite" style={styles.noticeText}>
-                              {t(`networkManage.test.${health.status}`)} ·{' '}
-                              {new Date(health.checkedAt).toLocaleTimeString()}
-                            </Text>
-                          ) : null}
-                        </View>
-                        <View style={styles.listNodeActions}>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`${t('networkManage.test')}: ${node}`}
-                            accessibilityState={{ disabled: busy }}
-                            disabled={busy}
-                            onPress={() => run(() => settings.testNode(id, node))}
-                            style={styles.nodeIconButton}
-                          >
-                            <AppIcon name="refresh" size={18} color={styles.nodeIcon.color} />
-                          </Pressable>
-                          {node !== NETWORKS[id].horizonUrl ? (
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel={`${t('networkManage.remove')}: ${node}`}
-                              accessibilityState={{ disabled: busy }}
-                              disabled={busy}
-                              onPress={() => open({ kind: 'remove', id, endpoint: node })}
-                              style={styles.nodeIconButton}
-                            >
-                              <AppIcon name="trash" size={18} color={styles.removeIcon.color} />
-                            </Pressable>
-                          ) : null}
-                          <Pressable
-                            accessibilityRole="radio"
-                            accessibilityLabel={`${t('networkManage.select')}: ${node}`}
-                            accessibilityState={{ checked: selected, disabled: busy }}
-                            disabled={busy}
-                            onPress={() => {
-                              if (!current) open({ kind: 'select', id, endpoint: node });
-                            }}
-                            style={styles.nodeIconButton}
-                          >
-                            <NetworkRadio checked={selected} />
-                          </Pressable>
-                        </View>
-                      </View>
+                      <NetworkNodeRow key={node} scopeKey={JSON.stringify([id, node])} endpoint={node}
+                        preset={node === NETWORKS[id].horizonUrl} selected={selected} current={current}
+                        highlighted={current} last={index === nodes.length - 1} busy={busy}
+                        onSelect={() => { if (!current) open({ kind: 'select', id, endpoint: node }); }}
+                        selectDisabled={current} onRefresh={() => run(() => settings.testNode(id, node))}
+                        lastTest={health} monitor={current ? monitor : undefined}
+                        menuActions={node === NETWORKS[id].horizonUrl ? [] : [{
+                          id: 'remove', label: t('networkManage.remove'), accessibilityLabel: t('networkManage.remove') + ': ' + node, icon: 'trash', danger: true,
+                          onPress: () => open({ kind: 'remove', id, endpoint: node }),
+                        }]} />
                     );
                   },
                 )}

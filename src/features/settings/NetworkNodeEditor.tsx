@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text } from 'react-native';
 import { Field } from '@ui/components';
 import { bottomSheetContentScrollStyle } from '@ui/components/BottomSheet';
 import { NativeButton } from '@ui/components/NativeButton';
@@ -26,20 +26,18 @@ export function NetworkNodeEditor({
   const styles = useThemedStyles(createStyles);
   const content = (
     <>
-      <View style={styles.homeCard}>
-        <Text style={styles.homeName}>{network}</Text>
-        <Field
-          label={t('networkManage.endpoint')}
-          placeholder="https://"
-          value={endpoint}
-          onChangeText={onChangeEndpoint}
-          keyboardType="url"
-          autoCapitalize="none"
-          autoCorrect={false}
-          maxLength={2048}
-          editable={!busy}
-        />
-      </View>
+      <Text style={styles.homeName}>{network}</Text>
+      <Field
+        label={t('networkManage.endpoint')}
+        placeholder="https://"
+        value={endpoint}
+        onChangeText={onChangeEndpoint}
+        keyboardType="url"
+        autoCapitalize="none"
+        autoCorrect={false}
+        maxLength={2048}
+        editable={!busy}
+      />
       {notice ? <Text style={styles.status}>{notice}</Text> : null}
       {error ? <Text accessibilityRole="alert" style={[styles.status, styles.failed]}>{error}</Text> : null}
       <NativeButton appearance="interface-flow" label={busy ? t('networkManage.working') : submitLabel}

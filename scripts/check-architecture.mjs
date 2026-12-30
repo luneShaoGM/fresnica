@@ -20,6 +20,8 @@ const strictPresentationScopes = [
   'src/features/settings/NetworkNodeHealth',
   'src/features/settings/NetworkManagement',
   'src/features/settings/NetworkSwitchModal',
+  'src/features/settings/NetworkNodeEditor',
+  'src/features/settings/NetworkNodeRow',
   'src/features/settings/PrivacySettingsScreen',
   'src/features/settings/SettingsHomeScreen',
   'src/features/security/SessionUnlockScreen/',

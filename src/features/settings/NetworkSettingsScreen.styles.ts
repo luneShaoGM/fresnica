@@ -2,6 +2,7 @@ import { Platform, StyleSheet } from 'react-native';
 
 import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
 import type { AppTheme } from '@ui/theme';
+import { networkNodeActionGeometry } from './NetworkNodeRow.styles';
 
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
@@ -45,34 +46,10 @@ export function createStyles(theme: AppTheme) {
     listNetworkDot: { width: 8, height: 8, borderRadius: 4 },
     mainnetDot: { backgroundColor: theme.colors.positive },
     testnetDot: { backgroundColor: theme.colors.warning },
-    listNode: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      padding: 12,
-      gap: theme.spacing.xs,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: theme.colors.border,
-    },
-    lastRow: { borderBottomWidth: 0 },
     healthHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     neutralDot: { backgroundColor: theme.colors.textSecondary },
-    listSelected: { backgroundColor: theme.colors.actionPrimaryMuted },
-    listNodeIdentity: { minHeight: 44, justifyContent: 'center', gap: 4 },
-    nodeMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: theme.spacing.xs },
-    currentNodeBadge: {
-      ...theme.typography.caption,
-      color: theme.colors.textPrimary,
-      backgroundColor: theme.colors.surface,
-      borderRadius: 6,
-      paddingHorizontal: 6,
-      paddingVertical: 2,
-      fontWeight: '700',
-    },
-    listNodeText: { flex: 1, minWidth: 0, gap: theme.spacing.sm },
-    listNodeActions: { flexDirection: 'row', alignItems: 'center' },
-    nodeIconButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+    nodeIconButton: networkNodeActionGeometry,
     nodeIcon: { color: theme.colors.textSecondary },
-    removeIcon: { color: theme.colors.negative },
     compactHealth: { gap: theme.spacing.xs },
     nodeTitle: { fontSize: 14, lineHeight: 19, fontWeight: '700', color: theme.colors.textPrimary },
     nodeEndpoint: { ...theme.typography.body, fontWeight: '600', color: theme.colors.textPrimary },

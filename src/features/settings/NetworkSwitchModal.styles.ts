@@ -1,5 +1,6 @@
-import { Platform, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import type { AppTheme } from '@ui/theme';
+import { networkNodeActionGeometry } from './NetworkNodeRow.styles';
 
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
@@ -53,7 +54,7 @@ export function createStyles(theme: AppTheme) {
     dot: { width: 8, height: 8, borderRadius: 4 },
     mainnet: { backgroundColor: theme.colors.positive },
     testnet: { backgroundColor: theme.colors.warning },
-    action: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' },
+    action: networkNodeActionGeometry,
     glyph: { color: theme.colors.textSecondary },
     radio: {
       height: 18,
@@ -73,15 +74,6 @@ export function createStyles(theme: AppTheme) {
       borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.colors.separatorSubtle,
     },
     section: { fontSize: 13, lineHeight: 18, fontWeight: '700', color: theme.colors.textPrimary, flex: 1 },
-    node: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      flexWrap: 'wrap',
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: theme.colors.separatorSubtle,
-      padding: 12,
-      gap: theme.spacing.xs,
-    },
     homeNodeList: { gap: theme.spacing.sm },
     nodeListHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.xs },
     nodeListHeading: { ...theme.typography.body, color: theme.colors.textPrimary, fontWeight: '700', flex: 1, minWidth: 0 },
@@ -92,44 +84,11 @@ export function createStyles(theme: AppTheme) {
       borderColor: theme.colors.border,
       borderRadius: 14,
     },
-    homeNode: {
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: theme.colors.separatorSubtle,
-      paddingHorizontal: theme.spacing.md,
-      paddingTop: theme.spacing.sm,
-      paddingBottom: theme.spacing.xs,
-    },
-    nodeListAddress: { ...theme.typography.body, fontWeight: '600', color: theme.colors.textPrimary, flexShrink: 1, minWidth: 0 },
-    nodeMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: theme.spacing.xs },
-    currentNodeBadge: {
-      ...theme.typography.caption,
-      color: theme.colors.textPrimary,
-      backgroundColor: theme.colors.actionPrimarySubtle,
-      borderRadius: 999,
-      paddingHorizontal: 7,
-      paddingVertical: 2,
-      fontWeight: '600',
-      flexShrink: 0,
-    },
-    nodeIconActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: theme.spacing.xs },
     nodeIconAction: {
-      width: 44,
-      height: 44,
-      flexShrink: 0,
-      alignItems: 'center',
-      justifyContent: 'center',
+      ...networkNodeActionGeometry,
       borderRadius: 11,
     },
     nodeIconPressed: { backgroundColor: theme.colors.actionPrimarySubtle },
-    nodeIconDisabled: { opacity: 0.5 },
-    lastNode: { borderBottomWidth: 0 },
-    nodeText: { flex: 1, minWidth: 112, gap: theme.spacing.xs },
-    nodeLabel: { minHeight: 44, justifyContent: 'center', gap: 4 },
-    nodeEndpoint: {
-      fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }),
-      fontSize: 12, lineHeight: 18, color: theme.colors.textPrimary,
-    },
-    actions: { flexDirection: 'row', alignItems: 'center' },
     status: { ...theme.typography.caption, color: theme.colors.textSecondary },
     healthy: { color: theme.colors.actionPrimaryPressed },
     failed: { color: theme.colors.negativeStrong },

@@ -14,6 +14,10 @@ import type { NodeHealthMonitor } from '@capabilities/network/NodeHealthMonitor'
 import { NetworkSwitchModal } from '../NetworkSwitchModal';
 import { NetworkNodeConfirmationDialog } from '../NetworkNodeConfirmationDialog';
 import { NetworkNodeEditor } from '../NetworkNodeEditor';
+import { NetworkNodeRow } from '../NetworkNodeRow';
+import { AppIcon } from '@ui/components/AppIcon';
+import { AnchoredActionMenu } from '@ui/components/SelectField/AnchoredActionMenu';
+import { Pressable, Text, View } from 'react-native';
 
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null }));
 jest.mock('@react-navigation/native', () => ({ useFocusEffect: jest.fn() }));
@@ -26,7 +30,7 @@ jest.mock('../../../ui/theme', () => {
 });
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
-  useState: jest.fn(),
+  useState: jest.fn((initial: unknown) => [initial, jest.fn()]),
   useRef: (initial: unknown) => ({ current: initial }),
   useEffect: jest.fn(),
   useLayoutEffect: jest.fn(),
@@ -45,6 +49,7 @@ type Props = {
   swipeToDismiss?: boolean;
   selectable?: boolean;
   accessibilityLabel?: string;
+  accessibilityHint?: string;
   accessibilityRole?: string;
   accessibilityState?: { checked?: boolean; disabled?: boolean; selected?: boolean };
   value?: string;
@@ -59,12 +64,12 @@ function nodes(root: React.ReactNode): React.ReactElement<Props>[] {
   const rendered =
     root.type === NetworkNodeConfirmationDialog
       ? NetworkNodeConfirmationDialog(root.props as React.ComponentProps<typeof NetworkNodeConfirmationDialog>)
+      : root.type === NetworkNodeRow
+      ? NetworkNodeRow(root.props as React.ComponentProps<typeof NetworkNodeRow>)
       : root.type === NetworkNodeEditor
       ? NetworkNodeEditor(root.props as React.ComponentProps<typeof NetworkNodeEditor>)
       : root.type === SegmentedControl
       ? SegmentedControl(root.props as React.ComponentProps<typeof SegmentedControl>)
-      : typeof root.type === 'function' && root.type.name === 'CurrentNodeStatus'
-      ? (root.type as (props: Props) => React.ReactElement<Props>)(root.props)
       : undefined;
   return [root, ...React.Children.toArray(rendered ?? root.props.children).flatMap(nodes)];
 }
@@ -129,6 +134,15 @@ function button(all: React.ReactElement<Props>[], label: string) {
   );
   if (!found) throw new Error(`Missing action: ${label}`);
   return found.props;
+}
+function menuActions(all: React.ReactElement<Props>[]) {
+  return all.filter(node => node.type === AnchoredActionMenu).flatMap(node =>
+    (node.props as React.ComponentProps<typeof AnchoredActionMenu>).actions);
+}
+function menuAction(all: React.ReactElement<Props>[], label: string) {
+  const found = menuActions(all).find(action => action.accessibilityLabel === label);
+  if (!found) throw new Error('Missing menu command: ' + label);
+  return found;
 }
 const testPrompt: Prompt = { kind: 'select', id: 'stellar-testnet', endpoint: NETWORKS['stellar-testnet'].horizonUrl };
 beforeEach(() => jest.clearAllMocks());
@@ -298,7 +312,7 @@ describe('Browser network recovery panel', () => {
     expect(deps.settings.getSnapshot().tests[JSON.stringify(['stellar-mainnet', custom])].status).toBe('reachable');
     expect(deps.save).not.toHaveBeenCalled();
     expect(deps.restart).not.toHaveBeenCalled();
-    button(all, `Remove node: ${custom}`).onPress?.();
+    menuAction(all, `Remove node: ${custom}`).onPress();
     expect(setPrompt).toHaveBeenCalledWith({ kind: 'remove', id: 'stellar-mainnet', endpoint: custom });
     const dialog = render(deps, { kind: 'remove', id: 'stellar-mainnet', endpoint: custom }).all;
     await button(dialog, 'Confirm').onPress?.();
@@ -349,11 +363,9 @@ describe('Browser network recovery panel', () => {
     };
     const { all } = render(deps, undefined, 'stellar-mainnet', '', monitor);
     const visible = text(all);
-    expect(visible).toContain('Current node');
-    expect(visible).toContain('Basic connection verified');
-    expect(visible).toContain(
-      'Connection check covers only node reachability and network identity. Balance and activity requests may still fail.',
-    );
+    expect(visible).not.toContain('Basic connection verified');
+    expect(button(all, 'Test node: ' + endpoint).accessibilityHint).toContain('Basic connection verified');
+    expect(all.some(n => n.type === AppIcon && (n.props as React.ComponentProps<typeof AppIcon>).name === 'check')).toBe(true);
     expect(visible).not.toContain('Retry connection');
   });
   it('shows the live connection failure and retry after an older successful manual test', async () => {
@@ -368,11 +380,12 @@ describe('Browser network recovery panel', () => {
     };
     const { all } = render(deps, undefined, 'stellar-mainnet', '', monitor);
     const visible = text(all);
-    expect(visible).toContain('Last test: reachable');
-    expect(visible).toContain('Current node');
-    expect(visible).toContain('Retrying connection');
-    button(all, 'Retry connection').onPress?.();
-    expect(retry).toHaveBeenCalledTimes(1);
+    expect(visible).not.toContain('Last test: reachable');
+    expect(button(all, 'Test node: ' + endpoint).accessibilityHint).toEqual(expect.stringContaining('Last test: reachable'));
+    expect(button(all, 'Test node: ' + endpoint).accessibilityHint).toContain('Retrying connection');
+    expect(menuAction(all, 'Connection details: ' + endpoint)).toMatchObject({ id: 'health-details' });
+    expect(all.some(n => n.type === AppIcon && (n.props as React.ComponentProps<typeof AppIcon>).name === 'warning')).toBe(true);
+    expect(retry).not.toHaveBeenCalled();
   });
 });
 
@@ -604,11 +617,14 @@ describe('Home network picker', () => {
     expect(list.all.find(node => node.type === SegmentedControl)?.props).toMatchObject({
       optionRole: 'tab', value: 'stellar-mainnet',
     });
-    expect(text(list.all)).toContain('Default');
+    expect(text(list.all)).not.toContain('Default');
     expect(text(list.all)).not.toContain('Current node');
+    expect(text(list.all)).not.toContain('Preset');
+    expect(button(list.all, 'Use node: ' + NETWORKS['stellar-mainnet'].horizonUrl).accessibilityHint).toContain('Built-in node');
     expect(text(list.all)).not.toContain('Custom node');
     expect(React.isValidElement<Props>(button(list.all, 'Add node').children)).toBe(true);
-    expect(button(list.all, 'Remove node: ' + endpoint).children).toMatchObject({ props: { name: 'trash' } });
+    expect(menuAction(list.all, 'Remove node: ' + endpoint)).toMatchObject({ icon: 'trash', danger: true });
+    expect(list.all.some(node => node.type === Pressable && node.props.accessibilityLabel === 'Remove node: ' + endpoint)).toBe(false);
     expect(button(list.all, 'Stellar Mainnet').accessibilityState?.selected).toBe(true);
     button(list.all, 'Stellar Testnet').onPress?.();
     expect(list.setExpanded).toHaveBeenCalledWith('stellar-testnet');
@@ -616,13 +632,11 @@ describe('Home network picker', () => {
     expect(list.setPrompt).toHaveBeenCalledWith({ kind: 'add', id: 'stellar-mainnet' });
     await button(list.all, 'Test node: ' + endpoint).onPress?.();
     expect(deps.settings.getSnapshot().tests[JSON.stringify(['stellar-mainnet', endpoint])].status).toBe('reachable');
-    expect(render(deps, undefined, undefined, '', undefined, manage).all.some(node =>
-      node.props.accessibilityLabel === 'Last test: reachable',
-    )).toBe(true);
-    button(list.all, 'Edit node: ' + endpoint).onPress?.();
+    expect(button(render(deps, undefined, undefined, '', undefined, manage).all, 'Test node: ' + endpoint).accessibilityHint).toContain('Last test: reachable');
+    menuAction(list.all, 'Edit node: ' + endpoint).onPress();
     expect(list.setPrompt).toHaveBeenCalledWith({ kind: 'edit', id: 'stellar-mainnet', endpoint });
     expect(list.setInput).toHaveBeenCalledWith(endpoint);
-    button(list.all, 'Remove node: ' + endpoint).onPress?.();
+    menuAction(list.all, 'Remove node: ' + endpoint).onPress();
     expect(list.setPrompt).toHaveBeenCalledWith({ kind: 'remove', id: 'stellar-mainnet', endpoint });
     button(list.all, 'Use node: ' + endpoint).onPress?.();
     expect(list.setPrompt).toHaveBeenCalledWith({ kind: 'select', id: 'stellar-mainnet', endpoint });
@@ -652,7 +666,7 @@ describe('Home network picker', () => {
     button(added.all, 'Not now').onPress?.();
 
     const list = render(deps, undefined, undefined, '', undefined, manage);
-    button(list.all, 'Edit node: ' + endpoint).onPress?.();
+    menuAction(list.all, 'Edit node: ' + endpoint).onPress();
     const edit = { kind: 'edit', id: 'stellar-mainnet', endpoint } as const;
     expect(list.setPrompt).toHaveBeenLastCalledWith(edit);
     const change = render(deps, edit, undefined, replacement, undefined, manage);
@@ -661,7 +675,7 @@ describe('Home network picker', () => {
     expect(change.setPrompt).toHaveBeenLastCalledWith(undefined);
 
     const updatedList = render(deps, undefined, undefined, '', undefined, manage);
-    button(updatedList.all, 'Remove node: ' + replacement).onPress?.();
+    menuAction(updatedList.all, 'Remove node: ' + replacement).onPress();
     const remove = { kind: 'remove', id: 'stellar-mainnet', endpoint: replacement } as const;
     expect(updatedList.setPrompt).toHaveBeenLastCalledWith(remove);
     const confirmRemoval = render(deps, remove, undefined, '', undefined, manage);
@@ -696,10 +710,11 @@ describe('Home network picker', () => {
     const list = render(deps, undefined, undefined, '', undefined, manage);
     expect(text(list.all)).not.toContain('Built-in nodes cannot be edited or removed.');
     expect(text(list.all)).not.toContain('Select another node before editing or removing this one.');
-    expect(text(list.all).split('\n').filter(line => line === 'Default')).toHaveLength(1);
+    expect(text(list.all).split('\n').filter(line => line === 'Default')).toHaveLength(0);
+    expect(button(list.all, 'Use node: ' + endpoint).accessibilityHint).toContain('Default node');
     for (const unavailable of [endpoint, NETWORKS['stellar-mainnet'].horizonUrl]) {
-      expect(list.all.some(node => node.props.accessibilityLabel === 'Edit node: ' + unavailable)).toBe(false);
-      expect(list.all.some(node => node.props.accessibilityLabel === 'Remove node: ' + unavailable)).toBe(false);
+      expect(menuActions(list.all).some(action => action.accessibilityLabel === 'Edit node: ' + unavailable)).toBe(false);
+      expect(menuActions(list.all).some(action => action.accessibilityLabel === 'Remove node: ' + unavailable)).toBe(false);
     }
     const remove = render(deps, { kind: 'remove', id: 'stellar-mainnet', endpoint }, undefined, '', undefined, manage);
     await button(remove.all, 'Remove node').onPress?.();
@@ -789,4 +804,69 @@ describe('distinct network sheet Back and Close', () => {
     expect(deps.save).not.toHaveBeenCalled();
     expect(deps.restart).not.toHaveBeenCalled();
   });
+});
+
+it.each(['home', 'browser'] as const)('uses explicit selection, refresh and scoped overflow for the full exact URL in %s', mode => {
+  const endpoint = 'https://very-long-horizon-service.example.org:8443/custom/some/long/path';
+  const deps = setup({ customNodes: { ...DEFAULT_NETWORK_PREFERENCES.customNodes, 'stellar-mainnet': [endpoint] } });
+  const result = render(deps, undefined, undefined, '', undefined, { mode, step: 'manage' });
+  const row = result.all.find(n => n.type === NetworkNodeRow &&
+    (n.props as React.ComponentProps<typeof NetworkNodeRow>).endpoint === endpoint) as
+    React.ReactElement<React.ComponentProps<typeof NetworkNodeRow>>;
+  expect(row).toBeDefined();
+  const rendered = nodes(NetworkNodeRow(row.props));
+  expect(rendered.find(n => n.type === Text && n.props.children === endpoint)?.props.selectable).toBe(true);
+  expect(rendered.some(n => n.type === Pressable && n.props.accessibilityLabel === endpoint)).toBe(false);
+  const selection = button(rendered, 'Use node: ' + endpoint);
+  expect(selection).toMatchObject({ accessibilityRole: 'radio', accessibilityState: { checked: false, disabled: false } });
+  const actions = rendered.filter(n => n.type === AnchoredActionMenu).map(n => (n.props as React.ComponentProps<typeof AnchoredActionMenu>).actions).flat();
+  expect(actions.map(n => n.id)).toEqual(mode === 'home' ? ['edit', 'remove'] : ['remove']);
+  expect(rendered.filter(n => n.type === Pressable).map(n => n.props.accessibilityLabel)).toEqual([
+    'Use node: ' + endpoint, 'Test node: ' + endpoint,
+  ]);
+  selection.onPress?.();
+  expect(result.setPrompt).toHaveBeenCalledWith({ kind: 'select', id: 'stellar-mainnet', endpoint });
+  expect(deps.save).not.toHaveBeenCalled();
+  expect(deps.probe).not.toHaveBeenCalled();
+});
+
+it('retains the browser-only custom selected-node verified removal, while Home protects that saved default', () => {
+  const endpoint = 'https://custom.example.org';
+  const deps = setup({ endpoints: { ...DEFAULT_NETWORK_PREFERENCES.endpoints, 'stellar-mainnet': endpoint },
+    customNodes: { ...DEFAULT_NETWORK_PREFERENCES.customNodes, 'stellar-mainnet': [endpoint] } });
+  const home = render(deps, undefined, undefined, '', undefined, { mode: 'home', step: 'manage' });
+  const browser = render(deps);
+  expect(menuActions(home.all).some(a => a.accessibilityLabel?.endsWith(endpoint))).toBe(false);
+  expect(menuActions(browser.all).filter(a => a.accessibilityLabel?.endsWith(endpoint)).map(a => a.id)).toEqual(['remove']);
+  expect(button(browser.all, 'Use node: ' + endpoint).accessibilityState).toMatchObject({ checked: true, disabled: true });
+  menuAction(browser.all, 'Remove node: ' + endpoint).onPress();
+  expect(browser.setPrompt).toHaveBeenCalledWith({ kind: 'remove', id: 'stellar-mainnet', endpoint });
+  expect(deps.save).not.toHaveBeenCalled();
+});
+
+it('node editor uses exactly the existing outer body inset without a duplicate card, while preserving exact input', () => {
+  const deps = setup();
+  const endpoint = 'https://node.example.org/custom/path';
+  const prompt = { kind: 'edit', id: 'stellar-mainnet', endpoint } as const;
+  const result = render(deps, prompt, undefined, endpoint, undefined, { mode: 'home', step: 'manage' });
+  const component = result.all.find(n => n.type === NetworkNodeEditor) as React.ReactElement<React.ComponentProps<typeof NetworkNodeEditor>>;
+  const body = NetworkNodeEditor(component.props);
+  const direct = nodes(body);
+  expect(direct.some(n => n.type === View)).toBe(false);
+  expect(direct.find(n => n.type === Field)?.props).toMatchObject({ value: endpoint, maxLength: 2048, editable: true });
+  expect(direct.find(n => n.type === NativeButton)?.props).toMatchObject({ label: 'Save node', disabled: true });
+});
+
+it('shows compact current node live health in Home when there is evidence, not an invented selection check', () => {
+  const deps = setup();
+  const endpoint = NETWORKS['stellar-mainnet'].horizonUrl;
+  const monitor: NodeHealthMonitor = {
+    getSnapshot: () => ({ endpoint, generation: 2, phase: 'healthy' }),
+    subscribe: () => () => undefined, retry: jest.fn(),
+  };
+  const result = render(deps, undefined, undefined, '', monitor, { mode: 'home', step: 'manage' });
+  expect(button(result.all, 'Test node: ' + endpoint).accessibilityHint).toContain('Basic connection verified');
+  expect(text(result.all)).not.toContain('Connection check covers only node reachability and network identity. Balance and activity requests may still fail.');
+  expect(button(result.all, 'Use node: ' + endpoint).accessibilityState).toMatchObject({ checked: true, disabled: true });
+  expect(deps.save).not.toHaveBeenCalled();
 });
