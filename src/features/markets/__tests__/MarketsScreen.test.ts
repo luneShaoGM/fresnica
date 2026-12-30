@@ -693,7 +693,7 @@ describe('existing SDEX order edit', () => {
       node.type === View && React.Children.toArray(node.props.children as React.ReactNode)
         .some(child => React.isValidElement(child) && child.type === continueButton.type && child.props === continueButton.props),
     );
-    const horizontalInset = defaultTheme.spacing.lg;
+    const horizontalInset = defaultTheme.spacing.md;
     expect(StyleSheet.flatten(body?.props.contentContainerStyle as StyleProp<ViewStyle>)).toMatchObject({
       paddingHorizontal: horizontalInset,
     });

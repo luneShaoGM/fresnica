@@ -20,6 +20,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppModal } from '../AppModal';
 import { SelectOverlayHost } from '../../SelectField/SelectOverlay';
 import { AndroidKeyboardViewport } from '../AndroidKeyboardViewport';
+import { bottomSheetContentScrollStyle } from '../../BottomSheet';
 import { createAppearanceTheme } from '../../../theme/appearanceTheme';
 
 let mockActiveTheme: ReturnType<typeof createAppearanceTheme> | undefined;
@@ -518,6 +519,26 @@ it('dispatches Android native back to an open inline picker before closing the p
   expect(dismissMenu).toHaveBeenCalledTimes(1);
   expect(close).not.toHaveBeenCalled();
   native.props.onRequestClose();
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+it('keeps long content-sized input sheets capped within the adjusted Android keyboard viewport and safe area', () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const close = jest.fn();
+  const body = React.createElement(ScrollView, { style: bottomSheetContentScrollStyle, keyboardShouldPersistTaps: 'handled' },
+    Array.from({ length: 80 }, (_, index) => React.createElement(Text, { key: index }, 'Long form row')));
+  const modal = AppModal({ visible: true, presentation: 'sheet', contentSized: true, avoidAndroidKeyboard: true, swipeToDismiss: true,
+    onRequestClose: close, children: body });
+  const all = elements(modal);
+  const viewport = all.find(node => node.type === AndroidKeyboardViewport)!;
+  expect(viewport).toBeDefined();
+  const inside = elements(viewport);
+  const surface = inside.find(node => node.type === Animated.View)!;
+  expect(StyleSheet.flatten(surface.props.style)).toMatchObject({ height: 'auto', maxHeight: '88%', flexShrink: 1 });
+  const safe = inside.find(node => node.type === SafeAreaView)!;
+  expect(safe.props.edges).toEqual(['right', 'bottom', 'left']);
+  expect(inside.find(node => node.type === ScrollView)?.props.children).toEqual(body.props.children);
+  modal.props.onRequestClose?.({} as never);
   expect(close).toHaveBeenCalledTimes(1);
 });
 

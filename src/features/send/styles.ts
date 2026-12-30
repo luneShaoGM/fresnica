@@ -1,4 +1,4 @@
-import { reviewFooterStyle } from '@ui/components/TransactionReviewSheet/styles';
+import { reviewContentStyle, reviewFooterStyle } from '@ui/components/TransactionReviewSheet/styles';
 import { StyleSheet } from 'react-native';
 
 import { tokenAvatarSize } from '@ui/components/TokenFallbackAvatar/styles';
@@ -145,9 +145,9 @@ export function createSendFormStyles(theme: AppTheme) {
 
 export function createSendReviewStyles(theme: AppTheme) {
   return StyleSheet.create({
-    content: { paddingHorizontal: theme.spacing.lg, paddingBottom: theme.spacing.xl },
+    content: reviewContentStyle(theme),
     summaryHero: { paddingVertical: theme.spacing.sm },
-    participants: { gap: theme.spacing.xs, marginBottom: theme.spacing.md },
+    participants: { gap: theme.spacing.xs },
     rows: {
       backgroundColor: theme.colors.surface,
       borderRadius: theme.radii.md,

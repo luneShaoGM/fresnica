@@ -1,5 +1,6 @@
 import { Platform, StyleSheet } from 'react-native';
 import { headerControlStyles } from '@ui/components/CenteredPageHeader/headerControlStyles';
+import { bottomSheetContentScrollStyle } from '@ui/components/BottomSheet';
 
 import type { AppTheme } from '@ui/theme';
 import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
@@ -219,8 +220,8 @@ export function createStyles(theme: AppTheme) {
       fontWeight: '700',
       color: theme.colors.textPrimary,
     },
-    categoryScroll: { flexShrink: 1 },
-    categoryList: { padding: 16 },
+    categoryScroll: bottomSheetContentScrollStyle,
+    categoryList: { padding: theme.spacing.md },
     categoryOption: {
       minHeight: 62,
       flexDirection: 'row',

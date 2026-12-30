@@ -1,10 +1,11 @@
-import { reviewFooterStyle } from '@ui/components/TransactionReviewSheet/styles';
+import { reviewContentStyle, reviewFooterStyle } from '@ui/components/TransactionReviewSheet/styles';
 import { StyleSheet } from 'react-native';
 
 import type { AppTheme } from '../../../../ui/theme';
 
 export function createConnectSheetStyles(theme: AppTheme) {
   return StyleSheet.create({
+    reviewBody: reviewContentStyle(theme),
     reviewFooter: reviewFooterStyle(theme),
     scroll: { flex: 1, minHeight: 0 },
     passphraseScroll: { flexShrink: 1, minHeight: 0 },

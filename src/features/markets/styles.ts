@@ -1,4 +1,4 @@
-import { reviewFooterStyle } from '@ui/components/TransactionReviewSheet/styles';
+import { reviewContentStyle, reviewFooterStyle } from '@ui/components/TransactionReviewSheet/styles';
 import { StyleSheet } from 'react-native';
 import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
 import { assetAmountPanelStyles } from '@ui/components/AssetAmountPanel/styles';
@@ -95,7 +95,7 @@ export function createStyles(theme: AppTheme) {
     orderListRow: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs },
     orderListBody: { flex: 1, minWidth: 0 },
     scroll: { flex: 1 },
-    reviewContent: { paddingHorizontal: theme.spacing.lg, paddingBottom: theme.spacing.xl },
+    reviewContent: reviewContentStyle(theme),
     reviewFooter: reviewFooterStyle(theme),
     footer: {
       paddingHorizontal: theme.spacing.md,

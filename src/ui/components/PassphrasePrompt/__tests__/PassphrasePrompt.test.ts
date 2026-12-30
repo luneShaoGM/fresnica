@@ -1,9 +1,10 @@
 import React from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, ScrollView, StyleSheet, type AppStateStatus } from 'react-native';
 import { PassphrasePrompt } from '../PassphrasePrompt';
 import { PassphraseInput } from '../../PassphraseInput';
 import { Button } from '../../Button';
 import { BottomSheet } from '../../BottomSheet';
+import { defaultTheme } from '../../../theme';
 let mockCleanup: (() => void) | undefined;
 jest.mock('../../../../locale', () => ({ useLocalization: () => ({ t: (key: string) => ({
   'common.cancel': 'Cancel',
@@ -158,4 +159,16 @@ it('uses one confirm action, a visibility toggle and header dismissal for wallet
   (h.root?.props.onClose as () => void)();
   expect(h.props.onCancel).toHaveBeenCalledTimes(1);
   expect(h.props.onConfirm).not.toHaveBeenCalled();
+});
+
+it('uses the standard standalone sheet inset without altering embedded authorization layout', () => {
+  const standalone = fixture();
+  const scroll = standalone.nodes.find(node => node.type === ScrollView) as React.ReactElement<React.ComponentProps<typeof ScrollView>>;
+  expect(StyleSheet.flatten(scroll.props.style)).toMatchObject({ flexGrow: 0, flexShrink: 1, minHeight: 0 });
+  const content = scroll.props.children as React.ReactElement<React.ComponentProps<typeof import('react-native').View>>;
+  expect(StyleSheet.flatten(content.props.style)?.paddingTop).toBe(defaultTheme.spacing.md);
+  const embedded = fixture({ embedded: true });
+  const root = embedded.root as React.ReactElement<React.ComponentProps<typeof import('react-native').View>>;
+  expect(embedded.nodes.some(node => node.type === BottomSheet)).toBe(false);
+  expect(StyleSheet.flatten(root.props.style)?.paddingTop).toBe(defaultTheme.spacing.lg);
 });

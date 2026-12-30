@@ -1,3 +1,4 @@
+import { bottomSheetContentScrollStyle } from '@ui/components/BottomSheet';
 import { TransactionReviewSheet } from '@ui/components/TransactionReviewSheet';
 import { AppSwitch } from '@ui/components/AppSwitch';
 import { formatDisplayAmount, stripAmountPadding } from '@ui/formatDisplayAmount';
@@ -773,7 +774,7 @@ export function MarketsScreen({
         ) : (
           <>
             {prompt}
-            <ScrollView contentContainerStyle={[styles.content, styles.reviewContent]} keyboardShouldPersistTaps="handled">
+            <ScrollView style={bottomSheetContentScrollStyle} contentContainerStyle={styles.reviewContent} keyboardShouldPersistTaps="handled">
                   {orderHero ?? <>
                     <View style={styles.card}>
                       {flow.review.facts.filter(fact => fact.key === 'action' || fact.key === 'side' || fact.key === 'mode').map(fact => (

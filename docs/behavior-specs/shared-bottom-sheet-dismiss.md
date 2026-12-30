@@ -22,13 +22,13 @@ delayed presentation-only close.
 
 ### Shared business sheet presentation owner (2026-12-29)
 
-Decision: **Adapt** the existing sheet implementation and Xaman's separation of presentation readiness, modal/overlay ownership and animated content (no donor code or dependencies). The lifecycle delta is independently portable to the merged #363 and Activity #364 compatibility baseline. It does not rewrite any feature, review/security rule, theme or content layout; independent preview-only geometry changes are not part of this delta.
+Decision: **Adapt** the existing sheet implementation and Xaman's separation of presentation readiness, modal/overlay ownership and animated content (no donor code or dependencies). The lifecycle and shared geometry follow-up are independently portable to the merged #363 and Activity #364 baseline. The scope is presentation ownership, common spacing and navigation semantics, not transaction-detail widgets, account-card redesign, or review/security rules.
 
 - Production business sheets use one `BottomSheet → SheetPresentationMotion → AppModal` route. Actions now uses this same route instead of directly constructing an AppModal sheet. The native RN Modal is transparent and has no native slide/fade animation for this route; it is a window/carrier only. The already-mounted scrim remains stable while the surface stays hidden until **both** native onShow and a positive measured height. The one controller animates the measured panel; no second native slide runs concurrently.
 - All shared presentation variants keep their established body and keyboard/scroll models: standard 88%, picker 68% (long selections), compact natural height capped at 88% (short and long scrollable bodies). Handle 40 dp, title, divider and the existing one-owner content inset remain common. The scrim, native safe areas, accessibility dismissal, nested select Back and Android keyboard viewport keep the existing contracts; an entering or closing panel cannot receive body interaction.
 - Explicit presentation-only selectors, read-only sheets, Actions and the normal Receive address page run a single 180 ms exit before the user-close callback. Back, backdrop, close control, accessible dismissal and accepted handle drag share that request; short/cancelled movement rebounds. A replacement Actions presentation is generation-bound so an old animation cannot retire the new presentation. URL/entry identity and picker role distinguish reused visible content where needed.
 - **Immediate retirement is intentional:** a Review, passphrase, dApp grant/sign, camera/sensitive import, or a multistep Back/close must not leave a pending authorization or sensitive content alive for an exit animation. External visibility retirement/unmount, background, and navigation-related terminal actions also never retain stale UI just to finish a cosmetic animation. The existing close-disabled state gates Back, backdrop, header, footer and drag. Reduced-motion preference uses immediate transitions; unknown preference does not assume motion. Inactive OS dialogs are not treated as actual background. Background/replay invalidates old native completion; no delayed business callback is dispatched into a replaced owner. The real feature/lock owner still controls retirement.
-- Home XLM/token details remain an explicit native FormSheet exception. Its 88% detent and visible handle geometry share the same constants while the existing native header and body insets are retained; the native controller still owns continuous scroll-to-top-to-drag handoff, sticky first-descendant scroll and navigation focus. The prior Android screens/Material detent patch, viewport+1 nested scrolling, iOS controller, issuer popover measurement and route retirement are preserved. Without an isolated device touch/scroll/focus regression, converting this route to an RN Modal would be an unverified behavioral change. Do not claim this native route is using the shared JS motion owner.
+- Home XLM/token details remain an explicit native FormSheet exception. Its 88% detent and visible handle geometry share the same constants while the header spans the full viewport and content retains a separate body inset; the native controller still owns continuous scroll-to-top-to-drag handoff, sticky first-descendant scroll and navigation focus. The prior Android screens/Material detent patch, viewport+1 nested scrolling, iOS controller, issuer popover measurement and route retirement are preserved. Without an isolated device touch/scroll/focus regression, converting this route to an RN Modal would be an unverified behavioral change. Do not claim this native route is using the shared JS motion owner.
 - The other raw RN Modal carriers are full-page Swap history, Claimable/Markets/asset operation results and market editor pages, and the generic non-sheet overlay path; existing centered AppModal confirmation dialogs retain centered semantics. OS biometric/camera permission, screenshot and lock mechanisms remain distinct owners. No new modal/navigation framework or duplicate dependencies.
 - Native flashing was reported by the user. The two source paths and overlapping animation ownership were confirmed, but a frame-level cause **was not independently reproduced**. No independent emulator was safely available (5554 in use; the other running AVD belongs to NSH). These structural and synthetic lifecycle checks are not real Android/iOS pixel, IME, gesture, or performance acceptance. After integration and explicit consent, verify repeated open/close, short and long content, system Back during entry/drag/keyboard, close and re-open, 2× text, dark/light, secure approval cancel and task-switch privacy on device. Native Asset FormSheet is a separate acceptance row.
 
@@ -86,3 +86,29 @@ ordinary keyboard/Select/step ordering, Close from nested node editors and
 late cancelled probes, Receive and contact editor Back versus Close, picker
 chrome and sensitive cancellation/explicit rejection. Native device and
 motion acceptance are separate.
+
+
+### Common sheet geometry (2026-12-30)
+
+One header owns horizontal title/controls inset and the full-width divider.
+Do not wrap the shared header in a second horizontally padded body. Asset's
+native sticky header is the same visual rule, without changing the native
+scroll/detent controller or issuer overlay. Ordinary short scroll bodies
+shrink to their content and remain scrollable when capped; avoid positive
+flex growth that forces unnecessary blank space. Use the theme's medium
+(16dp) horizontal inset for body and footer and a single small bottom inset
+where the shared shell already supplies spacing. Ordinary Review forms share
+reviewContentStyle and reviewFooterStyle; their exact reviewed data,
+authorization, sensitive prompt treatment and error controls are unchanged.
+Standalone passphrase content uses the compact scroll contract without changing
+embedded authorization padding or cancellation. DApp detail, asset selectors and
+Home category options retain their own content but not duplicate shell insets.
+
+Integrated Android preview acceptance included node management, ordinary
+keyboard Back and nested-selection dismissal. The device's system animation
+scales were zero; normal-motion visual smoothness and iOS remain unverified.
+The reported intermittent Recent clear vertical jitter was not independently
+reproduced, so no speculative height-jitter fix is claimed here. Automated
+readiness, cancellation, reentry and geometry checks do not prove pixel-level
+absence of device flashing. No actual node changes or transaction submission
+are needed to verify those UI paths.

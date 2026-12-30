@@ -1,3 +1,4 @@
+import { bottomSheetContentScrollStyle } from '@ui/components/BottomSheet';
 import { TransactionReviewSheet } from '@ui/components/TransactionReviewSheet';
 import { type PassphraseInputHandle } from '@ui/components/PassphraseInput';
 import React, { useEffect, useRef, useState } from 'react';
@@ -110,6 +111,7 @@ export function SendReviewScreen({
       ) : (
         <>
           <ScrollView
+            style={bottomSheetContentScrollStyle}
             contentContainerStyle={styles.content}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}

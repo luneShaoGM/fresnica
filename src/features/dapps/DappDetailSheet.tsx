@@ -127,7 +127,7 @@ export function DappDetailSheet({
         disabled: !currentState || currentState.kind === 'loading',
       }] : undefined}
     >
-      <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.urlSheet}>
+      <ScrollView style={styles.sheetScroll} contentContainerStyle={[styles.urlSheet, styles.standardSheetBody]}>
         <Text style={styles.websiteDetail}>{t('dapps.details.untrusted')}</Text>
         <View style={styles.urlSheetHeader}>
           {entry ? <DappCatalogIcon entry={entry} media={media} styles={styles} /> : null}

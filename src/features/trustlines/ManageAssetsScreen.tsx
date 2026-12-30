@@ -1,3 +1,4 @@
+import { bottomSheetContentScrollStyle } from '@ui/components/BottomSheet';
 import { Modal } from 'react-native';
 import { TransactionReviewSheet } from '@ui/components/TransactionReviewSheet';
 import { stripAmountPadding } from '@ui/formatDisplayAmount';
@@ -427,6 +428,7 @@ export function ManageAssetsScreen({
           <>
             {prompt}
             <ScrollView
+              style={bottomSheetContentScrollStyle}
               contentContainerStyle={styles.reviewContent}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}

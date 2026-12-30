@@ -19,7 +19,8 @@ export function createAssetDetailsSheetStyles(theme: AppTheme) {
     dragHandle: { width: businessSheetGeometry.handleWidth, height: businessSheetGeometry.handleHeight, borderRadius: businessSheetGeometry.handleRadius, backgroundColor: theme.colors.border },
     details: { gap: theme.spacing.md },
     body: { flex: 1 },
-    bodyContent: { gap: 14, paddingTop: nativeHeaderInset, paddingHorizontal: 16, paddingBottom: 16 },
+    bodyContent: { gap: 14, paddingTop: nativeHeaderInset, paddingBottom: theme.spacing.md },
+    insetBody: { flexGrow: 1, minWidth: 0, paddingHorizontal: theme.spacing.md, gap: 14 },
     balanceBlock: { alignItems: 'center', gap: theme.spacing.xs, paddingVertical: theme.spacing.md },
     amount: {
       fontSize: 30,

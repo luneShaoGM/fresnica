@@ -46,6 +46,7 @@ export function createStyles(theme: AppTheme) {
     listNetworkDot: { width: 8, height: 8, borderRadius: 4 },
     mainnetDot: { backgroundColor: theme.colors.positive },
     testnetDot: { backgroundColor: theme.colors.warning },
+    lastRow: { borderBottomWidth: 0 },
     healthHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     neutralDot: { backgroundColor: theme.colors.textSecondary },
     nodeIconButton: networkNodeActionGeometry,

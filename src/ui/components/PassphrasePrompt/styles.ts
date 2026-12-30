@@ -2,8 +2,8 @@ import { StyleSheet } from 'react-native';
 import type { AppTheme } from '../../theme';
 export const createStyles = (theme: AppTheme) =>
   StyleSheet.create({
-    scroll: { flexShrink: 1, minHeight: 0 },
     content: { paddingHorizontal: theme.spacing.lg, paddingTop: theme.spacing.lg, gap: theme.spacing.md },
+    standaloneContent: { paddingTop: theme.spacing.md },
     description: { ...theme.typography.caption, color: theme.colors.textSecondary },
     field: { gap: theme.spacing.xs },
     label: { ...theme.typography.caption, color: theme.colors.textPrimary, fontWeight: '600' },

@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { NewMnemonicLanguage, NewMnemonicWordCount } from '@capabilities/account/newMnemonicLength';
 import { AppIcon } from '@ui/components/AppIcon';
-import { BottomSheet } from '@ui/components/BottomSheet/BottomSheet';
+import { BottomSheet, bottomSheetContentScrollStyle } from '@ui/components/BottomSheet';
 import { useThemedStyles, type AppTheme } from '@ui/theme';
 
 import { useLocalization } from '../../locale';
@@ -74,7 +74,7 @@ function MnemonicOptionField<Value extends string>({
         )}
       </Pressable>
       <BottomSheet animateUserClose title={label} variant="content" visible={expanded && !disabled} onClose={close}>
-        <ScrollView contentContainerStyle={styles.options} keyboardShouldPersistTaps="handled">
+        <ScrollView style={bottomSheetContentScrollStyle} contentContainerStyle={styles.options} keyboardShouldPersistTaps="handled">
           {expanded && !disabled ? options.map(option => {
             const selected = value === option.value;
             return (

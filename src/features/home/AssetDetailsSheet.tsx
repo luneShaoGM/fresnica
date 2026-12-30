@@ -210,71 +210,73 @@ export function AssetDetailsSheet({
             }]}
           />
         </View>
-        {favorite?.error ? (
-          <Text accessibilityRole="alert" style={styles.warning}>{t('home.asset.favoriteError')}</Text>
-        ) : null}
-        <BalanceFreshnessNotice state={balanceState} onRefresh={refresh} showRefreshStatus={false} />
-        {state.kind === 'loading' ? (
-          <View
-            accessible
-            accessibilityRole="progressbar"
-            accessibilityLabel={t('home.asset.loading')}
-            accessibilityState={{ busy: true }}
-            style={styles.details}
-          >
-            <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              <Text style={styles.loadingTitle}>{t('home.asset.loading')}</Text>
-              <View style={styles.balanceBlock}>
-                <SkeletonBlock style={styles.loadingArtwork} />
-                {asset.kind !== 'native' ? <SkeletonBlock style={styles.loadingTotal} /> : null}
-              </View>
-              <View style={styles.card}>
-                {[0, 1].map(row => (
-                  <View key={row} style={styles.cardRow}>
-                    <SkeletonBlock style={styles.loadingField} />
-                    <SkeletonBlock style={styles.loadingValue} />
-                  </View>
-                ))}
+        <View style={styles.insetBody}>
+          {favorite?.error ? (
+            <Text accessibilityRole="alert" style={styles.warning}>{t('home.asset.favoriteError')}</Text>
+          ) : null}
+          <BalanceFreshnessNotice state={balanceState} onRefresh={refresh} showRefreshStatus={false} />
+          {state.kind === 'loading' ? (
+            <View
+              accessible
+              accessibilityRole="progressbar"
+              accessibilityLabel={t('home.asset.loading')}
+              accessibilityState={{ busy: true }}
+              style={styles.details}
+            >
+              <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <Text style={styles.loadingTitle}>{t('home.asset.loading')}</Text>
+                <View style={styles.balanceBlock}>
+                  <SkeletonBlock style={styles.loadingArtwork} />
+                  {asset.kind !== 'native' ? <SkeletonBlock style={styles.loadingTotal} /> : null}
+                </View>
+                <View style={styles.card}>
+                  {[0, 1].map(row => (
+                    <View key={row} style={styles.cardRow}>
+                      <SkeletonBlock style={styles.loadingField} />
+                      <SkeletonBlock style={styles.loadingValue} />
+                    </View>
+                  ))}
+                </View>
               </View>
             </View>
-          </View>
-        ) : state.kind === 'error' ? (
-          <View style={styles.status}>
-            <Text style={styles.statusText}>{t('home.asset.error')}</Text>
-          </View>
-        ) : state.kind === 'inactive' ? (
-          <View style={styles.status}>
-            <Text style={styles.statusText}>{t('home.asset.inactive')}</Text>
-          </View>
-        ) : state.kind === 'unsupported-account' || state.kind === 'missing' || !line ? (
-          <View style={styles.status}>
-            <Text style={styles.statusText}>{t('home.asset.missing')}</Text>
-          </View>
-        ) : asset.kind === 'native' ? (
-          <NativeBalance canSign={canSign} line={line} breakdown={safeNativeDetails} styles={styles} t={t} />
-        ) : (
-          <IssuedAsset
-            asset={asset}
-            canSend={canSign && actionable && canSendBalance(line)}
-            canRemove={canSign && actionable && canRemoveIssuedBalance(line)}
-            availability={projectCreditBalanceAvailability(line)}
-            actionUnavailableReason={
-              !canSign
-                ? t('home.asset.readOnlySpendable')
-                : !actionable
-                  ? t('assets.availability.refreshRequired')
-                  : undefined
-            }
-            issuerAnchor={anchor}
-            issuerExpanded={!!displayPopover}
-            onOpenIssuer={openIssuer}
-            line={line}
-            onRemove={() => onRemove(asset)}
-            onSend={() => onSend(asset)}
-            styles={styles}
-            t={t}
-          />
-        )}
+          ) : state.kind === 'error' ? (
+            <View style={styles.status}>
+              <Text style={styles.statusText}>{t('home.asset.error')}</Text>
+            </View>
+          ) : state.kind === 'inactive' ? (
+            <View style={styles.status}>
+              <Text style={styles.statusText}>{t('home.asset.inactive')}</Text>
+            </View>
+          ) : state.kind === 'unsupported-account' || state.kind === 'missing' || !line ? (
+            <View style={styles.status}>
+              <Text style={styles.statusText}>{t('home.asset.missing')}</Text>
+            </View>
+          ) : asset.kind === 'native' ? (
+            <NativeBalance canSign={canSign} line={line} breakdown={safeNativeDetails} styles={styles} t={t} />
+          ) : (
+            <IssuedAsset
+              asset={asset}
+              canSend={canSign && actionable && canSendBalance(line)}
+              canRemove={canSign && actionable && canRemoveIssuedBalance(line)}
+              availability={projectCreditBalanceAvailability(line)}
+              actionUnavailableReason={
+                !canSign
+                  ? t('home.asset.readOnlySpendable')
+                  : !actionable
+                    ? t('assets.availability.refreshRequired')
+                    : undefined
+              }
+              issuerAnchor={anchor}
+              issuerExpanded={!!displayPopover}
+              onOpenIssuer={openIssuer}
+              line={line}
+              onRemove={() => onRemove(asset)}
+              onSend={() => onSend(asset)}
+              styles={styles}
+              t={t}
+            />
+          )}
+        </View>
       </ScrollView>
   );
   return (

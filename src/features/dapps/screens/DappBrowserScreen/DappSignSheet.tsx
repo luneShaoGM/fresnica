@@ -1,3 +1,4 @@
+import { bottomSheetContentScrollStyle } from '@ui/components/BottomSheet';
 import { TransactionReviewSheet } from '@ui/components/TransactionReviewSheet';
 import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import React, { useRef, useState } from 'react';
@@ -241,8 +242,8 @@ export function DappSignSheet(props: Props) {
     >
       <ScrollView
         key={prompt ? 'passphrase' : 'review:' + reviewRevision}
-        style={styles.passphraseScroll}
-        contentContainerStyle={prompt ? undefined : styles.sheet}
+        style={prompt ? styles.passphraseScroll : bottomSheetContentScrollStyle}
+        contentContainerStyle={prompt ? undefined : styles.reviewBody}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >

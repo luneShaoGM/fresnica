@@ -196,7 +196,8 @@ describe('native asset sheet content', () => {
       onSend: jest.fn(),
       onRemove: jest.fn(),
     });
-    const body = React.Children.toArray(result.props.children.props.children).at(-1) as React.ReactElement;
+    const inset = React.Children.toArray(result.props.children.props.children).at(-1) as React.ReactElement<{ children: React.ReactNode }>;
+    const body = React.Children.toArray(inset.props.children).at(-1) as React.ReactElement;
     const renderBody = body.type as (props: unknown) => React.ReactElement;
     const content = renderBody(body.props);
     const issuerRow = nodes(content).find(node => node.type === Pressable &&
@@ -343,9 +344,12 @@ describe('native asset sheet content', () => {
     expect(close).toBeDefined();
     close?.props.onPress?.();
     expect(onClose).toHaveBeenCalledTimes(1);
-    const body = React.Children.toArray(scroll.props.children).at(-1) as React.ReactElement;
-    const renderBody = body.type as (props: unknown) => React.ReactElement;
-    const content = nodes(renderBody(body.props));
+    const body = React.Children.toArray(scroll.props.children).at(-1) as React.ReactElement<{ style: StyleProp<ViewStyle>; children: React.ReactNode }>;
+    expect(StyleSheet.flatten(scroll.props.contentContainerStyle).paddingHorizontal).toBeUndefined();
+    expect(StyleSheet.flatten(body.props.style)).toMatchObject({ paddingHorizontal: 16 });
+    const details = React.Children.toArray(body.props.children).at(-1) as React.ReactElement;
+    const renderBody = details.type as (props: unknown) => React.ReactElement;
+    const content = nodes(renderBody(details.props));
     expect(content.some(node => node.type === ScrollView)).toBe(false);
     const icons = content.filter(node => node.type === TokenAssetIcon);
     expect(icons).toHaveLength(1);
@@ -372,7 +376,8 @@ describe('credit asset availability', () => {
       asset, account, balanceDependencies, active: true, invalidationRevision: 0,
       canSign: true, onClose: jest.fn(), copyPublicText: jest.fn(async () => undefined), onSend, onRemove,
     });
-    const body = React.Children.toArray(result.props.children.props.children).at(-1) as React.ReactElement;
+    const inset = React.Children.toArray(result.props.children.props.children).at(-1) as React.ReactElement<{ children: React.ReactNode }>;
+    const body = React.Children.toArray(inset.props.children).at(-1) as React.ReactElement;
     const renderBody = body.type as (props: unknown) => React.ReactElement;
     const all = nodes(renderBody(body.props));
     const action = (key: string) => all.find(node => node.type === Pressable &&

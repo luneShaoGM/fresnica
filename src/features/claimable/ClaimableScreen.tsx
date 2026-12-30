@@ -448,7 +448,7 @@ export function ClaimableScreen({
         ) : (
           <>
             {prompt}
-            <ScrollView contentContainerStyle={styles.content} style={styles.reviewScroll}>
+            <ScrollView contentContainerStyle={styles.reviewBody} style={bottomSheetContentScrollStyle}>
               <ReviewAssetSummary label={t('claimable.claim')} asset={flow.review.asset} amount={stripAmountPadding(flow.review.amount)} active={active && !submitting} forceFullIssuer={issuer !== undefined && collisions.has(issuer)} />
               {flow.review.risk !== 'SAFE' ? <Text style={styles.error}>{t('claimable.caution')}</Text> : null}
               <View style={styles.detailCard}>

@@ -1,3 +1,4 @@
+import { bottomSheetContentScrollStyle } from '@ui/components/BottomSheet';
 import { TransactionReviewSheet } from '@ui/components/TransactionReviewSheet';
 import { AppSwitch } from '@ui/components/AppSwitch';
 import type { HistoryProductDependencies } from '@capabilities/history/HistoryCacheHydration';
@@ -1148,7 +1149,7 @@ export function SwapPreviewScreen({
         ) : (
           <>
             {prompt}
-            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+            <ScrollView style={bottomSheetContentScrollStyle} contentContainerStyle={styles.reviewBody} keyboardShouldPersistTaps="handled">
               <SwapAmountsSummary review={view.review} active={active && foreground && !submitting} />
               <SwapQuoteDetails>
                 <SwapQuoteLine

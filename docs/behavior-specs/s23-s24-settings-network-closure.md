@@ -167,14 +167,14 @@ geometry tests and offline network-controller regression.
 
 The compact shared node row keeps the complete, selectable HTTPS endpoint,
 including port and path; tapping its identity never selects a node. An explicit
-radio represents the network's saved default selection, with separate Preset
-(built-in), Default and Current node labels and separate actual manual-test/live
-health evidence. The active node's radio is checked and disabled; selecting an
+radio represents the network's saved default selection. Built-in and current
+identity remain accessible rather than occupying extra visible lines; manual
+checks and live health evidence remain distinct (see Compact node status below). The active node's radio is checked and disabled; selecting an
 eligible other node still opens the existing exact endpoint/network review before
 any verification/application. When management is opened from a cross-network
 draft, no selection control is offered; the existing draft is kept and may only
-be applied by confirming the switch review. Home's available live monitor is
-shown compactly without the browser's longer explanation.
+be applied by confirming the switch review. All entrances show the same concise
+health indicator; the existing diagnostics disclose full scope/evidence.
 
 Only Test/Refresh and, where legal operations exist, an ellipsis are right-side
 actions. The ellipsis uses the existing SelectPopup/SelectOverlayHost, with
