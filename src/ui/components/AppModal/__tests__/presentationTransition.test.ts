@@ -2,8 +2,10 @@ import React from 'react';
 import {
   Animated,
   Modal,
+  Keyboard,
   KeyboardAvoidingView,
   Text,
+  TextInput,
   View,
   Platform,
   Pressable,
@@ -547,4 +549,48 @@ it.each(['ios', 'android'] as const)('mounts the %s keyboard-adjusted frame befo
   expect(ready.props.importantForAccessibility).toBeUndefined();
   modal.props.onRequestClose?.({} as never);
   expect(close).toHaveBeenCalledTimes(1);
+});
+
+it('dismisses an ordinary Android IME before a nested select, then before the parent sheet', () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const close = jest.fn();
+  const keyboard = jest.spyOn(Keyboard, 'isVisible').mockReturnValue(true);
+  const dismissKeyboard = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => undefined);
+  const focus = jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue(undefined);
+  const native = AppModal({ visible: true, presentation: 'sheet', keyboardBackFirst: true, onRequestClose: close });
+  const scope = elements(native).find(node => node.type === SelectOverlayHost) as
+    React.ReactElement<React.ComponentProps<typeof SelectOverlayHost>>;
+  const dismissMenu = jest.fn().mockReturnValueOnce(true).mockReturnValue(false);
+  scope.props.backRef!.current = dismissMenu;
+  native.props.onRequestClose();
+  expect(dismissKeyboard).toHaveBeenCalledTimes(1);
+  expect(dismissMenu).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  keyboard.mockReturnValue(false);
+  focus.mockReturnValue({} as never); // separate Modal native window may not report Activity IME metrics
+  native.props.onRequestClose();
+  expect(dismissKeyboard).toHaveBeenCalledTimes(2);
+  expect(dismissMenu).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  focus.mockReturnValue(undefined);
+  native.props.onRequestClose();
+  expect(dismissMenu).toHaveBeenCalledTimes(1);
+  expect(close).not.toHaveBeenCalled();
+  native.props.onRequestClose();
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+it.each(['android', 'ios'] as const)('does not delay sensitive %s close or change explicit dismissal for a visible IME', platform => {
+  jest.replaceProperty(Platform, 'OS', platform);
+  jest.spyOn(Keyboard, 'isVisible').mockReturnValue(true);
+  const dismissKeyboard = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => undefined);
+  const close = jest.fn();
+  const native = AppModal({ visible: true, presentation: 'sheet', avoidAndroidKeyboard: true,
+    keyboardBackFirst: false, onRequestClose: close });
+  native.props.onRequestClose();
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(dismissKeyboard).not.toHaveBeenCalled();
+  const ordinary = AppModal({ visible: true, presentation: 'sheet', keyboardBackFirst: true, onRequestClose: close });
+  elements(ordinary).find(node => node.type === Pressable)?.props.onPress?.();
+  expect(close).toHaveBeenCalledTimes(2); // explicit backdrop close never becomes a keyboard Back
 });

@@ -12,7 +12,7 @@ import {
 } from '@capabilities/network/networkPreferences';
 import { NetworkRadio } from './NetworkRadio';
 import { AppIcon, type AppIconName } from '@ui/components/AppIcon';
-import { AppModal, Field } from '@ui/components';
+import { AppModal } from '@ui/components';
 import { BottomSheet, BottomSheetTitleDivider } from '@ui/components/BottomSheet';
 import { NativeButton } from '@ui/components/NativeButton';
 import { SegmentedControl } from '@ui/components/SegmentedControl';
@@ -21,6 +21,7 @@ import { useThemedStyles } from '@ui/theme';
 import { useLocalization } from '../../locale';
 import { networkSettingsError } from './NetworkManagement';
 import { NetworkNodeConfirmationDialog } from './NetworkNodeConfirmationDialog';
+import { NetworkNodeEditor } from './NetworkNodeEditor';
 import { createStyles } from './NetworkSwitchModal.styles';
 
 type Prompt =
@@ -199,32 +200,12 @@ export function NetworkSwitchModal({
     });
 
   if (mode === 'browser' && prompt?.kind === 'add') return (
-    <AppModal visible onRequestClose={dismissPrompt} presentation="dialog" scrollable title={t('networkSwitch.addEndpoint')}>
-      <Field
-        label={t('networkSwitch.addEndpoint')}
-        placeholder="https://"
-        value={endpointInput}
-        onChangeText={setEndpointInput}
-        keyboardType="url"
-        autoCapitalize="none"
-        autoCorrect={false}
-        maxLength={2048}
-        editable={!busy}
-      />
-      {error ? <Text accessibilityRole="alert" style={[styles.status, styles.failed]}>{t(error)}</Text> : null}
-      <View style={styles.dialogActions}>
-        <View style={styles.dialogAction}>
-          <NativeButton label={t('networkManage.cancel')} variant="quiet" onPress={dismissPrompt} />
-        </View>
-        <View style={styles.dialogAction}>
-          <NativeButton
-            label={t(busy ? 'networkManage.working' : 'networkManage.add')}
-            disabled={busy || !endpointInput.trim()}
-            onPress={() => add(prompt.id)}
-          />
-        </View>
-      </View>
-    </AppModal>
+    <BottomSheet visible variant="content" title={t('networkSwitch.addEndpoint')} closeLabel={t('networkManage.cancel')}
+      avoidAndroidKeyboard keyboardBackFirst onClose={dismissPrompt}>
+      <NetworkNodeEditor network={promptNetwork} endpoint={endpointInput} onChangeEndpoint={setEndpointInput}
+        busy={busy} submitLabel={t('networkManage.add')} onSubmit={() => add(prompt.id)} onCancel={dismissPrompt}
+        error={error ? t(error) : undefined} />
+    </BottomSheet>
   );
   if (prompt?.kind === 'select' && mode === 'browser') {
     return (
@@ -507,7 +488,6 @@ export function NetworkSwitchModal({
         </View>
       );
     } else if (prompt) {
-      const adding = prompt.kind === 'add';
       const editing = prompt.kind === 'edit';
       const switchAfterAdd = prompt.kind === 'added' && prompt.id !== activeId;
       let action: string;
@@ -534,26 +514,16 @@ export function NetworkSwitchModal({
           break;
       }
       const unchangedEdit = editing && endpointInput.trim() === prompt.endpoint;
-      const emptyInput = (adding || editing) && !endpointInput.trim();
-      content = (
+      content = prompt.kind === 'add' || prompt.kind === 'edit' ? (
+        <NetworkNodeEditor embedded network={promptNetwork} endpoint={endpointInput} onChangeEndpoint={setEndpointInput}
+          busy={busy} submitLabel={action} submitDisabled={unchangedEdit}
+          onSubmit={prompt.kind === 'add' ? () => add(prompt.id) : () => edit(prompt.id, prompt.endpoint)}
+          onCancel={dismissPrompt} error={error ? t(error) : undefined} />
+      ) : (
         <>
           <View style={styles.homeCard}>
             <Text style={styles.homeName}>{promptNetwork}</Text>
-            {adding || editing ? (
-              <Field
-                label={t('networkManage.endpoint')}
-                placeholder="https://"
-                value={endpointInput}
-                onChangeText={setEndpointInput}
-                keyboardType="url"
-                autoCapitalize="none"
-                autoCorrect={false}
-                maxLength={2048}
-                editable={!busy}
-              />
-            ) : (
-              <Text selectable style={styles.endpoint}>{prompt.endpoint}</Text>
-            )}
+            <Text selectable style={styles.endpoint}>{prompt.endpoint}</Text>
           </View>
           {prompt.kind === 'select' ? (
             <Text style={styles.status}>{t('networkSwitch.useNodeDetail')}</Text>
@@ -562,17 +532,9 @@ export function NetworkSwitchModal({
           <NativeButton
             appearance="interface-flow"
             label={busy ? t('networkManage.working') : action}
-            disabled={busy || emptyInput || unchangedEdit}
+            disabled={busy}
             variant={prompt.kind === 'remove' ? 'danger' : 'primary'}
-            onPress={
-              adding
-                ? () => add(prompt.id)
-                : editing
-                  ? () => edit(prompt.id, prompt.endpoint)
-                  : switchAfterAdd
-                    ? () => open({ kind: 'select', id: prompt.id, endpoint: prompt.endpoint })
-                    : confirm
-            }
+            onPress={switchAfterAdd ? () => open({ kind: 'select', id: prompt.id, endpoint: prompt.endpoint }) : confirm}
           />
           <NativeButton
             appearance="interface-flow"
@@ -667,6 +629,7 @@ export function NetworkSwitchModal({
         onClose={homeCrossNetworkReview || (managedReview && prompt) ? dismissPrompt : managedReview ? back : cancel}
         variant="content"
         avoidAndroidKeyboard
+        keyboardBackFirst={prompt?.kind === 'add' || prompt?.kind === 'edit'}
       >
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.homeSheet}>
           <Animated.View style={[styles.homeSheet, { transform: [{ translateX: slide }] }]}>

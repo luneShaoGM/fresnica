@@ -5,14 +5,14 @@ import { AddAccountCameraPermissionRoute } from './AddAccountCameraPermissionRou
 import { MarketsScreen } from '@features/markets/MarketsScreen';
 import { NetworkSwitchModal } from '@features/settings/NetworkSwitchModal';
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Alert, AppState } from 'react-native';
+import { AppState, View } from 'react-native';
 import { homeBalancesHidden, setHomeAddressesHidden } from '@capabilities/preferences/generalPreferences';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 
-import { Screen, StateView } from '@ui/components';
+import { AppModal, Screen, StateView } from '@ui/components';
 import { useAppTheme } from '@ui/theme';
 import { useLocalization } from '../../locale';
 import type { AccountRecord } from '@capabilities/account/types';
@@ -776,7 +776,7 @@ function HomeWithAssetSheets({
     try {
       setHomeAddressesHidden(generalPreferences, generalPreferences.getSnapshot().discreetHome !== true);
     } catch {
-      Alert.alert(t('preferences.saveError'));
+      setSheet({ kind: 'preference-error' });
     }
   } : undefined;
   const hideBalances = useSyncExternalStore(
@@ -790,7 +790,7 @@ function HomeWithAssetSheets({
       generalPreferences.update({ hideHomeBalances: !homeBalancesHidden(current) });
     } catch {
       // Preferences publish only after saving; leave privacy unchanged on failure.
-      Alert.alert(t('preferences.saveError'));
+      setSheet({ kind: 'preference-error' });
     }
   } : undefined;
   const favoriteAssetKeys = useSyncExternalStore(
@@ -879,10 +879,10 @@ function HomeWithAssetSheets({
           return shown.risk === 'SAFE' && shown.availability === 'claimable';
         }).length
       : 0;
-  const [sheet, setSheet] = useState<{ kind: 'add' } | { kind: 'receive'; isCurrent: () => boolean }>();
+  const [sheet, setSheet] = useState<{ kind: 'add' } | { kind: 'receive'; isCurrent: () => boolean } | { kind: 'preference-error' }>();
   useFocusEffect(useCallback(() => () => setSheet(undefined), []));
   useEffect(() => {
-    if (!active) setSheet(current => (current?.kind === 'receive' ? undefined : current));
+    if (!active) setSheet(current => (current?.kind === 'receive' || current?.kind === 'preference-error' ? undefined : current));
   }, [active]);
   return (
     <>
@@ -1010,6 +1010,14 @@ function HomeWithAssetSheets({
           invalidationRevision={props.invalidationRevision}
           onDone={() => setSheet(undefined)}
         />
+      ) : null}
+      {active && sheet?.kind === 'preference-error' ? (
+        <AppModal visible compactDialog scrollable closeLabel={t('common.close')} onRequestClose={() => setSheet(undefined)}>
+          <View accessibilityRole="alert" accessibilityLiveRegion="assertive" accessible={false}>
+            <StateView kind="error" title={t('preferences.saveError')}
+              actionLabel={t('common.close')} onAction={() => setSheet(undefined)} />
+          </View>
+        </AppModal>
       ) : null}
       {active && sheet?.kind === 'receive' && sheet.isCurrent() && receive ? (
         <ReceiveSheet

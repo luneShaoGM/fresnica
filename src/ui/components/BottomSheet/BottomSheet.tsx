@@ -77,6 +77,9 @@ export type BottomSheetProps = React.PropsWithChildren<
     headerActions?: readonly BottomSheetHeaderAction[];
     closeLabel?: string;
     avoidAndroidKeyboard?: boolean;
+    keyboardBackFirst?: boolean;
+    /** Render a body that needs the same presentation-only dismiss action as the header. */
+    renderBody?: (dismiss: () => void) => React.ReactNode;
     variant?: 'standard' | 'picker' | 'content';
     swipeHeader?: React.ReactNode;
     pickerFooterLabel?: string;
@@ -97,6 +100,8 @@ export function BottomSheet({
   headerActions = [],
   closeLabel,
   avoidAndroidKeyboard = false,
+  keyboardBackFirst = animateUserClose && avoidAndroidKeyboard,
+  renderBody,
   variant = 'standard',
   swipeHeader,
   pickerFooterLabel,
@@ -110,6 +115,7 @@ export function BottomSheet({
   const dismissLabel = closeLabel ?? t('common.close');
   const render = (motion: SheetPresentation) => {
     const dismiss = motion.dismiss;
+    const body = renderBody ? renderBody(dismiss) : children;
     const header = title
       ? renderBottomSheetHeader({ title, closeLabel: dismissLabel, onClose: dismiss, closeDisabled, headerActions }, styles)
       : undefined;
@@ -118,6 +124,7 @@ export function BottomSheet({
       <AppModal
         animationType="none"
         avoidAndroidKeyboard={avoidAndroidKeyboard}
+        keyboardBackFirst={keyboardBackFirst}
         closeLabel={dismissLabel}
         contentSized={variant === 'content'}
         dragDismissLabel={dragDismissLabel ?? t('common.dragDownToClose')}
@@ -153,7 +160,7 @@ export function BottomSheet({
                   <BottomSheetTitleDivider style={styles.headerDivider} />
                 </View>
               ) : null}
-              {children}
+              {body}
               <View style={styles.pickerFooter}>
                 <Pressable
                   accessibilityRole="button"
@@ -166,7 +173,7 @@ export function BottomSheet({
               </View>
             </View>
           ) : (
-            children
+            body
           )}
         </View>
       </AppModal>

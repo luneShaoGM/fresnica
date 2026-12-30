@@ -13,6 +13,7 @@ import {
 import type { NodeHealthMonitor } from '@capabilities/network/NodeHealthMonitor';
 import { NetworkSwitchModal } from '../NetworkSwitchModal';
 import { NetworkNodeConfirmationDialog } from '../NetworkNodeConfirmationDialog';
+import { NetworkNodeEditor } from '../NetworkNodeEditor';
 
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null }));
 jest.mock('@react-navigation/native', () => ({ useFocusEffect: jest.fn() }));
@@ -58,6 +59,8 @@ function nodes(root: React.ReactNode): React.ReactElement<Props>[] {
   const rendered =
     root.type === NetworkNodeConfirmationDialog
       ? NetworkNodeConfirmationDialog(root.props as React.ComponentProps<typeof NetworkNodeConfirmationDialog>)
+      : root.type === NetworkNodeEditor
+      ? NetworkNodeEditor(root.props as React.ComponentProps<typeof NetworkNodeEditor>)
       : root.type === SegmentedControl
       ? SegmentedControl(root.props as React.ComponentProps<typeof SegmentedControl>)
       : typeof root.type === 'function' && root.type.name === 'CurrentNodeStatus'
@@ -196,11 +199,13 @@ describe('Browser network recovery panel', () => {
       endpoints: { 'stellar-testnet': testPrompt.endpoint },
     });
   });
-  it('adds a node from the separate URL dialog without changing the current selection', async () => {
+  it('adds a node from the shared URL editor without changing the current selection', async () => {
     const endpoint = 'https://rpc.example.org';
     const deps = setup();
     const prompt: Prompt = { kind: 'add', id: 'stellar-mainnet' };
     const draft = render(deps, prompt, 'stellar-mainnet', endpoint);
+    expect(draft.all.find(node => node.type === BottomSheet)?.props).toMatchObject({ variant: 'content', keyboardBackFirst: true });
+    expect(draft.all.find(node => node.type === NetworkNodeEditor)).toBeDefined();
     expect(draft.all.find(node => node.type === Field)?.props.editable).toBe(true);
     expect(deps.probe).not.toHaveBeenCalled();
     await button(draft.all, 'Add node').onPress?.();

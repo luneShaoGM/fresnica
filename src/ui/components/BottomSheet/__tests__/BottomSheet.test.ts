@@ -1,11 +1,11 @@
 import { renderBottomSheetFrame } from '@ui/components/BottomSheet/__tests__/renderBottomSheetFrame';
 import React from 'react';
-import { KeyboardAvoidingView, Pressable, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { AppModal } from '../../AppModal';
 import { defaultTheme } from '../../../theme';
 import { createAppearanceTheme } from '../../../theme/appearanceTheme';
-import { createStyles } from '../styles';
+import { createStyles, bottomSheetContentScrollStyle } from '../styles';
 
 let mockLocale = 'en';
 jest.mock('../../../../locale', () => ({
@@ -25,6 +25,7 @@ type NodeProps = {
   dragDismissLabel?: string;
   swipeHeader?: React.ReactNode;
   onRequestClose?: () => void;
+  onPress?: () => void;
 };
 
 function find(root: React.ReactNode, target: React.ElementType): React.ReactElement<NodeProps> | undefined {
@@ -155,4 +156,37 @@ it('keeps the new picker title in the shared header with one dismiss action unde
   expect(footer.props.accessibilityLabel).toBeUndefined();
   footer.props.onPress?.({} as never);
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it.each([2, 80])('uses the compact body geometry for a %i-row content sheet without losing scrolling or keyboard avoidance', length => {
+  const body = React.createElement(ScrollView, { style: bottomSheetContentScrollStyle, keyboardShouldPersistTaps: 'handled' },
+    Array.from({ length }, (_, index) => React.createElement(Text, { key: index }, 'Row ' + index)));
+  const sheet = renderBottomSheetFrame({ visible: true, variant: 'content', avoidAndroidKeyboard: true, onClose: jest.fn(), children: body });
+  const modal = find(sheet, AppModal);
+  expect(modal?.props).toMatchObject({ contentSized: true, sheetPreset: 'standard', avoidAndroidKeyboard: true });
+  const panel = find(modal, View);
+  expect(StyleSheet.flatten(panel?.props.style)).toMatchObject({ flexShrink: 1 });
+  const compactPanel = StyleSheet.flatten(panel?.props.style);
+  expect(compactPanel?.flex).toBeUndefined();
+  // Body callers own one content inset; the shared compact panel adds none.
+  expect(compactPanel?.padding).toBeUndefined();
+  expect(compactPanel?.paddingTop).toBeUndefined();
+  expect(compactPanel?.paddingBottom).toBeUndefined();
+  const content = find(panel, ScrollView);
+  expect(StyleSheet.flatten(content?.props.style)).toEqual({ flexGrow: 0, flexShrink: 1, minHeight: 0 });
+  expect(React.Children.count(content?.props.children)).toBe(length);
+});
+
+it('routes an ordinary caller-supplied Cancel through the same close owner and preserves sensitive Back semantics', () => {
+  const close = jest.fn();
+  const body = jest.fn(dismiss => React.createElement(Pressable, { onPress: dismiss }));
+  const frame = renderBottomSheetFrame({ visible: true, title: 'Action', animateUserClose: true, avoidAndroidKeyboard: true, onClose: close, renderBody: body });
+  expect(frame.props.keyboardBackFirst).toBe(true);
+  expect(body).toHaveBeenCalledWith(frame.props.onRequestClose);
+  expect(find(frame.props.swipeHeader, Pressable)?.props.onPress).toBe(frame.props.onRequestClose);
+  expect(find(frame.props.children, Pressable)?.props.onPress).toBe(frame.props.onRequestClose);
+  const nonInput = renderBottomSheetFrame({ visible: true, animateUserClose: true, onClose: close });
+  expect(nonInput.props.keyboardBackFirst).toBe(false);
+  const sensitive = renderBottomSheetFrame({ visible: true, avoidAndroidKeyboard: true, onClose: close });
+  expect(sensitive.props.keyboardBackFirst).toBe(false);
 });

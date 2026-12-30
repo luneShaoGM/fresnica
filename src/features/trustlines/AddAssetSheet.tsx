@@ -267,6 +267,7 @@ export function AddAssetSheet({
   return (
     <BottomSheet
       avoidAndroidKeyboard
+      keyboardBackFirst
       closeLabel={t('trustlines.add.cancel')}
       title={t('trustlines.add.title')}
       onClose={onClose}

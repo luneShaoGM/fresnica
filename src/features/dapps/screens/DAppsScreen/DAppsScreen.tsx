@@ -1071,6 +1071,7 @@ export function DAppsScreen({
             title={t(preparedWebsite ? 'dapps.website.unreviewed' : 'dapps.website.entryTitle')}
             closeDisabled={opening}
             avoidAndroidKeyboard
+            keyboardBackFirst={!preparedWebsite}
             closeLabel={t('dapps.website.cancel')}
             onClose={preparedWebsite ? dismissWebsiteReview : closeUrlSheet}
             visible={active && focused && (urlSheetOpen || preparedWebsite !== undefined)}
@@ -1195,13 +1196,14 @@ export function DAppsScreen({
             </BottomSheet>
           ) : null}
           {clearRequest && clearRequest.history === recentHistory && showingRecent && active && focused ? (
-            <BottomSheet animateUserClose visible variant="content" title={t('dapps.website.recentClearTitle')}
-              closeLabel={t('dapps.website.recentClearCancel')} onClose={dismissRecentClear}>
+            <BottomSheet visible variant="content" title={t('dapps.website.recentClearTitle')}
+              closeLabel={t('dapps.website.recentClearCancel')} onClose={dismissRecentClear}
+              renderBody={dismiss => (
               <ScrollView style={styles.urlEntryScroll} contentContainerStyle={styles.urlSheet}>
                 <Text style={styles.websiteDetail}>{t('dapps.website.recentClearNotice')}</Text>
                 <NativeButton
                   label={t('dapps.website.recentClearCancel')}
-                  onPress={dismissRecentClear}
+                  onPress={dismiss}
                   variant="secondary"
                 />
                 <NativeButton
@@ -1215,7 +1217,7 @@ export function DAppsScreen({
                   variant="danger"
                 />
               </ScrollView>
-            </BottomSheet>
+              )} />
           ) : null}
         </View>
       </ScrollView>

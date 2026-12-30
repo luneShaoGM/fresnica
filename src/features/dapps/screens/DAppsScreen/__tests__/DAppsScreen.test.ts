@@ -207,6 +207,7 @@ type NodeProps = Readonly<{
   variant?: string;
   closeLabel?: string;
   onClose?: () => void;
+  renderBody?: (dismiss: () => void) => React.ReactNode;
 }>;
 
 function walk(node: React.ReactNode, callback: (element: React.ReactElement<NodeProps>) => void): void {
@@ -224,6 +225,7 @@ function walk(node: React.ReactNode, callback: (element: React.ReactElement<Node
       // Host components from React Native keep their own hooks. Read their children instead.
     }
   }
+  if (node.props.renderBody && node.props.onClose) walk(node.props.renderBody(node.props.onClose), callback);
   React.Children.forEach(node.props.children, child => walk(child, callback));
 }
 

@@ -8,7 +8,7 @@ import { ActivityIndicator, AppState, type AppStateStatus } from 'react-native';
 import type { AccountRecord } from '../../../capabilities/account/types';
 import type { ClaimableProduct } from '../../../capabilities/claimable/createClaimableProduct';
 import type { ClaimableRecord } from '../../../capabilities/claimable/records';
-import { AppModal } from '@ui/components';
+import { BottomSheet } from '@ui/components/BottomSheet';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
 import { TransactionResult } from '@ui/components/TransactionResult';
 import { NativeButton } from '@ui/components/NativeButton';
@@ -308,7 +308,7 @@ describe('S11 Claimable final review and captured route lifetime', () => {
           (element.props as { accessibilityState?: { expanded?: boolean } }).accessibilityState?.expanded === true,
       ),
     ).toBe(true);
-    expect(elements.some(element => element.type === AppModal)).toBe(false);
+    expect(elements.some(element => element.type === BottomSheet)).toBe(false);
   });
 
   it('uses cached issuer domains in the list and details without replacing the exact issuer', () => {
@@ -388,7 +388,7 @@ describe('S11 Claimable final review and captured route lifetime', () => {
     expect(shown.some(node => typeof node.children === 'string' && node.children.startsWith(issuer.slice(0, 4)))).toBe(false);
   });
 
-  it('opens a centered dialog and keeps Claim disabled when the displayed account has an unknown predicate', () => {
+  it('opens shared content details and keeps Claim disabled when the displayed account has an unknown predicate', () => {
     mockFlow = { kind: 'list' };
     mockSelectedId = creditReview.id;
     mockRecords = [
@@ -404,10 +404,10 @@ describe('S11 Claimable final review and captured route lifetime', () => {
       },
     ];
     const elements = renderReview(() => true);
-    const dialog = elements.find(element => element.type === AppModal);
+    const dialog = elements.find(element => element.type === BottomSheet);
     expect(dialog).toBeDefined();
     expect((dialog!.props as { visible?: boolean; presentation?: string }).visible).toBe(true);
-    expect((dialog!.props as { presentation?: string }).presentation).toBeUndefined();
+    expect(dialog!.props).toMatchObject({ title: 'claimable.details', variant: 'content' });
     expect(
       elements.some(
         element =>

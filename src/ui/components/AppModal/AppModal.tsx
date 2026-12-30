@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import {
   Animated,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
   ScrollView,
   Text,
+  TextInput,
   View,
   type ModalProps,
 } from 'react-native';
@@ -38,6 +40,8 @@ export type AppModalProps = React.PropsWithChildren<
     compactDialog?: boolean;
     scrollable?: boolean;
     avoidAndroidKeyboard?: boolean;
+    /** Public input sheets may consume Android Back by dismissing their keyboard first. */
+    keyboardBackFirst?: boolean;
     onRequestClose: () => void;
     onDismiss?: ModalProps['onDismiss'];
     title?: string;
@@ -71,6 +75,7 @@ export function AppModal({
   compactDialog = false,
   scrollable = false,
   avoidAndroidKeyboard = false,
+  keyboardBackFirst = false,
   animationType = 'fade',
   contentSized = false,
   sheetBackground = 'surface',
@@ -314,7 +319,18 @@ export function AppModal({
     <Modal
       animationType={exitMotion ? 'none' : animationType}
       onShow={exitMotion?.onShow}
-      onRequestClose={() => { if (!closeSelect.current?.()) requestDismiss(); }}
+      onRequestClose={() => {
+        // RN Modal forwards Android Back directly to JS. The Dialog's IME
+        // need not publish metrics through the underlying Activity root, so
+        // focused input is the conservative fallback for ordinary editors.
+        // Never defer a security/authorization cancellation for the IME.
+        if (Platform.OS === 'android' && keyboardBackFirst &&
+            (Keyboard.isVisible() || TextInput.State.currentlyFocusedInput?.())) {
+          Keyboard.dismiss();
+          return;
+        }
+        if (!closeSelect.current?.()) requestDismiss();
+      }}
       onDismiss={onDismiss}
       statusBarTranslucent
       transparent

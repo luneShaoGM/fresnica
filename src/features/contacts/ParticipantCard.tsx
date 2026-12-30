@@ -177,6 +177,8 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
           title={sheet === 'editor' ? t(editorContact.current ? 'contacts.edit' : 'contacts.add') : details ? label : displayName || label}
           onClose={close}
           variant={details && sheet === 'menu' ? 'content' : 'standard'}
+          avoidAndroidKeyboard={sheet === 'editor'}
+          keyboardBackFirst={sheet === 'editor'}
           closeLabel={t(details ? 'common.close' : 'common.cancel')}
           headerActions={details && sheet === 'menu' ? [
             ...(details === 'result' ? [{ icon: 'share' as const, label: t('contacts.share'), onPress: () => void action('share') }] : []),

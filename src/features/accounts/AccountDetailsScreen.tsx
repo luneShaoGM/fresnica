@@ -249,6 +249,7 @@ export function AccountDetailsScreen({
 
       <BottomSheet
         variant="content"
+        keyboardBackFirst
         onClose={closeRename}
         closeDisabled={renameState === 'saving'}
         title={t('accounts.rename.title')}

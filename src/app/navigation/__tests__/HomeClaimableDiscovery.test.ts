@@ -1,4 +1,5 @@
 import React from 'react';
+import { AppModal, StateView } from '@ui/components';
 import { createGeneralPreferences, DEFAULT_GENERAL_PREFERENCES, setHomeAddressesHidden } from '@capabilities/preferences/generalPreferences';
 import type { AccountRecord } from '../../../capabilities/account/types';
 import {
@@ -34,7 +35,7 @@ const mockHosts: HookHost[] = [];
 let mockDiscreetHome = false;
 
 jest.mock('../../../locale', () => ({
-  useLocalization: () => ({ displayPreferences: { discreetHome: mockDiscreetHome } }),
+  useLocalization: () => ({ t: (key: string) => key, displayPreferences: { discreetHome: mockDiscreetHome } }),
 }));
 
 // Execute only the actual composition components. State, memoized callbacks
@@ -91,7 +92,7 @@ jest.mock('@react-navigation/native-stack', () => ({
   createNativeStackNavigator: () => ({ Navigator: 'TestNavigator', Screen: 'TestScreen' }),
 }));
 jest.mock('@fresnica/ui-native', () => ({ Button: () => null, StateView: () => null }));
-jest.mock('@ui/components', () => ({ Screen: () => null, StateView: () => null }));
+jest.mock('@ui/components', () => ({ Screen: () => null, StateView: () => null, AppModal: () => null }));
 jest.mock('@ui/theme', () => ({ useAppTheme: () => jest.requireActual('@ui/theme').defaultTheme }));
 jest.mock('@features/accounts/AddAccountScreen', () => ({ AddAccountScreen: () => null }));
 jest.mock('@features/trustlines/AddAssetSheet', () => ({ AddAssetSheet: () => null }));
@@ -254,6 +255,7 @@ function fixture(seedEmpty = true, watchOnly = false, generalPreferences?: AppSe
       home: child<React.ComponentProps<typeof HomeScreen>>(tree, HomeScreen).props,
       categories: child<React.ComponentProps<typeof AssetCategoryDialog>>(tree, AssetCategoryDialog).props,
       receive: React.isValidElement<React.ComponentProps<typeof ReceiveSheet>>(receive) ? receive.props : undefined,
+      preferenceError: React.Children.toArray(tree.props.children).find(item => React.isValidElement(item) && item.type === AppModal) as React.ReactElement<React.ComponentProps<typeof AppModal>> | undefined,
     };
   }
   return {
@@ -467,4 +469,26 @@ it('keeps a legacy hidden balance hidden when the picker reveals addresses for t
   f.renderHome().home.onToggleAddresses?.();
   expect(f.renderHome().home).toMatchObject({ discreet: false, hideBalances: true });
   expect(saved).toMatchObject({ discreetHome: false, hideHomeBalances: true });
+});
+
+it('keeps failed Home privacy changes unchanged and presents the same shared error surface for either toggle', () => {
+  const controller = createGeneralPreferences({
+    load: () => DEFAULT_GENERAL_PREFERENCES,
+    save: () => { throw new Error('disk unavailable'); },
+  });
+  const f = fixture(true, false, controller);
+  const before = controller.getSnapshot();
+  for (const key of ['onToggleAddresses', 'onToggleBalances'] as const) {
+    f.renderHome().home[key]?.();
+    expect(controller.getSnapshot()).toEqual(before);
+    const alert = f.renderHome().preferenceError;
+    expect(alert?.props).toMatchObject({ visible: true, compactDialog: true, closeLabel: 'common.close' });
+    const wrap = alert?.props.children as React.ReactElement<{ accessibilityRole?: string; children?: React.ReactNode }>;
+    expect(wrap.props.accessibilityRole).toBe('alert');
+    const state = wrap.props.children as React.ReactElement<React.ComponentProps<typeof StateView>>;
+    expect(state.type).toBe(StateView);
+    expect(state.props).toMatchObject({ kind: 'error', title: 'preferences.saveError', actionLabel: 'common.close' });
+    alert?.props.onRequestClose();
+    expect(f.renderHome().preferenceError).toBeUndefined();
+  }
 });

@@ -2,6 +2,8 @@ import React from 'react';
 import { SettingsToggleRow } from '../SettingsToggleRow';
 import { Pressable, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { AppModal, Field } from '@ui/components';
+import { BottomSheet } from '@ui/components/BottomSheet';
+import { NetworkNodeEditor } from '../NetworkNodeEditor';
 import { NativeButton } from '@ui/components/NativeButton';
 import { NetworkManagement, networkSettingsError } from '../NetworkManagement';
 import { NetworkNodeConfirmationDialog } from '../NetworkNodeConfirmationDialog';
@@ -154,19 +156,31 @@ describe('network management presentation and event wiring', () => {
     expect(setPrompt).toHaveBeenLastCalledWith(undefined);
     expect(select).not.toHaveBeenCalled();
   });
-  it.each(['add', 'remove'] as const)('names the network and shows the correct %s action in a compact dialog', kind => {
+  it('uses the same shared content editor for Settings add and keeps the remove confirmation separate', async () => {
     const { settings } = setup(true);
     const endpoint = 'https://horizon.example';
-    const id = 'stellar-testnet';
-    jest.mocked(React.useState).mockReturnValueOnce([kind === 'add' ? { kind, id } : { kind, id, endpoint }, jest.fn()]);
-    const all = nodes(NetworkManagement({ settings, section: 'nodes' }));
-    const dialog = all.find(n => n.type === AppModal);
+    const id = 'stellar-mainnet';
+    const add = jest.spyOn(settings, 'addNode');
+    const select = jest.spyOn(settings, 'selectNode');
+    jest.mocked(React.useState).mockReturnValueOnce([{ kind: 'add', id }, jest.fn()]).mockReturnValueOnce([endpoint, jest.fn()]);
+    const sheet = nodes(NetworkManagement({ settings, section: 'nodes' })).find(n => n.type === BottomSheet);
+    expect(sheet?.props).toMatchObject({ variant: 'content', keyboardBackFirst: true });
+    const editor = nodes(sheet).find(n => n.type === NetworkNodeEditor);
+    expect(editor?.props).toMatchObject({ network: 'Stellar Mainnet', endpoint, submitLabel: 'Add node' });
+    const contents = nodes(NetworkNodeEditor(editor!.props as React.ComponentProps<typeof NetworkNodeEditor>));
+    expect(contents.find(n => n.type === Field)?.props).toMatchObject({ value: endpoint, editable: true, maxLength: 2048 });
+    expect(contents.filter(n => n.type === NativeButton).map(n => n.props.label)).toEqual(['Add node', 'Cancel']);
+    await contents.find(n => n.type === NativeButton && n.props.label === 'Add node')?.props.onPress?.();
+    expect(add).toHaveBeenCalledWith(id, endpoint);
+    expect(select).not.toHaveBeenCalled();
+    expect(settings.getSnapshot().preferences.endpoints[id]).toBe(NETWORKS[id].horizonUrl);
+
+    jest.mocked(React.useState).mockReturnValueOnce([{ kind: 'remove', id, endpoint }, jest.fn()]);
+    const dialog = nodes(NetworkManagement({ settings, section: 'nodes' })).find(n => n.type === AppModal);
     expect(dialog?.props).toMatchObject({ compactDialog: true, scrollable: true });
-    const contents = nodes(dialog);
-    expect(contents.some(n => n.props.children === 'Stellar Testnet')).toBe(true);
-    expect(contents.some(n => n.props.children === endpoint)).toBe(kind === 'remove');
-    expect(contents.filter(n => n.type === NativeButton).map(n => n.props.label)).toEqual(['Cancel', kind === 'remove' ? 'Remove node' : 'Add node']);
-    expect(contents.some(n => n.type === Field)).toBe(kind === 'add');
+    expect(nodes(dialog).some(n => n.props.children === endpoint)).toBe(true);
+    expect(nodes(dialog).filter(n => n.type === NativeButton).map(n => n.props.label)).toEqual(['Cancel', 'Remove node']);
+    expect(nodes(dialog).some(n => n.type === Field)).toBe(false);
   });
   it('enables on a single confirmation without rendering a credential field', async () => {
     const { settings } = setup();

@@ -4,7 +4,8 @@ import { useFocusEffect } from '@react-navigation/native';
 
 import type { NetworkSettings } from '@capabilities/network/createNetworkSettings';
 import { isNodeAvailable, NETWORKS, type NetworkId } from '@capabilities/network/networkPreferences';
-import { AppModal, Field } from '@ui/components';
+import { AppModal } from '@ui/components';
+import { BottomSheet } from '@ui/components/BottomSheet';
 import { AppIcon } from '@ui/components/AppIcon';
 import { SettingsToggleRow } from './SettingsToggleRow';
 import { NetworkRadio } from './NetworkRadio';
@@ -15,6 +16,7 @@ import { createStyles } from './NetworkSettingsScreen.styles';
 import type { NodeHealthMonitor } from '@capabilities/network/NodeHealthMonitor';
 import { NetworkNodeHealth } from './NetworkNodeHealth';
 import { NetworkNodeConfirmationDialog } from './NetworkNodeConfirmationDialog';
+import { NetworkNodeEditor } from './NetworkNodeEditor';
 import { createStyles as createDialogStyles } from './NetworkNodeConfirmationDialog.styles';
 
 type Prompt =
@@ -265,6 +267,13 @@ export function NetworkManagement({
           onCancel={cancel}
           onConfirm={confirm}
         />
+      ) : prompt?.kind === 'add' ? (
+        <BottomSheet visible variant="content" title={t('networkSwitch.addEndpoint')} closeLabel={t('networkManage.cancel')}
+          avoidAndroidKeyboard keyboardBackFirst onClose={cancel}>
+          <NetworkNodeEditor network={t(`networkManage.name.${prompt.id}`)} endpoint={endpoint} onChangeEndpoint={setEndpoint}
+            busy={busy} submitLabel={t('networkManage.add')} onSubmit={confirm} onCancel={cancel}
+            notice={t('networkManage.prompt.add')} error={error ? t(error) : undefined} />
+        </BottomSheet>
       ) : prompt ? (
         <AppModal visible compactDialog scrollable onRequestClose={cancel} closeLabel={t('networkManage.cancel')}>
           <Text accessibilityRole="header" style={dialog.title}>{t(`networkManage.${prompt.kind}`)}</Text>
@@ -275,18 +284,6 @@ export function NetworkManagement({
             </View>
           ) : null}
           <Text style={dialog.detail}>{t(`networkManage.prompt.${prompt.kind}`)}</Text>
-          {prompt.kind === 'add' ? (
-            <Field
-              label={t('networkManage.endpoint')}
-              placeholder="https://"
-              value={endpoint}
-              onChangeText={setEndpoint}
-              keyboardType="url"
-              autoCapitalize="none"
-              autoCorrect={false}
-              editable={!busy}
-            />
-          ) : null}
           {error ? <Text accessibilityRole="alert" style={dialog.error}>{t(error)}</Text> : null}
           <View style={dialog.actions}>
             <View style={dialog.action}>
@@ -295,7 +292,7 @@ export function NetworkManagement({
             <View style={dialog.action}>
               <NativeButton
                 appearance="interface-flow"
-                label={t(busy ? 'networkManage.working' : prompt.kind === 'add' || prompt.kind === 'remove' ? `networkManage.${prompt.kind}` : 'networkManage.confirm')}
+                label={t(busy ? 'networkManage.working' : prompt.kind === 'remove' ? 'networkManage.remove' : 'networkManage.confirm')}
                 disabled={busy}
                 variant={prompt.kind === 'remove' ? 'danger' : 'primary'}
                 onPress={confirm}

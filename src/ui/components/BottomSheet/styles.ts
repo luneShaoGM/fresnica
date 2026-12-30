@@ -2,6 +2,9 @@ import { StyleSheet } from 'react-native';
 
 import type { AppTheme } from '@ui/theme';
 
+// Natural-height content must be able to shrink and scroll at the modal cap.
+export const bottomSheetContentScrollStyle = { flexGrow: 0, flexShrink: 1, minHeight: 0 } as const;
+
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
     pickerPanel: { flex: 1, minHeight: 0, backgroundColor: theme.colors.surface },
