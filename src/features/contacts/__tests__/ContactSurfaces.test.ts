@@ -50,6 +50,8 @@ jest.mock('../../../ui/theme', () => {
 });
 
 type Props = {
+  closeLabel?: string;
+  headerActions?: readonly Readonly<{ label: string; onPress(): void; disabled?: boolean }>[];
   appearance?: string;
   fullAddress?: boolean;
   children?: React.ReactNode;
@@ -1334,8 +1336,10 @@ it('keeps another same-network wallet name from recipient selection through Send
   const payerCard = nodes(draw(), SendReviewScreen)[0].props.sourceCard as React.ReactElement<
     React.ComponentProps<typeof ParticipantCard>
   >;
-  expect(payerCard.props.reviewDetails).toBe(true);
-  expect(reviewCard.props.reviewDetails).toBe(true);
+  expect(payerCard.props.details).toBe('review');
+  expect(payerCard.props.editable).toBe(false);
+  expect(reviewCard.props.details).toBe('review');
+  expect(reviewCard.props.editable).not.toBe(false);
   expect(display(reviewCard)).toMatchObject({ name: 'Wallet B', secondary: 'contacts.source.account' });
 
   values = state;
@@ -1344,6 +1348,7 @@ it('keeps another same-network wallet name from recipient selection through Send
   const resultCard = nodes(draw(), SendResultScreen)[0].props.recipientCard as React.ReactElement<
     React.ComponentProps<typeof ParticipantCard>
   >;
+  expect(resultCard.props.details).toBe('result');
   expect(display(resultCard)).toMatchObject({ name: 'Wallet B', secondary: 'contacts.source.account' });
   expect(reviewCard.props.address).toBe(receiver.address);
   expect(resultCard.props.address).toBe(receiver.address);
@@ -1528,7 +1533,7 @@ it('opens a content-sized review detail and copies and shares the exact reviewed
   book = { ...book, isClassicAccountAddress: value => value === address };
   rows = [{ ...row, address, memo: { ...memo, value: '999' } }];
   const draw = () => render(() => ParticipantCard({
-    book, address, memo, label: 'Recipient', compact: true, reviewDetails: true, editable: false,
+    book, address, memo, label: 'Recipient', compact: true, details: 'review', editable: false,
   }));
   nodes(draw(), Pressable)[0].props.onPress!();
   const sheet = draw();
@@ -1587,4 +1592,80 @@ it('uses the shared party sheet, marks the payer, searches the full address, and
   } finally {
     AppState.currentState = previousState;
   }
+});
+
+
+it.each(['review', 'result'] as const)('adds the exact %s counterparty through a draft, never on a single tap', details => {
+  // An address-only alias is not the same identity as this memo-bearing recipient.
+  const memo = { type: 'id' as const, value: '007' };
+  const draw = () => render(() => ParticipantCard({ book, label: 'Recipient', address: row.address, memo, details }));
+  nodes(draw(), Pressable)[0].props.onPress!();
+  const root = draw();
+  const modal = nodes(root, BottomSheet)[0];
+  expect(modal.props.closeLabel).toBe('common.close');
+  const actions = modal.props.headerActions!;
+  expect(actions.map(x => x.label)).toEqual(details === 'result' ? ['contacts.share', 'contacts.add'] : ['contacts.add']);
+  const identity = nodes(root, AccountIdentity)[0] as React.ReactElement<React.ComponentProps<typeof AccountIdentity>> | undefined;
+  const copyTree = details === 'result' ? identity!.props.addressContent!({}) : root;
+  const copy = nodes(copyTree, CopyAddressButton)[0] as React.ReactElement<React.ComponentProps<typeof CopyAddressButton>>;
+  expect(copy.props.address).toBe(row.address);
+  expect(Boolean(copy.props.expandableAddress)).toBe(details === 'result');
+  expect(Boolean(copy.props.compactInline)).toBe(details === 'result');
+  expect(copy.props.numberOfLines).toBe(details === 'result' ? 1 : 0);
+  if (details === 'result') {
+    expect(nodes(root, NativeButton)).toHaveLength(0);
+    actions[0].onPress();
+    expect(book.output.shareRequestUri).toHaveBeenCalledWith(contactShareUri(book, { address: row.address, memo }));
+  }
+  actions.find(x => x.label === 'contacts.add')!.onPress();
+  const editor = nodes(draw(), ContactEditor)[0];
+  expect(editor.props.initial).toEqual({ name: '', address: row.address, memo });
+  expect(editor.props.id).toBeUndefined();
+  // A concurrent address-book update cannot turn this open Add into Edit.
+  rows = [{ ...row, memo }];
+  expect(nodes(draw(), ContactEditor)[0].props.id).toBeUndefined();
+  expect(book.store.save).not.toHaveBeenCalled();
+  editor.props.onClose!();
+  actions.find(x => x.label === 'contacts.add')!.onPress();
+  expect(nodes(draw(), BottomSheet)).toHaveLength(0);
+});
+
+it.each(['review', 'result'] as const)('does not add the same contact twice or an own wallet on %s', details => {
+  const draw = (accounts: readonly AccountRecord[] = []) => render(() => ParticipantCard({
+    book, accounts, label: 'Recipient', address: row.address, details,
+  }));
+  nodes(draw(), Pressable)[0].props.onPress!();
+  const sheet = nodes(draw(), BottomSheet)[0];
+  expect(sheet.props.headerActions!.map(x => x.label)).toEqual(details === 'result' ? ['contacts.share', 'contacts.edit'] : []);
+  rows = [];
+  const own = { networkId: book.network.id, address: row.address, identityKind: 'classic', label: 'Mine' } as AccountRecord;
+  expect(nodes(draw([own]), BottomSheet)[0].props.headerActions!.map(x => x.label)).not.toContain('contacts.add');
+});
+
+
+it('shows the saved identity and wallet tag on one heading, with copy only inside the identity row', () => {
+  rows = [];
+  const own = { networkId: book.network.id, address: row.address, identityKind: 'classic', label: '22' } as AccountRecord;
+  const draw = () => render(() => ParticipantCard({
+    book, accounts: [own], label: 'Recipient', address: row.address, details: 'result',
+  }));
+  nodes(draw(), Pressable)[0].props.onPress!();
+  const root = draw();
+  const identity = nodes(root, AccountIdentity)[0] as React.ReactElement<React.ComponentProps<typeof AccountIdentity>>;
+  expect(identity.props.name).toBe('22');
+  expect(identity.props.supportingText).toBeUndefined();
+  expect(nodes(identity.props.nameAccessory, Text)[0].props.children).toBe('contacts.source.account');
+  expect(nodes(root, CopyAddressButton)).toHaveLength(0); // No sibling address block.
+  const copy = nodes(identity.props.addressContent!({}), CopyAddressButton)[0];
+  expect(copy.props.address).toBe(row.address);
+  expect(nodes(root, BottomSheet)[0].props.headerActions!.map(action => action.label)).toEqual(['contacts.share']);
+});
+
+it('omits empty name and tag for an unknown result recipient without losing address and copy', () => {
+  rows = [];
+  const draw = () => render(() => ParticipantCard({ book, label: 'Recipient', address: row.address, details: 'result' }));
+  nodes(draw(), Pressable)[0].props.onPress!();
+  const root = draw();
+  expect(nodes(root, AccountIdentity)).toHaveLength(0);
+  expect(nodes(root, CopyAddressButton)[0].props.address).toBe(row.address);
 });

@@ -555,7 +555,7 @@ function ScopedSendFlowScreen({
             label={t('send.review.from')}
             active={active && !submitting}
             editable={false}
-            reviewDetails
+            details="review"
             compact
           />
         ) : undefined
@@ -569,8 +569,7 @@ function ScopedSendFlowScreen({
             memo={flow.review.memo}
             label={t('contacts.recipient')}
             active={active && !submitting}
-            editable={false}
-            reviewDetails
+            details="review"
             compact
           />
         ) : undefined
@@ -619,6 +618,7 @@ function ScopedSendFlowScreen({
               accounts={destinationAccounts}
               active={active}
               {...flow.recipient}
+              details="result"
               label={t('contacts.recipient')}
             />
           ) : undefined
