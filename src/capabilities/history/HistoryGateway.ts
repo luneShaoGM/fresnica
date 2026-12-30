@@ -1,4 +1,5 @@
 import type { HistoryRecipientMemo } from './historyRecipientMemo';
+import type { HistoryTransactionEvidence } from './historyTransactionEvidence';
 export type HistoryOperationAsset = Readonly<
   { kind: 'native' } | { kind: 'credit'; code?: string; issuer?: string } | { kind: 'unsupported' }
 >;
@@ -13,6 +14,7 @@ export type HistoryOperationRecord = Readonly<{
   successful?: boolean;
   outcomeUnknown?: true;
   recipientMemo?: HistoryRecipientMemo;
+  transactionEvidence?: HistoryTransactionEvidence;
   authorize?: unknown;
   authorizeToMaintainLiabilities?: unknown;
   setFlags?: unknown;
@@ -37,6 +39,7 @@ export type HistoryOperationRecord = Readonly<{
   buyingAsset?: HistoryOperationAsset;
   sellingAsset?: HistoryOperationAsset;
   offerId?: string;
+  offerEvidence?: import('./offerLifecycle').OfferEvidence;
   price?: Readonly<{ n: number; d: number }>;
   poolId?: string;
   reserves?: readonly Readonly<{ asset: HistoryOperationAsset; amount: string }>[];
@@ -75,12 +78,13 @@ export interface HistoryGatewayPort {
     input: Readonly<{ operationId: string; accountAddress: string; signal?: AbortSignal }>,
   ): Promise<HistoryOperationEffects>;
   loadOperation(
-    input: Readonly<{ operationId: string; accountAddress: string }>,
+    input: Readonly<{ operationId: string; accountAddress: string; offerCheck?: import('./offerLifecycle').OfferCheck }>,
   ): Promise<HistoryOperationLookupResult>;
   loadAccountOperations(
     input: Readonly<{
       address: string;
       cursor?: string;
+      finalOffers?: ReadonlyMap<string, import('./offerLifecycle').OfferCheck>;
       limit: number;
     }>,
   ): Promise<HistoryOperationResult>;

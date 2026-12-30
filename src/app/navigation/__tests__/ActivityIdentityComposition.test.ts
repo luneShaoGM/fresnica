@@ -1,5 +1,7 @@
 import React, { useSyncExternalStore } from 'react';
 import type { AccountRecord } from '@capabilities/account/types';
+import type { HistoryEntry } from '@capabilities/history/types';
+import type { ActivityDetailListSeed } from '@features/activity/OperationDetailsScreen';
 import type { Contact } from '@capabilities/contacts/contacts';
 import type { AppServices } from '../../createAppServices';
 import { ActivityStackNavigator } from '../ActivityStackNavigator';
@@ -17,6 +19,10 @@ jest.mock('@platform/system/requestIngress', () => ({
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
   useMemo: (factory: () => unknown) => factory(),
+  useCallback: (factory: unknown) => factory,
+  useEffect: jest.fn(),
+  useRef: (initial: unknown) => ({ current: initial }),
+  useState: (initial: unknown) => [initial, jest.fn()],
   useSyncExternalStore: jest.fn(),
 }));
 jest.mock('@react-navigation/native-stack', () => ({
@@ -142,8 +148,13 @@ it('subscribes at composition, updates contacts and failures without replacing h
     children(context: {
       navigation: { goBack: jest.Mock };
       route: { params: { accountId: string; operationId: string } };
-    }): React.ReactElement<{ account: AccountRecord; accounts?: readonly AccountRecord[]; copyPublicText: AppServices['copyPublicText'] }>;
+    }): React.ReactElement<{ account: AccountRecord; accounts?: readonly AccountRecord[]; copyPublicText: AppServices['copyPublicText']; initialListEntry?: ActivityDetailListSeed }>;
   }>;
+  const exactList = React.Children.toArray(stack.props.children).find(
+    child => React.isValidElement<RouteProps>(child) && child.props.name === 'activity',
+  ) as React.ReactElement<RouteProps>;
+  const row: HistoryEntry = { id: 'recipient-op', pagingToken: 'recipient-op', transactionHash: 'tx', occurredAt: new Date(0).toISOString(), sourceAccount: account.address, operationType: 'future', kind: 'unsupported', reason: 'operation-type' };
+  exactList.props.children({ navigation }).props.onOpenOperation(row.id, row);
   const detail = detailRoute.props.children({
     navigation: { goBack: jest.fn() },
     route: { params: { accountId: account.id, operationId: 'recipient-op' } },
@@ -151,4 +162,7 @@ it('subscribes at composition, updates contacts and failures without replacing h
   expect(detail.props.account).toBe(account);
   expect(detail.props.accounts).toEqual([account, recipient]);
   expect(detail.props.copyPublicText).toBe(services.copyPublicText);
+  expect(detail.props.initialListEntry).toEqual({ accountId: account.id, accountAddress: account.address, networkId: account.networkId, entry: row });
+  expect(detailRoute.props.children({ navigation: { goBack: jest.fn() }, route: { params: { accountId: account.id, operationId: 'other' } } }).props.initialListEntry).toBeUndefined();
+  expect(detailRoute.props.children({ navigation: { goBack: jest.fn() }, route: { params: { accountId: recipient.id, operationId: row.id } } }).props.initialListEntry).toBeUndefined();
 });

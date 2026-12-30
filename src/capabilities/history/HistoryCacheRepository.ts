@@ -1,4 +1,6 @@
+import { decodeOfferCheck } from './offerLifecycle';
 import { normalizeHistoryRecipientMemo } from './historyRecipientMemo';
+import { normalizeHistoryTransactionEvidence } from './historyTransactionEvidence';
 import { normalizeFailedHistory } from './failedHistory';
 import { isClassicControlType, mapClassicControl } from './classicControlHistory';
 import { CONTRACT_HOST_FUNCTIONS, mapContract } from './contractHistory';
@@ -110,6 +112,7 @@ export function assertHistoryCachePartition(partition: HistoryCachePartition): v
 function normalizeHistoryEntry(entry: HistoryEntry, accountAddress?: string): HistoryEntry {
   assertHistoryEntry(entry);
   const memo = normalizeHistoryRecipientMemo(entry.recipientMemo);
+  const transactionEvidence = normalizeHistoryTransactionEvidence(entry.transactionEvidence, entry.transactionHash, entry.successful);
   if (memo) {
     const recipient =
       entry.kind === 'payment' || entry.kind === 'path-payment'
@@ -129,6 +132,7 @@ function normalizeHistoryEntry(entry: HistoryEntry, accountAddress?: string): Hi
     occurredAt: entry.occurredAt,
     transactionHash: entry.transactionHash,
     sourceAccount: entry.sourceAccount,
+    ...(transactionEvidence ? { transactionEvidence } : {}),
     ...(entry.recipientMemo ? { recipientMemo: normalizeHistoryRecipientMemo(entry.recipientMemo) } : {}),
     ...(typeof entry.successful === 'boolean' ? { successful: entry.successful } : {}),
   };
@@ -308,8 +312,9 @@ function normalizeHistoryEntry(entry: HistoryEntry, accountAddress?: string): Hi
           throw new Error('history-cache-invalid-entry');
         entry.reserves.forEach(leg => assertAsset(leg.asset));
       }
+      const record = { ...base, ...entry, type: entry.operationType };
       const reconstructed = mapOfferPool(
-        { ...base, ...entry, type: entry.operationType },
+        { ...record, offerEvidence: entry.kind === 'offer' ? decodeOfferCheck(record, entry.offerCheck) : undefined },
         accountAddress ?? base.sourceAccount,
         base,
       );

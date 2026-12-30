@@ -35,6 +35,8 @@ jest.mock('@fresnica/ui-native', () => ({
   Button: () => null,
 }));
 
+jest.mock('../../assets/tokenIconContext', () => ({ useTokenIconContext: () => ({ snapshot: { enabled: false, revision: 0, retryRevision: 0 } }) }));
+
 jest.mock('react', () => {
   const actual = jest.requireActual('react') as typeof import('react');
   return {
@@ -118,6 +120,7 @@ function trustline(id: string, code = 'USD'): HistoryEntry {
 type NodeProps = Readonly<{
   data?: readonly HistoryEntry[];
   initialNumToRender?: number;
+  removeClippedSubviews?: boolean;
   windowSize?: number;
   renderItem?: (input: { item: HistoryEntry; index: number }) => React.ReactNode;
   style?: unknown;
@@ -414,7 +417,6 @@ describe('ActivityScreen filter/search closure', () => {
     expect(ActivityContent(common)).toEqual(
       React.createElement(ListLoadingPlaceholder, {
         title: localization.t('activity.state.loadingTitle'),
-        message: localization.t('activity.state.loadingMessage'),
       }),
     );
     expect(ActivityContent({ ...common, listChrome: 'footer' })).toBeNull();
@@ -492,7 +494,8 @@ describe('ActivityScreen filter/search closure', () => {
     const noMatchPanel = findElement(noMatch, element => element.props.title === 'No activity found');
     const loadOlder = findElement(noMatch, element => element.props.accessibilityLabel === 'Load older activity');
 
-    expect(noMatchPanel?.props.message).toBe('No activity matches the current search and filters.');
+    expect(noMatchPanel?.props.message).toBe('Search only the activity currently loaded on this device.');
+    expect(findElement(ActivityContent({ ...common, state: { ...ready, nextCursor: undefined }, entries: [] }), element => element.props.title === 'No activity found')?.props.message).toBeUndefined();
     expect(loadOlder?.props.accessibilityRole).toBe('button');
     loadOlder?.props.onPress?.();
     expect(onLoadMore).toHaveBeenCalledTimes(1);
@@ -502,7 +505,7 @@ describe('ActivityScreen filter/search closure', () => {
       state: { kind: 'ready', ...createActivityReadyState({ entries: [] }) },
       entries: [],
     });
-    expect(findElement(empty, element => element.props.title === 'No activity yet')).toBeDefined();
+    expect(findElement(empty, element => element.props.title === 'No activity yet')?.props.message).toBeUndefined();
     expect(findElement(empty, element => element.props.title === 'No activity found')).toBeUndefined();
   });
 });
@@ -631,7 +634,7 @@ it('keeps concrete calendar dates and opens the exact operation ID from the rend
   });
   expect(textValues(root)).toContain('September 21, 2026');
   findElement(root, element => element.type === ActivityRow)?.props.onOpen?.();
-  expect(onOpenOperation).toHaveBeenCalledWith('payment');
+  expect(onOpenOperation).toHaveBeenCalledWith('payment', payment);
 });
 it('renders a Swap pair with the actual destination leg and retains exact path navigation', () => {
   const path: HistoryEntry = {
@@ -671,7 +674,7 @@ it('renders a Swap pair with the actual destination leg and retains exact path n
     indicatorColor: defaultTheme.colors.actionPrimaryPressed,
   });
   findElement(content, element => element.type === ActivityRow)?.props.onOpen?.();
-  expect(onOpenOperation).toHaveBeenCalledWith('path-700');
+  expect(onOpenOperation).toHaveBeenCalledWith('path-700', path);
 });
 
 it.each(['manage_buy_offer', 'manage_sell_offer', 'create_passive_sell_offer'])(
@@ -701,7 +704,7 @@ it.each(['manage_buy_offer', 'manage_sell_offer', 'create_passive_sell_offer'])(
   },
 );
 it.each(['liquidity_pool_deposit', 'liquidity_pool_withdraw'])(
-  'renders both separately signed actual %s legs in its accessible row',
+  'renders compact %s legs with matching trailing icons and unsigned zero',
   operationType => {
     const entry: HistoryEntry = {
       ...unsupported('pool'),
@@ -719,9 +722,13 @@ it.each(['liquidity_pool_deposit', 'liquidity_pool_withdraw'])(
     const row = ActivityRow({ ...props, entry });
     const sign = operationType === 'liquidity_pool_deposit' ? '−' : '+';
     expect(textValues(row)).toEqual(
-      expect.arrayContaining(['XLM / USD', `${sign}0`, `${sign}922,337,203,685.4775807`, 'XLM', 'USD']),
+      expect.arrayContaining(['XLM / USD', '0 XLM', `${sign}922,337,203,685.4775807 USD`]),
     );
-    expect(row.props.accessibilityLabel).toContain(`${sign}0 XLM`);
+    const icons: unknown[] = [];
+    visit(row, e => { if (e.type === TokenAssetIcon) icons.push(e.props); });
+    expect(icons).toEqual(entry.reserves.map(leg => expect.objectContaining({ asset: leg.asset, small: true })));
+    expect(row.props.accessibilityLabel).toContain('0 XLM');
+    expect(row.props.accessibilityLabel).not.toContain(`${sign}0 XLM`);
     expect(row.props.accessibilityLabel).toContain(`${sign}922,337,203,685.4775807 USD`);
     row.props.onPress?.();
     expect(props.onOpen).toHaveBeenCalledTimes(1);
@@ -993,6 +1000,7 @@ it('virtualizes a large loaded collection without eagerly rendering row avatars 
   const list = findElement(root, element => element.type === FlatList);
   expect(list?.props.data).toHaveLength(500);
   expect(list?.props.initialNumToRender).toBe(8);
+  expect(list?.props.removeClippedSubviews).toBe(false);
   expect(list?.props.windowSize).toBe(3);
   const header = findElement(
     list?.props.ListHeaderComponent,

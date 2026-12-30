@@ -1,13 +1,14 @@
 import React from 'react';
 import { Pressable, FlatList } from 'react-native';
 import { HeaderActionButton } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
+import { NodeReadError } from '@capabilities/network/NodeReadError';
 import type { AccountRecord } from '@capabilities/account/types';
 import type { HistoryProductDependencies } from '@capabilities/history/HistoryCacheHydration';
 import { loadHistoryPage } from '@capabilities/history/loadHistoryPage';
 import { loadHistoryOperationDetails } from '@capabilities/history/loadHistoryOperationDetails';
 import type { HistoryPage, HistoryEntry } from '@capabilities/history/types';
 import { ActivityScreen, ActivityContent } from '../ActivityScreen';
-import { OperationDetailsScreen } from '../OperationDetailsScreen';
+import { OperationDetailsScreen, type ActivityDetailListSeed } from '../OperationDetailsScreen';
 jest.mock('@capabilities/history/loadHistoryWindow', () => ({
   ...jest.requireActual('@capabilities/history/loadHistoryWindow'),
   backfillHistory: jest.fn(async () => undefined),
@@ -20,6 +21,8 @@ let mockCursor = 0;
 let mockEffects: Array<() => void> = [];
 const mockSameDeps = (a: readonly unknown[] | undefined, b: readonly unknown[]) =>
   a !== undefined && a.length === b.length && a.every((value, i) => Object.is(value, b[i]));
+jest.mock('../../assets/tokenIconContext', () => ({ useTokenIconContext: () => ({ snapshot: { enabled: false, revision: 0, retryRevision: 0 } }) }));
+
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
   useMemo: (factory: () => unknown) => factory(),
@@ -114,7 +117,8 @@ function effects() {
   mockEffects = [];
   pending.forEach(effect => effect());
 }
-const manualRefresh = jest.fn(async () => undefined);
+const manualRefresh = jest.fn(async (): Promise<unknown> => undefined);
+const diagnostic = jest.fn();
 function activity(revision = 0, selectedAccount: AccountRecord = account) {
   mockCursor = 0;
   return ActivityScreen({
@@ -124,14 +128,16 @@ function activity(revision = 0, selectedAccount: AccountRecord = account) {
     invalidationRevision: revision,
     onOpenOperation: jest.fn(),
     onManualRefresh: manualRefresh,
+    onRefreshDiagnostic: diagnostic,
   });
 }
-function detail(revision = 0, operationId = '1') {
+function detail(revision = 0, operationId = '1', initialListEntry?: ActivityDetailListSeed) {
   mockCursor = 0;
   return OperationDetailsScreen({
     account,
     accounts: [account],
     operationId,
+    initialListEntry,
     dependencies,
     active: true,
     invalidationRevision: revision,
@@ -283,7 +289,7 @@ it('keeps earlier history when a new head has no overlap and only resumes online
     expect(mockSlots[0].value).toMatchObject({
       entries: [newEntry, ...older],
       stale: true,
-      refreshFailed: true,
+      refreshFailed: false,
     });
     expect(mockSlots[0].value).not.toHaveProperty('nextCursor');
     expect(replaceSnapshot).toHaveBeenCalledTimes(1);
@@ -323,7 +329,7 @@ it('keeps the previous history and cache when head catch-up reaches its page lim
   expect(state).toMatchObject({
     entries: [entry('500'), ...Array.from({ length: 119 }, (_, offset) => entry(String(499 - offset))), older],
     stale: true,
-    refreshFailed: true,
+    refreshFailed: false,
   });
   expect(state).not.toHaveProperty('nextCursor');
   expect(dependencies.cache.replaceSnapshot).not.toHaveBeenCalled();
@@ -346,7 +352,7 @@ it('keeps restored history and its timestamp on the first incomplete online read
     lastSuccessfulHorizonUpdateAt: cached.lastSuccessfulHorizonUpdateAt,
     source: 'cache',
     stale: true,
-    refreshFailed: true,
+    refreshFailed: false,
   });
   expect(dependencies.cache.replaceSnapshot).not.toHaveBeenCalled();
 });
@@ -637,4 +643,82 @@ it('resumes a pending background fill after an unchanged head instead of stoppin
   expect(windowModule.backfillHistory).toHaveBeenCalledTimes(2);
   waiting.resolve();
   await settle();
+});
+
+
+it('does not misreport an in-flight node probe or retired read as a failed network, and retries on recovery', async () => {
+  const head: HistoryPage = { status: 'active', entries: [entry('2')] };
+  pageLoad.mockResolvedValueOnce(head);
+  activity(); effects(); await settle();
+  pageLoad.mockRejectedValueOnce(new NodeReadError('checking'));
+  activity(1); effects(); await settle();
+  expect(mockSlots[0].value).toMatchObject({ entries: head.entries, stale: true, refreshFailed: false });
+  expect(diagnostic).toHaveBeenCalledWith('node-read-checking', 'revalidate');
+  manualRefresh.mockResolvedValueOnce(false);
+  const action = children(activity(1)).find(node => node.type === HeaderActionButton)?.props as React.ComponentProps<typeof HeaderActionButton>;
+  action.action.onPress(); await settle();
+  expect(pageLoad).toHaveBeenCalledTimes(2);
+  expect(mockSlots[0].value).toMatchObject({ entries: head.entries, stale: true, refreshing: false, refreshFailed: false });
+  pageLoad.mockResolvedValueOnce(head);
+  activity(2); effects(); await settle();
+  expect(mockSlots[0].value).toMatchObject({ stale: false, refreshFailed: false });
+  pageLoad.mockRejectedValueOnce(new NodeReadError('timeout'));
+  activity(3); effects(); await settle();
+  expect(mockSlots[0].value).toMatchObject({ entries: head.entries, stale: true, refreshFailed: true });
+  expect(diagnostic).toHaveBeenCalledWith('node-read-timeout', 'revalidate');
+});
+
+
+it('opens an exact newly observed list row without a detail cache, preserves it on node cooldown, then verifies online', async () => {
+  const seed = { accountId: account.id, accountAddress: account.address, networkId: account.networkId, entry: entry('1') };
+  const pending = deferred<{ status: 'ready'; entry: HistoryEntry }>();
+  detailLoad.mockRejectedValueOnce(new NodeReadError('cooldown'));
+  detail(0, '1', seed);
+  effects();
+  await settle();
+  expect(mockSlots[0].value).toMatchObject({ result: { status: 'ready', entry: seed.entry }, source: 'cache', stale: true, refreshFailed: true });
+  expect(dependencies.cache.replaceSnapshot).not.toHaveBeenCalled();
+  detailLoad.mockReturnValueOnce(pending.promise);
+  detail(1, '1', seed);
+  effects();
+  expect(mockSlots[0].value).toMatchObject({ result: { status: 'ready', entry: seed.entry }, refreshing: true });
+  pending.resolve({ status: 'ready', entry: seed.entry });
+  await settle();
+  expect(mockSlots[0].value).toMatchObject({ result: { status: 'ready', entry: seed.entry }, source: 'online', stale: false, refreshFailed: false });
+});
+
+it('hydrates an exact cached list row even if this operation detail was never opened', async () => {
+  jest.mocked(dependencies.cache.getSnapshot).mockReturnValueOnce({ schemaVersion: 1, entries: [entry('1')], details: [], lastSuccessfulHorizonUpdateAt: new Date(0) });
+  detailLoad.mockRejectedValueOnce(new NodeReadError('cooldown'));
+  detail();
+  effects();
+  await settle();
+  expect(mockSlots[0].value).toMatchObject({ result: { status: 'ready', entry: entry('1') }, stale: true, refreshFailed: true });
+  expect(dependencies.cache.replaceSnapshot).not.toHaveBeenCalled();
+});
+
+it.each(['accountId', 'accountAddress', 'networkId', 'entry'])('does not show a list seed with mismatched %s', async key => {
+  const seed: ActivityDetailListSeed = { accountId: account.id, accountAddress: account.address, networkId: account.networkId, entry: entry('1') };
+  const wrong = { ...seed, [key]: key === 'entry' ? entry('2') : 'other' };
+  detailLoad.mockRejectedValueOnce(new NodeReadError('cooldown'));
+  detail(0, '1', wrong);
+  effects();
+  await settle();
+  expect(mockSlots[0].value).toMatchObject({ kind: 'error' });
+  expect(dependencies.cache.replaceSnapshot).not.toHaveBeenCalled();
+});
+
+it.each(['not-found', 'not-associated'] as const)('authoritative %s supersedes an exact list fallback', async status => {
+  const seed = { accountId: account.id, accountAddress: account.address, networkId: account.networkId, entry: entry('1') };
+  detailLoad.mockResolvedValueOnce({ status });
+  detail(0, '1', seed);
+  effects();
+  expect(mockSlots[0].value).toMatchObject({ result: { status: 'ready', entry: seed.entry }, stale: true });
+  await settle();
+  expect(mockSlots[0].value).toMatchObject({ result: { status }, stale: false });
+  detailLoad.mockRejectedValueOnce(new NodeReadError('cooldown'));
+  detail(1, '1', seed);
+  effects();
+  await settle();
+  expect(mockSlots[0].value).toMatchObject({ kind: 'error' });
 });

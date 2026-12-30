@@ -1,3 +1,4 @@
+import { isFinalOffer } from './offerLifecycle';
 import { sameReferenceIdentity, retainReferenceEvidence } from './claimableEffects';
 import type { AccountRecord } from '../account/types';
 import {
@@ -10,6 +11,7 @@ import {
 } from './HistoryCacheRepository';
 import type { HistoryDependencies } from './loadHistoryPage';
 import type { HistoryEntry } from './types';
+import { normalizeHistoryTransactionEvidence } from './historyTransactionEvidence';
 
 export type HistoryProductDependencies = HistoryDependencies &
   Readonly<{
@@ -57,7 +59,15 @@ export function buildHistoryCacheSnapshotFromOnlineEntries(
   onlineEntries: readonly HistoryEntry[],
   updatedAt: Date,
 ): HistoryCacheSnapshot {
-  const entries = mergeOnlineEntriesWithCachedTail(onlineEntries.map(entry => retainReferenceEvidence(entry, cachedSnapshot?.entries.find(cached => cached.id === entry.id))), cachedSnapshot?.entries ?? []);
+  const cachedById = new Map(cachedSnapshot?.entries.map(entry => [entry.id, entry] as const) ?? []);
+  const entries = mergeOnlineEntriesWithCachedTail(onlineEntries.map(entry => {
+    const prior = cachedById.get(entry.id);
+    const retained = retainReferenceEvidence(retainOfferCheck(entry, prior), prior);
+    // A retained historical Claimable proof must not erase newly joined,
+    // independently bound transaction metadata from the same operation.
+    const freshEvidence = normalizeHistoryTransactionEvidence(entry.transactionEvidence, retained.transactionHash, retained.successful);
+    return retainTransactionEvidence(retained !== entry && freshEvidence ? { ...retained, transactionEvidence: freshEvidence } : retained, prior);
+  }), cachedSnapshot?.entries ?? []);
   const retainedEntries = new Map(entries.map(entry => [entry.id, entry] as const));
   const details =
     cachedSnapshot?.details.filter(detail => {
@@ -132,14 +142,17 @@ export function cacheHistoryReadyDetailBestEffort(
   }
 
   const listEntry = snapshot.entries.find(candidate => candidate.id === entry.id);
-  const upgrade = listEntry?.kind === 'claimable-reference' && !listEntry.evidence && entry.kind === 'claimable-reference' && !!entry.evidence && sameReferenceIdentity(listEntry, entry);
-  if (!listEntry || (!historyEntriesEqual(listEntry, entry) && !upgrade)) {
+  const retained = retainTransactionEvidence(retainOfferCheck(entry, listEntry), listEntry);
+  const upgrade = listEntry?.kind === 'claimable-reference' && !listEntry.evidence && retained.kind === 'claimable-reference' && !!retained.evidence && sameReferenceIdentity(listEntry, retained);
+  const compatibleMetadata = !listEntry?.transactionEvidence || transactionEvidenceExtends(listEntry, retained);
+  const metadataUpgrade = !!listEntry && !!retained.transactionEvidence && compatibleMetadata && sameEntryWithoutTransactionEvidence(listEntry, retained);
+  if (!listEntry || !compatibleMetadata || (!historyEntriesEqual(listEntry, retained) && !upgrade && !metadataUpgrade && !sameOffer(listEntry, retained))) {
     return false;
   }
 
   const detailById = new Map(snapshot.details.map(detail => [detail.operationId, detail.entry] as const));
-  detailById.set(entry.id, entry);
-  const entries = snapshot.entries.map(candidate => candidate.id === entry.id ? entry : candidate);
+  detailById.set(retained.id, retained);
+  const entries = snapshot.entries.map(candidate => candidate.id === retained.id ? retained : candidate);
   const details = entries.flatMap(candidate => {
     const detail = detailById.get(candidate.id);
     return detail ? [{ operationId: candidate.id, entry: detail }] : [];
@@ -226,6 +239,45 @@ function deduplicateEntries(entries: readonly HistoryEntry[]): HistoryEntry[] {
   return result;
 }
 
+function sameOffer(a: HistoryEntry, b: HistoryEntry) {
+  return a.kind === 'offer' && b.kind === 'offer' && sameEntryWithoutTransactionEvidence(
+    { ...a, order: undefined, offerCheck: undefined }, { ...b, order: undefined, offerCheck: undefined },
+  );
+}
+
+function retainOfferCheck(entry: HistoryEntry, prior?: HistoryEntry): HistoryEntry {
+  if (entry.kind !== 'offer' || prior?.kind !== 'offer' || !prior.offerCheck || !sameOffer(entry, prior)) return entry;
+  if (!isFinalOffer(prior) && entry.offerCheck &&
+      (isFinalOffer(entry) || entry.offerCheck.checkedAt >= prior.offerCheck.checkedAt)) return entry;
+  return { ...entry, order: prior.order, offerCheck: prior.offerCheck };
+}
+
+function sameEntryWithoutTransactionEvidence(left: HistoryEntry, right: HistoryEntry): boolean {
+  // Additive metadata must not depend on root property insertion order in
+  // an old normalized snapshot. Nested canonical history values stay exact.
+  const stable = (value: object) => Object.entries(value).filter(([key, field]) => key !== 'transactionEvidence' && field !== undefined).sort(([a], [b]) => a.localeCompare(b));
+  return JSON.stringify(stable(left)) === JSON.stringify(stable(right));
+}
 function historyEntriesEqual(left: HistoryEntry, right: HistoryEntry): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
+  return sameEntryWithoutTransactionEvidence(left, right) &&
+    JSON.stringify(left.transactionEvidence) === JSON.stringify(right.transactionEvidence);
+}
+function retainTransactionEvidence(entry: HistoryEntry, prior: HistoryEntry | undefined): HistoryEntry {
+  if (entry.transactionEvidence || !prior?.transactionEvidence || (!sameEntryWithoutTransactionEvidence(entry, prior) && !sameOffer(entry, prior))) return entry;
+  const evidence = normalizeHistoryTransactionEvidence(prior.transactionEvidence, entry.transactionHash, entry.successful);
+  return evidence ? { ...entry, transactionEvidence: evidence } : entry;
+}
+
+function transactionEvidenceExtends(previous: HistoryEntry, next: HistoryEntry): boolean {
+  const a = previous.transactionEvidence;
+  const b = next.transactionEvidence;
+  if (!a) return true;
+  if (!b || a.hash !== b.hash || a.successful !== b.successful) return false;
+  if (a.ledger !== undefined && a.ledger !== b.ledger ||
+      a.operationCount !== undefined && a.operationCount !== b.operationCount ||
+      a.memo !== undefined && JSON.stringify(a.memo) !== JSON.stringify(b.memo)) return false;
+  if (a.fee && (!b.fee || a.fee.chargedStroops !== b.fee.chargedStroops ||
+      a.fee.innerTransactionHash !== b.fee.innerTransactionHash ||
+      a.fee.payer !== undefined && a.fee.payer !== b.fee.payer)) return false;
+  return true;
 }

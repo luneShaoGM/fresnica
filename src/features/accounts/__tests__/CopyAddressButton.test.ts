@@ -324,3 +324,24 @@ it('keeps a failed compact copy retryable without exposing platform error detail
   await retry.props.onPress();
   expect(setStatus).toHaveBeenLastCalledWith('copied');
 });
+
+
+it('copies the full transaction hash from the shared compact icon and uses hash-specific feedback', async () => {
+  const hash = 'abcdef0123456789'.repeat(4);
+  const copyPublicText = jest.fn(async () => undefined);
+  const button = CopyAddressButton({ address: hash, copyPublicText, kind: 'transaction-hash', iconOnly: true });
+  expect(button.props.accessibilityLabel).toBe('activity.detail.hashCopy.action');
+  await button.props.onPress();
+  expect(copyPublicText).toHaveBeenCalledWith(hash);
+  expect(setStatus.mock.calls).toEqual([['copying'], ['copied']]);
+});
+
+
+it('copies an entire generic public identifier rather than its shortened preview', async () => {
+  const value = '00000000' + 'a'.repeat(64);
+  const copyPublicText = jest.fn(async () => undefined);
+  const button = CopyAddressButton({address:value, kind:'identifier', iconOnly:true, copyPublicText});
+  expect(button.props.accessibilityLabel).toBe('activity.detail.idCopy.action');
+  await button.props.onPress();
+  expect(copyPublicText).toHaveBeenCalledWith(value);
+});

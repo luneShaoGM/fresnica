@@ -163,6 +163,7 @@ export function createStyles(theme: AppTheme) {
 
 export function createTransactionDetailsStyles(theme: AppTheme) {
   return StyleSheet.create({
+    rowDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.separatorSubtle },
     card: {
       backgroundColor: theme.colors.surface,
       borderRadius: 16,

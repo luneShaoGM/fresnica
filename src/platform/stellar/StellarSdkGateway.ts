@@ -1,4 +1,5 @@
 import { historyJoinedMemo } from './historyJoinedMemo';
+import { historyJoinedTransactionEvidence } from './historyJoinedTransactionEvidence';
 import { readHistoryOperationEffects } from './HistoryEffectsProjection';
 import {
   Address,
@@ -45,6 +46,8 @@ export function mapHistoryOperationRecord(input: HorizonOperationLike): HistoryO
       ? canonicalHistoryAsset(input.asset)
       : mapHistoryAsset(input.asset_type, input.asset_code, input.asset_issuer);
   const sourceAsset = mapHistoryAsset(input.source_asset_type, input.source_asset_code, input.source_asset_issuer);
+  const recipientMemo = historyJoinedMemo(input);
+  const transactionEvidence = historyJoinedTransactionEvidence(input);
 
   return Object.freeze({
     id: input.id,
@@ -53,7 +56,8 @@ export function mapHistoryOperationRecord(input: HorizonOperationLike): HistoryO
     occurredAt: input.created_at,
     transactionHash: input.transaction_hash,
     sourceAccount: input.source_account,
-    ...(historyJoinedMemo(input) ? { recipientMemo: historyJoinedMemo(input) } : {}),
+    ...(recipientMemo ? { recipientMemo } : {}),
+    ...(transactionEvidence ? { transactionEvidence } : {}),
     ...(typeof input.transaction_successful === 'boolean'
       ? { successful: input.transaction_successful }
       : { outcomeUnknown: true as const }),

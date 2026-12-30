@@ -1,3 +1,4 @@
+import { isFinalOffer } from './offerLifecycle';
 import { enrichClaimableRecords, seedCachedClaimableProof } from './claimableEffects';
 import { mapFailedHistory } from './failedHistory';
 import { isClassicControlType, classicControlAssociated } from './classicControlHistory';
@@ -21,6 +22,7 @@ export async function loadHistoryOperationDetails(
   dependencies: HistoryDependencies,
   account: AccountRecord,
   operationIdInput: string,
+  forceOfferRefresh = false,
 ): Promise<HistoryOperationDetails> {
   if (account.networkId !== dependencies.networkId) {
     throw new Error('history-network-mismatch');
@@ -35,7 +37,22 @@ export async function loadHistoryOperationDetails(
   }
 
   const assertCurrent = dependencies.gateway.captureHistoryReadLease?.(account.address);
-  const result = await dependencies.gateway.loadOperation({ operationId, accountAddress: account.address });
+  let cached: HistoryEntry | undefined;
+  try {
+    const snapshot = dependencies.cache?.getSnapshot({ networkId: account.networkId, accountAddress: account.address });
+    cached = snapshot?.entries.find(item => item.id === operationId);
+  } catch { /* An unreadable cache must never block an online lookup. */ }
+  let offerCheck;
+  if (cached?.kind === 'offer' && cached.sourceAccount === account.address) {
+    if (isFinalOffer(cached)) {
+      assertCurrent?.();
+      return { status: 'ready', entry: cached };
+    }
+    if (!forceOfferRefresh) offerCheck = cached.offerCheck;
+  }
+  const result = await dependencies.gateway.loadOperation({
+    operationId, accountAddress: account.address, ...(offerCheck ? { offerCheck } : {}),
+  });
   if (result.status === 'not-found') {
     return { status: 'not-found' };
   }

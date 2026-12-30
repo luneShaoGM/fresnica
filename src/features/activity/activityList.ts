@@ -1,4 +1,5 @@
 import type { ActivityIdentityNames } from './activityRowPresentation';
+import { formatPublicAddress } from '@ui/formatPublicAddress';
 import { mergeHistoryEntries } from '@capabilities/history/loadHistoryWindow';
 import { claimPredicateSummary } from './claimPredicateSummary';
 import { isPathSwap } from '@capabilities/history/pathPaymentHistory';
@@ -12,6 +13,16 @@ export type ActivityTone = 'positive' | 'negative' | 'neutral';
 type TranslationParams = Readonly<Record<string, string | number>>;
 type Translate = (key: string, params?: TranslationParams) => string;
 type FormatNumber = (value: string | number, precision?: number) => string;
+
+export function offerStatus(entry: Extract<HistoryEntry, { kind: 'offer' }>) {
+  return entry.cancellation ? 'cancelled' : entry.order?.status ?? 'unknown';
+}
+
+export function offerStatusText(entry: Extract<HistoryEntry, { kind: 'offer' }>, t: Translate) {
+  const state = offerStatus(entry);
+  return t(state === 'open' || state === 'partial' || state === 'filled'
+    ? 'market.orderExecution.' + state : 'activity.order.' + state);
+}
 
 export type ActivityEntryPresentation = Readonly<{
   title: string;
@@ -260,6 +271,7 @@ export function matchesActivitySearch(
   t: Translate,
   formatNumber: FormatNumber,
   identityNames?: ActivityIdentityNames,
+  displayTitle?: string,
 ): boolean {
   const query = searchText.trim().toLowerCase();
   if (!query) {
@@ -268,6 +280,7 @@ export function matchesActivitySearch(
 
   const presentation = activityEntryPresentation(entry, t, formatNumber);
   const values = [
+    displayTitle ?? presentation.title,
     presentation.title,
     presentation.primary,
     presentation.secondary,
@@ -382,6 +395,8 @@ export function matchesActivitySearch(
     for (const amount of amounts) values.push(amount, formatNumber(amount, 7));
     if (entry.kind === 'offer')
       values.push(
+        offerStatusText(entry, t), entry.order?.id ?? '',
+        entry.order?.sold ?? '', entry.order?.received ?? '', entry.order?.remainingSelling ?? '',
         entry.offerId ?? '',
         String(entry.price.n),
         String(entry.price.d),
@@ -389,7 +404,10 @@ export function matchesActivitySearch(
       );
     else values.push(entry.poolId);
   }
-  if ('counterparty' in entry && entry.counterparty) values.push(identityNames?.get(entry.counterparty) ?? '');
+  if ('counterparty' in entry && entry.counterparty) values.push(
+    identityNames?.get(entry.counterparty) ?? '',
+    identityNames?.addressLabel?.(entry.counterparty) ?? formatPublicAddress(entry.counterparty),
+  );
   if (entry.kind === 'path-payment') {
     values.push(
       entry.sourceAmount,

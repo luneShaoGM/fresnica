@@ -17,7 +17,7 @@ type Props = Readonly<{
   numberOfLines?: number;
   addressStyle?: StyleProp<TextStyle>;
   fullHash?: boolean;
-  kind?: 'address' | 'transaction-hash' | 'order-id';
+  kind?: 'address' | 'transaction-hash' | 'order-id' | 'identifier';
   appearance?: 'interface-flow';
   buttonOnly?: boolean;
   iconOnly?: boolean;
@@ -58,7 +58,7 @@ export function CopyAddressButton({
       mounted.current = false;
     };
   }, []);
-  const copyKey = isHash ? 'activity.detail.hashCopy' : kind === 'order-id' ? 'market.copyOrderId' : 'accounts.copy';
+  const copyKey = isHash ? 'activity.detail.hashCopy' : kind === 'order-id' ? 'market.copyOrderId' : kind === 'identifier' ? 'activity.detail.idCopy' : 'accounts.copy';
   const messages = { copied: t(copyKey + '.success'), error: t(copyKey + '.error') };
   const copy = async () => {
     if (status === 'copying') return;

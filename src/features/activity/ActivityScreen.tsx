@@ -15,9 +15,15 @@ import { PrimaryTabHeader, primaryTabScreenProps } from '@ui/components/Header';
 import { AppIcon } from '@ui/components/AppIcon';
 import { WalletAvatarFrame } from '@ui/components/WalletAvatarFrame';
 import { ActivityFiltersSheet } from './ActivityFiltersSheet';
-import { matchesActivityQuantity, type ActivityQuantityFilter } from './activityQuantityFilter';
+import { clearActivityQuantityAmount, matchesActivityQuantity, type ActivityQuantityFilter } from './activityQuantityFilter';
 import { activityDateLabel, localActivityDay } from './activityDate';
 import type { ActivityLocalSwap } from './activityLocalSwap';
+import { localActivityStatus, projectActivitySubmissions } from './activityLocalSubmission';
+import { NodeReadError } from '@capabilities/network/NodeReadError';
+import type { PendingSubmissionRecord } from '@capabilities/transaction/pendingSubmission';
+import { cachedAssetSubtitles } from '../assets/cachedAssetSubtitles';
+import { useTokenIconContext } from '../assets/tokenIconContext';
+import { formatPublicAddress } from '@ui/formatPublicAddress';
 import { renderActivityAmount, renderActivityIdentity, renderActivityListItem } from './activityListItem';
 import { ActivityAccountAvatar, ActivitySymbol } from './ActivityAvatar';
 import { TokenAssetIcon } from '../assets/TokenAssetIcon';
@@ -55,7 +61,7 @@ import {
   type ActivityReadyState,
 } from './activityReadModel';
 import { activityAvatarSize, createStyles } from './styles';
-import { activityRowPresentation, type ActivityIdentityNames } from './activityRowPresentation';
+import { activityAddressLabels, activityAssetIdentity, activityRowPresentation, type ActivityIdentityNames } from './activityRowPresentation';
 
 type ActivityLoadMode = 'hydrate' | 'refresh' | 'revalidate';
 
@@ -70,9 +76,11 @@ type Props = Readonly<{
   account: AccountRecord;
   dependencies: HistoryProductDependencies;
   claimables?: ClaimableProduct;
+  localSubmissions?: readonly PendingSubmissionRecord[];
   active: boolean;
-  onOpenOperation: (operationId: string) => void;
+  onOpenOperation: (operationId: string, entry?: HistoryEntry) => void;
   onManualRefresh: () => Promise<unknown>;
+  onRefreshDiagnostic?: (reason: string, mode: ActivityLoadMode) => void;
   invalidationRevision: number;
   identityNames?: ActivityIdentityNames;
 }>;
@@ -81,15 +89,18 @@ export function ActivityScreen({
   account,
   dependencies,
   claimables,
+  localSubmissions,
   active,
   onOpenOperation,
   onManualRefresh,
+  onRefreshDiagnostic,
   invalidationRevision,
   identityNames,
 }: Props) {
   const { formatNumber, locale, t } = useLocalization();
   const theme = useAppTheme();
   const styles = useThemedStyles(createStyles);
+  const { service: tokenIcons, snapshot: tokenSettings } = useTokenIconContext();
   const [state, setState] = useState<ActivityState>({ kind: 'loading' });
   const [filter, setFilter] = useState<ActivityFilter>('all');
   const [searchText, setSearchText] = useState('');
@@ -186,8 +197,13 @@ export function ActivityScreen({
         : Promise.resolve();
 
       void before
-        .then(() => {
+        .then(proceed => {
           if (requestVersion.current !== version) return;
+          // A manual node probe has its own recovery invalidation. Do not immediately issue a read against a checking node.
+          if (proceed === false) {
+            setState(current => current.kind === 'ready' ? { ...current, refreshing: false, stale: true } : current);
+            return;
+          }
           return loadHistoryHead(dependencies, account, cached, () => requestVersion.current === version);
         })
         .then(window => {
@@ -208,6 +224,7 @@ export function ActivityScreen({
               const previous = currentState.current;
               const hadUnverifiedTail = unverifiedTail.current !== undefined;
               if (window.missingCacheOverlap || (hadUnverifiedTail && page.entries.length === 0)) {
+                onRefreshDiagnostic?.('history-no-overlap', mode);
                 // Keep the last verified anchor for retries, even when the new rows now lead the displayed list.
                 unverifiedTail.current = cached;
                 continuation.current = undefined;
@@ -224,7 +241,7 @@ export function ActivityScreen({
                   ),
                   source: mode === 'hydrate' ? 'cache' : previous.kind === 'ready' ? previous.source : 'online',
                   stale: true,
-                  refreshFailed: true,
+                  refreshFailed: false,
                 });
                 return;
               }
@@ -327,8 +344,16 @@ export function ActivityScreen({
             }
           }
         })
-        .catch(() => {
+        .catch((error: unknown) => {
           if (requestVersion.current !== version) {
+            return;
+          }
+          const reason = error instanceof NodeReadError ? `node-read-${error.kind}` :
+            error instanceof Error && ['history-read-superseded', 'history-repeated-cursor', 'history-page-partition-changed', 'ledger-read-superseded', 'ledger-read-paused', 'ledger-read-offline'].includes(error.message) ? error.message : 'history-read-failed';
+          onRefreshDiagnostic?.(reason, mode);
+          // Superseded/checking reads are not network failures; the existing invalidation owner will revalidate.
+          if (['node-read-checking', 'node-read-superseded', 'history-read-superseded', 'ledger-read-superseded'].includes(reason)) {
+            setState(current => current.kind === 'ready' ? { ...current, refreshing: false, stale: true } : current);
             return;
           }
           setState(current =>
@@ -348,7 +373,7 @@ export function ActivityScreen({
           }
         });
     },
-    [account, dependencies],
+    [account, dependencies, onRefreshDiagnostic],
   );
 
   useEffect(() => {
@@ -464,17 +489,41 @@ export function ActivityScreen({
     };
   }, [account, active, claimables, hasRelevantClaimableRows, invalidationRevision]);
 
+  const projected = useMemo(() => projectActivitySubmissions(
+    account, localSubmissions ?? [], state.kind === 'ready' ? state.entries : [],
+  ), [account, localSubmissions, state]);
+  const displayNames = useMemo(() => {
+    const addresses = projected.entries.flatMap(entry => {
+      const local = projected.local.get(entry.id);
+      if (local) return local.payment ? [local.payment.destination] : [];
+      const subject = activityRowPresentation(entry, t, formatNumber, identityNames).subject;
+      return subject.kind === 'account' ? [subject.address] : [];
+    });
+    const labels = activityAddressLabels(addresses);
+    return Object.assign(new Map(identityNames), identityNames, {
+      addressLabel: (address: string) => labels.get(address) ?? formatPublicAddress(address),
+    });
+  }, [projected, identityNames, t, formatNumber]);
+
   const visibleEntries = useMemo(() => {
-    if (state.kind !== 'ready') {
-      return [];
-    }
 
     const risk = claimableRisk?.product === claimables && claimableRisk?.accountId === account.id &&
       claimableRisk.networkId === account.networkId && claimableRisk.address === account.address
       ? claimableRisk.risk : undefined;
-    return state.entries.filter(
-      entry =>
-        visibleByAssetPreference(entry, hiddenAssets, showHidden) &&
+    return projected.entries.filter(entry => {
+      const local = projected.local.get(entry.id);
+      if (local) {
+        const failed = local.state === 'rejected';
+        if (failed && !showFailed && filter !== 'failed') return false;
+        if (filter !== 'all' && !(filter === 'failed' && failed) && !(filter === 'payments' && local.payment)) return false;
+        // Unknown execution amounts cannot satisfy a filter on actual asset movement.
+        if (quantityFilter.direction || quantityFilter.asset || quantityFilter.comparison || quantityFilter.amount) return false;
+        const query = searchText.trim().toLowerCase();
+        return !query || [entry.transactionHash, local.payment?.destination ?? '', local.payment?.asset.code ?? '', local.payment?.memo?.value ?? '',
+          t('activity.localSubmission.title'), t('activity.detail.status.' + localActivityStatus(local)),
+          local.payment ? displayNames.addressLabel(local.payment.destination) : ''].some(value => value.toLowerCase().includes(query));
+      }
+      return visibleByAssetPreference(entry, hiddenAssets, showHidden) &&
         (showHidden || !isNormallyHiddenHistory(entry, account.address, risk)) &&
         (!hideDust || !isDustHistory(entry)) &&
         (entry.kind !== 'failed' || showFailed || filter === 'failed') &&
@@ -482,8 +531,9 @@ export function ActivityScreen({
         (filter !== 'other' || (entry.kind !== 'offer' && entry.kind !== 'liquidity-pool')) &&
         (filter !== 'payments' || entry.kind !== 'path-payment' || !isPathSwap(entry)) &&
         matchesActivityQuantity(entry, quantityFilter) &&
-        matchesActivitySearch(entry, searchText, t, formatNumber, identityNames),
-    );
+        matchesActivitySearch(entry, searchText, t, formatNumber, displayNames,
+          activityRowPresentation(entry, t, formatNumber, displayNames).title);
+    });
   }, [
     account.address,
     account.id,
@@ -494,20 +544,35 @@ export function ActivityScreen({
     formatNumber,
     hiddenAssets,
     hideDust,
-    identityNames,
+    displayNames,
+    projected,
     quantityFilter,
     searchText,
     showFailed,
     showHidden,
-    state,
     t,
   ]);
 
   const selectableAssets = useMemo(() => {
-    if (state.kind !== 'ready') return [];
-    const identities = new Set([...state.entries.flatMap(entryAssetIdentities), ...hiddenAssets]);
+    const identities = new Set([...(state.kind === 'ready' ? state.entries.flatMap(entryAssetIdentities) : []), ...hiddenAssets]);
+    if (quantityFilter.asset) identities.add(quantityFilter.asset);
     return [...identities].sort();
-  }, [hiddenAssets, state]);
+  }, [hiddenAssets, quantityFilter.asset, state]);
+
+  const assetChipLabel = useMemo(() => {
+    const identity = quantityFilter.asset;
+    if (!identity) return '';
+    if (identity === 'native:XLM') return 'XLM';
+    const assets = selectableAssets.filter(value => value !== 'native:XLM').map(value => {
+      const [code, issuer] = JSON.parse(value) as [string, string];
+      return { kind: 'credit', code, issuer } as const;
+    });
+    const asset = assets.find(item => activityAssetIdentity(item) === identity);
+    if (!asset) return (JSON.parse(identity) as string[])[0];
+    if (!assets.some(item => item.code === asset.code && item.issuer !== asset.issuer)) return asset.code;
+    const subtitle = cachedAssetSubtitles(assets, item => tokenSettings.enabled ? tokenIcons?.readDomain(item) : undefined)(asset).text;
+    return asset.code + ' · ' + subtitle;
+  }, [quantityFilter.asset, selectableAssets, tokenIcons, tokenSettings]);
 
   const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
   const dateFormatter = useMemo(
@@ -543,7 +608,8 @@ export function ActivityScreen({
     now: calendarNow,
     dateFormatter,
     entries: visibleEntries,
-    identityNames,
+    identityNames: displayNames,
+    sourceEntryCount: projected.entries.length,
     avatarActive: active,
     formatNumber,
     onLoadMore: loadMore,
@@ -573,8 +639,8 @@ export function ActivityScreen({
       </PrimaryTabHeader>
 
       {renderActivityEntries({
-        now: calendarNow, locale, dateFormatter, timeFormatter, identityNames, avatarActive: active,
-        formatNumber, onOpenOperation, styles, t, entries: state.kind === 'ready' ? visibleEntries : [],
+        now: calendarNow, locale, dateFormatter, timeFormatter, identityNames: displayNames, avatarActive: active,
+        formatNumber, onOpenOperation, styles, t, entries: visibleEntries, localSwaps: projected.local,
         refreshControl: <RefreshControl refreshing={refreshing} onRefresh={manualRefresh} tintColor={theme.colors.actionPrimaryPressed} />,
         onScrollBeginDrag: () => {
           didScroll.current = true;
@@ -640,28 +706,20 @@ export function ActivityScreen({
                       selected
                     />
                   ) : null}
-                  {(['direction', 'asset', 'comparison', 'amount'] as const).map(key => {
+                  {(['direction', 'asset'] as const).map(key => {
                     const value = quantityFilter[key];
                     if (!value) return null;
-                    const label =
-                      key === 'asset'
-                        ? value === 'native:XLM'
-                          ? 'XLM'
-                          : (JSON.parse(value) as string[]).join(' · ')
-                        : key === 'amount'
-                          ? value
-                          : t(`activity.filters.${value}`);
-                    return (
-                      <SelectableChip
-                        key={key}
-                        accessibilityLabel={t('activity.filters.remove', { filter: label })}
-                        appearance="filter"
-                        label={label + ' ×'}
-                        onPress={() => setQuantityFilter(current => ({ ...current, [key]: undefined }))}
-                        selected
-                      />
-                    );
+                    const label = key === 'asset' ? assetChipLabel : t(`activity.filters.${value}`);
+                    return <SelectableChip key={key} accessibilityLabel={t('activity.filters.remove', { filter: label })}
+                      appearance="filter" label={label + ' ×'} selected
+                      onPress={() => setQuantityFilter(current => ({ ...current, [key]: undefined }))} />;
                   })}
+                  {quantityFilter.comparison && quantityFilter.amount ? (() => {
+                    const label = t(`activity.filters.${quantityFilter.comparison}`) + ' ' + quantityFilter.amount;
+                    return <SelectableChip accessibilityLabel={t('activity.filters.remove', { filter: label })}
+                      appearance="filter" label={label + ' ×'} selected
+                      onPress={() => setQuantityFilter(clearActivityQuantityAmount)} />;
+                  })() : null}
                   {hiddenAssets.size > 0 ? (
                     <SelectableChip
                       accessibilityLabel={t('activity.filters.editHidden')}
@@ -712,7 +770,7 @@ type ActivityEntriesProps = Readonly<{
   timeFormatter?: Intl.DateTimeFormat;
   identityNames?: ActivityIdentityNames;
   formatNumber: FormatNumber;
-  onOpenOperation: (operationId: string) => void;
+  onOpenOperation: (operationId: string, entry?: HistoryEntry) => void;
   t: Translate;
   styles: Styles;
 }> & Pick<React.ComponentProps<typeof FlatList<HistoryEntry>>,
@@ -738,6 +796,7 @@ export function renderActivityEntries({
       initialNumToRender={8}
       maxToRenderPerBatch={4}
       windowSize={3}
+      removeClippedSubviews={false}
       renderItem={({ item, index }) => (
         <>
           {renderEntries(
@@ -754,6 +813,7 @@ export function renderActivityEntries({
 
 type ActivityContentProps = Readonly<{
   listChrome?: 'header' | 'footer';
+  sourceEntryCount?: number;
   avatarActive?: boolean;
   now?: Date;
   state: ActivityState;
@@ -761,7 +821,7 @@ type ActivityContentProps = Readonly<{
   identityNames?: ActivityIdentityNames;
   onLoadMore: () => void;
   headReadPending?: boolean;
-  onOpenOperation: (operationId: string) => void;
+  onOpenOperation: (operationId: string, entry?: HistoryEntry) => void;
   t: Translate;
   formatNumber: FormatNumber;
   dateFormatter: Intl.DateTimeFormat;
@@ -772,6 +832,7 @@ type ActivityContentProps = Readonly<{
 
 export function ActivityContent({
   listChrome,
+  sourceEntryCount,
   avatarActive = false,
   now = new Date(),
   state,
@@ -790,10 +851,10 @@ export function ActivityContent({
   if (listChrome === 'footer' && state.kind !== 'ready') return null;
   switch (state.kind) {
     case 'loading':
+      if (entries.length) return null;
       return (
         <ListLoadingPlaceholder
           title={t('activity.state.loadingTitle')}
-          message={t('activity.state.loadingMessage')}
         />
       );
     case 'inactive':
@@ -825,7 +886,7 @@ export function ActivityContent({
         : state.stale && !state.refreshing
           ? t('activity.refreshNotice.stale')
           : undefined;
-      const cacheStatus = freshnessNotice ? <Text style={styles.loadMoreError}>{freshnessNotice}</Text> : null;
+      const cacheStatus = freshnessNotice ? <Text accessibilityRole="alert" style={[styles.cacheStatusMessage, styles.cacheStatus]}>{freshnessNotice}</Text> : null;
 
       const paginationDisabled = headReadPending || state.loadingMore || state.refreshing || state.stale;
       const loadMoreAction =
@@ -857,12 +918,11 @@ export function ActivityContent({
             {loadMoreAction}
           </>
         );
-      if (state.entries.length === 0) {
+      if ((sourceEntryCount ?? state.entries.length) === 0) {
         return (
           <>
             {cacheStatus}
             <StatePanel
-              message={t('activity.state.emptyMessage')}
               styles={styles}
               title={t('activity.state.emptyTitle')}
             />
@@ -875,7 +935,7 @@ export function ActivityContent({
           <>
             {cacheStatus}
             <StatePanel
-              message={t('activity.state.noMatchMessage')}
+              message={state.nextCursor || state.stale ? t('activity.searchHint') : undefined}
               styles={styles}
               title={t('activity.state.noMatchTitle')}
             />
@@ -920,7 +980,7 @@ function renderEntries(
   formatNumber: FormatNumber,
   dateFormatter: Intl.DateTimeFormat,
   timeFormatter: Intl.DateTimeFormat,
-  onOpenOperation: (operationId: string) => void,
+  onOpenOperation: (operationId: string, entry?: HistoryEntry) => void,
   styles: Styles,
   identityNames?: ActivityIdentityNames,
   now = new Date(),
@@ -953,7 +1013,7 @@ function renderEntries(
           avatarActive={avatarActive}
           identityNames={identityNames}
           formatNumber={formatNumber}
-          onOpen={() => onOpenOperation(entry.id)}
+          onOpen={() => onOpenOperation(entry.id, entry)}
           styles={styles}
           t={t}
           timeFormatter={timeFormatter}
@@ -989,12 +1049,15 @@ export function ActivityRow({
   identityNames?: ActivityIdentityNames;
 }>) {
   const presentation = localSwap ? {
-    title: t('activity.entry.swap'), operation: t('swap.history.state.' + localSwap.state), subject: { kind: 'unsupported' as const },
+    title: localSwap.kind === 'submission' ? t(localSwap.payment ? 'activity.localSubmission.intendedPayment' : 'activity.localSubmission.title') : t('activity.entry.swap'),
+    operation: localSwap.kind === 'submission' ? t('activity.detail.status.' + localActivityStatus(localSwap)) : t('swap.history.state.' + localSwap.state),
+    subject: { kind: 'unsupported' as const },
+    ...(localSwap.payment ? { money: { amount: formatNumber(localSwap.payment.amount, 7), asset: localSwap.payment.asset, tone: 'neutral' as const } } : {}),
   } : activityRowPresentation(entry, t, formatNumber, identityNames);
   const secondary = `${presentation.operation} · ${timeFormatter.format(new Date(entry.occurredAt))}`;
   const amounts = presentation.reserveMoney ?? (presentation.money ? [presentation.money] : []);
   return renderActivityListItem({
-    label: [presentation.title, secondary, ...amounts.map(money => `${money.amount} ${money.asset.code}`)]
+    label: [presentation.title, presentation.subject.kind === 'account' ? presentation.subject.address : undefined, secondary, ...amounts.map(money => `${money.amount} ${money.asset.code}`)]
       .filter(Boolean).join(', '),
     onOpen,
     styles,
@@ -1006,6 +1069,7 @@ export function ActivityRow({
           address={presentation.subject.address}
           avatar={<ActivityAccountAvatar address={presentation.subject.address} active={avatarActive} size={activityAvatarSize} />}
           name={presentation.title}
+          fullAddress={presentation.title === presentation.subject.address}
           label={presentation.operation}
           presentation="compact"
           secondary={secondary}
@@ -1038,7 +1102,7 @@ export function ActivityRow({
         <View style={styles.activityTrailing}>
           {amounts.map((money, index) => (
             <View key={index}>
-              {renderActivityAmount(money.amount, money.asset, avatarActive, styles, money.tone)}
+              {renderActivityAmount(money.amount, money.asset, avatarActive, styles, money.tone, amounts.length > 1)}
             </View>
           ))}
         </View>

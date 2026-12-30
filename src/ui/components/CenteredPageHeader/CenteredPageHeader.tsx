@@ -17,6 +17,11 @@ export function headerRefreshAction(action: Omit<HeaderAction, 'icon'>): HeaderA
   return { ...action, icon: <AppIcon name="refresh" size={20} /> };
 }
 
+// Receipt/history Explorer is always the same accessible title-bar action.
+export function headerExplorerAction(action: Omit<HeaderAction, 'icon'>): HeaderAction {
+  return { ...action, icon: <AppIcon name="externalLink" size={20} /> };
+}
+
 // Anchor feedback to the glyph, not the larger, edge-aligned navigation slot.
 function iconWithFeedback(icon: React.ReactNode, pressed: boolean, styles: ReturnType<typeof createStyles>) {
   return (

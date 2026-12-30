@@ -1,3 +1,5 @@
+import { isFinalOffer } from './offerLifecycle';
+import { normalizeHistoryTransactionEvidence } from './historyTransactionEvidence';
 import { normalizeHistoryRecipientMemo } from './historyRecipientMemo';
 import type { HistoryCacheRepository } from './HistoryCacheRepository';
 import { enrichClaimableRecords, seedCachedClaimableProof } from './claimableEffects';
@@ -46,7 +48,16 @@ export async function loadHistoryPage(
   }
 
   const assertCurrent = dependencies.gateway.captureHistoryReadLease?.(account.address);
+  const finalOffers = new Map<string, import('./offerLifecycle').OfferCheck>();
+  try {
+    const snapshot = dependencies.cache?.getSnapshot({ networkId: account.networkId, accountAddress: account.address });
+    for (const item of snapshot?.entries ?? []) {
+      if (item.kind === 'offer' && item.sourceAccount === account.address && item.offerCheck && isFinalOffer(item))
+        finalOffers.set(item.id, item.offerCheck);
+    }
+  } catch { /* Ignore unavailable cache and resolve from Horizon. */ }
   const page = await dependencies.gateway.loadAccountOperations({
+    ...(finalOffers.size ? { finalOffers } : {}),
     address: account.address,
     ...(input?.cursor === undefined ? {} : { cursor: input.cursor }),
     limit: input?.limit ?? DEFAULT_HISTORY_PAGE_SIZE,
@@ -141,6 +152,7 @@ function mapBase(record: HistoryOperationRecord): HistoryEntryBase {
     throw new Error('invalid-history-operation-common-fields');
   }
 
+  const transactionEvidence = normalizeHistoryTransactionEvidence(record.transactionEvidence, transactionHash, record.successful);
   return Object.freeze({
     id,
     pagingToken,
@@ -148,6 +160,7 @@ function mapBase(record: HistoryOperationRecord): HistoryEntryBase {
     occurredAt,
     transactionHash,
     sourceAccount,
+    ...(transactionEvidence ? { transactionEvidence } : {}),
     ...(record.recipientMemo ? { recipientMemo: normalizeHistoryRecipientMemo(record.recipientMemo) } : {}),
     ...(typeof record.successful === 'boolean' ? { successful: record.successful } : {}),
   });

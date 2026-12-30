@@ -3,6 +3,8 @@ import {
   type HistoryRecipientMemo,
 } from '../../capabilities/history/historyRecipientMemo';
 import type { HorizonOperationLike } from './types';
+import { validateContactMemo } from '../../capabilities/contacts/contacts';
+import type { StellarPaymentMemo } from '../../capabilities/stellar/types';
 
 export function historyJoinedMemo(operation: HorizonOperationLike): HistoryRecipientMemo | undefined {
   if (
@@ -16,16 +18,12 @@ export function historyJoinedMemo(operation: HorizonOperationLike): HistoryRecip
     !transaction ||
     typeof transaction !== 'object' ||
     !('hash' in transaction) ||
-    transaction.hash !== operation.transaction_hash ||
-    !('memo_type' in transaction) ||
-    !('memo' in transaction) ||
-    typeof transaction.memo !== 'string'
+    transaction.hash !== operation.transaction_hash
   )
     return undefined;
-  const type = transaction.memo_type;
-  if (type !== 'text' && type !== 'id' && type !== 'hash' && type !== 'return') return undefined;
+  const memo = historyTransactionMemo(transaction);
+  if (!memo) return undefined;
   try {
-    const value = type === 'hash' || type === 'return' ? hashMemoHex(transaction.memo) : transaction.memo;
     const recipient =
       operation.to_muxed ??
       operation.to ??
@@ -34,7 +32,20 @@ export function historyJoinedMemo(operation: HorizonOperationLike): HistoryRecip
         : operation.type === 'account_merge'
           ? operation.into
           : undefined);
-    return normalizeHistoryRecipientMemo({ recipient, memo: { type, value } });
+    return normalizeHistoryRecipientMemo({ recipient, memo });
+  } catch {
+    return undefined;
+  }
+}
+// Transaction-level display only. The caller must first bind the joined hash.
+export function historyTransactionMemo(transaction: unknown): StellarPaymentMemo | undefined {
+  if (!transaction || typeof transaction !== 'object' || !('memo_type' in transaction) ||
+      !('memo' in transaction) || typeof transaction.memo !== 'string') return undefined;
+  const type = transaction.memo_type;
+  if (type !== 'text' && type !== 'id' && type !== 'hash' && type !== 'return') return undefined;
+  try {
+    const value = type === 'hash' || type === 'return' ? hashMemoHex(transaction.memo) : transaction.memo;
+    return validateContactMemo({ type, value });
   } catch {
     return undefined;
   }

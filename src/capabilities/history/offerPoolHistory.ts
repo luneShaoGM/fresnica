@@ -1,3 +1,4 @@
+import { encodeOfferCheck, resolveOffer } from './offerLifecycle';
 import type { HistoryOperationRecord } from './HistoryGateway';
 import { isPathAmount, pathAsset, sameAsset } from './pathPaymentHistory';
 import type { HistoryEntryBase, HistoryOfferEntry, HistoryPoolEntry } from './types';
@@ -35,8 +36,12 @@ export function mapOfferPool(
       (record.offerId !== undefined && !offerId(record.offerId))
     )
       return undefined;
+    const order = resolveOffer(record, record.amount);
+    const offerCheck = order && order.status !== 'unknown' ? encodeOfferCheck(record) : undefined;
     return Object.freeze({
       ...base,
+      ...(offerCheck ? { offerCheck } : {}),
+      ...(order ? { order } : {}),
       kind: 'offer',
       successful: true,
       buyingAsset,

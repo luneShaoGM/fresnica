@@ -146,6 +146,39 @@ describe('HistoryCacheHydration', () => {
     expect(readCachedHistoryDetail(readHistoryCacheSnapshotBestEffort(dependencies, current), '2')).toBeUndefined();
   });
 
+  it('upgrades the exact same legacy v1 entry with joined metadata, preserves offline detail and rejects cross-hash/account/network use', () => {
+    const dependencies = productDependencies();
+    const current = account();
+    const hash = 'a'.repeat(64);
+    const old = { ...entry('1'), transactionHash: hash, successful: true as const };
+    const enriched = { ...old, transactionEvidence: { hash, successful: true, ledger: 456, operationCount: 3,
+      fee: { chargedStroops: '100' } } };
+    cacheHistoryOnlineEntriesBestEffort(dependencies, current, [old]);
+    expect(cacheHistoryReadyDetailBestEffort(dependencies, current, enriched)).toBe(true);
+    expect(readCachedHistoryDetail(readHistoryCacheSnapshotBestEffort(dependencies, current), old.id)).toEqual(enriched);
+    cacheHistoryOnlineEntriesBestEffort(dependencies, current, [old]);
+    expect(readCachedHistoryDetail(readHistoryCacheSnapshotBestEffort(dependencies, current), old.id)).toEqual(enriched);
+    expect(cacheHistoryReadyDetailBestEffort(dependencies, current, { ...enriched, transactionHash: 'b'.repeat(64) })).toBe(false);
+    expect(cacheHistoryReadyDetailBestEffort(dependencies, current, { ...enriched,
+      transactionEvidence: { ...enriched.transactionEvidence, fee: { chargedStroops: '999' } } })).toBe(false);
+    expect(readHistoryCacheSnapshotBestEffort(dependencies, account({ address: 'GOTHER' }))).toBeUndefined();
+    expect(readHistoryCacheSnapshotBestEffort({ ...dependencies, networkId: 'stellar-mainnet' },
+      account({ networkId: 'stellar-mainnet' }))).toBeUndefined();
+    expect(() => readHistoryCacheSnapshotBestEffort(dependencies, account({ networkId: 'stellar-mainnet' }))).toThrow('history-network-mismatch');
+  });
+
+  it('enriches a partial joined ledger record with a later proven fee without allowing contradictory fee changes', () => {
+    const current = account(), dependencies = productDependencies(), hash = 'c'.repeat(64);
+    const partial = { ...entry('1'), transactionHash: hash, successful: true as const,
+      transactionEvidence: { hash, successful: true, ledger: 123 } };
+    const complete = { ...partial, transactionEvidence: { ...partial.transactionEvidence, fee: { chargedStroops: '120' } } };
+    cacheHistoryOnlineEntriesBestEffort(dependencies, current, [partial]);
+    expect(cacheHistoryReadyDetailBestEffort(dependencies, current, complete)).toBe(true);
+    expect(cacheHistoryReadyDetailBestEffort(dependencies, current, { ...complete,
+      transactionEvidence: { ...complete.transactionEvidence, fee: { chargedStroops: '200' } } })).toBe(false);
+    expect(readCachedHistoryDetail(readHistoryCacheSnapshotBestEffort(dependencies, current), partial.id)).toEqual(complete);
+  });
+
   it('uses network plus classic address as the partition and rejects network drift', () => {
     expect(historyCachePartition({ networkId: 'stellar-testnet' }, account())).toEqual({
       networkId: 'stellar-testnet',
@@ -200,7 +233,7 @@ function snapshot(
   };
 }
 
-function entry(id: string): HistoryEntry {
+function entry(id: string): Extract<HistoryEntry, { kind: 'unsupported' }> {
   return {
     id,
     pagingToken: id,
