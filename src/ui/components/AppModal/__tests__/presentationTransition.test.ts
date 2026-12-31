@@ -542,7 +542,7 @@ it('keeps long content-sized input sheets capped within the adjusted Android key
   expect(close).toHaveBeenCalledTimes(1);
 });
 
-it.each(['ios', 'android'] as const)('mounts the %s keyboard-adjusted frame before showing/focusing its measured panel', platform => {
+it.each(['ios', 'android'] as const)('keeps the %s moving panel above the backdrop and enables its children only when ready', platform => {
   jest.replaceProperty(Platform, 'OS', platform);
   const measure = jest.fn();
   const show = jest.fn();
@@ -560,7 +560,7 @@ it.each(['ios', 'android'] as const)('mounts the %s keyboard-adjusted frame befo
   const viewport = nodes.find(node => node.type === (platform === 'ios' ? KeyboardAvoidingView : AndroidKeyboardViewport));
   expect(viewport).toBeDefined();
   const panel = elements(viewport).find(node => node.type === Animated.View && node.props.onLayout === measure)!;
-  expect(panel.props).toMatchObject({ pointerEvents: 'none', accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' });
+  expect(panel.props).toMatchObject({ pointerEvents: 'box-only', accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' });
   expect(StyleSheet.flatten(panel.props.style)).toMatchObject({ opacity });
   const backdrop = elements(viewport).find(node => node.type === Animated.View && node !== panel);
   expect(StyleSheet.flatten(backdrop?.props.style)).toMatchObject({ opacity: 1 });

@@ -233,7 +233,8 @@ export function AppModal({
           // Capture also guards the frame before the closing state reaches the native tree.
           if (exitMotion.blocksInteraction()) event.stopPropagation();
         } : undefined}
-        pointerEvents={exitMotion && !exitMotion.ready ? 'none' : undefined}
+        // Keep the moving panel as the touch target without activating its children or the backdrop.
+        pointerEvents={exitMotion && !exitMotion.ready ? 'box-only' : undefined}
         accessibilityElementsHidden={exitMotion && !exitMotion.ready ? true : undefined}
         importantForAccessibility={exitMotion && !exitMotion.ready ? 'no-hide-descendants' : undefined}
         onLayout={exitMotion?.measure}
