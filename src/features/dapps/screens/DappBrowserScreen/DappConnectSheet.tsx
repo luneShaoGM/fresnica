@@ -1,3 +1,4 @@
+import { compactAccountAvatarSize } from '@ui/components/AccountIdentityCard/styles';
 import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
@@ -53,7 +54,7 @@ export function DappConnectSheet({
             <AccountIdentity
               address={address}
               name={accountName}
-              avatar={<AccountAvatar address={address} active={false} size={38} />}
+              avatar={<AccountAvatar address={address} active={false} size={compactAccountAvatarSize} />}
               addressContent={style => <Text selectable style={style}>{address}</Text>}
             />
           </View>

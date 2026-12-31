@@ -1,3 +1,5 @@
+import { ParticipantCard } from '../../contacts/ParticipantCard';
+import type { ContactBook } from '../../contacts/contactBook';
 import { TokenAssetIcon } from '@features/assets/TokenAssetIcon';
 import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
 import { PassphrasePrompt } from '@ui/components/PassphrasePrompt/PassphrasePrompt';
@@ -168,7 +170,7 @@ type NodeProps = Readonly<{
   value?: string;
 }>;
 
-function renderWithState(overrides: StateOverrides = {}) {
+function renderWithState(overrides: StateOverrides = {}, contacts?: ContactBook) {
   const setters = Array.from({ length: 12 }, () => jest.fn());
   const values = [
     overrides.loadState ?? readyLoadState,
@@ -192,6 +194,7 @@ function renderWithState(overrides: StateOverrides = {}) {
   return {
     root: ManageAssetsScreen({
       account,
+      contacts,
       dependencies,
       balanceDependencies: {} as BalanceProductDependencies,
       catalog: { read: jest.fn() },
@@ -234,6 +237,22 @@ function renderedText(root: React.ReactNode): string[] {
 }
 
 describe('ManageAssetsScreen Stage 4 hardening', () => {
+  it('shows the exact matched wallet in the trustline review and retains a raw address otherwise', () => {
+    const lookup = (networkId: string) => {
+      const book = { network: { id: networkId } } as ContactBook;
+      const { root } = renderWithState({ flow: { kind: 'review', review } }, book);
+      const cards: NodeProps[] = [];
+      visit(root, node => {
+        if (node.type === ParticipantCard) cards.push(node.props);
+      });
+      return cards;
+    };
+    expect(lookup(account.networkId)).toEqual([expect.objectContaining({
+      address: review.source, compact: true, details: 'review', editable: false,
+    })]);
+    expect(lookup('foreign')).toEqual([]);
+  });
+
   beforeEach(() => {
     isWatchOnly.mockReset().mockReturnValue(false);
     mockedUseState.mockReset();

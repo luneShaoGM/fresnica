@@ -495,7 +495,7 @@ it('uses the shared wallet identity for contacts, preserving memo and expanding 
   const identity = nodes(content, AccountIdentity)[0];
   expect(identity.props).toMatchObject({
     name: contact.name, address, fullAddress: true,
-    avatar: { type: AccountAvatar, props: { address, size: 38 } },
+    avatar: { type: AccountAvatar, props: { address, size: 32 } },
     nameAccessory: { props: { children: 'send.memo.type.id: 7' } },
   });
   expect(nodes(content, Pressable)[0].props.accessibilityLabel).toContain(address);
@@ -1294,7 +1294,7 @@ it('keeps another same-network wallet name from recipient selection through Send
     identityKind: 'classic',
     hidden: false,
   } as AccountRecord;
-  const receiver = { ...sender, id: 'b', address: 'GRECEIVER', label: 'Wallet B' };
+  const receiver = { ...sender, id: 'b', address: 'GREC' + 'R'.repeat(48) + 'DEST', label: 'Wallet B' };
   const foreign = { ...receiver, id: 'other-network', networkId: 'main', label: 'Foreign label' };
   const dependencies = { network: book.network } as SendProductDependencies;
   values = [
@@ -1330,7 +1330,7 @@ it('keeps another same-network wallet name from recipient selection through Send
   };
   const state = values;
   const sharedRefs = refs;
-  state[1] = { kind: 'review', review: { destination: receiver.address, memo: undefined } };
+  state[1] = { kind: 'review', review: { source: sender.address, destination: receiver.address, memo: undefined } };
   const reviewCard = nodes(draw(), SendReviewScreen)[0].props.recipientCard as React.ReactElement<
     React.ComponentProps<typeof ParticipantCard>
   >;
@@ -1341,7 +1341,20 @@ it('keeps another same-network wallet name from recipient selection through Send
   expect(payerCard.props.editable).toBe(false);
   expect(reviewCard.props.details).toBe('review');
   expect(reviewCard.props.editable).not.toBe(false);
-  expect(display(reviewCard)).toMatchObject({ name: 'Wallet B', secondary: 'contacts.source.account' });
+  expect(payerCard.props).toMatchObject({ address: sender.address, inline: true, externalLabel: true, detailPlacement: 'primary' });
+  expect(reviewCard.props).toMatchObject({ inline: true, externalLabel: true, detailPlacement: 'primary' });
+  expect(display(payerCard)).toMatchObject({ name: 'Sender A', presentation: 'compact-card', secondary: undefined });
+  const compact = display(reviewCard);
+  expect(compact).toMatchObject({ name: 'Wallet B', presentation: 'compact-card', secondary: undefined });
+  const card = AccountIdentityCard(compact as React.ComponentProps<typeof AccountIdentityCard>);
+  expect(nodes(card, Text).map(node => node.props.children)).toEqual(['contacts.recipient', 'Wallet B', 'GREC...DEST']);
+  const drawRecipient = () => render(() => ParticipantCard(reviewCard.props));
+  nodes(drawRecipient(), Pressable)[0].props.onPress!();
+  const details = drawRecipient();
+  expect(nodes(details, CopyAddressButton)[0].props.address).toBe(receiver.address);
+  expect(nodes(details, AccountIdentity).some(node =>
+    (node.props as React.ComponentProps<typeof AccountIdentity>).supportingText === 'contacts.source.account',
+  )).toBe(true);
 
   values = state;
   refs = sharedRefs;
@@ -1350,7 +1363,7 @@ it('keeps another same-network wallet name from recipient selection through Send
     React.ComponentProps<typeof ParticipantCard>
   >;
   expect(resultCard.props.details).toBe('result');
-  expect(display(resultCard)).toMatchObject({ name: 'Wallet B', secondary: 'contacts.source.account' });
+  expect(display(resultCard)).toMatchObject({ name: 'Wallet B', secondary: undefined });
   expect(reviewCard.props.address).toBe(receiver.address);
   expect(resultCard.props.address).toBe(receiver.address);
   expect(reviewCard.props.memo).toBeUndefined();
@@ -1502,7 +1515,9 @@ it('opens the exact address from a compact transaction participant row', () => {
   const address = 'G' + 'A'.repeat(55);
   const draw = () => render(() => ParticipantCard({ book, address, label: 'Sender', compact: true, inline: true }));
   const root = draw();
-  expect(nodes(root, Text).map(node => node.props.children)).toEqual(['Sender', 'GAAA...AAAA']);
+  const identity = nodes(root, AccountIdentityCard)[0];
+  expect(nodes(AccountIdentityCard(identity.props as React.ComponentProps<typeof AccountIdentityCard>), Text)
+    .map(node => node.props.children)).toEqual(['GAAA...AAAA', 'Sender']);
   nodes(root, Pressable)[0].props.onPress!();
   expect(nodes(draw(), Text).some(node => node.props.children === address)).toBe(true);
 });

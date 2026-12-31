@@ -135,7 +135,7 @@ describe('S17 Connected dApps Settings UI', () => {
     expect(find(screen, node => node.type === DappCatalogIcon)).toHaveLength(1);
     expect(find(screen, node => node.type === AccountIdentity)).toHaveLength(2);
     expect(find(screen, node => node.type === AccountAvatar).map(node => node.props)).toEqual(
-      [first, second].map(account => ({ address: account.address, active: false, size: 38 })),
+      [first, second].map(account => ({ address: account.address, active: false, size: 32 })),
     );
     expect(find(screen, node => node.type === ReviewPublicValue).map(node => [node.props.value, node.props.forceFull]))
       .toEqual([[first.address, true], [second.address, true]]);
@@ -228,7 +228,7 @@ describe('S17 Connected dApps Settings UI', () => {
     });
     expect(find(screen, node => node.type === AccountIdentity)).toHaveLength(1);
     expect(find(screen, node => node.type === AccountAvatar)).toHaveLength(0);
-    expect(find(screen, node => node.type === AccountAvatarImage)[0].props).toEqual({ size: 38 });
+    expect(find(screen, node => node.type === AccountAvatarImage)[0].props).toEqual({ size: 32 });
     expect(find(screen, node => node.type === ReviewPublicValue)[0].props).toMatchObject({
       value: testnet.accountId, forceFull: true,
     });

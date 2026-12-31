@@ -1,3 +1,4 @@
+import { compactAccountCardGeometry } from '@ui/components/AccountIdentityCard/styles';
 import { StyleSheet } from 'react-native';
 import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
 
@@ -21,7 +22,7 @@ export function createRequestStyles(theme: AppTheme) {
     accountCard: {
       ...surfaceGroupChrome(theme).card,
       flexDirection: 'row',
-      padding: 12,
+      ...compactAccountCardGeometry(theme),
       marginBottom: 10,
     },
     sectionLabel: { marginTop: 10, fontSize: 10, lineHeight: 13, color: theme.colors.textTertiary, fontWeight: '800' },

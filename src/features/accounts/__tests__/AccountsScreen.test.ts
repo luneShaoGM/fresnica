@@ -207,8 +207,8 @@ describe('AccountsScreen sort controls', () => {
         }
       });
       expect(avatars).toEqual([
-        { address: visible.address, active, size: 34 },
-        { address: hidden.address, active: false, size: 34 },
+        { address: visible.address, active, size: 32 },
+        { address: hidden.address, active: false, size: 32 },
       ]);
     }
   });
@@ -231,7 +231,7 @@ describe('AccountsScreen sort controls', () => {
       address: selected.address, name: selected.label, showAddress: true,
     });
     expect(nodes.find(node => node.type === AccountAvatar)?.props).toEqual({
-      address: selected.address, active: false, size: 38,
+      address: selected.address, active: false, size: 32,
     });
     expect(nodes.find(node => node.type === CopyAddressButton)?.props).toMatchObject({
       address: selected.address, expandableAddress: true, compactInline: true, copyPublicText,

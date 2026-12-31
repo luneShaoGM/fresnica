@@ -1,3 +1,4 @@
+import { compactAccountAvatarSize } from '@ui/components/AccountIdentityCard/styles';
 import type { WatchOnlyConversion } from '@capabilities/account/watchOnlyConversion';
 import { WatchOnlyConversionAction } from './WatchOnlyConversionAction';
 import { AccountAvatar } from '../contacts/AccountAvatar';
@@ -176,8 +177,8 @@ export function AccountDetailsScreen({
             <AccountIdentity
               address={hideAddress ? '' : account.address}
               avatar={hideAddress
-                ? <AccountAvatarImage seed={account.address} size={38} />
-                : <AccountAvatar address={account.address} active={active && !account.hidden} size={38} />}
+                ? <AccountAvatarImage seed={account.address} size={compactAccountAvatarSize} />
+                : <AccountAvatar address={account.address} active={active && !account.hidden} size={compactAccountAvatarSize} />}
               name={name}
               showAddress={!hideAddress}
               addressContent={() => (

@@ -1,8 +1,9 @@
+import { compactAccountAvatarSize, compactAccountCardGeometry } from '@ui/components/AccountIdentityCard/styles';
 import { StyleSheet } from 'react-native';
 
 import type { AppTheme } from '@ui/theme';
 
-export const ACCOUNT_PICKER_AVATAR_SIZE = 32;
+export const ACCOUNT_PICKER_AVATAR_SIZE = compactAccountAvatarSize;
 const rowGap = 12;
 
 export function createStyles(theme: AppTheme) {
@@ -15,11 +16,11 @@ export function createStyles(theme: AppTheme) {
       paddingBottom: theme.spacing.sm,
     },
     row: {
-      minHeight: 62,
+      ...compactAccountCardGeometry(theme),
+      paddingHorizontal: 0,
       flexDirection: 'row',
       alignItems: 'center',
       gap: rowGap,
-      paddingVertical: theme.spacing.sm,
     },
     divider: {
       position: 'absolute',

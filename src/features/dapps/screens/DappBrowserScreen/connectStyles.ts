@@ -1,3 +1,4 @@
+import { compactAccountCardGeometry } from '@ui/components/AccountIdentityCard/styles';
 import { reviewContentStyle, reviewFooterStyle } from '@ui/components/TransactionReviewSheet/styles';
 import { StyleSheet } from 'react-native';
 
@@ -22,9 +23,7 @@ export function createConnectSheetStyles(theme: AppTheme) {
     connectAccount: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 10,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
+      ...compactAccountCardGeometry(theme),
     },
     connectManageHint: { ...theme.typography.caption, color: theme.colors.textSecondary, textAlign: 'center' },
     connectNetwork: {

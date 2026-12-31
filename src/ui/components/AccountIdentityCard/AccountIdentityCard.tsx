@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useThemedStyles } from '@ui/theme';
 import { formatPublicAddress } from '../../formatPublicAddress';
-import { createStyles } from './styles';
+import { compactAccountAvatarSize, createStyles } from './styles';
 import { AppIcon } from '../AppIcon';
 import { AccountAvatarImage } from '../AccountAvatarImage';
 import { AccountIdentity } from './AccountIdentity';
@@ -29,7 +29,7 @@ export function AccountIdentityCard({
   name: string;
   label: string;
   externalLabel?: boolean;
-  presentation?: 'card' | 'compact' | 'compact-card' | 'selectable' | 'field' | 'inline-field' | 'detail-field';
+  presentation?: 'card' | 'compact' | 'compact-card' | 'selectable' | 'field' | 'detail-field';
   appearance?: 'contacts' | 'recipient';
   secondary?: string;
   avatar?: React.ReactNode;
@@ -52,21 +52,8 @@ export function AccountIdentityCard({
           <View style={styles.detailIdentity}>
             {name.trim() ? <Text style={styles.detailName}>{name.trim()}</Text> : null}
             {addressContent ?? <Text accessibilityLabel={address} selectable style={name.trim() ? styles.detailAddress : styles.detailName}>{fullAddress ? address : formatPublicAddress(address)}</Text>}
+            {secondary ? <Text style={styles.detailAddress}>{secondary}</Text> : null}
           </View>
-        </View>
-        {trailing}
-      </View>
-    );
-  }
-  if (presentation === 'inline-field') {
-    return (
-      <View style={[styles.card, styles.fieldCard, styles.inlineField]}>
-        {avatar ?? <AccountAvatarImage seed={address} size={32} />}
-        <View style={styles.inlineIdentity}>
-          {name.trim() ? <Text numberOfLines={1} style={[styles.name, styles.inlineName]}>{name}</Text> : null}
-          <Text accessibilityLabel={address} selectable style={styles.address}>
-            {fullAddress ? address : formatPublicAddress(address)}
-          </Text>
         </View>
         {trailing}
       </View>
@@ -75,7 +62,7 @@ export function AccountIdentityCard({
   if (presentation === 'compact') {
     return (
       <View style={styles.compact}>
-        {avatar ?? <AccountAvatarImage seed={address} />}
+        {avatar ?? <AccountAvatarImage seed={address} size={compactAccountAvatarSize} />}
         <View style={[styles.identity, styles.compactIdentity]}>
           <Text numberOfLines={fullAddress ? undefined : 1} ellipsizeMode="middle" accessibilityLabel={name.trim() ? undefined : address} style={styles.name}>
             {name.trim() || formatPublicAddress(address)}
@@ -89,8 +76,8 @@ export function AccountIdentityCard({
   }
   if (presentation === 'compact-card') {
     const card = (
-      <View style={[styles.card, embedded && styles.embeddedCard]}>
-        {avatar ?? <AccountAvatarImage seed={address} />}
+      <View style={[styles.card, embedded ? styles.embeddedCard : externalLabel && styles.participantCard]}>
+        {avatar ?? <AccountAvatarImage seed={address} size={compactAccountAvatarSize} />}
         <View style={styles.identity}>
           {name.trim() || !addressContent ? <Text numberOfLines={fullAddress ? undefined : 2} accessibilityLabel={name.trim() ? undefined : address} style={styles.name}>
             {name.trim() || (fullAddress ? address : formatPublicAddress(address))}
@@ -108,7 +95,15 @@ export function AccountIdentityCard({
         {trailing}
       </View>
     );
-    return externalLabel ? <View><Text style={styles.detailLabel}>{label}</Text>{card}</View> : card;
+    return externalLabel && label ? (
+      <View>
+        <View style={styles.roleHeader}>
+          <Text style={styles.externalRole}>{label}</Text>
+          {secondary && secondary !== label ? <Text style={[styles.externalRole, styles.roleText]}>{secondary}</Text> : null}
+        </View>
+        {card}
+      </View>
+    ) : card;
   }
   if (presentation === 'selectable') {
     const contact = appearance === 'contacts';
@@ -121,14 +116,14 @@ export function AccountIdentityCard({
           name={name.trim() || formatPublicAddress(address)}
           address={address}
           fullAddress={fullAddress}
-          avatar={avatar ?? <AccountAvatarImage seed={address} size={38} />}
+          avatar={avatar ?? <AccountAvatarImage seed={address} size={compactAccountAvatarSize} />}
           nameAccessory={memoText ? <Text numberOfLines={1} style={styles.contactMemo}>{memoText}</Text> : undefined}
         />
         <AppIcon name="chevronRight" size={17} color={styles.address.color} />
       </>
     ) : recipient ? (
       <>
-        {avatar ?? <AccountAvatarImage seed={address} size={36} />}
+        {avatar ?? <AccountAvatarImage seed={address} size={compactAccountAvatarSize} />}
         <View style={[styles.identity, styles.recipientIdentity]}>
           {name.trim() ? <Text numberOfLines={2} style={styles.name}>{name.trim()}</Text> : null}
           <Text
@@ -143,7 +138,7 @@ export function AccountIdentityCard({
       </>
     ) : (
       <>
-        {avatar ?? <AccountAvatarImage seed={address} />}
+        {avatar ?? <AccountAvatarImage seed={address} size={compactAccountAvatarSize} />}
         <View style={styles.identity}>
           <Text numberOfLines={1} style={styles.name}>{name.trim() || formatPublicAddress(address)}</Text>
           {secondary ? (
@@ -176,7 +171,7 @@ export function AccountIdentityCard({
   }
   return (
     <View style={[styles.card, presentation === 'field' && styles.fieldCard]}>
-      {avatar ?? <AccountAvatarImage seed={address} />}
+      {avatar ?? <AccountAvatarImage seed={address} size={compactAccountAvatarSize} />}
       <View style={[styles.identity, presentation === 'field' && styles.recipientIdentity]}>
         {label ? <Text style={styles.label}>{label}</Text> : null}
         <Text style={styles.name}>{name.trim() || address}</Text>

@@ -1,16 +1,26 @@
 import { StyleSheet } from 'react-native';
 import type { AppTheme } from '@ui/theme';
 import { formPickerFrame } from '@ui/theme/formPickerFrame';
+export const compactAccountAvatarSize = 32;
+
+export function compactAccountCardGeometry(theme: AppTheme) {
+  return { minHeight: 52, paddingHorizontal: theme.spacing.md, paddingVertical: theme.spacing.xs, gap: theme.spacing.sm };
+}
+
 export function createStyles(theme: AppTheme) {
   return StyleSheet.create({
     compact: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm },
     card: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: theme.spacing.sm,
-      padding: theme.spacing.md,
+      ...compactAccountCardGeometry(theme),
       borderRadius: theme.radii.md,
-      backgroundColor: theme.colors.surfaceMuted,
+      backgroundColor: theme.colors.surface,
+    },
+    participantCard: {
+      minHeight: 52,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.colors.border,
     },
     detailField: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: theme.spacing.sm },
     detailLabel: { ...theme.typography.caption, color: theme.colors.textSecondary, maxWidth: '40%', flexShrink: 1 },
@@ -18,25 +28,18 @@ export function createStyles(theme: AppTheme) {
     detailIdentity: { flexShrink: 1, minWidth: 0, alignItems: 'flex-end', gap: 2 },
     detailName: { ...theme.typography.caption, fontWeight: '600', color: theme.colors.textPrimary, textAlign: 'right' },
     detailAddress: { ...theme.typography.caption, color: theme.colors.textSecondary, textAlign: 'right' },
-    embeddedCard: { paddingHorizontal: 12, paddingVertical: theme.spacing.sm, borderRadius: 0, backgroundColor: 'transparent' },
-    inlineField: { paddingVertical: theme.spacing.sm, minHeight: 52 },
-    inlineIdentity: { flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', columnGap: theme.spacing.sm, alignItems: 'center' },
-    inlineName: { flexShrink: 1 },
-    fieldCard: formPickerFrame(theme),
+    embeddedCard: { paddingHorizontal: 12, paddingVertical: theme.spacing.xs, borderRadius: 0, backgroundColor: 'transparent' },
+    fieldCard: { ...formPickerFrame(theme), padding: undefined, ...compactAccountCardGeometry(theme) },
     selectable: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: theme.spacing.sm,
-      paddingVertical: theme.spacing.md,
+      ...compactAccountCardGeometry(theme),
     },
     recipient: { minHeight: 52, paddingVertical: theme.spacing.xs, paddingHorizontal: theme.spacing.xs },
     recipientIdentity: { gap: 2 },
     recipientAddress: { alignSelf: 'flex-start', fontVariant: ['tabular-nums'] },
     contact: {
-      gap: 11,
-      minHeight: 68,
-      paddingVertical: 11,
-      paddingHorizontal: 13,
+      ...compactAccountCardGeometry(theme),
     },
     contactMemo: {
       flexShrink: 1,
@@ -51,9 +54,9 @@ export function createStyles(theme: AppTheme) {
       overflow: 'hidden',
     },
     pressed: { backgroundColor: theme.colors.surfaceMuted },
-    accountIdentityRow: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 },
+    accountIdentityRow: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm },
     accountIdentityStack: { alignSelf: 'stretch', alignItems: 'center', gap: theme.spacing.sm },
-    accountIdentityText: { flex: 1, minWidth: 0, gap: 4 },
+    accountIdentityText: { flex: 1, minWidth: 0, gap: 2 },
     accountIdentityTextStack: { flex: 0, alignSelf: 'stretch' },
     accountIdentityHeading: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
     accountIdentityHeadingStack: { justifyContent: 'center' },
@@ -61,9 +64,11 @@ export function createStyles(theme: AppTheme) {
     accountIdentityNameStack: { fontSize: 17, lineHeight: 23, textAlign: 'center' },
     accountAddress: { ...theme.typography.caption, color: theme.colors.textSecondary, fontVariant: ['tabular-nums'] },
     compactIdentity: { minWidth: 0 },
+    roleHeader: { flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing.xs, marginBottom: theme.spacing.xs },
+    externalRole: { ...theme.typography.caption, color: theme.colors.textSecondary, flexShrink: 1 },
     compactRole: { maxWidth: '36%', flexShrink: 1, gap: theme.spacing.xs },
     roleText: { textAlign: 'right' },
-    identity: { flex: 1, minWidth: 0, gap: theme.spacing.xs },
+    identity: { flex: 1, minWidth: 0, gap: 2 },
     label: { ...theme.typography.caption, color: theme.colors.textSecondary },
     name: { ...theme.typography.label, color: theme.colors.textPrimary },
     address: { ...theme.typography.caption, color: theme.colors.textSecondary },

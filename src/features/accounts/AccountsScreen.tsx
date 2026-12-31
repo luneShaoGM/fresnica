@@ -1,3 +1,4 @@
+import { compactAccountAvatarSize } from '@ui/components/AccountIdentityCard/styles';
 import { AccountIdentity } from '@ui/components/AccountIdentityCard';
 import { AppIcon } from '@ui/components/AppIcon';
 import React, { useState } from 'react';
@@ -136,8 +137,8 @@ export function AccountsScreen({
                         <AccountIdentity
                           address={hideAddresses ? '' : account.address}
                           avatar={backupAction || hideAddresses
-                            ? <AccountAvatarImage seed={account.address} size={34} />
-                            : <AccountAvatar address={account.address} active={active && !account.hidden} size={34} />}
+                            ? <AccountAvatarImage seed={account.address} size={compactAccountAvatarSize} />
+                            : <AccountAvatar address={account.address} active={active && !account.hidden} size={compactAccountAvatarSize} />}
                           fullAddress={fullAddress}
                           showAddress={!hideAddresses}
                           name={label}

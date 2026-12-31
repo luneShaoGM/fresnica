@@ -1,3 +1,4 @@
+import { compactAccountAvatarSize } from '@ui/components/AccountIdentityCard/styles';
 import React from 'react';
 import type { AccountRecord } from '@capabilities/account/types';
 import { validatePaymentMemo } from '@capabilities/payment/preparePayment';
@@ -37,11 +38,12 @@ export function SendRecipientField({ address, memo, book, accounts, active, onCl
   });
   return (
     <AccountIdentityCard
-      presentation="inline-field"
-      label={t('send.step.recipient')}
+      presentation="compact-card"
+      externalLabel
+      label=""
       name={identity.source === 'address' ? '' : identity.name}
       address={address}
-      avatar={<AccountAvatar address={address} active={active} size={32} />}
+      avatar={<AccountAvatar address={address} active={active} size={compactAccountAvatarSize} />}
       trailing={
         <NativeIconButton
           label={t('send.recipient.change')}

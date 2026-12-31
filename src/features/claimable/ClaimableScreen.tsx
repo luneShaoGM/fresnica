@@ -1,3 +1,5 @@
+import { renderReviewedAccountCard } from '../contacts/ReviewedAccountCard';
+import type { ContactBook } from '../contacts/contactBook';
 import { BottomSheet, bottomSheetContentScrollStyle } from '@ui/components/BottomSheet';
 import { TransactionReviewSheet } from '@ui/components/TransactionReviewSheet';
 import { stripAmountPadding } from '@ui/formatDisplayAmount';
@@ -45,6 +47,7 @@ type Flow =
 
 type Props = Readonly<{
   account: AccountRecord;
+  contacts?: ContactBook;
   product: ClaimableProduct;
   transaction: ClaimableTransactionDependencies;
   active: boolean;
@@ -84,6 +87,7 @@ function sortRows(rows: readonly Display[]): Display[] {
 
 export function ClaimableScreen({
   account,
+  contacts,
   product,
   transaction,
   active: foreground,
@@ -402,6 +406,11 @@ export function ClaimableScreen({
     if (flow.kind !== 'review') return null;
     const issuer = flow.review.asset.kind === 'credit' ? flow.review.asset.issuer : undefined;
     const collisions = findReviewValueCollisions([flow.review.source, issuer]);
+    const accountCard = renderReviewedAccountCard({
+      book: contacts, account, address: flow.review.source, networkId: flow.review.networkId,
+      label: t('claimable.source'), active: active && canSign && !submitting,
+      forceFullAddress: collisions.has(flow.review.source),
+    });
     const cancelPrompt = () => {
       if (!ownsAuthorization(ticket) || running.current) return;
       clearAuthorization();
@@ -451,8 +460,9 @@ export function ClaimableScreen({
             <ScrollView contentContainerStyle={styles.reviewBody} style={bottomSheetContentScrollStyle}>
               <ReviewAssetSummary label={t('claimable.claim')} asset={flow.review.asset} amount={stripAmountPadding(flow.review.amount)} active={active && !submitting} forceFullIssuer={issuer !== undefined && collisions.has(issuer)} />
               {flow.review.risk !== 'SAFE' ? <Text style={styles.error}>{t('claimable.caution')}</Text> : null}
+              {accountCard}
               <View style={styles.detailCard}>
-                <ClaimablePair styles={styles} label={t('claimable.source')} value={flow.review.source} publicIdentity forceFull={collisions.has(flow.review.source)} />
+                {!accountCard ? <ClaimablePair styles={styles} label={t('claimable.source')} value={flow.review.source} publicIdentity forceFull={collisions.has(flow.review.source)} /> : null}
                 <ClaimablePair styles={styles} label={t('review.network')} value={reviewNetworkLabel(flow.review.networkId)} />
                 <ClaimablePair styles={styles} label={t('claimable.fee')} value={flow.review.fee} />
                 <ClaimablePair styles={styles} label={t('claimable.risk')} value={t('claimable.risk.' + flow.review.risk)} />

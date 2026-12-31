@@ -1,3 +1,4 @@
+import { compactAccountCardGeometry } from '@ui/components/AccountIdentityCard/styles';
 import { StyleSheet } from 'react-native';
 import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
 
@@ -30,7 +31,7 @@ export function createStyles(theme: AppTheme) {
     networkHeading: { ...theme.typography.caption, color: theme.colors.textSecondary, paddingHorizontal: 3 },
     accountCard: surfaceGroupChrome(theme).card,
     accountDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.colors.border },
-    accountHeading: { minWidth: 0, minHeight: 56, paddingHorizontal: 12, paddingVertical: 7, gap: 8, flexDirection: 'row', alignItems: 'center' },
+    accountHeading: { minWidth: 0, ...compactAccountCardGeometry(theme), flexDirection: 'row', alignItems: 'center' },
     accountCardHidden: { opacity: 0.7 },
     accountChevron: { color: theme.colors.textSecondary },
     badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },

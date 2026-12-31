@@ -1,3 +1,5 @@
+import { renderReviewedAccountCard } from '../contacts/ReviewedAccountCard';
+import type { ContactBook } from '../contacts/contactBook';
 import { bottomSheetContentScrollStyle } from '@ui/components/BottomSheet';
 import { TransactionReviewSheet } from '@ui/components/TransactionReviewSheet';
 import { AppSwitch } from '@ui/components/AppSwitch';
@@ -69,6 +71,7 @@ type Flow =
   | { kind: 'result'; result: Result };
 type Props = Readonly<{
   account: AccountRecord;
+  contacts?: ContactBook;
   readFavoriteAssetKeys?: () => readonly string[];
   product: Markets;
   selectionRevision: number;
@@ -124,6 +127,7 @@ const knownErrors = new Set([
 ]);
 export function MarketsScreen({
   account,
+  contacts,
   readFavoriteAssetKeys,
   product,
   selectionRevision,
@@ -483,6 +487,11 @@ export function MarketsScreen({
       ...flow.review.facts.filter(fact => publicReviewFacts.has(fact.key)).map(fact => fact.value),
     ] : [],
   );
+  const accountCard = flow.kind === 'review' ? renderReviewedAccountCard({
+    book: contacts, account, address: flow.review.source, networkId: flow.review.networkId,
+    label: t('market.source'), active: active && canSign && !busy,
+    forceFullAddress: reviewValueCollisions.has(flow.review.source),
+  }) : null;
   const reviewFact = (fact: MarketReview['facts'][number]) => {
     const op = flow.kind === 'review' && flow.newOrder ? flow.review.operation : undefined;
     const limit = op && op.type !== 'exit' && fact.key === 'effectivePrice'
@@ -795,15 +804,16 @@ export function MarketsScreen({
                   {reviewedOffer && !cancelReview ? (
                     <Text style={styles.label}>{t(createReview ? 'market.newOrderWarning' : 'market.limitFillNote')}</Text>
                   ) : null}
+                  {accountCard}
                   <View style={styles.card}>
                     <View style={styles.reviewRow}>
                       <Text style={styles.reviewLabel}>{t('market.network')}</Text>
                       <Text style={styles.reviewValue}>{reviewNetworkLabel(flow.review.networkId)}</Text>
                     </View>
-                    <View style={styles.reviewRow}>
+                    {!accountCard ? <View style={styles.reviewRow}>
                       <Text style={styles.reviewLabel}>{t('market.source')}</Text>
                       <ReviewPublicValue value={flow.review.source} style={styles.reviewValue} inRow forceFull={reviewValueCollisions.has(flow.review.source)} />
-                    </View>
+                    </View> : null}
                     {flow.review.facts.filter(fact => !technicalFacts.has(fact.key) && !summaryFacts.has(fact.key)).map(reviewFact)}
                   </View>
                   {flow.review.facts.some(fact => technicalFacts.has(fact.key)) ? (

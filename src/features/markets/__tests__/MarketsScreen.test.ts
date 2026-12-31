@@ -1,3 +1,5 @@
+import { ParticipantCard } from '../../contacts/ParticipantCard';
+import type { ContactBook } from '../../contacts/contactBook';
 import { TransactionReviewSheet } from '@ui/components/TransactionReviewSheet';
 import React from 'react';
 import { AppState, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type AppStateStatus, type StyleProp, type ViewStyle } from 'react-native';
@@ -123,13 +125,14 @@ const readFavoriteAssetKeys = jest.fn<readonly string[], []>();
 let product: Markets;
 let prepare: jest.Mock, submit: jest.Mock, clear: jest.Mock;
 let background: ((state: AppStateStatus) => void) | undefined;
-function render(canSign = true, discreet = false, hideListHeading = false, copyPublicText?: (value: string) => Promise<void>, hideBalances?: boolean) {
+function render(canSign = true, discreet = false, hideListHeading = false, copyPublicText?: (value: string) => Promise<void>, hideBalances?: boolean, contacts?: ContactBook) {
   mockState = 0;
   mockRef = 0;
   mockEffects = [];
   const result = nodes(
     MarketsScreen({
       account,
+      contacts,
       product,
       readFavoriteAssetKeys,
       selectionRevision: mockSelectionRevision,
@@ -283,6 +286,9 @@ describe('S12 product lifetime and native input boundary', () => {
     ).toBe(true);
     press(button(tree, 'market.exit'));
     await settle();
+    const book = { network: { id: account.networkId } } as ContactBook;
+    expect(render(true, false, false, undefined, undefined, book).find(node => node.type === ParticipantCard)?.props)
+      .toMatchObject({ address: account.address, compact: true, details: 'review', editable: false });
     expect(prepare).toHaveBeenCalledWith(
       account.id,
       expect.objectContaining({ poolId, mode: 'all', slippageBps: 50, close: false }),
@@ -685,7 +691,11 @@ describe('existing SDEX order edit', () => {
       }),
       expect.any(Function),
     );
-    const reviewTree = render();
+    const book = { network: { id: account.networkId } } as ContactBook;
+    const reviewTree = render(true, false, false, undefined, undefined, book);
+    expect(reviewTree.find(node => node.type === ParticipantCard)?.props).toMatchObject({
+      address: account.address, compact: true, details: 'review', editable: false, externalLabel: true,
+    });
     const continueButton = reviewAction(reviewTree);
     const modal = nodes(reviewTree.find(node => node.type === TransactionReviewSheet));
     const body = modal.find(node => node.type === ScrollView);

@@ -1,3 +1,4 @@
+import { compactAccountAvatarSize } from '@ui/components/AccountIdentityCard/styles';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AppState, Pressable, Text, View } from 'react-native';
 import type { AccountRecord } from '@capabilities/account/types';
@@ -78,7 +79,7 @@ export function SendPayerPicker({ label, value, account, options, collisions, di
           header={<ListSearchField label={t('send.payers.search')} value={query} onChangeText={setQuery} />}>
           <View>
             {matches.map(account => (
-              <AccountIdentityCard key={account.id} avatar={<AccountAvatar address={account.address} size={36} />}
+              <AccountIdentityCard key={account.id} avatar={<AccountAvatar address={account.address} size={compactAccountAvatarSize} />}
                 address={account.address} name={account.label} label={label} presentation="selectable" appearance="recipient"
                 fullAddress={collisions.has(account.address)} selected={account.id === value} onPress={() => choose(account.id)} />
             ))}
