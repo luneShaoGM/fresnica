@@ -1,3 +1,5 @@
+import { renderReviewedAccountCard } from '../contacts/ReviewedAccountCard';
+import type { ContactBook } from '../contacts/contactBook';
 import { bottomSheetContentScrollStyle } from '@ui/components/BottomSheet';
 import { Modal } from 'react-native';
 import { TransactionReviewSheet } from '@ui/components/TransactionReviewSheet';
@@ -74,6 +76,7 @@ type LimitEditorState = Readonly<{
 
 type Props = Readonly<{
   account: AccountRecord;
+  contacts?: ContactBook;
   dependencies: TrustlineProductDependencies;
   balanceDependencies: BalanceProductDependencies;
   catalog: AssetCatalogPort;
@@ -89,6 +92,7 @@ type Props = Readonly<{
 
 export function ManageAssetsScreen({
   account,
+  contacts,
   dependencies,
   balanceDependencies,
   catalog,
@@ -381,6 +385,11 @@ export function ManageAssetsScreen({
     if (readOnly || flow.kind !== 'review') return null;
     const review = flow.review;
     const collisions = findReviewValueCollisions([review.source, review.asset.issuer]);
+    const accountCard = renderReviewedAccountCard({
+      book: contacts, account, address: review.source, networkId: review.networkId,
+      label: t('trustlines.review.source'), active: active && !submitting,
+      forceFullAddress: collisions.has(review.source),
+    });
     const cancelPrompt = () => {
       if (!ownsAuthorization(ticket) || running.current) return;
       clearAuthorization();
@@ -442,8 +451,9 @@ export function ManageAssetsScreen({
                 <ReviewPublicValue value={review.asset.issuer} style={styles.reviewIssuer} forceFull={collisions.has(review.asset.issuer)} />
               </View>
 
+              {accountCard}
               <View style={styles.rows}>
-                <ReviewRow label={t('trustlines.review.source')} value={review.source} publicIdentity forceFull={collisions.has(review.source)} />
+                {!accountCard ? <ReviewRow label={t('trustlines.review.source')} value={review.source} publicIdentity forceFull={collisions.has(review.source)} /> : null}
                 <ReviewRow label={t('review.network')} value={reviewNetworkLabel(review.networkId)} />
                 <ReviewRow
                   label={t('trustlines.review.resultingLimit')}

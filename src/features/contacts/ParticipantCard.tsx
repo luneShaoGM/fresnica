@@ -1,5 +1,5 @@
+import { compactAccountAvatarSize } from '@ui/components/AccountIdentityCard/styles';
 import { AppIcon } from '@ui/components/AppIcon';
-import { formatPublicAddress } from '@ui/formatPublicAddress';
 import { AccountAvatar } from './AccountAvatar';
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -33,7 +33,7 @@ type Props = Recipient &
     details?: 'review' | 'result';
     displayMemo?: Recipient['memo'];
   }>;
-export function ParticipantCard({ book, label, address, memo, displayMemo, accounts = [], scanner, active = true, editable = true, compact = false, inline = false, externalLabel, detailPlacement, forceFullAddress, details }: Props) {
+export function ParticipantCard({ book, label, address, memo, displayMemo, accounts = [], scanner, active = true, editable = true, compact = false, inline = false, externalLabel, detailPlacement, forceFullAddress = false, details }: Props) {
   const { t } = useLocalization();
   const styles = useThemedStyles(createStyles);
   const { contacts, failed } = useContactList(book);
@@ -54,7 +54,7 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
       : identity.source === 'account'
         ? t('contacts.source.account')
         : undefined;
-  const addressOnlyHint = inline && identity.source === 'contact' && identity.match === 'address-only'
+  const addressOnlyHint = identity.source === 'contact' && identity.match === 'address-only'
     ? sourceLabel
     : undefined;
   const accessibleIdentity = compact && displayName ? `${displayName}, ${address}` : displayName || address;
@@ -150,24 +150,18 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
           }
         }}
       >
-        {inline && detailPlacement ? (
+        {inline ? (
           <AccountIdentityCard externalLabel={externalLabel} presentation={detailPlacement === 'field' ? 'detail-field' : 'compact-card'} embedded={detailPlacement !== 'primary'} fullAddress={forceFullAddress}
-            avatar={<AccountAvatar address={address} active={active} size={detailPlacement === 'field' ? 28 : 32} />}
-            address={address} name={displayName} label={label}
+            avatar={<AccountAvatar address={address} active={active} size={detailPlacement === 'field' ? 28 : compactAccountAvatarSize} />}
+            address={address} name={displayName} label={label} secondary={addressOnlyHint}
             trailing={<AppIcon name="chevronRight" size={16} color={styles.partyLabel.color} />} />
-        ) : inline ? (
-          <View style={styles.partyRow}>
-            <Text style={styles.partyLabel}>{label}</Text>
-            <Text style={styles.partyAddress}>{formatPublicAddress(address)}</Text>
-            <AppIcon name="chevronRight" size={16} color={styles.partyLabel.color} />
-          </View>
         ) : <AccountIdentityCard
           presentation={compact ? 'compact-card' : 'card'}
-          avatar={<AccountAvatar address={address} active={active} />}
+          avatar={<AccountAvatar address={address} active={active} size={compactAccountAvatarSize} />}
           address={address}
           name={displayName}
           label={label}
-          secondary={sourceLabel}
+          secondary={compact && details ? addressOnlyHint : sourceLabel}
           trailing={
             <Text
               accessible={false}
@@ -228,7 +222,7 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
                         <AccountIdentity
                           address={address}
                           name={displayName}
-                          avatar={<AccountAvatar address={address} active={false} size={36} />}
+                          avatar={<AccountAvatar address={address} active={false} size={compactAccountAvatarSize} />}
                           nameAccessory={sourceLabel ? (
                             <View style={styles.sourceBadge}>
                               <Text style={styles.sourceBadgeText}>{sourceLabel}</Text>
@@ -238,7 +232,7 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
                         />
                       ) : (
                         <>
-                          <AccountAvatar address={address} active={false} size={36} />
+                          <AccountAvatar address={address} active={false} size={compactAccountAvatarSize} />
                           <View style={styles.resultAddressOnly}>{resultAddress}</View>
                         </>
                       )}
@@ -251,7 +245,7 @@ export function ParticipantCard({ book, label, address, memo, displayMemo, accou
                       <AccountIdentity
                         address={address}
                         name={displayName}
-                        avatar={<AccountAvatar address={address} active={false} size={36} />}
+                        avatar={<AccountAvatar address={address} active={false} size={compactAccountAvatarSize} />}
                         supportingText={sourceLabel}
                         showAddress={false}
                       />

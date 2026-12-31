@@ -1,3 +1,5 @@
+import { ParticipantCard } from '../../contacts/ParticipantCard';
+import type { ContactBook } from '../../contacts/contactBook';
 import { ActivityRow } from '../../activity/ActivityScreen';
 import { ReviewDetails } from '@ui/components/ReviewDetails/ReviewDetails';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
@@ -132,6 +134,29 @@ beforeEach(() => {
 });
 
 describe('Swap Preview user-visible scope', () => {
+  it('shows a compact exact wallet in self-swap review only when the account and network match', () => {
+    render();
+    const source = 'GABC' + 'A'.repeat(48) + 'WXYZ';
+    const issuer = 'GABC' + 'B'.repeat(48) + 'WXYZ';
+    const exact = { ...account, address: source };
+    stateSlots[8].current = {
+      kind: 'review', review: { ...review, source, destination: source, destinationAsset: { ...issued, issuer } },
+    };
+    const book = { network: { id: exact.networkId } } as ContactBook;
+    const cards: NodeProps[] = [];
+    visit(render({ account: exact, contacts: book }), node => {
+      if (node.type === ParticipantCard) cards.push(node.props);
+    });
+    expect(cards).toEqual([expect.objectContaining({
+      accounts: [exact], address: source, label: 'swap.preview.account', compact: true,
+      inline: true, detailPlacement: 'primary', externalLabel: true, details: 'review',
+      editable: false, forceFullAddress: true,
+    })]);
+    for (const contacts of [undefined, { network: { id: 'other' } } as ContactBook]) {
+      visit(render({ account: exact, contacts }), node => expect(node.type).not.toBe(ParticipantCard));
+    }
+  });
+
   it('offers a quote action before transaction review', () => {
     render();
     stateSlots[0].current = [{ kind: 'native' }, issued];

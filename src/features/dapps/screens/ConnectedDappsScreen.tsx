@@ -1,3 +1,4 @@
+import { compactAccountAvatarSize } from '@ui/components/AccountIdentityCard/styles';
 import React, { useMemo, useSyncExternalStore, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
@@ -115,8 +116,8 @@ export function ConnectedDappsScreen({ permissions, catalog, networkId, accounts
                         name={name || t('accounts.defaultLabel')}
                         avatar={
                           address
-                            ? <AccountAvatar address={address} active={false} size={38} />
-                            : <AccountAvatarImage size={38} />
+                            ? <AccountAvatar address={address} active={false} size={compactAccountAvatarSize} />
+                            : <AccountAvatarImage size={compactAccountAvatarSize} />
                         }
                         addressContent={style => (
                           <ReviewPublicValue

@@ -14,6 +14,8 @@ import { CenteredPageHeader, headerRefreshAction } from '@ui/components/Centered
 import { assetKey } from '../../capabilities/stellar/classicAmounts';
 import { PassphrasePrompt } from '../../ui/components/PassphrasePrompt/PassphrasePrompt';
 import { AssetPicker } from '../assets/AssetPicker';
+import { renderReviewedAccountCard } from '../contacts/ReviewedAccountCard';
+import type { ContactBook } from '../contacts/contactBook';
 import { preferredCounterAsset } from '../assets/assetSelection';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, Modal, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
@@ -84,6 +86,7 @@ type ViewState =
 
 type Props = Readonly<{
   account: AccountRecord;
+  contacts?: ContactBook;
   initialSourceAsset?: StellarPaymentAsset;
   readFavoriteAssetKeys?: () => readonly string[];
   historyOnly?: boolean;
@@ -119,6 +122,7 @@ function rateLabel(
 
 export function SwapPreviewScreen({
   account,
+  contacts,
   initialSourceAsset,
   readFavoriteAssetKeys,
   historyOnly = false,
@@ -1108,6 +1112,15 @@ export function SwapPreviewScreen({
 
   const renderReview = () => {
     if (view.kind !== 'review') return null;
+    const review = view.review;
+    const accountCard = review.source === review.destination ? renderReviewedAccountCard({
+      book: contacts, account, address: review.source, networkId: review.networkId,
+      label: t('swap.preview.account'), active: active && foreground && !submitting,
+      forceFullAddress: findReviewValueCollisions([
+        review.source,
+        ...[review.sourceAsset, ...review.path, review.destinationAsset].flatMap(asset => asset.kind === 'credit' ? [asset.issuer] : []),
+      ]).has(review.source),
+    }) : null;
     const cancelPrompt = () => {
       clearPassphrase();
       setError(undefined);
@@ -1176,6 +1189,7 @@ export function SwapPreviewScreen({
                   value={new Date(reviewDeadline ?? view.review.expiresAtUnixSeconds * 1000).toLocaleString()}
                 />
               </SwapQuoteDetails>
+              {accountCard}
               <ReviewRows>
                 <ReviewLine label={t('review.network')} value={reviewNetworkLabel(view.review.networkId)} />
                 {view.review.memo ? (
@@ -1184,7 +1198,7 @@ export function SwapPreviewScreen({
                     value={t('send.memo.type.' + view.review.memo.type) + ' · ' + view.review.memo.value}
                   />
                 ) : null}
-                {view.review.source === view.review.destination ? (
+                {view.review.source === view.review.destination && !accountCard ? (
                   <ReviewLine label={t('swap.preview.account')} value={view.review.source} />
                 ) : null}
                 {view.review.source !== view.review.destination ? (

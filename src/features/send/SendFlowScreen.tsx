@@ -557,6 +557,9 @@ function ScopedSendFlowScreen({
             editable={false}
             details="review"
             compact
+            inline
+            detailPlacement="primary"
+            externalLabel
           />
         ) : undefined
       }
@@ -571,6 +574,9 @@ function ScopedSendFlowScreen({
             active={active && !submitting}
             details="review"
             compact
+            inline
+            detailPlacement="primary"
+            externalLabel
           />
         ) : undefined
       }
@@ -619,6 +625,10 @@ function ScopedSendFlowScreen({
               active={active}
               {...flow.recipient}
               details="result"
+              compact
+              inline
+              detailPlacement="primary"
+              externalLabel
               label={t('contacts.recipient')}
             />
           ) : undefined

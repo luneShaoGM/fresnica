@@ -157,6 +157,7 @@ export function HomeStackNavigator({
         {({ navigation }) => (
           <>
             <HomeWithAssetSheets
+              contacts={services.contacts}
               xlmQuotes={services.xlmQuotes}
               generalPreferences={services.generalPreferences}
               key={JSON.stringify([selectedAccount.id, selectedAccount.networkId])}
@@ -378,6 +379,7 @@ export function HomeStackNavigator({
             <MarketsScreen
               key={JSON.stringify([selectedAccount.id, selectedAccount.networkId])}
               account={selectedAccount}
+              contacts={services.contacts}
               product={services.markets}
               selectionRevision={marketSelectionRevision}
               captureSession={captureMarketSession}
@@ -455,6 +457,7 @@ export function HomeStackNavigator({
           return (
             <ManageAssetsScreen
               account={account}
+              contacts={services.contacts}
               key={JSON.stringify([account.id, account.networkId])}
               dependencies={services.trustline}
               balanceDependencies={services.balance}
@@ -549,6 +552,7 @@ function SwapPreviewRoute({
       key={String(selectionRevision)}
       account={account}
       initialSourceAsset={initialSourceAsset}
+      contacts={services.contacts}
       readFavoriteAssetKeys={readFavoriteAssetKeys}
       historyOnly={historyOnly}
       historyReads={services.history}
@@ -720,6 +724,7 @@ function RequestRoute({
 const subscribeWithoutPreferences = () => () => {};
 
 function HomeWithAssetSheets({
+  contacts,
   foreground,
   generalPreferences,
   navigation,
@@ -742,6 +747,7 @@ function HomeWithAssetSheets({
 }: Omit<React.ComponentProps<typeof HomeScreen>, 'active' | 'onManageAssets' | 'onOpenAsset' | 'onReceive' | 'favoriteAssetKeys'> & {
   foreground: boolean;
   generalPreferences?: AppServices['generalPreferences'];
+  contacts?: AppServices['contacts'];
   navigation: NativeStackNavigationProp<HomeStackParamList, 'home'>;
   trustline: AppServices['trustline'];
   captureTrustlineSession: (isCurrentFocusEpoch: () => boolean) => () => boolean;
@@ -923,6 +929,7 @@ function HomeWithAssetSheets({
           assetCategory === 'pools' && markets ? (
             <MarketsScreen
               account={props.account}
+              contacts={contacts}
               product={markets}
               selectionRevision={marketSelectionRevision}
               captureSession={captureMarketSession}
@@ -948,6 +955,7 @@ function HomeWithAssetSheets({
           assetCategory === 'claimable' && canReadClaimable ? (
             <ClaimableScreen
               account={props.account}
+              contacts={contacts}
               product={claimables}
               transaction={claimableTransaction}
               active={active}
@@ -999,6 +1007,7 @@ function HomeWithAssetSheets({
       />
       {active && props.canSign && sheet?.kind === 'add' && props.account.networkId === trustline.network.id ? (
         <ManageAssetsScreen
+          contacts={contacts}
           addOnly
           dependencies={trustline}
           captureSession={captureTrustlineSession}

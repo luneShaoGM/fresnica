@@ -147,7 +147,7 @@ export function createSendReviewStyles(theme: AppTheme) {
   return StyleSheet.create({
     content: reviewContentStyle(theme),
     summaryHero: { paddingVertical: theme.spacing.sm },
-    participants: { gap: theme.spacing.xs },
+    participants: { gap: theme.spacing.sm },
     rows: {
       backgroundColor: theme.colors.surface,
       borderRadius: theme.radii.md,

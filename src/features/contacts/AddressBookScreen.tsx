@@ -1,3 +1,4 @@
+import { compactAccountAvatarSize } from '@ui/components/AccountIdentityCard/styles';
 import { AccountAvatar } from './AccountAvatar';
 import React, { useEffect, useRef, useState } from 'react';
 import { ScrollView } from 'react-native';
@@ -140,7 +141,7 @@ export function AddressBookScreen({
           keyExtractor={contact => contact.id}
           renderItem={contact => (
             <AccountIdentityCard
-              avatar={<AccountAvatar address={contact.address} active={active} size={38} />}
+              avatar={<AccountAvatar address={contact.address} active={active} size={compactAccountAvatarSize} />}
               address={contact.address}
               name={contact.name}
               label={t('contacts.local')}

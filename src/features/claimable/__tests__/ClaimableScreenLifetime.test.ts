@@ -1,3 +1,5 @@
+import { ParticipantCard } from '../../contacts/ParticipantCard';
+import type { ContactBook } from '../../contacts/contactBook';
 import { TransactionReviewSheet } from '@ui/components/TransactionReviewSheet';
 import { TokenAssetIcon } from '@features/assets/TokenAssetIcon';
 import { ListLoadingPlaceholder } from '@ui/components/ListLoadingPlaceholder/ListLoadingPlaceholder';
@@ -139,12 +141,13 @@ const product = {
 const transaction = {} as ClaimableTransactionDependencies;
 
 const recover = jest.fn(async () => undefined);
-function renderReview(isCurrentAccount: () => boolean = () => true, discreet = false, hideBalances?: boolean, canSign = true) {
+function renderReview(isCurrentAccount: () => boolean = () => true, discreet = false, hideBalances?: boolean, canSign = true, contacts?: ContactBook) {
   mockStateCursor = 0;
   mockRefCursor = 0;
   mockEffectIndex = 0;
   const tree = ClaimableScreen({
     account,
+    contacts,
     product,
     transaction,
     active: true,
@@ -168,6 +171,14 @@ function renderReview(isCurrentAccount: () => boolean = () => true, discreet = f
 }
 
 describe('S11 Claimable final review and captured route lifetime', () => {
+  it('uses the compact participant card for the matched wallet in claim review', () => {
+    const contacts = { network: { id: account.networkId } } as ContactBook;
+    expect(renderReview(undefined, false, undefined, true, contacts).find(node => node.type === ParticipantCard)?.props)
+      .toMatchObject({ address, compact: true, details: 'review', editable: false, externalLabel: true });
+    const foreign = { network: { id: 'foreign' } } as ContactBook;
+    expect(renderReview(undefined, false, undefined, true, foreign).some(node => node.type === ParticipantCard)).toBe(false);
+  });
+
   beforeEach(() => {
     mockTimingLocale = 'en';
     mockTokenMetadataEnabled = true;

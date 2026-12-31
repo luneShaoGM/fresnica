@@ -55,7 +55,7 @@ it('uses the shared sheet title and reject action without changing the allow act
   expect(account?.props).toMatchObject({
     address: 'GACCOUNT',
     name: 'Test wallet',
-    avatar: expect.objectContaining({ type: AccountAvatar, props: { address: 'GACCOUNT', active: false, size: 38 } }),
+    avatar: expect.objectContaining({ type: AccountAvatar, props: { address: 'GACCOUNT', active: false, size: 32 } }),
   });
   const body = nodes.find(node => node.type === DappApprovalIntro);
   expect(body?.props).toMatchObject({ origin: 'https://example.org', notice: 'dapps.permission.connectMessage' });

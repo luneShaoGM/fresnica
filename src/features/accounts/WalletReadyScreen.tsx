@@ -1,3 +1,4 @@
+import { compactAccountAvatarSize, compactAccountCardGeometry } from '@ui/components/AccountIdentityCard/styles';
 import { AccountAvatar } from '../contacts/AccountAvatar';
 import { formatPublicAddress as shortAddress } from '@ui/formatPublicAddress';
 import { AppIcon } from '@ui/components/AppIcon';
@@ -57,7 +58,7 @@ export function WalletReadyScreen({accounts, onAddAccount, onOpenSecurity}: Prop
                 styles.accountRow,
                 index < accounts.length - 1 ? styles.accountRowBorder : undefined,
               ]}>
-              <AccountAvatar address={account.address} />
+              <AccountAvatar address={account.address} size={compactAccountAvatarSize} />
               <View style={styles.accountIdentity}>
                 <Text numberOfLines={1} style={styles.accountLabel}>
                   {account.label || 'Stellar account'}
@@ -121,7 +122,7 @@ function createStyles(theme: AppTheme) {
   sectionTitle: {color: theme.colors.textPrimary, fontSize: 14, lineHeight: 18, fontWeight: '800'},
   sectionCount: {minWidth: 22, height: 22, borderRadius: 11, textAlign: 'center', color: theme.colors.textSecondary, backgroundColor: theme.colors.surfaceMuted, fontSize: 11, lineHeight: 22, fontWeight: '700'},
   accountList: {marginHorizontal: 20, borderRadius: 12, backgroundColor: theme.colors.surfaceMuted, overflow: 'hidden'},
-  accountRow: {minHeight: 72, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 10},
+  accountRow: {...compactAccountCardGeometry(theme), flexDirection: 'row', alignItems: 'center'},
   accountRowBorder: {borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.colors.border},
   accountIdentity: {flex: 1, gap: 3},
   accountLabel: {color: theme.colors.textPrimary, fontSize: 14, lineHeight: 18, fontWeight: '800'},

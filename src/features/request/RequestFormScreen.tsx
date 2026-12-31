@@ -1,3 +1,4 @@
+import { compactAccountAvatarSize } from '@ui/components/AccountIdentityCard/styles';
 import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import React from 'react';
@@ -111,7 +112,7 @@ export function RequestFormScreen(props: Props) {
         <AccountIdentity
           address={props.accountAddress}
           addressAccessibilityLabel={t('request.addressAccessibility', { address: props.accountAddress })}
-          avatar={<AccountAvatar address={props.accountAddress} active={props.active} size={38} />}
+          avatar={<AccountAvatar address={props.accountAddress} active={props.active} size={compactAccountAvatarSize} />}
           label={t('request.receivingAccount')}
           name={props.accountLabel}
         />

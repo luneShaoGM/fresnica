@@ -313,7 +313,7 @@ describe('AccountPickerSheet', () => {
     const dividers = rows.map(row => {
       const rowStyle = row.props.style;
       const layout = StyleSheet.flatten(typeof rowStyle === 'function' ? rowStyle({ pressed: false }) : rowStyle);
-      expect(layout?.minHeight).toBe(62);
+      expect(layout?.minHeight).toBe(52);
       expect(layout?.height).toBeUndefined();
       const contents = row.props.children;
       const divider = React.Children.toArray(typeof contents === 'function' ? contents({ pressed: false }) : contents).find(

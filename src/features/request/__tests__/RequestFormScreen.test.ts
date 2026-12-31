@@ -152,7 +152,7 @@ describe('RequestFormScreen', () => {
     const identity = nodes.find(node => node.type === AccountIdentity);
     expect(identity?.props).toMatchObject({ address, name: 'Primary', label: 'request.receivingAccount' });
     expect(identity?.props.onPress).toBeUndefined();
-    expect(nodes.find(node => node.type === AccountAvatar)?.props).toEqual({ address, active: false, size: 38 });
+    expect(nodes.find(node => node.type === AccountAvatar)?.props).toEqual({ address, active: false, size: 32 });
     expect(nodes.find(node => node.props.accessibilityLabel === `address:${address}`)?.props.children)
       .toBe(formatPublicAddress(address));
     const asset = selectField(root, 'request.asset');

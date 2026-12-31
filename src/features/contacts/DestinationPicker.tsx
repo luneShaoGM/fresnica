@@ -1,3 +1,4 @@
+import { compactAccountAvatarSize } from '@ui/components/AccountIdentityCard/styles';
 import { AccountAvatar } from './AccountAvatar';
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
@@ -67,7 +68,7 @@ export function DestinationPicker({
           {matches.map(contact => (
             <AccountIdentityCard
               key={contact.id}
-              avatar={<AccountAvatar address={contact.address} size={36} />}
+              avatar={<AccountAvatar address={contact.address} size={compactAccountAvatarSize} />}
               address={contact.address}
               name={contact.name}
               label={t('settings.addressBook')}
@@ -92,7 +93,7 @@ export function DestinationPicker({
           {own.map(account => (
             <AccountIdentityCard
               key={account.id}
-              avatar={<AccountAvatar address={account.address} size={36} />}
+              avatar={<AccountAvatar address={account.address} size={compactAccountAvatarSize} />}
               address={account.address}
               name={account.label}
               label={t('settings.accounts')}

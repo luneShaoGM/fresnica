@@ -1,3 +1,4 @@
+import { compactAccountAvatarSize } from '@ui/components/AccountIdentityCard/styles';
 import { AccountAvatar } from '@features/contacts/AccountAvatar';
 import { AccountIdentity } from '@ui/components/AccountIdentityCard';
 import { AccountPickerSheet } from '@features/accounts/AccountPickerSheet';
@@ -1568,7 +1569,7 @@ export function DappBrowserScreen({
                         <AccountIdentity
                           address={current.selection.address}
                           name={accountLabel}
-                          avatar={<AccountAvatar address={current.selection.address} active={false} size={38} />}
+                          avatar={<AccountAvatar address={current.selection.address} active={false} size={compactAccountAvatarSize} />}
                           showAddress={false}
                         />
                       ) : undefined}
