@@ -1,3 +1,4 @@
+import { bottomSheetContentScrollStyle } from '@ui/components/BottomSheet';
 import { TransactionReviewSheet } from '@ui/components/TransactionReviewSheet';
 import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import React, { useRef, useState } from 'react';
@@ -234,14 +235,15 @@ export function DappSignSheet(props: Props) {
     <TransactionReviewSheet
       authorizing={!!prompt}
       busy={!!busy}
-      closeLabel={t(prompt ? 'dapps.sign.backToReview' : 'dapps.sign.reject')}
+      closeLabel={t('dapps.sign.reject')}
+      backLabel={t('dapps.sign.backToReview')}
       onClose={prompt ? backToReview : reject}
       visible={visible}
     >
       <ScrollView
         key={prompt ? 'passphrase' : 'review:' + reviewRevision}
-        style={styles.passphraseScroll}
-        contentContainerStyle={prompt ? undefined : styles.sheet}
+        style={prompt ? styles.passphraseScroll : bottomSheetContentScrollStyle}
+        contentContainerStyle={prompt ? undefined : styles.reviewBody}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >

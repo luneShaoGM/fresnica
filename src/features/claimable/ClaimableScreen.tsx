@@ -1,3 +1,4 @@
+import { BottomSheet, bottomSheetContentScrollStyle } from '@ui/components/BottomSheet';
 import { TransactionReviewSheet } from '@ui/components/TransactionReviewSheet';
 import { stripAmountPadding } from '@ui/formatDisplayAmount';
 import { isWalletBiometricCancellation } from '@capabilities/transaction/walletReviewAuthentication';
@@ -5,7 +6,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { TransactionResult } from '@ui/components/TransactionResult';
-import { AppModal, Screen } from '@ui/components';
+import { Screen } from '@ui/components';
 import { CenteredPageHeader } from '@ui/components/CenteredPageHeader/CenteredPageHeader';
 import { NativeButton } from '@ui/components/NativeButton';
 import { findReviewValueCollisions, ReviewDetails, ReviewPublicValue, reviewNetworkLabel } from '@ui/components/ReviewDetails/ReviewDetails';
@@ -391,7 +392,7 @@ export function ClaimableScreen({
   const presentedReviewEpoch = operationGeneration.current;
   const renderReview = () => {
     if (flow.kind === 'preparing') return (
-      <TransactionReviewSheet busy={false} closeLabel={t('common.back')} onClose={closeReview}>
+      <TransactionReviewSheet busy={false} closeLabel={t('common.close')} onClose={closeReview}>
         <View style={styles.content}>
           <ActivityIndicator color={theme.colors.actionPrimary} />
           <Text style={styles.helper}>{t('claimable.preparing')}</Text>
@@ -433,7 +434,7 @@ export function ClaimableScreen({
       <TransactionReviewSheet
         busy={submitting}
         authorizing={ticket !== undefined}
-        closeLabel={t('common.back')}
+        closeLabel={t('common.close')}
         onClose={() => {
           if (running.current || operationGeneration.current !== presentedReviewEpoch) return;
           if (ticket !== undefined) cancelPrompt();
@@ -447,7 +448,7 @@ export function ClaimableScreen({
         ) : (
           <>
             {prompt}
-            <ScrollView contentContainerStyle={styles.content} style={styles.reviewScroll}>
+            <ScrollView contentContainerStyle={styles.reviewBody} style={bottomSheetContentScrollStyle}>
               <ReviewAssetSummary label={t('claimable.claim')} asset={flow.review.asset} amount={stripAmountPadding(flow.review.amount)} active={active && !submitting} forceFullIssuer={issuer !== undefined && collisions.has(issuer)} />
               {flow.review.risk !== 'SAFE' ? <Text style={styles.error}>{t('claimable.caution')}</Text> : null}
               <View style={styles.detailCard}>
@@ -644,28 +645,18 @@ export function ClaimableScreen({
   );
   const selectedTiming = selected && timingText(selected, t);
   const details = selected ? (
-    <AppModal
+    <BottomSheet
       visible
-      onRequestClose={() => {
+      variant="content"
+      presentationKey={selected.id}
+      title={t('claimable.details')}
+      closeLabel={t('common.close')}
+      onClose={() => {
         setSelectedId(undefined);
         setTechnicalOpen(false);
       }}
     >
-      <View style={styles.detailHeading}>
-        <Text style={styles.title}>{t('claimable.details')}</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('common.close')}
-          style={styles.button}
-          onPress={() => {
-            setSelectedId(undefined);
-            setTechnicalOpen(false);
-          }}
-        >
-          <AppIcon name="close" size={20} />
-        </Pressable>
-      </View>
-      <ScrollView style={styles.dialogScroll} contentContainerStyle={styles.dialogContent}>
+      <ScrollView style={bottomSheetContentScrollStyle} contentContainerStyle={styles.dialogContent}>
         <View style={styles.detailPrimary}>
           <View style={styles.detailHero}>
             <View style={styles.detailAvatar}>
@@ -750,7 +741,7 @@ export function ClaimableScreen({
           </View>
         ) : null}
       </ScrollView>
-    </AppModal>
+    </BottomSheet>
   ) : null;
 
   return (

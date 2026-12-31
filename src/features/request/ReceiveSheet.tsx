@@ -67,10 +67,13 @@ export function ReceiveSheet({ address, accountLabel, networkId, copyPublicText,
 
   return (
     <BottomSheet
+      animateUserClose={!editing}
       variant="content"
       closeLabel={t('common.close')}
       avoidAndroidKeyboard
-      onClose={editing ? () => setEditing(false) : close}
+      keyboardBackFirst={editing}
+      onClose={close}
+      backAction={editing ? { label: t('common.back'), onPress: () => setEditing(false) } : undefined}
       title={t(editing ? 'request.title' : 'receive.title')}
       visible
     >

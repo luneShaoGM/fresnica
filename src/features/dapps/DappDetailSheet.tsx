@@ -110,6 +110,8 @@ export function DappDetailSheet({
   const detail = currentState?.kind === 'ready' ? currentState.value.detail : undefined;
   return (
     <BottomSheet
+      animateUserClose
+      presentationKey={entry?.id}
       title={entry?.title ?? t('dapps.details.title')}
       closeLabel={t('common.close')}
       onClose={onClose}
@@ -125,7 +127,7 @@ export function DappDetailSheet({
         disabled: !currentState || currentState.kind === 'loading',
       }] : undefined}
     >
-      <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.urlSheet}>
+      <ScrollView style={styles.sheetScroll} contentContainerStyle={[styles.urlSheet, styles.standardSheetBody]}>
         <Text style={styles.websiteDetail}>{t('dapps.details.untrusted')}</Text>
         <View style={styles.urlSheetHeader}>
           {entry ? <DappCatalogIcon entry={entry} media={media} styles={styles} /> : null}

@@ -10,12 +10,13 @@ type Props = React.PropsWithChildren<
     busy: boolean;
     onClose: () => void;
     closeLabel: string;
+    backLabel?: string;
     authorizing?: boolean;
     headerActions?: React.ComponentProps<typeof BottomSheet>['headerActions'];
   }>
 >;
 
-export function TransactionReviewSheet({ visible = true, busy, onClose, closeLabel, authorizing = false, headerActions, children }: Props) {
+export function TransactionReviewSheet({ visible = true, busy, onClose, closeLabel, backLabel, authorizing = false, headerActions, children }: Props) {
   const { t } = useLocalization();
   const { height } = useWindowDimensions();
   return (
@@ -25,7 +26,8 @@ export function TransactionReviewSheet({ visible = true, busy, onClose, closeLab
       avoidAndroidKeyboard
       title={t(authorizing ? 'passphrase.prompt.title' : 'review.title')}
       headerActions={headerActions}
-      closeLabel={closeLabel}
+      closeLabel={authorizing ? backLabel ?? t('common.back') : closeLabel}
+      dismissAsBack={authorizing}
       closeDisabled={busy}
       onClose={() => {
         if (!busy) onClose();

@@ -159,7 +159,7 @@ describe('SendReviewScreen gutters', () => {
         sourceCard,
         recipientCard,
       });
-      const gutter = defaultTheme.spacing.lg;
+      const gutter = defaultTheme.spacing.md;
       let scroller: React.ReactElement<NodeProps> | undefined;
       let footer: React.ReactElement<NodeProps> | undefined;
       visit(root, element => {

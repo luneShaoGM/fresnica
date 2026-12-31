@@ -1,3 +1,4 @@
+import { renderBottomSheetFrame } from '@ui/components/BottomSheet/__tests__/renderBottomSheetFrame';
 import React, { useState } from 'react';
 import { FlatList, Keyboard, Pressable, StyleSheet, View } from 'react-native';
 
@@ -64,9 +65,8 @@ it('uses the shared picker gutters for the scrolling search and results, and sel
     expect(sheet.props).toMatchObject({
       avoidAndroidKeyboard: true,
       title: 'activity.filters.asset',
-      pickerFooterLabel: 'common.cancel',
     });
-    const modal = find<React.ComponentProps<typeof AppModal>>(BottomSheet(sheet.props), AppModal);
+    const modal = find<React.ComponentProps<typeof AppModal>>(renderBottomSheetFrame(sheet.props), AppModal);
     const close = find<React.ComponentProps<typeof Pressable>>(modal.props.swipeHeader, Pressable);
     expect(close.props).toMatchObject({ accessibilityLabel: 'common.close', accessibilityRole: 'button' });
     const listProps = () => find<React.ComponentProps<typeof FlatList<Asset>>>(draw(), FlatList).props;

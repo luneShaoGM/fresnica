@@ -2315,13 +2315,18 @@ describe('native SEP-53 reply deadline', () => {
     expect(onConfirm).not.toHaveBeenCalled();
     prompt.onPresenceChange(true);
     const old = field(draw())?.onConfirm;
-    field(draw())?.onCancel();
+    const authorizing = draw();
+    expect(authorizing.props).toMatchObject({ authorizing: true, backLabel: 'dapps.sign.backToReview', closeLabel: 'dapps.sign.reject' });
+    authorizing.props.onClose(); // Shared leading Back must retain the review and not reject it.
     expect(clear).toHaveBeenCalledTimes(1);
     expect(field(draw())).toBeUndefined();
     old?.();
     expect(onConfirm).not.toHaveBeenCalled();
     expect(onReject).not.toHaveBeenCalled();
-    next(draw())?.props.onPress?.();
+    const returned = draw();
+    expect(returned.props).toMatchObject({ authorizing: false, closeLabel: 'dapps.sign.reject' });
+    expect(find(returned, node => node.props.children === 'dapps.sign.reject')).toBeDefined();
+    next(returned)?.props.onPress?.();
     field(draw())?.onPresenceChange(true);
     const stale = field(draw())?.onConfirm;
     props.reviewRevision = 2;

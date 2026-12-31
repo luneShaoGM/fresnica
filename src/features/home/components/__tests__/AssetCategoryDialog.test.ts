@@ -1,4 +1,4 @@
-import { BottomSheet } from '@ui/components/BottomSheet';
+import { renderBottomSheetFrame } from '@ui/components/BottomSheet/__tests__/renderBottomSheetFrame';
 import React from 'react';
 import { AssetCategoryDialog } from '../AssetCategoryDialog';
 
@@ -79,7 +79,7 @@ describe('Stellar-style Home asset category chooser', () => {
       onClose: close,
       onSelect: jest.fn(),
     });
-    const heading = BottomSheet(root.props).props.swipeHeader as React.ReactElement<{ children?: React.ReactNode }>;
+    const heading = renderBottomSheetFrame(root.props).props.swipeHeader as React.ReactElement<{ children?: React.ReactNode }>;
     const buttons = (node: React.ReactNode): Array<React.ReactElement<{
       children?: React.ReactNode; accessibilityLabel?: string; onPress?: () => void;
     }>> =>

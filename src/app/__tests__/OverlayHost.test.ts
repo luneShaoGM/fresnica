@@ -1,12 +1,12 @@
 import React from 'react';
 import { Modal, Text } from 'react-native';
-import { AppModal } from '@ui/components/AppModal';
-import { BottomSheetHeader } from '@ui/components/BottomSheet';
+import { BottomSheet } from '@ui/components/BottomSheet';
 import { OverlayHost } from '../OverlayHost';
 
 const mockState: unknown[] = [];
 let mockStateIndex = 0;
 let mockRetireRef: { current: unknown } = { current: undefined };
+let mockGenerationRef = { current: 0 };
 const mockCleanups: Array<() => void> = [];
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
@@ -22,7 +22,7 @@ jest.mock('react', () => ({
   },
   useCallback: (callback: unknown) => callback,
   useMemo: (factory: () => unknown) => factory(),
-  useRef: () => mockRetireRef,
+  useRef: (initial: unknown) => typeof initial === 'number' ? mockGenerationRef : mockRetireRef,
   useEffect: (effect: () => () => void) => mockCleanups.push(effect()),
 }));
 
@@ -34,6 +34,7 @@ function renderHost() {
 beforeEach(() => {
   mockState.length = 0;
   mockRetireRef = { current: undefined };
+  mockGenerationRef = { current: 0 };
   mockCleanups.length = 0;
 });
 
@@ -53,31 +54,27 @@ it('closes the sheet without unmounting its native transition and reopens with f
   const open = renderHost();
   expect(open.props.value.activeOverlayId).toBe('actions');
   const sheet = React.Children.toArray(open.props.children).find(
-    (node): node is React.ReactElement<React.ComponentProps<typeof AppModal>> =>
-      React.isValidElement(node) && node.type === AppModal,
+    (node): node is React.ReactElement<React.ComponentProps<typeof BottomSheet>> =>
+      React.isValidElement(node) && node.type === BottomSheet,
   )!;
   expect(sheet.props).toMatchObject({
     visible: true,
-    presentation: 'sheet',
-    animationType: 'slide',
-    contentSized: true,
-    swipeToDismiss: true,
+    variant: 'content',
+    animateUserClose: true,
     closeLabel: 'Close',
     dragDismissLabel: 'Drag',
     dismissHandlePanelLabel: 'Actions',
   });
-  const header = sheet.props.swipeHeader;
-  expect(React.isValidElement(header) && header.type).toBe(BottomSheetHeader);
-  expect(header).toMatchObject({ props: { title: 'Actions', closeLabel: 'Close', onClose: sheet.props.onRequestClose } });
-  sheet.props.onRequestClose();
+  expect(sheet.props.title).toBe('Actions');
+  sheet.props.onClose();
   expect(retire).toHaveBeenCalledTimes(1);
-  sheet.props.onRequestClose();
+  sheet.props.onClose();
   expect(retire).toHaveBeenCalledTimes(1);
   const closed = renderHost();
   expect(closed.props.value.activeOverlayId).toBeUndefined();
   const hidden = React.Children.toArray(closed.props.children).find(
-    (node): node is React.ReactElement<React.ComponentProps<typeof AppModal>> =>
-      React.isValidElement(node) && node.type === AppModal,
+    (node): node is React.ReactElement<React.ComponentProps<typeof BottomSheet>> =>
+      React.isValidElement(node) && node.type === BottomSheet,
   )!;
   expect(hidden.props.visible).toBe(false);
 
@@ -85,14 +82,17 @@ it('closes the sheet without unmounting its native transition and reopens with f
   closed.props.value.present('actions', nextContent, { presentation: 'sheet' });
   const reopened = renderHost();
   const next = React.Children.toArray(reopened.props.children).find(
-    (node): node is React.ReactElement<React.ComponentProps<typeof AppModal>> =>
-      React.isValidElement(node) && node.type === AppModal,
+    (node): node is React.ReactElement<React.ComponentProps<typeof BottomSheet>> =>
+      React.isValidElement(node) && node.type === BottomSheet,
   )!;
   expect(next.props.visible).toBe(true);
   const text = React.Children.toArray(next.props.children).filter(
     (node): node is React.ReactElement<{ children: string }> => React.isValidElement(node) && node.type === Text,
   );
   expect(text.map(node => node.props.children)).toEqual(['Second account']);
+  // An old animation completion cannot close a replacement presentation.
+  sheet.props.onClose();
+  expect(renderHost().props.value.activeOverlayId).toBe('actions');
 });
 
 it('preserves the default non-sheet overlay presentation and system-back dismissal', () => {

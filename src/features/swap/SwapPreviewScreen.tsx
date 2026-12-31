@@ -1,3 +1,4 @@
+import { bottomSheetContentScrollStyle } from '@ui/components/BottomSheet';
 import { TransactionReviewSheet } from '@ui/components/TransactionReviewSheet';
 import { AppSwitch } from '@ui/components/AppSwitch';
 import type { HistoryProductDependencies } from '@capabilities/history/HistoryCacheHydration';
@@ -1134,7 +1135,7 @@ export function SwapPreviewScreen({
         busy={submitting}
         headerActions={authorizing ? undefined : [{ ...refreshQuote, icon: 'refresh' }]}
         authorizing={authorizing}
-        closeLabel={t('common.back')}
+        closeLabel={t('common.close')}
         onClose={() => {
           if (submitLocked.current || renderedDraftRevision !== draftRevision.current) return;
           if (authorizing) cancelPrompt();
@@ -1148,7 +1149,7 @@ export function SwapPreviewScreen({
         ) : (
           <>
             {prompt}
-            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+            <ScrollView style={bottomSheetContentScrollStyle} contentContainerStyle={styles.reviewBody} keyboardShouldPersistTaps="handled">
               <SwapAmountsSummary review={view.review} active={active && foreground && !submitting} />
               <SwapQuoteDetails>
                 <SwapQuoteLine
@@ -1505,6 +1506,7 @@ export function SwapPreviewScreen({
             ) : null}
             {settingsVisible && settingsAvailable ? (
               <BottomSheet
+                animateUserClose
                 variant="picker"
                 visible
                 onClose={() => setSettingsVisible(false)}

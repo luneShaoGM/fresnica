@@ -2,8 +2,10 @@ import React from 'react';
 import {
   Animated,
   Modal,
+  Keyboard,
   KeyboardAvoidingView,
   Text,
+  TextInput,
   View,
   Platform,
   Pressable,
@@ -18,6 +20,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppModal } from '../AppModal';
 import { SelectOverlayHost } from '../../SelectField/SelectOverlay';
 import { AndroidKeyboardViewport } from '../AndroidKeyboardViewport';
+import { bottomSheetContentScrollStyle } from '../../BottomSheet';
 import { createAppearanceTheme } from '../../../theme/appearanceTheme';
 
 let mockActiveTheme: ReturnType<typeof createAppearanceTheme> | undefined;
@@ -52,6 +55,9 @@ type ElementProps = {
   accessibilityHint?: string;
   accessibilityActions?: React.ComponentProps<typeof View>['accessibilityActions'];
   accessible?: boolean;
+  accessibilityElementsHidden?: boolean;
+  pointerEvents?: React.ComponentProps<typeof View>['pointerEvents'];
+  onLayout?: React.ComponentProps<typeof View>['onLayout'];
   importantForAccessibility?: string;
   focusable?: boolean;
   onAccessibilityAction?: React.ComponentProps<typeof View>['onAccessibilityAction'];
@@ -514,4 +520,131 @@ it('dispatches Android native back to an open inline picker before closing the p
   expect(close).not.toHaveBeenCalled();
   native.props.onRequestClose();
   expect(close).toHaveBeenCalledTimes(1);
+});
+
+it('keeps long content-sized input sheets capped within the adjusted Android keyboard viewport and safe area', () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const close = jest.fn();
+  const body = React.createElement(ScrollView, { style: bottomSheetContentScrollStyle, keyboardShouldPersistTaps: 'handled' },
+    Array.from({ length: 80 }, (_, index) => React.createElement(Text, { key: index }, 'Long form row')));
+  const modal = AppModal({ visible: true, presentation: 'sheet', contentSized: true, avoidAndroidKeyboard: true, swipeToDismiss: true,
+    onRequestClose: close, children: body });
+  const all = elements(modal);
+  const viewport = all.find(node => node.type === AndroidKeyboardViewport)!;
+  expect(viewport).toBeDefined();
+  const inside = elements(viewport);
+  const surface = inside.find(node => node.type === Animated.View)!;
+  expect(StyleSheet.flatten(surface.props.style)).toMatchObject({ height: 'auto', maxHeight: '88%', flexShrink: 1 });
+  const safe = inside.find(node => node.type === SafeAreaView)!;
+  expect(safe.props.edges).toEqual(['right', 'bottom', 'left']);
+  expect(inside.find(node => node.type === ScrollView)?.props.children).toEqual(body.props.children);
+  modal.props.onRequestClose?.({} as never);
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+it.each(['ios', 'android'] as const)('keeps the %s moving panel above the backdrop and enables its children only when ready', platform => {
+  jest.replaceProperty(Platform, 'OS', platform);
+  const measure = jest.fn();
+  const show = jest.fn();
+  const close = jest.fn();
+  const translation = new Animated.Value(0);
+  const opacity = new Animated.Value(0);
+  const motion = { ready: false, closing: false, translation, opacity, onShow: show, measure,
+    willAnimateClose: () => false, blocksInteraction: () => true };
+  const render = (ready: boolean) => AppModal({ visible: true, presentation: 'sheet', sheetPreset: 'picker',
+    avoidAndroidKeyboard: true, swipeToDismiss: true, onRequestClose: close, exitMotion: { ...motion, ready },
+    children: React.createElement(ScrollView, { keyboardShouldPersistTaps: 'handled' }) });
+  const modal = render(false);
+  expect(modal.props).toMatchObject({ transparent: true, animationType: 'none', onShow: show });
+  const nodes = elements(modal);
+  const viewport = nodes.find(node => node.type === (platform === 'ios' ? KeyboardAvoidingView : AndroidKeyboardViewport));
+  expect(viewport).toBeDefined();
+  const panel = elements(viewport).find(node => node.type === Animated.View && node.props.onLayout === measure)!;
+  expect(panel.props).toMatchObject({ pointerEvents: 'box-only', accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' });
+  expect(StyleSheet.flatten(panel.props.style)).toMatchObject({ opacity });
+  const backdrop = elements(viewport).find(node => node.type === Animated.View && node !== panel);
+  expect(StyleSheet.flatten(backdrop?.props.style)).toMatchObject({ opacity: 1 });
+  const ready = elements(render(true)).find(node => node.type === Animated.View && node.props.onLayout === measure)!;
+  expect(ready.props.pointerEvents).toBeUndefined();
+  expect(ready.props.accessibilityElementsHidden).toBeUndefined();
+  expect(ready.props.importantForAccessibility).toBeUndefined();
+  modal.props.onRequestClose?.({} as never);
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+it('dismisses an ordinary Android IME before a nested select, then before the parent sheet', () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const close = jest.fn();
+  const keyboard = jest.spyOn(Keyboard, 'isVisible').mockReturnValue(true);
+  const dismissKeyboard = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => undefined);
+  const focus = jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue(undefined);
+  const native = AppModal({ visible: true, presentation: 'sheet', keyboardBackFirst: true, onRequestClose: close });
+  const scope = elements(native).find(node => node.type === SelectOverlayHost) as
+    React.ReactElement<React.ComponentProps<typeof SelectOverlayHost>>;
+  const dismissMenu = jest.fn().mockReturnValueOnce(true).mockReturnValue(false);
+  scope.props.backRef!.current = dismissMenu;
+  native.props.onRequestClose();
+  expect(dismissKeyboard).toHaveBeenCalledTimes(1);
+  expect(dismissMenu).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  keyboard.mockReturnValue(false);
+  focus.mockReturnValue({} as never); // separate Modal native window may not report Activity IME metrics
+  native.props.onRequestClose();
+  expect(dismissKeyboard).toHaveBeenCalledTimes(2);
+  expect(dismissMenu).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  focus.mockReturnValue(undefined);
+  native.props.onRequestClose();
+  expect(dismissMenu).toHaveBeenCalledTimes(1);
+  expect(close).not.toHaveBeenCalled();
+  native.props.onRequestClose();
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+it.each(['android', 'ios'] as const)('does not delay sensitive %s close or change explicit dismissal for a visible IME', platform => {
+  jest.replaceProperty(Platform, 'OS', platform);
+  jest.spyOn(Keyboard, 'isVisible').mockReturnValue(true);
+  const dismissKeyboard = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => undefined);
+  const close = jest.fn();
+  const native = AppModal({ visible: true, presentation: 'sheet', avoidAndroidKeyboard: true,
+    keyboardBackFirst: false, onRequestClose: close });
+  native.props.onRequestClose();
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(dismissKeyboard).not.toHaveBeenCalled();
+  const ordinary = AppModal({ visible: true, presentation: 'sheet', keyboardBackFirst: true, onRequestClose: close });
+  elements(ordinary).find(node => node.type === Pressable)?.props.onPress?.();
+  expect(close).toHaveBeenCalledTimes(2); // explicit backdrop close never becomes a keyboard Back
+});
+
+it('native Back dismisses the IME, then a nested Select, then one logical step; explicit backdrop still closes', () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const keyboard = jest.spyOn(Keyboard, 'isVisible').mockReturnValue(true);
+  const focus = jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue(undefined);
+  const dismissKeyboard = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => undefined);
+  const close = jest.fn();
+  const back = jest.fn();
+  const native = AppModal({ visible: true, presentation: 'sheet', keyboardBackFirst: true,
+    onRequestClose: close, onRequestBack: back });
+  const scope = elements(native).find(node => node.type === SelectOverlayHost) as
+    React.ReactElement<React.ComponentProps<typeof SelectOverlayHost>>;
+  const menu = jest.fn().mockReturnValueOnce(true).mockReturnValue(false);
+  scope.props.backRef!.current = menu;
+  native.props.onRequestClose();
+  expect(dismissKeyboard).toHaveBeenCalledTimes(1);
+  expect(back).not.toHaveBeenCalled();
+  keyboard.mockReturnValue(false);
+  focus.mockReturnValue(undefined);
+  native.props.onRequestClose();
+  expect(menu).toHaveBeenCalledTimes(1);
+  expect(back).not.toHaveBeenCalled();
+  native.props.onRequestClose();
+  expect(back).toHaveBeenCalledTimes(1);
+  expect(close).not.toHaveBeenCalled();
+  elements(native).find(node => node.type === Pressable)?.props.onPress?.();
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(back).toHaveBeenCalledTimes(1);
+  const disabled = AppModal({ visible: true, presentation: 'sheet', closeDisabled: true,
+    onRequestClose: close, onRequestBack: back });
+  disabled.props.onRequestClose();
+  expect(back).toHaveBeenCalledTimes(1);
 });

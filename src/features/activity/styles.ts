@@ -27,7 +27,7 @@ export function createStyles(theme: AppTheme) {
       justifyContent: 'center',
     },
     sheetCheckboxSelected: { backgroundColor: theme.colors.actionPrimarySubtle, borderColor: theme.colors.actionPrimary },
-    sheetContent: { paddingHorizontal: theme.spacing.md, paddingBottom: theme.spacing.md, gap: theme.spacing.sm },
+    sheetContent: { paddingHorizontal: theme.spacing.md, gap: theme.spacing.sm },
     sheetSection: { fontSize: 16, lineHeight: 22, fontWeight: '700', color: theme.colors.textPrimary, marginTop: 12 },
     sheetFooter: { paddingHorizontal: theme.spacing.md, paddingTop: theme.spacing.sm },
     filterOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },

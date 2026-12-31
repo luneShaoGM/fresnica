@@ -286,11 +286,11 @@ export function RequestFormScreen(props: Props) {
       </BottomAction>
       {showLink && props.canonicalUri ? (
         <BottomSheet
+          animateUserClose
           visible
           variant="picker"
           closeLabel={t('common.close')}
           title={t('request.uri')}
-          pickerFooterLabel={t('common.close')}
           onClose={props.onCloseLinkPreview}
         >
           <ScrollView contentContainerStyle={styles.linkContent} keyboardShouldPersistTaps="handled">

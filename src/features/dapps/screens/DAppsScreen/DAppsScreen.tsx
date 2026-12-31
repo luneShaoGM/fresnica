@@ -1071,6 +1071,7 @@ export function DAppsScreen({
             title={t(preparedWebsite ? 'dapps.website.unreviewed' : 'dapps.website.entryTitle')}
             closeDisabled={opening}
             avoidAndroidKeyboard
+            keyboardBackFirst={!preparedWebsite}
             closeLabel={t('dapps.website.cancel')}
             onClose={preparedWebsite ? dismissWebsiteReview : closeUrlSheet}
             visible={active && focused && (urlSheetOpen || preparedWebsite !== undefined)}
@@ -1163,7 +1164,7 @@ export function DAppsScreen({
             </ScrollView>
           </BottomSheet>
           {favoriteMenu && detailEntry && matchesFavoriteScope(favoriteMenu) && active && focused ? (
-            <BottomSheet visible variant="content" title={detailEntry.title}
+            <BottomSheet animateUserClose visible variant="content" presentationKey={favoriteMenu.app.origin} title={detailEntry.title}
               closeLabel={t('dapps.website.cancel')} onClose={dismissFavoriteMenu}>
               <ScrollView style={styles.urlEntryScroll} contentContainerStyle={styles.urlSheet}>
                 <View style={styles.urlSheetHeader}>
@@ -1196,12 +1197,13 @@ export function DAppsScreen({
           ) : null}
           {clearRequest && clearRequest.history === recentHistory && showingRecent && active && focused ? (
             <BottomSheet visible variant="content" title={t('dapps.website.recentClearTitle')}
-              closeLabel={t('dapps.website.recentClearCancel')} onClose={dismissRecentClear}>
+              closeLabel={t('dapps.website.recentClearCancel')} onClose={dismissRecentClear}
+              renderBody={dismiss => (
               <ScrollView style={styles.urlEntryScroll} contentContainerStyle={styles.urlSheet}>
                 <Text style={styles.websiteDetail}>{t('dapps.website.recentClearNotice')}</Text>
                 <NativeButton
                   label={t('dapps.website.recentClearCancel')}
-                  onPress={dismissRecentClear}
+                  onPress={dismiss}
                   variant="secondary"
                 />
                 <NativeButton
@@ -1215,7 +1217,7 @@ export function DAppsScreen({
                   variant="danger"
                 />
               </ScrollView>
-            </BottomSheet>
+              )} />
           ) : null}
         </View>
       </ScrollView>

@@ -4,8 +4,8 @@ import type { AppTheme } from '../../ui/theme';
 
 export function createAssetPickerStyles(theme: AppTheme) {
   return StyleSheet.create({
-    sheet: { flex: 1, paddingHorizontal: theme.spacing.lg, gap: theme.spacing.sm },
-    list: { paddingBottom: theme.spacing.lg, gap: theme.spacing.sm },
+    sheet: { flex: 1, paddingHorizontal: theme.spacing.md, gap: theme.spacing.sm },
+    list: { gap: theme.spacing.sm },
     row: {
       flexDirection: 'row',
       alignItems: 'center',

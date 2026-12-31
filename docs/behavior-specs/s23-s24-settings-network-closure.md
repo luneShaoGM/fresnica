@@ -136,3 +136,81 @@ S24 / F4-5, Adapt, clean-room against the existing Home and Settings roles. The 
 - The existing network settings controller retains sole ownership of node probing, session guards, persistence and retirement. Failed verification preserves the draft for retry. Cancel retires an in-flight probe and returns to the previous sheet step without applying a late result; closing/loss of focus cancels the operation.
 - Manage nodes has icon actions for Add, Test, Use, Edit and Remove, grouped by eligible network tabs. Tabs only change the managed list. Edit verifies the replacement node and saves it atomically in the existing list position. Home does not edit or delete built-in nodes or a saved default: select another node first for a custom default. Developer Mode and retained Testnet access rules remain unchanged. Settings uses the same compact node identity/default label presentation; in-dApp browser recovery flow is unchanged. Standalone transparent text actions share the confirmation outline via the existing button facades, while explicitly inline quiet actions (e.g. Send Max) remain borderless.
 - Automated coverage checks overview and target selection, node CRUD, verification/cancellation, draft-preserving management, and existing browser behavior. Real-device/iOS and full accessibility acceptance remain separate.
+
+## Compact node identity and editor geometry (2026-12-30)
+
+S24 visual Adapt, clean-room; the existing three entry points retain their
+original network/session and operation owners. Home and in-browser chooser
+share a controller with separate action policies; Settings uses its own
+NetworkManagement owner. All three now consume the same presentation-only
+NetworkNodeRow. The URL and necessary Default/status labels occupy the flexible
+left column; all existing action icons form one right-aligned, non-shrinking
+44dp touch-target group. The URL remains complete and wraps rather than hiding
+identity or gaining an automatic switch gesture. Home retains selectable URL
+text; Settings/browser selection still opens the exact full-URL confirmation.
+Rows are content-height with a 52dp minimum. On unusually narrow layouts the
+whole action group may wrap together instead of clipping long identity or
+shrinking the touch targets; large text can increase the row height. Theme
+colors, current-state badge and separators remain semantic, and the last row
+has no extra divider. Protected/default node actions, health status, validation,
+selection review and cancel are unchanged.
+
+NetworkNodeEditor is already used by Home add/edit, Settings add and browser add.
+It now renders the existing network name and Field directly in the sheet's
+single body inset, without an extra enclosing card or inner padding. Field
+border, full URL, keyboard behavior, Save/Add, errors, Back/Close and existing
+cancellation/commit authority are unchanged. This is a geometry-only slice;
+native narrow/dynamic-font/dark mode verification remains separate from source
+geometry tests and offline network-controller regression.
+
+### Node selector and low-frequency actions (2026-12-30)
+
+The compact shared node row keeps the complete, selectable HTTPS endpoint,
+including port and path; tapping its identity never selects a node. An explicit
+radio represents the network's saved default selection. Built-in and current
+identity remain accessible rather than occupying extra visible lines; manual
+checks and live health evidence remain distinct (see Compact node status below). The active node's radio is checked and disabled; selecting an
+eligible other node still opens the existing exact endpoint/network review before
+any verification/application. When management is opened from a cross-network
+draft, no selection control is offered; the existing draft is kept and may only
+be applied by confirming the switch review. All entrances show the same concise
+health indicator; the existing diagnostics disclose full scope/evidence.
+
+Only Test/Refresh and, where legal operations exist, an ellipsis are right-side
+actions. The ellipsis uses the existing SelectPopup/SelectOverlayHost, with
+ordinary command buttons, exact endpoint accessibility labels, 44dp trigger,
+focus, keyboard/Back/route and background retirement. No separate native modal
+or dependency. Menu callbacks require the exact live row scope, currently
+available command, current foreground, and unretired generation. Closing without
+a command does not select, edit, delete or refresh. Edit and Remove open their
+existing editor or explicit confirmation; refresh only tests the node. Home
+keeps its selected-default and built-in Edit/Remove protections. Settings and
+browser retain their existing explicitly confirmed removal of a custom default
+with verified built-in fallback; no new Edit action is exposed there. The
+editor keeps the single inset, Field and Save/Add layout from the preceding
+slice. Device visuals and large-font actual rendering remain separate from
+offline acceptance.
+
+### Compact node status (2026-12-30)
+
+All three management entrances keep only the exact selectable URL and the same
+selection/refresh/More controls in the normal row. An ordinary checked radio
+means the saved default; built-in protection and active-node identity remain in
+accessibility descriptions, not redundant second-line labels. In draft-only
+management without a radio the saved default has an inline label. No node is
+selected by tapping the URL.
+
+An untested node has no visible health text or glyph. Evidence is represented by
+one shape-coded badge on the existing refresh control: verified (check), failed
+(warning) or non-healthy live phase (clock). Exact current endpoint live status
+and manual checks are distinct, and either failure takes precedence over an
+older success. The badge does not change the network or authorize anything.
+Refresh still performs the existing manual check. Long press or its accessible
+Connection details action opens the existing scoped SelectPopup with phase,
+last-test time, failure reason and read-scope disclosure; failure also exposes
+Connection details directly in More. Retry of a failed live connection retains
+the original monitor policy and is available only in this disclosure. The
+popup is retired on scope/lock/route/foreground/busy changes and stale retries
+are prevented. The ordinary row has no diagnostic text; no extra hit targets or
+native overlays are introduced. Home/default and built-in protections remain
+unchanged; Settings/browser still use their original confirmed fallback policy.

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { AppState, ScrollView, Text, View } from 'react-native';
 import { useLocalization } from '../../../locale';
-import { BottomSheet } from '../BottomSheet';
+import { BottomSheet, bottomSheetContentScrollStyle } from '../BottomSheet';
 import { Button } from '../Button';
 import { NativeButton } from '../NativeButton';
 import { PassphraseInput, type PassphraseInputHandle } from '../PassphraseInput';
@@ -95,7 +95,7 @@ export function PassphrasePrompt({
   const label = t('accounts.add.currentPassphrase');
   const hint = t('accounts.add.currentPassphrasePlaceholder');
   const content = (
-    <View style={styles.content}>
+    <View style={[styles.content, !embedded && styles.standaloneContent]}>
       {description ? <Text style={styles.description}>{description}</Text> : null}
       <View style={styles.field}>
         {verification ? null : <Text style={styles.label}>{label}</Text>}
@@ -142,7 +142,7 @@ export function PassphrasePrompt({
       closeDisabled={busy}
       onClose={requestCancel}
     >
-      <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <ScrollView style={bottomSheetContentScrollStyle} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
         {content}
       </ScrollView>
     </BottomSheet>

@@ -3,8 +3,7 @@ import { Modal, StatusBar } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import type { ThemeStatusBarContent } from '@ui/theme';
-import { AppModal } from '@ui/components/AppModal';
-import { BottomSheetHeader } from '@ui/components/BottomSheet';
+import { BottomSheet } from '@ui/components/BottomSheet';
 
 type OverlayOptions = Readonly<{
   statusBarContent?: ThemeStatusBarContent;
@@ -19,6 +18,7 @@ type OverlayOptions = Readonly<{
 type OverlayEntry = OverlayOptions &
   Readonly<{
     id: string;
+    generation: number;
     content: React.ReactNode;
   }>;
 
@@ -33,6 +33,7 @@ const OverlayContext = createContext<OverlayContextValue | undefined>(undefined)
 export function OverlayHost({ children }: React.PropsWithChildren) {
   const [overlay, setOverlay] = useState<OverlayEntry | undefined>(undefined);
   const [visible, setVisible] = useState(false);
+  const generation = useRef(0);
   const retireContent = useRef<(() => void) | undefined>(undefined);
   const retire = useCallback(() => {
     const callback = retireContent.current;
@@ -47,6 +48,7 @@ export function OverlayHost({ children }: React.PropsWithChildren) {
       retireContent.current = options?.onRetire;
       setOverlay({
         id,
+        generation: ++generation.current,
         content,
         presentation: options?.presentation,
         title: options?.title,
@@ -61,6 +63,7 @@ export function OverlayHost({ children }: React.PropsWithChildren) {
   );
 
   const dismiss = useCallback(() => {
+    generation.current += 1;
     retire();
     // Keep the native modal mounted so its closing transition can finish.
     setVisible(false);
@@ -75,25 +78,22 @@ export function OverlayHost({ children }: React.PropsWithChildren) {
     <OverlayContext.Provider value={value}>
       {children}
       {overlay?.presentation === 'sheet' ? (
-        <AppModal
+        <BottomSheet
           visible={visible}
-          presentation="sheet"
-          animationType="slide"
-          contentSized
-          swipeToDismiss
+          variant="content"
+          animateUserClose
+          presentationKey={overlay.generation}
+          title={overlay.title}
           closeLabel={overlay.closeLabel}
           dragDismissLabel={overlay.dragDismissLabel}
           dismissHandlePanelLabel={overlay.dismissHandlePanelLabel}
-          onRequestClose={dismiss}
-          swipeHeader={overlay.title && overlay.closeLabel ? (
-            <BottomSheetHeader title={overlay.title} closeLabel={overlay.closeLabel} onClose={dismiss} />
-          ) : undefined}
+          onClose={() => { if (generation.current === overlay.generation) dismiss(); }}
         >
           {overlay.statusBarContent ? (
             <StatusBar barStyle={overlay.statusBarContent === 'dark' ? 'dark-content' : 'light-content'} />
           ) : null}
           {overlay.content}
-        </AppModal>
+        </BottomSheet>
       ) : (
         <Modal animationType="fade" onRequestClose={dismiss} transparent visible={visible}>
           {overlay?.statusBarContent ? (

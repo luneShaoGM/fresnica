@@ -1,4 +1,4 @@
-import { reviewFooterStyle } from '@ui/components/TransactionReviewSheet/styles';
+import { reviewContentStyle, reviewFooterStyle } from '@ui/components/TransactionReviewSheet/styles';
 import { StyleSheet } from 'react-native';
 
 import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
@@ -132,8 +132,8 @@ export function createManageAssetsStyles(theme: AppTheme) {
       fontSize: 11,
       lineHeight: 16,
     },
-    reviewContent: { paddingBottom: 28 },
-    reviewHero: { alignItems: 'center', paddingHorizontal: 22, paddingTop: 28, paddingBottom: 24, gap: 6 },
+    reviewContent: reviewContentStyle(theme),
+    reviewHero: { alignItems: 'center', paddingHorizontal: 22, paddingTop: theme.spacing.sm, paddingBottom: theme.spacing.sm, gap: 6 },
     assetHeroIcon: {
       width: 60,
       height: 60,

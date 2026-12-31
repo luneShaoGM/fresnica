@@ -1,3 +1,4 @@
+import { bottomSheetContentScrollStyle } from '@ui/components/BottomSheet';
 import { TransactionReviewSheet } from '@ui/components/TransactionReviewSheet';
 import { type PassphraseInputHandle } from '@ui/components/PassphraseInput';
 import React, { useEffect, useRef, useState } from 'react';
@@ -81,7 +82,7 @@ export function SendReviewScreen({
     <TransactionReviewSheet
       busy={submitting}
       authorizing={authorizing}
-      closeLabel={t('common.back')}
+      closeLabel={t('common.close')}
       onClose={authorizing ? cancelAuthorization : onBack}
     >
       {authorizing ? (
@@ -110,6 +111,7 @@ export function SendReviewScreen({
       ) : (
         <>
           <ScrollView
+            style={bottomSheetContentScrollStyle}
             contentContainerStyle={styles.content}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}

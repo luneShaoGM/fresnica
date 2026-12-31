@@ -1,6 +1,10 @@
+import { renderBottomSheetFrame } from '@ui/components/BottomSheet/__tests__/renderBottomSheetFrame';
 import { AppSwitch } from '@ui/components/AppSwitch';
 import React, { useState } from 'react';
-import { Pressable } from 'react-native';
+import { Pressable, StyleSheet } from 'react-native';
+import { defaultTheme } from '@ui/theme';
+import { createStyles as createBottomSheetStyles } from '@ui/components/BottomSheet/styles';
+import { createStyles } from '../styles';
 import { BottomSheet, SelectField, type SelectFieldProps } from '@ui/components';
 import { SelectableChip } from '@ui/components/SelectableChip';
 import { NativeButton } from '@ui/components/NativeButton';
@@ -102,7 +106,7 @@ it('keeps choices compact and cancelling discards draft changes', () => {
   h.select('Type', 'payments');
   h.select('Asset', usd);
   const sheet = h.draw();
-  const header = BottomSheet(sheet.props).props.swipeHeader;
+  const header = renderBottomSheetFrame(sheet.props).props.swipeHeader;
   const cancel = nodes(header).find(node => node.type === Pressable && node.props.accessibilityLabel === 'Close');
   expect(cancel).toBeDefined();
   expect(cancel?.props.onPress).toBe(all.find(node => node.type === BottomSheet)?.props.onClose);
@@ -197,4 +201,9 @@ it('does not apply a partially entered amount comparison', () => {
   expect(apply()?.props.disabled).toBe(false);
   apply()?.props.onPress?.();
   expect(h.onApply).toHaveBeenCalledWith(expect.objectContaining({ quantity: { comparison: 'at-most', amount: '100' } }));
+});
+
+it('does not add a second bottom inset after the standard sheet panel inset', () => {
+  expect(StyleSheet.flatten(createStyles(defaultTheme).sheetContent)).not.toHaveProperty('paddingBottom');
+  expect(StyleSheet.flatten(createBottomSheetStyles(defaultTheme).panel)).toMatchObject({ paddingBottom: defaultTheme.spacing.lg });
 });

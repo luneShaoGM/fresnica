@@ -1,3 +1,4 @@
+import { bottomSheetContentScrollStyle } from '@ui/components/BottomSheet';
 import { Modal } from 'react-native';
 import { TransactionReviewSheet } from '@ui/components/TransactionReviewSheet';
 import { stripAmountPadding } from '@ui/formatDisplayAmount';
@@ -412,7 +413,7 @@ export function ManageAssetsScreen({
       <TransactionReviewSheet
         busy={submitting}
         authorizing={ticket !== undefined}
-        closeLabel={t('common.back')}
+        closeLabel={t('common.close')}
         onClose={() => {
           if (running.current || displayedReview.current !== review) return;
           if (ticket !== undefined) cancelPrompt();
@@ -427,6 +428,7 @@ export function ManageAssetsScreen({
           <>
             {prompt}
             <ScrollView
+              style={bottomSheetContentScrollStyle}
               contentContainerStyle={styles.reviewContent}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}

@@ -4,7 +4,7 @@ import type { AppTheme } from '../../ui/theme';
 
 export function createAddAssetSheetStyles(theme: AppTheme) {
   return StyleSheet.create({
-    sheet: { flex: 1, minHeight: 0, paddingHorizontal: theme.spacing.lg, gap: theme.spacing.sm },
+    sheet: { flex: 1, minHeight: 0, paddingHorizontal: theme.spacing.md, gap: theme.spacing.sm },
     filters: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.xs },
     choiceButton: {
       minHeight: 44,
@@ -33,11 +33,11 @@ export function createAddAssetSheetStyles(theme: AppTheme) {
       backgroundColor: theme.colors.surface,
     },
     list: { flex: 1, minHeight: 0 },
-    catalogControls: { paddingTop: theme.spacing.sm },
-    manualHeader: { gap: theme.spacing.sm, paddingVertical: theme.spacing.sm },
+    catalogControls: { paddingTop: 0 },
+    manualHeader: { gap: theme.spacing.sm, paddingBottom: theme.spacing.sm },
     manualFields: { gap: theme.spacing.md },
     manualField: { gap: theme.spacing.xs },
-    listContent: { paddingBottom: theme.spacing.md },
+    listContent: { paddingBottom: 0 },
     row: {
       minHeight: 62,
       paddingVertical: 12,

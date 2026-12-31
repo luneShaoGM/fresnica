@@ -1,4 +1,4 @@
-import { reviewFooterStyle } from '@ui/components/TransactionReviewSheet/styles';
+import { reviewContentStyle, reviewFooterStyle } from '@ui/components/TransactionReviewSheet/styles';
 import { StyleSheet } from 'react-native';
 import { surfaceGroupChrome } from '@ui/components/Card/surfaceGroupStyles';
 import type { AppTheme } from '../../ui/theme';
@@ -108,14 +108,7 @@ export function createClaimableStyles(theme: AppTheme) {
     // The light-theme warning swatch is suitable for decoration, not small text.
     suspectSectionText: { color: theme.statusBarContent === 'light' ? theme.colors.warning : theme.colors.textPrimary },
     spamSection: { borderColor: theme.colors.border },
-    detailHeading: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: theme.spacing.sm,
-    },
-    dialogScroll: { flexGrow: 0, flexShrink: 1 },
-    dialogContent: { gap: theme.spacing.sm, paddingBottom: theme.spacing.sm },
+    dialogContent: { gap: theme.spacing.sm, padding: theme.spacing.md },
     detailPrimary: {
       ...surfaceGroupChrome(theme).card,
       overflow: 'hidden',
@@ -171,7 +164,7 @@ export function createClaimableStyles(theme: AppTheme) {
       padding: theme.spacing.sm,
     },
     rowContainer: { flexDirection: 'row', alignItems: 'center' },
-    reviewScroll: { flexShrink: 1 },
+    reviewBody: reviewContentStyle(theme),
     reviewFooter: reviewFooterStyle(theme),
     disabled: { opacity: 0.5 },
   });

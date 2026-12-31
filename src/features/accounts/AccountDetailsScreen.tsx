@@ -249,6 +249,7 @@ export function AccountDetailsScreen({
 
       <BottomSheet
         variant="content"
+        keyboardBackFirst
         onClose={closeRename}
         closeDisabled={renameState === 'saving'}
         title={t('accounts.rename.title')}
@@ -270,12 +271,6 @@ export function AccountDetailsScreen({
             </Text>
           ) : null}
           <View style={styles.renameActions}>
-            <View style={styles.walletAction}><Button
-              disabled={renameState === 'saving'}
-              label={t('accounts.rename.cancel')}
-              onPress={closeRename}
-              variant="secondary"
-            /></View>
             <View style={styles.walletAction}><Button
               disabled={renameDisabled}
               label={renameState === 'saving' ? t('accounts.rename.saving') : t('accounts.rename.save')}
